@@ -233,6 +233,20 @@ def default_model(cmd_line):
     return None
 
 
+def op_privacy(_args):
+    """Read the sharing policy without listing sessions or running a launcher for each agent."""
+    try:
+        cfg = load_config()
+    except Fail:
+        # Only a server without the file has declared nothing. One whose file can't be used may keep agents private.
+        if os.path.lexists(CONFIG):
+            raise Fail("privacy", "unusable pane setup file", 2)
+        raise
+    if cfg.get("private", False) is not False:
+        raise Fail("privacy", "private server", 2)
+    return {"ok": True, "agents": [], "tmp": [], "private": sorted(never_open(cfg))}
+
+
 def op_probe(_args):
     cfg = load_config()
     tabs = live_tabs()
@@ -254,7 +268,9 @@ def op_probe(_args):
             agents.append({"name": name, "model_flag": None, "default_model": None, "unknown": True})
     ws = tabs[0]["workspace_id"] if tabs else None
     out = {"ok": True, "launcher": True, "agents": agents, "workspace": ws,
-           "tmp": tmp_view(tabs, read_rows())}
+           "tmp": tmp_view(tabs, read_rows()),
+           # None: the whole server is private, so the app can call no agent on it public.
+           "private": sorted(blocked - NEVER_OPEN) if cfg.get("private", False) is False else None}
     warning = never_open_warning(cfg)
     if warning is not None:
         out["warning"] = warning
@@ -479,25 +495,29 @@ def command_tab():
         if (source["pane_id"] != data["source"] or source["workspace_id"] != ws
                 or (source.get("foreground_cwd") or source.get("cwd")) != cwd
                 or source.get("terminal_id") != data.get("terminal")
-                or source["tab_id"] != data["tab"] or source.get("agent_status") != data["status"]
-                or data["status"] not in ("idle", "done")):
+                or source["tab_id"] != data["tab"]):
             raise Fail("refused", "source changed")
 
-    check_source()
-    tab, pane = create_tab(ws, cwd, "Command")
-    if pane == data["source"] or tab == data["tab"]:
-        raise Fail("refused", "no new pane")
-    deadline = time.monotonic() + 5
-    while not (fg := foreground(pane)):
-        if time.monotonic() >= deadline:
-            raise Fail("refused", "no shell")
-        time.sleep(0.1)
-    fresh = herdr("pane", "get", pane)["pane"]
-    if (not fg <= SHELLS or fresh.get("agent") or fresh.get("focused") or fresh["pane_id"] != pane
-            or fresh["tab_id"] != tab or fresh["workspace_id"] != ws
-            or (fresh.get("foreground_cwd") or fresh.get("cwd")) != cwd):
-        raise Fail("refused", "new terminal changed")
-    check_source()
+    try:
+        check_source()
+        tab, pane = create_tab(ws, cwd, "Command")
+        if pane == data["source"] or tab == data["tab"]:
+            raise Fail("refused", "no new pane")
+        # A new shell runs helpers beside itself while it reads its startup files: wait until it stands alone.
+        deadline = time.monotonic() + 10
+        while not (fg := foreground(pane)) or (fg & SHELLS and not fg <= SHELLS):
+            if time.monotonic() >= deadline:
+                raise Fail("refused", "no shell")
+            time.sleep(0.1)
+        fresh = herdr("pane", "get", pane)["pane"]
+        if (not fg <= SHELLS or fresh.get("agent") or fresh.get("focused") or fresh["pane_id"] != pane
+                or fresh["tab_id"] != tab or fresh["workspace_id"] != ws
+                or (fresh.get("foreground_cwd") or fresh.get("cwd")) != cwd):
+            raise Fail("refused", "new terminal changed")
+        check_source()
+    except Exception as e:
+        # Nothing was typed yet. A new tab stays open: someone may be using it by now.
+        raise e if isinstance(e, Fail) else Fail("refused", "herdr failed before the command")
     # Only the destination shell interprets the script. A single terminal line preserves newlines and quotes.
     payload = base64.b64encode(command.encode()).decode()
     runner = "import base64,os,sys;os.execl('/bin/sh','sh','-c',base64.b64decode(sys.argv[1]))"
@@ -507,6 +527,7 @@ def command_tab():
 
 OPS = {
     "probe": (op_probe, ()),
+    "privacy": (op_privacy, ()),
     "status": (op_status, ("label",)),
     "open": (op_open, ("agent", "model", "owner", "card", "workspace")),
     "close": (op_close, ("tab", "label")),
@@ -518,6 +539,10 @@ def main(argv):
         try:
             print(json.dumps(command_tab()))
             return 0
+        except Fail as e:
+            # Raised only before the new terminal got the command.
+            print(json.dumps({"ok": False, "phase": "refused" if e.phase in ("refused", "validate") else "command"}))
+            return 5
         except Exception:
             # Transport errors can contain the launch line. Never echo it or try a second time.
             print(json.dumps({"ok": False, "phase": "command"}))
@@ -526,7 +551,7 @@ def main(argv):
         global SHOW_TIMEOUT
         SHOW_TIMEOUT = parse_show_timeout()
         if not argv or argv[0] not in OPS:
-            raise Fail("args", "usage: probe|open|close|status", 2)
+            raise Fail("args", "usage: probe|privacy|open|close|status", 2)
         fn, allowed = OPS[argv[0]]
         res = fn(parse_args(argv[1:], allowed))
         print(json.dumps(res))

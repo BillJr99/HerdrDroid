@@ -31,7 +31,7 @@ import com.billmongan.herdrdroid.herdr.TmpOfferPhase
  * Two states:
  *  - Tracking (`[TmpOfferPhase.TRACKING]`): "Sent to <label>. [Open] [Close it]" - the pane was
  *    opened and the message sent; the offer has not fired yet.
- *  - Offered (`[TmpOfferPhase.OFFERED]`): "<label> finished. [Close] [Keep] [Open]" - the pane
+ *  - Offered (`[TmpOfferPhase.OFFERED]`): "<label> finished. [Open] [Close it] [Keep]" - the pane
  *    has been seen working (or 20 s have passed) and then sat done/idle for 10 s, so the app
  *    offers to close it. [Keep] dismisses it for good.
  *
@@ -65,37 +65,22 @@ internal fun TmpPaneOfferCard(
                 .semantics { contentDescription = "Temporary pane offer: ${card.label}" },
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            when (card.phase) {
-                TmpOfferPhase.TRACKING -> {
-                    Text("Sent to ${card.label}.", fontWeight = FontWeight.SemiBold, color = Palette.Ink)
-                    Row {
-                        TextButton(
-                            onClick = { onOpen(identity) },
-                            modifier = Modifier.testTag(tmpOfferOpen(identity)),
-                        ) { Text("Open") }
-                        TextButton(
-                            onClick = { onClose(identity) },
-                            modifier = Modifier.testTag(tmpOfferClose(identity)),
-                        ) { Text("Close it") }
-                    }
-                }
-                TmpOfferPhase.OFFERED -> {
-                    Text("${card.label} finished.", fontWeight = FontWeight.SemiBold, color = Palette.Ink)
-                    Row {
-                        TextButton(
-                            onClick = { onClose(identity) },
-                            modifier = Modifier.testTag(tmpOfferClose(identity)),
-                        ) { Text("Close") }
-                        TextButton(
-                            onClick = { onKeep(identity) },
-                            modifier = Modifier.testTag(tmpOfferKeep(identity)),
-                        ) { Text("Keep") }
-                        TextButton(
-                            onClick = { onOpen(identity) },
-                            modifier = Modifier.testTag(tmpOfferOpen(identity)),
-                        ) { Text("Open") }
-                    }
-                }
+            val finished = card.phase == TmpOfferPhase.OFFERED
+            Text(if (finished) "${card.label} finished." else "Sent to ${card.label}.", fontWeight = FontWeight.SemiBold, color = Palette.Ink)
+            // 2.2.20: Open and Close keep their places in both states; Keep comes last, where nothing was.
+            Row {
+                TextButton(
+                    onClick = { onOpen(identity) },
+                    modifier = Modifier.testTag(tmpOfferOpen(identity)),
+                ) { Text("Open") }
+                TextButton(
+                    onClick = { onClose(identity) },
+                    modifier = Modifier.testTag(tmpOfferClose(identity)),
+                ) { Text("Close it") }
+                if (finished) TextButton(
+                    onClick = { onKeep(identity) },
+                    modifier = Modifier.testTag(tmpOfferKeep(identity)),
+                ) { Text("Keep") }
             }
         }
     }

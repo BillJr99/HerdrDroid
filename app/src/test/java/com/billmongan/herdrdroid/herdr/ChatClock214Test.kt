@@ -12,7 +12,7 @@ import java.time.ZonedDateTime
 import java.time.ZoneOffset
 
 /**
- * 2.1.4 (Bill: "Also for 2.1.4 grok isn't showing timestamps make sure all panes do in chat").
+ * 2.1.4 (the user: "Also for 2.1.4 grok isn't showing timestamps make sure all panes do in chat").
  * Grok 1.0.92 draws each message's time at the right end of its first row. The live fixture is the
  * grok pane's own screen (2026-11-20, sanitized); synthetic-2.1.4/clock-forms.txt has its 24-hour
  * and dated forms and a turn across midnight.

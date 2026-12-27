@@ -130,7 +130,7 @@ class ClaudeAsk2217Test {
     }
 
     /**
-     * 2.2.19 (Bill, 2026-12-17: the Submit answers step "didn't render ... I wanted everything"): the plain review
+     * 2.2.19 (the user, 2026-12-17: the Submit answers step "didn't render ... I wanted everything"): the plain review
      * step is now an answerable card with each question's answer, no longer a Terminal-only review.
      */
     @Test fun submitScreenIsAnAnswerableReviewCard() {

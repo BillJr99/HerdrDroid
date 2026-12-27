@@ -1,0 +1,28 @@
+
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mRead ask1.json here and call AskUserQuestion once with exactly that input (all questions, [0m[48;2;50;50;50m [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mheaders and texts unchanged). It is a sample to test how the menu is drawn.[0m[48;2;50;50;50m                [0m
+
+[0m[38;2;168;168;168m  Read [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mfile[0m
+
+[0m[38;2;168;168;168m● [0mAnswered Claude's questions:
+  [0m[38;2;168;168;168m⎿  · When does that print shop credit expire? I couldn't find a date in what you told the[0m
+     [0m[38;2;168;168;168mdesk. The ledger currently says March 31, but the earlier allotment was due to expire on[0m
+     [0m[38;2;168;168;168mMarch 23. → it was a separate allotment, because the shop's plan changed for a week, so[0m
+     [0m[38;2;168;168;168mplease count both of them[0m
+
+[0m[38;2;215;119;87m✢ Newspapering…[0m[38;2;233;154;122m [0m[38;2;168;168;168m(4s · ↓ 356 tokens[0m [0m[38;2;168;168;168m· [0m[38;2;193;193;193mthinking[0m[38;2;168;168;168m)[0m
+[0m[38;2;168;168;168m  ⎿  Tip: Drag and drop images into your terminal[0m
+
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;168;168;168m❯ [0m
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;136;136;136m  [0m[38;2;255;193;7m⏵⏵ auto mode on [0m[38;2;168;168;168m(shift+tab to cycle) · esc to interrupt · ↓ to manage[0m
+
+  [0m[1m● main[0m
+  [0m[38;2;168;168;168m◯ general-purpose  Running sleep 900 in foreground                1m 47s · ↓ 51.3k tokens[0m
+[0m[38;2;168;168;168m  ◯ general-purpose  Sleeping 900 seconds in Bash                   1m 47s · ↓ 51.4k tokens[0m
+[0m[38;2;168;168;168m  ◯ general-purpose  Sleeping 900 seconds via Bash                  1m 47s · ↓ 51.2k tokens[0m
+[0m[38;2;168;168;168m  ◯ general-purpose  Running sleep 900 in Bash                      1m 47s · ↓ 51.3k tokens[0m
+[0m[38;2;168;168;168m  ◯ general-purpose  Running sleep 900 in foreground                1m 47s · ↓ 51.4k tokens[0m
+[0m[38;2;168;168;168m  ↓ 2 more[0m

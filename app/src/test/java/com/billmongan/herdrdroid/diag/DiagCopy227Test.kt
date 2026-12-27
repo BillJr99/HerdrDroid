@@ -4,7 +4,7 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 
-/** 2.2.7: Bill's two copies of the log stopped at the same character; Copy keeps the newest whole lines. */
+/** 2.2.7: the user's two copies of the log stopped at the same character; Copy keeps the newest whole lines. */
 class DiagCopy227Test {
     @After fun clear() { DiagLog.clear() }
 

@@ -3,6 +3,8 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,10 +22,12 @@ import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h1100dp")
@@ -231,6 +235,143 @@ class BoardScreen2212UiTest {
         rule.onNodeWithText("Retry change").assertDoesNotExist()
         rule.onNodeWithText("Discard change").performClick()
         rule.runOnIdle { assertEquals(listOf(false), resolved) }
+    }
+
+    // Exercise each editor path at both widths. Use native text layout at 420dp.
+    @Test @Config(qualifiers = "w320dp-h1100dp")
+    fun aBenchDraftPrefillsTheEditorAndSaveCreatesOneCard() = checkDraftSave()
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aBenchDraftPrefillsTheEditorAndSaveCreatesOneCardAt420dp() = checkDraftSave()
+
+    private fun checkDraftSave() {
+        val created = mutableListOf<Pair<String, JSONObject>>()
+        val fields = com.billmongan.herdrdroid.diag.benchCardDraft(
+            com.billmongan.herdrdroid.diag.BenchFailure(
+                "HerdrDroid", "B02", "HerdrDroid", "chat", 3L, "answer not delivered", "2.2.20", "local-safe",
+            )
+        )
+        rule.setContent {
+            BoardScreen(
+                servers = listOf(BoardSource("one", "First")),
+                state = mapOf("one" to BoardServer("first-store")),
+                onMenu = {}, onBack = {}, onRefresh = {},
+                onDetail = { _, _ -> null },
+                onCreate = { server, f -> created += server to f },
+                onEdit = { _, _, _ -> }, onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
+                draft = com.billmongan.herdrdroid.diag.BenchDraft("one", fields),
+                onDraftDone = {},
+            )
+        }
+        rule.waitForIdle()
+        // The toolbar and the dialog share the same title. Check the draft contents below.
+        rule.onAllNodesWithText("New card").onFirst().assertExists()
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle {
+            assertEquals(1, created.size)
+            assertEquals("one", created.single().first)
+            val saved = created.single().second
+            assertEquals("HerdrDroid bench B02 failed on 2.2.20", saved.optString("title"))
+            assertEquals("Bench case B02 (HerdrDroid) failed on 2.2.20 (local-safe).", saved.optString("requested"))
+            assertEquals("Reproduce B02 on the device, fix, then re-run it.", saved.optString("goal"))
+            assertEquals("Reproduce B02 on the device, fix, then re-run bench case B02.", saved.optString("next"))
+            assertEquals("backlog", saved.optString("state"))
+            assertTrue(saved.optString("resume_notes").contains("bench herdrdroid b02"))
+            assertTrue(saved.optString("resume_notes").contains("answer not delivered"))
+        }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h1100dp")
+    fun aBenchDraftCancelCreatesNoCardAndClearsTheDraft() = checkDraftCancel()
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aBenchDraftCancelCreatesNoCardAndClearsTheDraftAt420dp() = checkDraftCancel()
+
+    private fun checkDraftCancel() {
+        val created = mutableListOf<Pair<String, JSONObject>>()
+        var done = 0
+        val fields = com.billmongan.herdrdroid.diag.benchCardDraft(
+            com.billmongan.herdrdroid.diag.BenchFailure(
+                "HerdrDroid", "B02", "HerdrDroid", "chat", 3L, "answer not delivered", "2.2.20", "local-safe",
+            )
+        )
+        rule.setContent {
+            BoardScreen(
+                servers = listOf(BoardSource("one", "First")),
+                state = mapOf("one" to BoardServer("first-store")),
+                onMenu = {}, onBack = {}, onRefresh = {},
+                onDetail = { _, _ -> null },
+                onCreate = { server, f -> created += server to f },
+                onEdit = { _, _, _ -> }, onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
+                draft = com.billmongan.herdrdroid.diag.BenchDraft("one", fields),
+                onDraftDone = { done++ },
+            )
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.runOnIdle {
+            assertTrue(created.isEmpty())
+            assertEquals(1, done)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun anOpenNewCardEditorIsNotReboundToADifferentStore() = checkStoreSwitch()
+
+    @Test
+    @Config(qualifiers = "w320dp-h1100dp")
+    fun anOpenNewCardEditorIsNotReboundToADifferentStoreAt320dp() = checkStoreSwitch()
+
+    private fun checkStoreSwitch() {
+        val current = mutableStateOf(mapOf("one" to BoardServer("first-store")))
+        rule.setContent {
+            BoardScreen(
+                servers = listOf(BoardSource("one", "First", online = true)),
+                state = current.value,
+                onMenu = {}, onBack = {}, onRefresh = {},
+                onDetail = { _, _ -> null },
+                onCreate = { _, _ -> }, onEdit = { _, _, _ -> },
+                onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
+            )
+        }
+        rule.onNodeWithText("New card").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Save").assertExists()
+        // A different store for the same server must not silently rebind the open editor.
+        rule.runOnIdle { current.value = mapOf("one" to BoardServer("second-store")) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Save").assertDoesNotExist()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aNewCardTapBeforeTheStoreLoadsOpensOnceItArrives() = checkStoreArrival()
+
+    @Test
+    @Config(qualifiers = "w320dp-h1100dp")
+    fun aNewCardTapBeforeTheStoreLoadsOpensOnceItArrivesAt320dp() = checkStoreArrival()
+
+    private fun checkStoreArrival() {
+        val current = mutableStateOf(mapOf<String, BoardServer>())
+        rule.setContent {
+            BoardScreen(
+                servers = listOf(BoardSource("one", "First", online = true)),
+                state = current.value,
+                onMenu = {}, onBack = {}, onRefresh = {},
+                onDetail = { _, _ -> null },
+                onCreate = { _, _ -> }, onEdit = { _, _, _ -> },
+                onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
+            )
+        }
+        // The store is still absent, so the editor captures a null storeId.
+        rule.onNodeWithText("New card").performClick()
+        rule.runOnIdle { current.value = mapOf("one" to BoardServer("first-store")) }
+        rule.waitForIdle()
+        // The editor refreshed its storeId and opened.
+        rule.onNodeWithText("Save").assertExists()
     }
 
     @Composable

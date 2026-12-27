@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONObject
 
 /**
- * 2.1.4: the in-app update check (Bill, 2026-11-21). The rules here are plain functions, so the
+ * 2.1.4: the in-app update check (the user, 2026-11-21). The rules here are plain functions, so the
  * tests can check them without a network or a phone: comparing versions, reading GitHub's release
  * JSON, and the checks a downloaded APK must pass before it is
  * handed to Android's installer.

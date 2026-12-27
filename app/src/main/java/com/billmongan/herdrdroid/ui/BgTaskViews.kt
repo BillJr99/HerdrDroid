@@ -54,7 +54,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
- * 2.2.15 (Bill, 2026-12-04): each background shell row shows its command, and a tap opens a read-only terminal
+ * 2.2.15 (the user, 2026-12-04): each background shell row shows its command, and a tap opens a read-only terminal
  * view of its output that follows the end while it runs and says how it ended.
  */
 

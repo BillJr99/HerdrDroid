@@ -338,4 +338,27 @@ class ReflowTest {
         val segs = Reflow.parse("Line one\nLine two\nLine three")
         assertEquals(3, segs.count { it is Seg.Para })
     }
+
+    /** 2.3.6 row 76: in an omp chat without a log, its live status row is not part of the turn. */
+    @Test
+    fun ompStatusRowIsNotInTheChatBody() {
+        val screen = listOf(
+            "I read the whole file. Want me to change it?",
+            "",
+            "\u2819 2m > \u2b22 claude-sonnet-4 > \ud83d\udcc1 /work/demo \u25b6\u2500\u2500\u2500\u2500",
+            "\u2570\u2500 type here",
+        ).joinToString("\n")
+        val segs = Reflow.parse(screen, agent = "omp")
+        val said = segs.joinToString("\n") { seg ->
+            when (seg) {
+                is Seg.Para -> seg.text
+                is Seg.Code -> seg.lines.joinToString("\n")
+                is Seg.Footer -> seg.lines.joinToString("\n")
+                is Seg.You -> seg.text
+                else -> ""
+            }
+        }
+        assertTrue("status row in the body: $said", !said.contains("\uD83D\uDCC1"))
+        assertTrue("turn text lost: $said", said.contains("Want me to change it?"))
+    }
 }

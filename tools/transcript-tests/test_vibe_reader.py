@@ -88,6 +88,28 @@ class VibeReader(unittest.TestCase):
             self.assertEqual(len(listed), 1)
             self.assertEqual(listed[0]["title"], "Run ls")
 
+    def test_unchanged_poll_reads_no_chunks_or_manifest(self):
+        import builtins
+        with tempfile.TemporaryDirectory() as home:
+            session(home, "s1", "/w/vibe", "0001", ENTRIES)
+            t = load(home)
+            cur = t.vibe("/w/vibe", {})["cur"]
+            real_open = builtins.open
+            reads = []
+            def counting(path, *args, **kwargs):
+                fh = real_open(path, *args, **kwargs)
+                if "chunks" in str(path) or str(path).endswith("manifest.json"):
+                    reads.append(str(path))
+                return fh
+            builtins.open = counting
+            try:
+                again = t.vibe("/w/vibe", cur)
+            finally:
+                builtins.open = real_open
+            self.assertEqual(again["items"], [])
+            self.assertFalse(again["reset"])
+            self.assertEqual(reads, [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

@@ -275,7 +275,7 @@ class PaneWarningDetails2211VmTest {
     }
 
     /**
-     * 2.2.13 (Bill: a codex warning tap said "The pane is busy. Try again when it is idle."): a tap on a busy pane shows
+     * 2.2.13 (the user: a codex warning tap said "The pane is busy. Try again when it is idle."): a tap on a busy pane shows
      * the footer's warning at once and waits; it reads the full text once the pane is idle. Never the busy refusal.
      */
     @Test
@@ -378,6 +378,191 @@ class PaneWarningDetails2211VmTest {
         assertFalse(vm.paneWarningReview?.dispatchingAction == true)
     }
 
+    /**
+     * 2.2.20 (the user: a busy pane waited forever): a pane that never goes idle stops the wait after a short bound,
+     * says so and leaves the card ready for another tap, instead of polling for the life of the app.
+     */
+    @Test
+    fun aStuckPaneStopsWaitingAndCanBeTriedAgain() = fixture {
+        seedCount(1)
+        vm.warningIdleTimeoutMs = 2_000L
+        busy()
+        var reads = 0
+        vm.openPaneWarnings(pane.id) { _, _, _ -> reads++; PaneWarningResult.Busy }
+        assertTrue(checkNotNull(vm.paneWarningReview).waitingForIdle)
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idleFor(java.time.Duration.ofSeconds(2))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
+        looper.idleFor(java.time.Duration.ofSeconds(1))
+        val stuck = checkNotNull(vm.paneWarningReview)
+        assertFalse(stuck.loading)
+        assertTrue(stuck.issue.orEmpty().contains("still working"))
+        assertFalse("the wait job ended", checkNotNull(warningReadJob()).isActive)
+        assertTrue("the busy pane was read at least once", reads >= 1)
+        // A new tap retries rather than being swallowed by the old job.
+        val beforeRetry = reads
+        vm.openPaneWarnings(pane.id) { _, _, _ -> reads++; PaneWarningResult.Ready(listOf(diagnostic)) }
+        looper.idleFor(java.time.Duration.ofSeconds(1))
+        assertEquals(listOf(diagnostic), vm.paneWarningReview!!.warnings.map { it.text })
+        assertEquals(beforeRetry + 1, reads)
+    }
+
+    /** 2.2.20: a second open shows the details already read for the same occupant at once, even while busy. */
+    @Test
+    fun reopeningShowsKnownSameOccupantDetailsAtOnce() = fixture {
+        show(diagnostic)
+        busy()
+        var busyNow = true
+        var reads = 0
+        vm.openPaneWarnings(pane.id) { _, _, _ -> reads++; if (busyNow) PaneWarningResult.Busy else PaneWarningResult.Ready(listOf(diagnostic)) }
+        val review = checkNotNull(vm.paneWarningReview)
+        assertTrue(review.loading)
+        assertEquals(listOf(diagnostic), review.warnings.map { it.text })
+        assertEquals(1, reads)
+        busyNow = false
+        idle()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        assertEquals(listOf(diagnostic), vm.paneWarningReview!!.warnings.map { it.text })
+        assertEquals(2, reads)
+    }
+
+    /** 2.2.20: a cached detail belongs to its occupant; a different session in the pane never sees it. */
+    @Test
+    fun knownDetailsDoNotCrossToADifferentOccupant() = fixture {
+        show(diagnostic)
+        replaceOccupant()
+        vm.openPaneWarnings(pane.id) { _, _, _ -> PaneWarningResult.Busy }
+        assertTrue(checkNotNull(vm.paneWarningReview).warnings.isEmpty())
+    }
+
+    /** 2.2.20 (the user: hide warnings): Hide works during a busy wait, hides the badge at once and cancels the wait. */
+    @Test
+    fun hideDuringAWaitHidesTheBadgeAndCancelsTheWait() = fixture {
+        seedCount(1)
+        busy()
+        var reads = 0
+        vm.openPaneWarnings(pane.id) { _, _, _ -> reads++; PaneWarningResult.Busy }
+        assertTrue(checkNotNull(vm.paneWarningReview).waitingForIdle)
+        vm.hidePaneWarnings(pane.id)
+        assertNull(vm.paneWarningReview)
+        assertNull(vm.warningFor(pane))
+        assertTrue(vm.warningsHidden(pane))
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3))
+        assertNull(vm.paneWarningReview)
+        assertNull(vm.warningFor(pane))
+        assertEquals(1, reads)
+    }
+
+    /** 2.2.20: Show warnings brings a hidden warning back and reads it again. */
+    @Test
+    fun showAfterHideBringsTheWarningBack() = fixture {
+        seedCount(1)
+        busy()
+        var busyNow = true
+        vm.openPaneWarnings(pane.id) { _, _, _ -> if (busyNow) PaneWarningResult.Busy else PaneWarningResult.Ready(listOf(diagnostic)) }
+        vm.hidePaneWarnings(pane.id)
+        assertTrue(vm.warningsHidden(pane))
+        busyNow = false
+        idle()
+        vm.showPaneWarnings(pane.id) { _, _, _ -> if (busyNow) PaneWarningResult.Busy else PaneWarningResult.Ready(listOf(diagnostic)) }
+        assertFalse(vm.warningsHidden(pane))
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        assertEquals(listOf(diagnostic), vm.paneWarningReview!!.warnings.map { it.text })
+    }
+
+    /** 2.2.20: a read in flight when Hide is tapped finishes its guarded cleanup and never repaints the card. */
+    @Test
+    fun hideDuringAReadLetsItFinishWithoutRepaintingOrSendingMore() = fixture {
+        seedCount(1)
+        val finish = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var reads = 0
+        vm.openPaneWarnings(pane.id) { _, _, _ ->
+            reads++
+            finish.await()
+            PaneWarningResult.Ready(listOf(diagnostic))
+        }
+        assertNotNull(vm.paneWarningReview)
+        vm.hidePaneWarnings(pane.id)
+        assertNull(vm.paneWarningReview)
+        assertTrue(vm.warningsHidden(pane))
+        finish.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(vm.paneWarningReview)
+        assertTrue(vm.warningsHidden(pane))
+        assertEquals(1, reads)
+    }
+
+    /** 2.2.20: a busy wait that gives up keeps the details already read for this occupant and offers Try again. */
+    @Test
+    fun aTimeoutKeepsTheKnownDetailsAndOffersRetry() = fixture {
+        show(diagnostic)
+        busy()
+        vm.warningIdleTimeoutMs = 1_000L
+        vm.openPaneWarnings(pane.id) { _, _, _ -> PaneWarningResult.Busy }
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idleFor(java.time.Duration.ofSeconds(1))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(1))
+        looper.idleFor(java.time.Duration.ofSeconds(1))
+        val stuck = checkNotNull(vm.paneWarningReview)
+        assertTrue(stuck.retry)
+        assertEquals(listOf(diagnostic), stuck.warnings.map { it.text })
+        assertTrue(stuck.issue.orEmpty().contains("still working"))
+    }
+
+    /** 2.2.20: a stuck busy read ends, so a later Show starts a fresh read instead of being swallowed. */
+    @Test
+    fun aStuckReadDoesNotBlockFutureShow() = fixture {
+        seedCount(1)
+        busy()
+        vm.warningIdleTimeoutMs = 1_000L
+        vm.openPaneWarnings(pane.id) { _, _, _ -> PaneWarningResult.Busy }
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idleFor(java.time.Duration.ofSeconds(1))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(1))
+        looper.idleFor(java.time.Duration.ofSeconds(1))
+        assertTrue(checkNotNull(vm.paneWarningReview).retry)
+        val oldJob = warningReadJob()
+        vm.hidePaneWarnings(pane.id)
+        vm.showPaneWarnings(pane.id)
+        assertNotSame("Show started a fresh read", oldJob, warningReadJob())
+    }
+
+    /** 2.2.20: Hide only hides its own pane; it never reaches a pane the app cannot target. */
+    @Test
+    fun hideHidesOnlyItsOwnPane() = fixture {
+        seedCount(1)
+        vm.hidePaneWarnings("other")
+        assertFalse(vm.warningsHidden(pane))
+        assertEquals(1, vm.warningFor(pane))
+    }
+
+    /** 2.2.22 (the user: a busy pane's warnings must come from the busy pane, not a temporary one): a busy
+     * codex pane is read in place, with no temporary pane, and its warning is dismissed per occupant. */
+    @Test fun busyCodexReadsTheMainPaneInPlaceAndDismissHidesThisOccupant() = fixture {
+        busy()
+        seedCount(1)
+        var reads = 0
+        vm.openPaneWarnings(pane.id) { target, _, _ -> assertEquals(pane.id, target.pane.id); reads++; PaneWarningResult.Ready(listOf(diagnostic)) }
+        assertEquals(1, reads)
+        val review = checkNotNull(vm.paneWarningReview)
+        assertEquals(pane.id, review.paneId)
+        assertEquals(listOf(diagnostic), review.warnings.map { it.text })
+        vm.dismissPaneWarning(pane.id, diagnostic)
+        assertNull(vm.paneWarningReview)
+        assertTrue(vm.warningsHidden(pane))
+        replaceOccupant()
+        assertFalse(vm.warningsHidden(pane))
+    }
+
+    /** 2.2.22: a busy read is retried inline in the same card; no toast, no temporary pane. */
+    @Test fun busyDuringReadRetriesTheMainPaneInline() = fixture {
+        seedCount(1)
+        var reads = 0
+        vm.openPaneWarnings(pane.id) { _, _, _ -> reads++; PaneWarningResult.Busy }
+        assertTrue(checkNotNull(vm.paneWarningReview).waitingForIdle)
+        assertTrue(reads >= 1)
+    }
+
     private class Fixture : Herdr.Commands {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         private val server = Server(id = "source", name = "Board source", host = "example.invalid", port = 1,
@@ -447,6 +632,8 @@ class PaneWarningDetails2211VmTest {
         }
 
         fun warningJob(job: Job) = field("warningPanelRead").set(vm, job)
+
+        fun warningReadJob(): Job? = field("warningPanelRead").get(vm) as Job?
 
         override suspend fun bulk(command: String): ExecResult = error("Unexpected command")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {

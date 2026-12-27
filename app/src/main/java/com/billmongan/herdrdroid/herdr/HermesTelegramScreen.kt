@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.12 (Bill, 2026-11-28: "make sure the Hermes tabs all render properly in chat and terminal
+ * 2.2.12 (the user, 2026-11-28: "make sure the Hermes tabs all render properly in chat and terminal
  * view"). The herdr "Hermes Telegram" pane (plugin herdrdroid.hermes-telegram) is a plain line
  * program with no agent herdr knows, so its chat view went through the generic reader: the phone
  * user's own Telegram messages ("user> ...") read as the agent's prose, a message's second line

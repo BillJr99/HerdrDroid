@@ -5,7 +5,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.1 (Bill: "it does ask me if I want to send the confirmation code back ... but then it pops up
+ * 2.2.1 (the user: "it does ask me if I want to send the confirmation code back ... but then it pops up
  * a card saying that the message was not sent and nothing happens"). The destination, CLAUDE2 on
  * the other server (Claude Code 2.1.330), keeps background shells running ("3 shells" in its
  * footer) after its turn ends. The app's work sweep then marks it busy, and the relay refused it as

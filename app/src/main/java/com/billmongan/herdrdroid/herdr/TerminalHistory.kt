@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import org.json.JSONObject
 
 /**
- * 2.2.19 (Bill: "Make sure I can scroll up in terminal view as far as I want"): the Terminal view's
+ * 2.2.19 (the user: "Make sure I can scroll up in terminal view as far as I want"): the Terminal view's
  * history above its live tail.
  *
  * The live tail is the last [TERMINAL_TAIL_ROWS] rows (`pane read --source recent`, which herdr 0.9.5
@@ -11,7 +11,7 @@ import org.json.JSONObject
  * holds up to `[advanced] scrollback_limit_bytes` of scrollback (10,000,000 bytes by default, about
  * 11,500 rows of a 93-column pane). Its socket API reads any range of those rows through
  * `pane.selection.read`, which reads text between two points and moves nothing at the computer. The
- * view loads that history a page at a time as Bill scrolls up, and keeps at most [MAX_PAGES] pages,
+ * view loads that history a page at a time as the user scrolls up, and keeps at most [MAX_PAGES] pages,
  * letting go of pages at the far end and reading them again when he scrolls back to them.
  *
  * Full-screen programs (Claude Code, Codex, OpenCode, pi) draw on the terminal's alternate screen,

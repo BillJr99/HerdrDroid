@@ -57,16 +57,19 @@ internal fun PaneReadPanel(vm: AppViewModel, paneId: String) {
     if (cards.isEmpty()) return
     Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
         cards.forEach { card ->
-            val approval = vm.paneReads.approvalOf(card)
-            PaneReadCardView(
-                requester = card.sourceName, frame = card.frame, state = card.state,
-                note = card.note, delivery = card.delivery, evidence = card.evidence,
-                retry = card.state == PaneReadState.PENDING && card.refusal != null,
-                onRead = approval?.let { { asking = card.id } },
-                onCancel = { vm.paneReads.cancel(card) },
-                onClose = { vm.paneReads.close(card) },
-                onOpen = card.saved?.let { name -> { opened = vm.paneReadStore.get(name) } },
-            )
+            // 2.2.20: its own slot, so a press held while a card goes never acts on the next one.
+            key(card.id) {
+                val approval = vm.paneReads.approvalOf(card)
+                PaneReadCardView(
+                    requester = card.sourceName, frame = card.frame, state = card.state,
+                    note = card.note, delivery = card.delivery, evidence = card.evidence,
+                    retry = card.state == PaneReadState.PENDING && card.refusal != null,
+                    onRead = approval?.let { { asking = card.id } },
+                    onCancel = { vm.paneReads.cancel(card) },
+                    onClose = { vm.paneReads.close(card) },
+                    onOpen = card.saved?.let { name -> { opened = vm.paneReadStore.get(name) } },
+                )
+            }
         }
     }
     opened?.let { c -> PaneCaptureDialog(c, onClose = { opened = null }) }
@@ -142,7 +145,7 @@ internal fun PaneReadCardView(
         Text("Untrusted text from the pane: check that you asked this agent for it.", color = Palette.Muted, fontSize = 12.sp)
         Text("Request ${frame.code}", fontFamily = FontFamily.Monospace, color = Palette.Muted, fontSize = 12.sp)
         note?.let { Text(it, color = Palette.Ink, fontSize = 13.sp) }
-        delivery?.let { Text(it, color = Palette.Ink, fontSize = 13.sp) }
+        delivery?.let { Text(it, color = Palette.Ink, fontSize = 13.sp); ReportButton(it) }
         Row {
             when (state) {
                 PaneReadState.PENDING -> {
@@ -209,7 +212,9 @@ internal fun PaneReadsList(captures: List<PaneCapture>, onOpen: (PaneCapture) ->
                 if (captures.isEmpty()) Text("No pane reads on this phone.", color = Palette.Muted)
                 Text("Kept on this phone only, the last ${PaneReadLimits.KEEP}.", color = Palette.Muted, fontSize = 12.sp)
                 captures.forEach { c ->
-                    TextButton(onClick = { onOpen(c) }) { Text("${c.pane} on ${c.server} · ${c.lines} lines · ${c.time}") }
+                    key(c.name) {
+                        TextButton(onClick = { onOpen(c) }) { Text("${c.pane} on ${c.server} · ${c.lines} lines · ${c.time}") }
+                    }
                 }
             }
         },

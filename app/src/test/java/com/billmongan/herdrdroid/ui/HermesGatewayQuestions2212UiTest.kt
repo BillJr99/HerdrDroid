@@ -25,7 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.12 (Bill: every agent's questions in the Questions view too): a prompt one of Hermes's messaging
+ * 2.2.12 (the user: every agent's questions in the Questions view too): a prompt one of Hermes's messaging
  * conversations waits on is its own card there, answered through the same path as on the Hermes pane,
  * with the same typed confirmations; multi-select questions are answered with the chosen labels.
  */
@@ -56,6 +56,22 @@ class HermesGatewayQuestions2212UiTest {
             gateway = gateway,
             onGateway = { p, choice, answer, confirmed -> events += "${p.promptId}:$choice:$answer:$confirmed" },
         )
+    }
+
+    @Test fun internalApprovalOnlyConfirmsAlways() {
+        val ask = com.billmongan.herdrdroid.hermes.Ask.Approval(1, "echo demo", "", listOf("once", "session", "always", "deny"))
+        rule.setContent { ApprovalCard(ask) { events += it } }
+        for (label in listOf("Allow once", "Allow for this session", "Deny")) {
+            rule.onNodeWithText(label).performClick()
+        }
+        rule.onNodeWithText("Always allow").performClick()
+        assertEquals(listOf("once", "session", "deny"), events)
+        rule.onNodeWithText("Confirm").assertIsNotEnabled()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Always allow").performClick()
+        rule.onNodeWithTag("gateway-confirm-phrase").performTextInput(CONFIRM_ALWAYS_PHRASE)
+        rule.onNodeWithText("Confirm").assertIsEnabled().performClick()
+        assertEquals(listOf("once", "session", "deny", "always"), events)
     }
 
     @Test fun aTelegramApprovalIsACardInTheQuestionsViewWithAllFourChoices() {

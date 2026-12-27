@@ -5,7 +5,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.12 (Bill: pi's question did not show in the chat or the terminal view; he answered it by hand):
+ * 2.2.12 (the user: pi's question did not show in the chat or the terminal view; he answered it by hand):
  * pi's approval gate. The gate extensions ask through ctx.ui.confirm, which pi 1.6.0 draws with its
  * ExtensionSelectorComponent in place of the editor: a rule, the title and message, "→ Yes" over
  * "  No", the "↑↓ navigate  enter select  escape/ctrl+c cancel" hint, a rule, and then pi's own footer
@@ -88,8 +88,10 @@ class PiGate2212Test {
         // Text that is not pi's own footer under it.
         val other = (body + listOf(" some other output")).joinToString("\n")
         assertNull(activePiQuestion(other, null))
-        // A hint row in old output with no dialog rule under it.
-        val noRule = (body.dropLast(1) + footer).joinToString("\n")
+        // A hint row in old output with no dialog rule under it, above the editor. (2.2.32: straight over
+        // pi's footer the same rows are a live dialog clipped at the bottom, seen on pi 1.10.0.)
+        val editor = "\u2500".repeat(134)
+        val noRule = (body.dropLast(1) + listOf("", editor, "", editor) + footer).joinToString("\n")
         assertNull(activePiQuestion(noRule, null))
     }
 
@@ -134,13 +136,14 @@ class PiGate2212Test {
             p.parts!!.blocks.first { it.kind == QKind.HEADING }.text)
     }
 
-    @Test fun aTopRuleOffTheScreenStillReadsTheOptions() {
+    /** 2.2.32: without the rule the read cannot prove where the dialog starts: the rows are shown, never answered. */
+    @Test fun aTopRuleOffTheScreenIsShownButNotAnswerable() {
         val rows = screen("approval-134").lines()
         val yes = rows.indexOfFirst { it.contains("→ Yes") }
         val rule = (yes downTo 0).first { rows[it].startsWith("─") }
         val cut = rows.drop(rule + 1).joinToString("\n")
         val p = checkNotNull(activePiQuestion(cut, null))
-        assertEquals(listOf("Yes", "No"), p.choices.map { it.label })
+        assertTrue(p.topOffScreen && p.terminalReview && p.choices.isEmpty())
         assertTrue(shown(p), "Run this shell command?" in shown(p))
         assertTrue(shown(p), "demo-send.py" in shown(p))
     }

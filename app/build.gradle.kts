@@ -7,24 +7,22 @@ plugins {
     id("io.github.takahirom.roborazzi")
 }
 
-val boardAssets = layout.buildDirectory.dir("generated/boardAssets")
-val bundleBoardPlugin by tasks.registering(Sync::class) {
-    from(rootProject.file("herdr-plugin/board")) {
-        include("board.py", "herdr-plugin.toml", "README.md")
+// The plugins that the Plugins screen installs on a server. PluginList2233Test checks this list against the app's own.
+val appPlugins = listOf("plugins/board", "plugins/cogload", "plugins/advice", "plugins/hermes-telegram", "plugins/approvals", "plugins/approval-code", "plugins/approval-queue", "plugins/herdr-bridge")
+val pluginAssets = layout.buildDirectory.dir("generated/pluginAssets")
+val bundlePlugins by tasks.registering(Sync::class) {
+    appPlugins.forEach { path ->
+        from(rootProject.file(path)) {
+            // A program without an ending is a command that the plugin links into ~/.local/bin.
+            include("*.py", "user-*", "*.toml", "*.yaml", "README.md")
+            into(path.substringAfterLast('/') + "-plugin")
+        }
     }
-    into(boardAssets.map { it.dir("board-plugin") })
+    // Every version of the program files that this repository ever had: an old copy on a server is told from a changed one.
+    from(rootProject.file("plugins/shipped.sha256"))
+    into(pluginAssets)
 }
-val cogloadAssets = layout.buildDirectory.dir("generated/cogloadAssets")
-val bundleCogloadPlugin by tasks.registering(Sync::class) {
-    from(rootProject.file("herdr-plugin/cogload")) {
-        include("cogload.py", "herdr-plugin.toml", "README.md")
-    }
-    into(cogloadAssets.map { it.dir("cogload-plugin") })
-}
-tasks.matching { it.name == "preBuild" }.configureEach {
-    dependsOn(bundleBoardPlugin)
-    dependsOn(bundleCogloadPlugin)
-}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(bundlePlugins) }
 
 android {
     namespace = "com.billmongan.herdrdroid"
@@ -37,16 +35,15 @@ android {
         applicationId = "com.billmongan.herdrdroid"
         minSdk = 26
         targetSdk = 34
-        versionCode = 138
-        versionName = "2.2.19"
+        versionCode = 158
+        versionName = "2.3.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // The Compose UI tests live in src/sharedTest: Robolectric runs them with the unit tests, and an
     // emulator runs the same file as instrumented tests in CI.
     sourceSets {
-        getByName("main").assets.srcDir(boardAssets)
-        getByName("main").assets.srcDir(cogloadAssets)
+        getByName("main").assets.srcDir(pluginAssets)
         getByName("test").java.srcDir("src/sharedTest/java")
         getByName("androidTest").java.srcDir("src/sharedTest/java")
         getByName("androidTest").assets.srcDir("src/test/resources/captures")
@@ -57,6 +54,9 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.systemProperty("robolectric.logging", "stdout")
+                // hd235: the bang census writes its before/after list where -PdumpBangs names.
+                val dumpBangs = findProperty("dumpBangs") as String?
+                if (dumpBangs != null) it.systemProperty("dumpBangs", dumpBangs)
                 // Use Maven Central's canonical host for Robolectric's runtime SDK fetches, or the
                 // repository named by -Probolectric.repo.url (tools/docker-test passes a mirror).
                 val robolectricRepo = (findProperty("robolectric.repo.url") as String?)?.takeIf { it.isNotBlank() }
@@ -128,6 +128,8 @@ android {
 dependencies {
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
+    // Draws the QR code of an authenticator key (2.2.33).
+    implementation("com.google.zxing:core:3.5.3")
     val composeBom = platform("androidx.compose:compose-bom:2024.09.00")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")

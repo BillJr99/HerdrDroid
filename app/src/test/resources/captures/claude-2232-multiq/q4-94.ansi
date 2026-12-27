@@ -1,0 +1,28 @@
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mRead ask4.json here and call AskUserQuestion once with exactly that input (all four [0m[48;2;50;50;50m        [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mquestions, headers and texts unchanged). It is a sample to test how the menu is drawn; I [0m[48;2;50;50;50m   [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mwill answer or cancel it.[0m[48;2;50;50;50m                                                                   [0m
+
+  [0m[38;2;168;168;168mRead [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mfile[0m
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk  [0mHarbor sweep ✔   Map area ✔   Tidal 1.7 ✔  [0m[1m[7m Extras   [0mSubmit
+
+  [0m[2m│ [0mWhich of these extras should go into the next Meadow version? Each one is small and has
+  [0m[2m│ [0mbeen checked on its own. Choose any number of them now.
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[ ] [0m[38;2;177;185;249m5-minute display limit[0m
+           [0m[38;2;168;168;168mTurns the display off after five minutes without a key press. It is one new[0m
+[0m[38;2;168;168;168m           setting and is on by default.[0m
+    [0m[38;2;168;168;168m2. [0m[ ] Louder sample sound
+           [0m[38;2;168;168;168mRaises the level of the sample sound by a small step. The change was checked with[0m
+       [0m[38;2;168;168;168m    recorded sounds only, not by ear.[0m
+    [0m[38;2;168;168;168m3. [0m[ ] Longer names in lists
+           [0m[38;2;168;168;168mShows up to twenty letters of a name in each list instead of twelve. Longer names[0m
+       [0m[38;2;168;168;168m    are cut with a mark at the end, as before.[0m
+    [0m[38;2;168;168;168m4. [0m[ ] Quiet start option
+           [0m[38;2;168;168;168mSkips the start sound when the page opens at night. It uses the clock that is[0m
+           [0m[38;2;168;168;168malready set on the page.[0m
+[0m[38;2;168;168;168m    5. [0m[ ] [0m[38;2;168;168;168mType something else[0m
+       [0m[1mNext[0m
+
+[0m[1m  [0m[38;2;168;168;168m↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel[0m

@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.0 (Bill: "add a menu in the same menu where we can choose a model to actually change the active
+ * 2.2.0 (the user: "add a menu in the same menu where we can choose a model to actually change the active
  * session as well which would pull up a list of sessions for that pane and let me switch between
  * them", and "have the new session list card include a button to create a new session for that
  * agent, make sure the herdr and HerdrDroid are in sync on this at all times"): how each agent starts

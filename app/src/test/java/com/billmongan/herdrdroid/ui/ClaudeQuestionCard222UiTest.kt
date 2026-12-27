@@ -30,7 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 2.2.2 (Bill: "Claude is still showing like the greater than sign that it shows as the little
+ * 2.2.2 (the user: "Claude is still showing like the greater than sign that it shows as the little
  * arrow for choices and questions"): a Claude numbered question as the phone draws it.
  */
 @RunWith(AndroidJUnit4::class)
@@ -94,7 +94,8 @@ class ClaudeQuestionCard222UiTest {
         val picked = mutableListOf<Choice>()
         show(p, screen, picked)
 
-        rule.onAllNodesWithTag("claude-choice-checkbox", useUnmergedTree = true).assertCountEquals(4)
+        // 2.3.5: the row for your own words has its box too.
+        rule.onAllNodesWithTag("claude-choice-checkbox", useUnmergedTree = true).assertCountEquals(5)
         rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Checked"))
             .assertCountEquals(1)
         rule.onNodeWithText("Option 4.2").performScrollTo().performClick()

@@ -12,7 +12,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.2 (Bill: "sometimes it shows the text from the chat as the question rather than the actual
+ * 2.2.2 (the user: "sometimes it shows the text from the chat as the question rather than the actual
  * question itself and then it updates ... my messages actually show up as answers in the question
  * card responses"): a question card shows only once its dialog is proven and read the same twice;
  * until then a neutral card. Partial reads are built from the captured dialogs in the screen

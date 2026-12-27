@@ -14,7 +14,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * 1.3.1: the usage check types into a pane only when it is quiet (Bill: "Could these occur only
+ * 1.3.1: the usage check types into a pane only when it is quiet (the user: "Could these occur only
  * when the pane appears to be idle (at least idle of user input or scrolling)?"), and a chat file
  * that can't be opened because the fingerprint window passed is kept, not deleted.
  */

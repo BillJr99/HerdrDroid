@@ -13,6 +13,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -53,7 +55,7 @@ data class NotifyAction(
      */
     val identity: String = "",
     /**
-     * 2.1.4: a typed answer from the merged "Type your answer" button ([typedChatPair]): the keys of
+     * 2.1.4: a typed answer from the merged "Type an answer or chat about this" button ([typedChatPair]): the keys of
      * the typed row it answers through ([label] is that row's label). Empty for any other reply.
      */
     val typedRow: String = "",
@@ -71,7 +73,9 @@ data class NotifyAction(
  */
 internal fun alertIdentity(p: com.billmongan.herdrdroid.herdr.Prompt): String {
     val material = p.approvalIdentity ?: p.openCodeQuestionFrame
-        ?: (listOf(p.question) + p.choices.map { it.keys + ":" + it.label }).joinToString("\n")
+        ?: (listOf(p.question) + p.choices.map { it.keys + ":" + it.label } +
+            // 2.2.20: "Shall I continue?" is told by the paragraphs over it and by what its options say they do.
+            (if (p.junieDialog) p.parts?.details.orEmpty() + p.choices.mapNotNull { it.description } else emptyList())).joinToString("\n")
     val norm = com.billmongan.herdrdroid.herdr.forPhone(material).filterNot(Char::isWhitespace)
     val activeTab = p.parts?.tabs?.withIndex()?.singleOrNull { it.value.current }
     val tab = activeTab?.let { "\u0000${it.index}:${it.value.title}" }.orEmpty()
@@ -95,7 +99,7 @@ internal fun alertText(p: com.billmongan.herdrdroid.herdr.Prompt): String {
     if (command.isNullOrBlank()) return p.question
     // hd2218-lows-4 round 4: masked before it is cut, as in alertBody, so a token across the cut never shows.
     val cmd = redactCommandText(command.trim())
-    // 2.1.4 (Bill: "parse them nicely maybe as newlines?"): a question that is its heading and then
+    // 2.1.4 (the user: "parse them nicely maybe as newlines?"): a question that is its heading and then
     // its command ("Confirm the line: git -C … | awk …") shows the heading, then the command on
     // lines of its own, one per command line, since the alert's big text keeps real newlines.
     fun squash(s: String) = s.filterNot(Char::isWhitespace)
@@ -148,11 +152,76 @@ internal fun alertBody(p: com.billmongan.herdrdroid.herdr.Prompt): String {
                     if (budget <= 0) null else (if (d.length <= budget) d else d.take(budget).trimEnd() + "…").also { budget -= d.length }
                 }
         }
-        else -> listOf(alertText(p))
+        // 2.2.20: Junie's and Freehand's question with the text over it, the nearest part when it is long: a button answers it.
+        command == null && heading != null && (p.junieDialog || p.freehandPicker) && parts.details.isNotEmpty() -> {
+            val context = maskDialogText(parts.details.joinToString("\n"))
+            listOf(maskDialogText(heading)) + (if (context.length <= ALERT_CONTEXT_CHARS) context else "…" + context.takeLast(ALERT_CONTEXT_CHARS).trimStart()).lines()
+        }
+        else -> listOf(alertText(p).let { if (p.junieDialog || p.freehandPicker) maskDialogText(it) else it })
     }
     // Each piece cleaned on its own, so a heading and the line under it never run together.
     val code = command?.lines().orEmpty() + listOfNotNull(commandPreview)
     return lines.map { com.billmongan.herdrdroid.ui.QuestionText.alert(it, code) }.filter { it.isNotEmpty() }.joinToString("\n")
+}
+
+/** Stands for a "•" while [maskDialogText] works, so that every "•" it then finds is a new mask. */
+private const val OLD_BULLET = '\uE000'
+
+/** Stands for a "•" of the masks that [maskBrokenTokens] makes. */
+private const val NEW_MASK = '\uE001'
+
+/** How many rows a broken token is followed over: more than a screen shows of one, and few enough to stay quick. */
+private const val MAX_TOKEN_ROWS = 40
+
+private fun withoutQuotes(word: String) = word.filterNot { it == '"' || it == '\'' || it == '\\' }
+
+/**
+ * [text] of a dialog with its secrets masked, those that the pane broke over rows included. It never shows a word that
+ * [redactCommandText] alone would hide.
+ */
+internal fun maskDialogText(text: String): String {
+    val own = text.replace('•', OLD_BULLET)
+    val word = Regex("""\S+""")
+    val shown = word.findAll(redactCommandText(own)).map { withoutQuotes(it.value) }.toSet()
+    return word.replace(redactCommandText(own.lines().joinToString("\n", transform = ::maskBrokenTokens))) { m ->
+        if ('•' in m.value || NEW_MASK in m.value || withoutQuotes(m.value) in shown) m.value else "•••"
+    }.replace(OLD_BULLET, '•').replace(NEW_MASK, '•')
+}
+
+/**
+ * A pane breaks a long token over rows, which read as words. All rows but the last are equally long, and only the first can
+ * be shorter, so a run of words goes on until one is shorter than the word before it. As much of the run as is a secret
+ * once joined is masked: at worst that hides ordinary words after the token, and the card shows them. The run is read
+ * alone first, then behind up to three words before it, for "Bearer" and flags. [text] holds no "•" of its own.
+ */
+private fun maskBrokenTokens(text: String): String {
+    val words = text.split(' ')
+    val lengths = words.map { withoutQuotes(it).length }
+    /** The words from [from] until [to] as one, masked, or null when they are no secret. */
+    fun masked(from: Int, to: Int): String? {
+        val run = words.subList(from, to).joinToString("")
+        val near = words.subList(maxOf(0, from - 3), from).map(::withoutQuotes)
+        return (0..near.size).firstNotNullOfOrNull { n ->
+            val before = near.takeLast(n).joinToString("") { "$it " }
+            redactCommandText(before + run).takeIf { it.startsWith(before) }?.removePrefix(before)?.takeIf { '•' in it }
+        }
+    }
+    val out = mutableListOf<String>()
+    var hidden = 0 // The words before this one are masked already; a token can still start among them.
+    for (i in words.indices) {
+        var end = i + 1
+        while (end < words.size && end - i < MAX_TOKEN_ROWS && (end == i + 1 || lengths[end - 1] >= lengths[end - 2])) end++
+        // A secret that starts at a later word is left to that word's turn.
+        val found = (i + 1..end).any { n -> masked(i, n) != null && (n == i + 1 || masked(i + 1, n) == null) }
+        val to = if (found) (end downTo i + 1).first { masked(i, it) != null } else i + 1
+        if (i >= hidden) {
+            val mask = if (found) masked(i, to) else null
+            // Of words that were joined nothing shows behind the mask.
+            out += (if (mask == null || to == i + 1) mask ?: words[i] else mask.substringBefore('•') + "•••").replace('•', NEW_MASK)
+        }
+        if (found) hidden = maxOf(hidden, to)
+    }
+    return out.joinToString(" ")
 }
 
 /** How much context an approval's alert carries under its command (2.2.2). */
@@ -169,11 +238,11 @@ internal const val MAX_ALERT_BUTTONS = 3
 
 /** One button of a "needs you" alert (2.1.2): an option, Esc, or Reply. */
 internal data class AlertButton(val title: String, val choice: Choice? = null, val esc: Boolean = false, val reply: Boolean = false,
-    /** 2.1.4: the merged "Type your answer" button, a reply typed through [choice]'s row. */
+    /** 2.1.4: the merged "Type an answer or chat about this" button, a reply typed through [choice]'s row. */
     val typed: Boolean = false)
 
 /**
- * What a "needs you" alert offers (2.1.2, Bill: "The alert should offer whatever options the
+ * What a "needs you" alert offers (2.1.2, the user: "The alert should offer whatever options the
  * question does"): [buttons] in the order they show, and [inApp], the options left for the app's
  * question card, which tapping the alert opens.
  */
@@ -203,10 +272,14 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     // a prompt can earn the picker but never this button (see notificationRecommendedChoice).
     val recommended = com.billmongan.herdrdroid.questions.notificationRecommendedChoice(prompt)
     val escChoice = prompt.choices.firstOrNull { com.billmongan.herdrdroid.herdr.menuKeys(prompt, it) == listOf("esc") }
-    // 2.1.4: "Type something." and "Chat about this" are one "Type your answer" reply button.
+    // 2.1.4: "Type something." and "Chat about this" are one "Type an answer or chat about this" reply button.
     val merged = com.billmongan.herdrdroid.herdr.typedChatPair(prompt.choices, prompt.copilotAsk)?.first
     // 2.2.8: an option the card shows disabled (never sent) is never an alert button.
+    // 2.2.20: an option that changes files, and Junie's that last past this one request (their paths are too long for a
+    // button), need a second tap in the app: the alert's text names them instead.
+    val standing = prompt.choices.filter { it.changes || prompt.junieDialog && com.billmongan.herdrdroid.herdr.grantsStandingPermission(it.label) }
     val answers = com.billmongan.herdrdroid.herdr.shownChoices(prompt.choices, prompt.copilotAsk).filter {
+        it !in standing &&
         com.billmongan.herdrdroid.herdr.blockedChoiceReason(it) == null &&
             it.keys != com.billmongan.herdrdroid.herdr.OMP_STEER &&
             it.keys != com.billmongan.herdrdroid.herdr.OmpAsk.SUBMIT &&
@@ -233,7 +306,7 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     val esc = AlertButton("Esc", esc = true).takeIf { !prompt.hermesClarify && !prompt.hermesExpandCommand && escChoice == null }
     // Today's order for a question with no options: Esc, then Reply.
     if (prompt.choices.isEmpty()) return AlertPlan(listOfNotNull(esc) + answers, emptyList())
-    if (answers.size + (if (esc != null) 1 else 0) <= MAX_ALERT_BUTTONS) return AlertPlan(answers + listOfNotNull(esc), emptyList())
+    if (answers.size + (if (esc != null) 1 else 0) <= MAX_ALERT_BUTTONS) return AlertPlan(answers + listOfNotNull(esc), standing.map { it.label })
     val escSlot = esc ?: answers.firstOrNull { escChoice != null && it.choice == escChoice }
     // hd2217-notif-answers: Allow, Deny and the recommended option keep their own buttons
     // even under overflow, ahead of plain fills; duplicates of a kept slot do not repeat.
@@ -249,7 +322,21 @@ internal fun alertPlan(prompt: com.billmongan.herdrdroid.herdr.Prompt, agent: St
     val escShown = if (kept.size >= MAX_ALERT_BUTTONS) null else escSlot
     val shown = (kept + rest).take(MAX_ALERT_BUTTONS - (if (escShown != null) 1 else 0))
     val leftover = answers.filter { it !in shown && it !== escShown }
-    return AlertPlan(shown + listOfNotNull(escShown), leftover.map { if (it.reply || it.typed) "Type your own answer" else com.billmongan.herdrdroid.ui.QuestionText.label(com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, it.choice!!, prompt.copilotAsk), it.choice.keys) })
+    return AlertPlan(shown + listOfNotNull(escShown), standing.map { it.label } + leftover.map { if (it.reply || it.typed) "Type your own answer" else com.billmongan.herdrdroid.ui.QuestionText.label(com.billmongan.herdrdroid.herdr.shownChoiceLabel(prompt.choices, it.choice!!, prompt.copilotAsk), it.choice.keys) })
+}
+
+/**
+ * Whether a tap on this question's alert could do harm ([riskOf]). OpenCode titles every approval "Permission
+ * required", which says nothing about the risk, so there only the command and the options count.
+ */
+internal fun riskyAlert(prompt: com.billmongan.herdrdroid.herdr.Prompt): Boolean {
+    val title = "Permission required"
+    val parts = prompt.parts?.takeIf { prompt.openCodePermission }
+    val judged = if (parts?.command == null) prompt else prompt.copy(
+        question = prompt.question.replace(title, ""),
+        parts = parts.copy(blocks = parts.blocks.map { it.copy(text = it.text.replace(title, "")) }),
+    )
+    return riskOf(judged) != com.billmongan.herdrdroid.questions.Risk.LOW
 }
 
 /**
@@ -264,7 +351,7 @@ internal fun notificationOffersReply(prompt: com.billmongan.herdrdroid.herdr.Pro
 /**
  * The keys an alert button sends to an OpenCode permission (2.1.2), from [now], the strict styled
  * read taken at the tap; null when nothing may be sent. Esc and Reject are Esc, which rejects
- * wherever the highlight is. Allow once and Always allow (offered since 2.1.2, Bill: "The alert
+ * wherever the highlight is. Allow once and Always allow (offered since 2.1.2, the user: "The alert
  * should offer whatever options the question does") move from the highlight the read shows, so a
  * read with no highlight (plain text, or an ambiguous frame) sends nothing. No digit is ever typed
  * into the dialog.
@@ -324,11 +411,24 @@ object Notify {
     const val EXTRA_HERMES_QUESTION = "herdrdroid.hermes.question"
     /** 2.2.17: open the Questions screen (the tile and the summary notification). */
     const val EXTRA_QUESTIONS = "herdrdroid.questions"
+    /** 2.3.2: the morning summary opens the Summary page. */
+    const val EXTRA_SUMMARY = "herdrdroid.summary"
+    /** 2.2.33: the home-screen widget was tapped: the list of all agents opens. */
+    const val EXTRA_AGENT_LIST = "herdrdroid.agents"
     const val KEY_REPLY = "herdrdroid.reply"
     internal const val WAITING_NOTIFICATION_ID = 91
     /** The extras key and value that mark the actionable "needs you" alert (hd2218-lows-4 L1). */
     private const val EXTRA_CARD_KIND = "herdrdroid.cardKind"
     private const val CARD_ACTIONABLE = "actionable"
+    /** An alert that says a pane waits, without its question: grouped, locked or unread. */
+    private const val CARD_WAITING = "waiting"
+    /** The identity ([alertIdentity]) of the question an alert's buttons belong to. */
+    private const val EXTRA_BUTTONS_FOR = "herdrdroid.buttonsFor"
+    /** Every question this alert still comes to show has one button, Open, in place of its answers ([openOnly]). */
+    private const val EXTRA_OPEN_ONLY = "herdrdroid.openOnly"
+    private const val OTHER_BUTTONS_MS = 10_000L
+    internal const val ALERT_GONE = "herdrdroid.ALERT_GONE"
+    private fun cardKind(kind: String) = android.os.Bundle().apply { putString(EXTRA_CARD_KIND, kind) }
 
     /** A Reply action with a text box: what you type goes to the agent (Android's inline reply). */
     private fun replyAction(
@@ -353,7 +453,7 @@ object Notify {
     }
 
     /**
-     * The merged "Type your answer" button (2.1.4): a reply whose text the app types through the
+     * The merged "Type an answer or chat about this" button (2.1.4): a reply whose text the app types through the
      * typed row [row] ("Type something."), after the same question, options and identity checks
      * as the other buttons. Its own slot (6), so it never shares extras with Reply or an option.
      */
@@ -379,8 +479,14 @@ object Notify {
             },
         )
         nm.createNotificationChannel(
-            NotificationChannel(USAGE, "Usage limits", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            // 2.2.33: LOW, was DEFAULT. Android lowers a channel that exists only if the user never changed it.
+            NotificationChannel(USAGE, "Usage limits", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "An agent's usage limit passed 80% or 95%, or reset."
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(QuietSummary.CHANNEL, "Quiet summary", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Finished agents and other news, in one silent notification."
             },
         )
         nm.createNotificationChannel(
@@ -401,7 +507,13 @@ object Notify {
      * defect and propagates to the caller's own handling rather than being folded into a silent
      * false.
      */
-    private fun post(ctx: Context, id: Int, notification: android.app.Notification, tag: String? = null): Boolean {
+    internal fun post(ctx: Context, id: Int, notification: android.app.Notification, tag: String? = null): Boolean {
+        if (tag == null) {
+            buttonsLeave(ctx, id, notification)
+            // hd2220 L1: an alert with no buttons leaves nothing under the finger, so a later tap must not
+            // re-arm the window as if answer buttons had just gone away.
+            if (notification.actions.isNullOrEmpty()) withButtons.remove(id)
+        }
         return try {
             NotificationManagerCompat.from(ctx).notify(tag, id, notification)
             true
@@ -409,6 +521,49 @@ object Notify {
             // Permission can be revoked after the caller checked.
             false
         }
+    }
+
+    /** When the last question's buttons under each alert id went away. */
+    private val buttonsLeft = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    /** The alerts last posted with a button. */
+    private val withButtons: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** The user swiped this alert away, or Android took it down because it was tapped: no [clear] sees that. */
+    internal fun alertGone(serverId: String, paneId: String) {
+        val id = id(serverId, paneId)
+        if (withButtons.remove(id)) buttonsLeft[id] = android.os.SystemClock.elapsedRealtime()
+    }
+
+    private fun goneIntent(ctx: Context, serverId: String, paneId: String) = PendingIntent.getBroadcast(ctx, id(serverId, paneId),
+        Intent(ctx, ActionReceiver::class.java).setAction(ALERT_GONE).putExtra(EXTRA_SERVER, serverId).putExtra(EXTRA_PANE, paneId),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    private fun shown(ctx: Context, id: Int): android.app.Notification? = runCatching {
+        ctx.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.id == id && it.tag == null }?.notification
+    }.getOrNull()
+
+    private fun buttonsFor(n: android.app.Notification?): String? =
+        n?.takeIf { !it.actions.isNullOrEmpty() }?.extras?.getString(EXTRA_BUTTONS_FOR)
+
+    /** The alert [id] is about to be removed, or replaced by [next], which takes over that it only opens the app. */
+    private fun buttonsLeave(ctx: Context, id: Int, next: android.app.Notification? = null) {
+        val old = shown(ctx, id) ?: return
+        val had = buttonsFor(old)?.takeIf { it != buttonsFor(next) } != null
+        if (had) buttonsLeft[id] = android.os.SystemClock.elapsedRealtime()
+        if (had || old.extras.getBoolean(EXTRA_OPEN_ONLY)) next?.extras?.putBoolean(EXTRA_OPEN_ONLY, true)
+    }
+
+    /**
+     * 2.2.20 (the user, 2026-12-18: "a yes turns into a no"): another question's buttons are at this alert's place, or
+     * were a moment ago, so a finger may still be on its way to them. No later question in the same alert then gets an
+     * answer button, whatever the alert shows in between, until the alert has gone: buttons that come late would only
+     * move the same slip to a later moment.
+     */
+    private fun openOnly(ctx: Context, id: Int, identity: String): Boolean {
+        val now = shown(ctx, id)
+        if (now?.extras?.getBoolean(EXTRA_OPEN_ONLY) == true) return true
+        buttonsFor(now)?.let { return it != identity }
+        return buttonsLeft[id]?.let { android.os.SystemClock.elapsedRealtime() - it in 0 until OTHER_BUTTONS_MS } == true
     }
 
     private fun id(serverId: String, paneId: String) = (serverId + "|" + paneId).hashCode()
@@ -443,7 +598,9 @@ object Notify {
         prompt: com.billmongan.herdrdroid.herdr.Prompt? = null,
         /** 2.2.2: this replaces the neutral alert for the same question (same id), so it doesn't sound again. */
         quietUpdate: Boolean = false, origin: String = "") {
-        if (!allowed(ctx)) return
+        // A neutral alert ("Waiting for you.") has no question of its own, so it counts as the reminder's.
+        val own = prompt?.takeIf { !it.readingQuestion && !it.unreadQuestion && !it.terminalReview }?.question
+        if (!allowed(ctx) || Reminders.quiet(ctx, serverId, paneId, own)) return
         val card = prompt?.takeIf { it.question == question } ?: com.billmongan.herdrdroid.herdr.Prompt(question, choices, appOwned = true)
         val identity = alertIdentity(card)
         val groupKey = "$serverId|$paneId"
@@ -479,6 +636,7 @@ object Notify {
                     .setSmallIcon(R.drawable.ic_notify)
                     .setColor(Palette.Orange.toArgb())
                     .setContentTitle(groupedWaitingTitle(agent, decision.pending, serverLabel))
+                    .addExtras(cardKind(CARD_WAITING))
                     .setContentText("Open HerdrDroid to read and answer.")
                     .setStyle(NotificationCompat.BigTextStyle().bigText("Open HerdrDroid to read and answer."))
                     .setContentIntent(openIntent(ctx, serverId, paneId))
@@ -487,7 +645,7 @@ object Notify {
                     .setSilent(true)
                     .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                     .build()
-                runCatching { NotificationManagerCompat.from(ctx).notify(id(serverId, paneId), grouped) }
+                runCatching { post(ctx, id(serverId, paneId), grouped) }
                 return
             }
         }
@@ -499,35 +657,48 @@ object Notify {
         // hd2218-run-command-menu: a proposed command shows COMMAND_NOTICE instead of the raw command.
         val asked = if (proposesCommand(question)) COMMAND_NOTICE else redactCommandText((if (card === prompt) alertBody(card) else com.billmongan.herdrdroid.ui.QuestionText.alert(question)).ifEmpty { question })
         val text = if (plan.inApp.isEmpty()) asked
-            else "$asked\n\nMore in HerdrDroid (tap to open the question): " + plan.inApp.joinToString(" · ") { it.take(40) }
+            else "$asked\n\nMore in HerdrDroid (tap to open the question): " + plan.inApp.joinToString(" · ") { if (it.length > 40) it.take(39).trimEnd() + "…" else it }
         val b = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(Palette.Orange.toArgb())
             .setContentTitle("$agent needs you · $serverLabel")
-            .addExtras(android.os.Bundle().apply { putString(EXTRA_CARD_KIND, CARD_ACTIONABLE) })
+            .addExtras(cardKind(CARD_ACTIONABLE))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
             .setOnlyAlertOnce(quietUpdate)
-            .setSilent(quietUpdate)
+            .setSilent(quietUpdate || AlertRules.silent(ctx, AlertKind.NEEDS_YOU))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         if (plan.buttons.isEmpty()) {
             runCatching { post(ctx, id(serverId, paneId), b.build()) }
             return
         }
-        // One set of answer buttons (1.4.2, Bill: the pill-shaped quick replies above the buttons
+        b.addExtras(android.os.Bundle().apply { putString(EXTRA_BUTTONS_FOR, identity) }).setDeleteIntent(goneIntent(ctx, serverId, paneId))
+        val alert = id(serverId, paneId)
+        withButtons += alert
+        if (openOnly(ctx, alert, identity)) {
+            // One button, so the alert keeps its height and the old Yes spot opens the app instead of sending.
+            b.addExtras(android.os.Bundle().apply { putBoolean(EXTRA_OPEN_ONLY, true) })
+                .addAction(0, "Open", openIntent(ctx, serverId, paneId))
+            runCatching { post(ctx, alert, b.build()) }
+            return
+        }
+        // One set of answer buttons (1.4.2, the user: the pill-shaped quick replies above the buttons
         // didn't answer, and the buttons then said the question had changed), all through the same
         // checked path, each carrying the alert's whole option set (2.1.2).
         val options = alertOptionsSig(card.choices)
+        // 2.2.20: a risky question is declined from the alert, but every other answer to it is given in the app.
+        val inAppOnly = if (!riskyAlert(card)) emptyList()
+            else card.choices - setOfNotNull(approvalChoices(card).deny)
         var slot = 0
         for (button in plan.buttons) {
             val c = button.choice
             when {
                 button.typed && c != null -> b.addAction(typedReplyAction(ctx, serverId, paneId, agent, agentKind, question, c, options, identity, origin))
-                // Bill (2026-11-25): an approve-from-now-on option is confirmed in the app first: its
+                // The user (2026-11-25): an approve-from-now-on option is confirmed in the app first: its
                 // button opens the question card, where tapping it asks "Approve everything from now on?".
-                c != null && com.billmongan.herdrdroid.herdr.approvesFromNowOn(c) -> b.addAction(0, button.title, openIntent(ctx, serverId, paneId))
+                c != null && (c in inAppOnly || com.billmongan.herdrdroid.herdr.approvesFromNowOn(c)) -> b.addAction(0, button.title, openIntent(ctx, serverId, paneId))
                 c != null -> {
                     val n = slot++
                     val i = Intent(ctx, ActionReceiver::class.java)
@@ -553,7 +724,7 @@ object Notify {
                 ))
             }
         }
-        runCatching { post(ctx, id(serverId, paneId), b.build()) }
+        runCatching { post(ctx, alert, b.build()) }
     }
 
 
@@ -579,6 +750,7 @@ object Notify {
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(Palette.Orange.toArgb())
             .setContentTitle("HerdrDroid is locked")
+            .addExtras(cardKind(CARD_WAITING))
             .setContentText(LOCKED_TEXT)
             .setStyle(NotificationCompat.BigTextStyle().bigText(LOCKED_TEXT))
             .setContentIntent(openIntent(ctx, serverId, paneId))
@@ -590,6 +762,34 @@ object Notify {
         runCatching { post(ctx, id(serverId, paneId), n) }
     }
 
+    /** 2.3.1: the one notification of "Remind me later". No buttons: the question is read again in the app. */
+    fun reminder(ctx: Context, r: com.billmongan.herdrdroid.herdr.Reminder) =
+        com.billmongan.herdrdroid.store.Vaults.whenKnown { reminderNow(ctx, r) }
+
+    private fun reminderNow(ctx: Context, r: com.billmongan.herdrdroid.herdr.Reminder) {
+        if (!allowed(ctx)) return
+        val hide = com.billmongan.herdrdroid.store.Vaults.locked()
+        val text = when {
+            hide -> LOCKED_TEXT
+            proposesCommand(r.question) -> COMMAND_NOTICE
+            else -> r.question.ifBlank { "Open HerdrDroid to read and answer." }
+        }
+        fun builder() = NotificationCompat.Builder(ctx, ATTENTION).setSmallIcon(R.drawable.ic_notify).setColor(Palette.Orange.toArgb())
+        val n = builder()
+            .setContentTitle(if (hide) "HerdrDroid is locked" else "Reminder: ${r.agent} asked you · ${r.server}")
+            .addExtras(cardKind(CARD_WAITING))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openIntent(ctx, r.serverId, r.paneId))
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(builder().setContentTitle("HerdrDroid").setContentText("A reminder").build())
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setSilent(AlertRules.silent(ctx, AlertKind.NEEDS_YOU))
+            .build()
+        runCatching { post(ctx, id(r.serverId, r.paneId), n) }
+    }
+
     /** What an alert says instead of its text once the fingerprint window has passed (1.3.1). */
     internal fun groupedWaitingTitle(agent: String, pending: Int, serverLabel: String): String =
         "$agent: $pending prompt${if (pending == 1) "" else "s"} waiting · $serverLabel"
@@ -598,23 +798,17 @@ object Notify {
 
     /** A watched server can't be reached because its saved password or key is locked (1.3.1). Once per server per unlock. */
     fun locked(ctx: Context, serverId: String, serverLabel: String) {
-        if (!allowed(ctx)) return
-        val n = NotificationCompat.Builder(ctx, ATTENTION)
-            .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("$serverLabel isn't being watched")
-            .setContentText("$LOCKED_TEXT: its saved password or key is locked until you unlock the app.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$LOCKED_TEXT: its saved password or key is locked until you unlock the app."))
-            .setContentIntent(openIntent(ctx, serverId, ""))
-            .setAutoCancel(true)
-            .build()
-        runCatching { post(ctx, id(serverId, "__locked__"), n) }
+        QuietSummary.add(ctx, "locked|$serverId", "$serverLabel isn't being watched until you unlock the app")
     }
 
     /**
      * An agent stopped on an error (1.4.2: a failed compaction, a rate limit), not a question: no
      * answer buttons, opening the pane shows the terminal-ready banner.
      */
-    fun agentError(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, error: String) {
+    fun agentError(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, error: String) =
+        com.billmongan.herdrdroid.store.Vaults.whenKnown { agentErrorNow(ctx, serverId, serverLabel, paneId, agent, error) }
+
+    private fun agentErrorNow(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, error: String) {
         if (!allowed(ctx)) return
         val n = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
@@ -623,33 +817,69 @@ object Notify {
             .setContentText(if (com.billmongan.herdrdroid.store.Vaults.locked()) LOCKED_TEXT else "$agent: $error")
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
+            // 2.2.33: the same error again, as when an agent keeps retrying, updates the alert without a second sound.
+            .setSilent(AlertRules.repeated("error|$serverId|$paneId", error) || AlertRules.silent(ctx, AlertKind.AGENT_ERROR))
             .build()
         runCatching { post(ctx, id(serverId, paneId), n) }
     }
 
-    /** An agent waits, but its screen couldn't be read (1.4.2): a plain notice, no question and no buttons. */
-    fun unread(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String) {
-        if (!allowed(ctx)) return
+    /** An agent waits, but its screen couldn't be read (1.4.2): a plain notice, no question and no buttons. [quiet]: no sound. [dialog]: the screen was read, but not its question (2.2.20). */
+    fun unread(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, quiet: Boolean = false, dialog: Boolean = false) {
+        if (!allowed(ctx) || Reminders.quiet(ctx, serverId, paneId, null)) return
         val n = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(Palette.Orange.toArgb())
             .setContentTitle("$agent may need you · $serverLabel")
-            .setContentText("The app couldn't read its screen. Open HerdrDroid to see it.")
+            .addExtras(cardKind(CARD_WAITING))
+            .setSilent(quiet || AlertRules.silent(ctx, AlertKind.NEEDS_YOU))
+            .setContentText(if (dialog) "It asks something the app can't show as a card. Open HerdrDroid to see its terminal."
+                else "The app couldn't read its screen. Open HerdrDroid to see it.")
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
             .build()
         runCatching { post(ctx, id(serverId, paneId), n) }
     }
 
-    /** An agent finished its work. */
-    fun done(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, preview: String) {
+    private const val SEND_FAILED_TAG = "herdrdroid.send-failed"
+
+    /** 2.2.33: a message or answer to this pane failed while the app was behind. It never takes the place of the pane's question. */
+    fun sendFailed(ctx: Context, serverId: String, serverLabel: String, paneId: String, text: String) =
+        com.billmongan.herdrdroid.store.Vaults.whenKnown { sendFailedNow(ctx, serverId, serverLabel, paneId, text) }
+
+    private fun sendFailedNow(ctx: Context, serverId: String, serverLabel: String, paneId: String, text: String) {
         if (!allowed(ctx)) return
+        val shown = if (com.billmongan.herdrdroid.store.Vaults.locked()) LOCKED_TEXT else redactCommandText(text)
+        val n = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setColor(Palette.Red.toArgb())
+            .setContentTitle("A message didn't go through · $serverLabel")
+            .setContentText(shown)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(shown))
+            .setContentIntent(openIntent(ctx, serverId, paneId))
+            .setAutoCancel(true)
+            .setSilent(AlertRules.repeated("send|$serverId|$paneId", text) || AlertRules.silent(ctx, AlertKind.FAILED_SEND))
+            .build()
+        runCatching { post(ctx, id(serverId, paneId), n, SEND_FAILED_TAG) }
+    }
+
+    /** That pane is on screen, with the same note in it. */
+    fun clearSendFailed(ctx: Context, serverId: String, paneId: String) {
+        runCatching { NotificationManagerCompat.from(ctx).cancel(SEND_FAILED_TAG, id(serverId, paneId)) }
+    }
+
+    /** An agent you follow finished its work (2.2.33: any other one is a line in [QuietSummary]). */
+    fun done(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, preview: String) =
+        com.billmongan.herdrdroid.store.Vaults.whenKnown { doneNow(ctx, serverId, serverLabel, paneId, agent, preview) }
+
+    private fun doneNow(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, preview: String) {
+        if (!allowed(ctx) || Reminders.quiet(ctx, serverId, paneId, null)) return
         val n = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("$agent finished · $serverLabel")
             .setContentText(if (com.billmongan.herdrdroid.store.Vaults.locked()) LOCKED_TEXT else if (proposesCommand(preview)) COMMAND_NOTICE else preview.ifBlank { "Ready for your next message." })
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
+            .setSilent(AlertRules.silent(ctx, AlertKind.FOLLOWED))
             .apply {
                 if (!proposesCommand(preview)) addAction(replyAction(ctx, serverId, paneId, agent, listOf("Continue", "Yes", "No", "Thanks, that's all")))
             }
@@ -681,7 +911,10 @@ object Notify {
      * overwriting a normal done or needs-you alert for the same pane. Fires once per offer; the caller
      * owns the one-shot trigger and never this function.
      */
-    fun tmpPaneFinished(ctx: Context, serverId: String, serverLabel: String, paneId: String, tabId: String, label: String) {
+    fun tmpPaneFinished(ctx: Context, serverId: String, serverLabel: String, paneId: String, tabId: String, label: String) =
+        com.billmongan.herdrdroid.store.Vaults.whenKnown { tmpPaneFinishedNow(ctx, serverId, serverLabel, paneId, tabId, label) }
+
+    private fun tmpPaneFinishedNow(ctx: Context, serverId: String, serverLabel: String, paneId: String, tabId: String, label: String) {
         if (!allowed(ctx)) return
         val locked = com.billmongan.herdrdroid.store.Vaults.locked()
         val n = NotificationCompat.Builder(ctx, ATTENTION)
@@ -711,9 +944,19 @@ object Notify {
         }
     }
 
-    /** A usage limit passed 80% or 95%, or reset. One notification per agent and limit. */
+    /**
+     * A usage limit passed 80% or 95%, or reset. 2.2.33: a line in the quiet summary, unless the user set the
+     * channel to sound: then one notification per agent and limit, as before. A channel turned off stays off.
+     */
     fun usage(ctx: Context, serverId: String, agentKey: String, label: String, title: String, text: String) {
         if (!allowed(ctx)) return
+        val importance = ctx.getSystemService(NotificationManager::class.java).getNotificationChannel(USAGE)?.importance
+            ?: NotificationManager.IMPORTANCE_LOW
+        if (importance == NotificationManager.IMPORTANCE_NONE) return
+        if (importance < NotificationManager.IMPORTANCE_DEFAULT) {
+            QuietSummary.add(ctx, "usage|$serverId|$agentKey|$label", "$title · $text")
+            return
+        }
         val open = PendingIntent.getActivity(ctx, ("usage|$serverId").hashCode(), Intent(ctx, MainActivity::class.java)
             .putExtra(EXTRA_SERVER, serverId).putExtra("usage", true)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -723,8 +966,38 @@ object Notify {
             .setContentText(text)
             .setContentIntent(open)
             .setAutoCancel(true)
+            // Asked for by the user, so quiet hours treat it as something followed.
+            .setSilent(AlertRules.silent(ctx, AlertKind.FOLLOWED))
             .build()
         runCatching { post(ctx, ("usage|$serverId|$agentKey|$label").hashCode(), n) }
+    }
+
+    const val BUDGET_LEAVE = "herdrdroid.BUDGET_LEAVE"
+    private fun budgetTag(serverId: String, paneId: String) = "herdrdroid.budget|$serverId|$paneId"
+
+    /** 2.3.2: a per task quota limit stopped an agent. Continue opens its chat; Leave stopped ends the limit. */
+    fun budget(ctx: Context, serverId: String, serverLabel: String, paneId: String, agent: String, title: String) {
+        if (!allowed(ctx)) return
+        val open = openIntent(ctx, serverId, paneId)
+        val leave = PendingIntent.getBroadcast(ctx, budgetTag(serverId, paneId).hashCode(),
+            Intent(ctx, ActionReceiver::class.java).setAction(BUDGET_LEAVE).setData(android.net.Uri.fromParts("budget", "$serverId|$paneId", null))
+                .putExtra(EXTRA_SERVER, serverId).putExtra(EXTRA_PANE, paneId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(ctx, ATTENTION)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle(title)
+            .setContentText("$agent on $serverLabel")
+            .setContentIntent(open)
+            .addAction(0, "Continue", open)
+            .addAction(0, "Leave stopped", leave)
+            .setAutoCancel(true)
+            .setSilent(AlertRules.silent(ctx, AlertKind.FOLLOWED))
+            .build()
+        runCatching { post(ctx, 0, n, budgetTag(serverId, paneId)) }
+    }
+
+    fun clearBudget(ctx: Context, serverId: String, paneId: String) {
+        runCatching { NotificationManagerCompat.from(ctx).cancel(budgetTag(serverId, paneId), 0) }
     }
 
     /** Whether this pane's alert is still showing (2.2.2): not tapped (it cancels itself) or dismissed. */
@@ -733,9 +1006,25 @@ object Notify {
         m.activeNotifications.any { it.id == id(serverId, paneId) }
     }.getOrDefault(false)
 
+    /**
+     * 2.2.20: removes the pane's alert if it says the agent waits on you, and starts its grouping afresh. An
+     * error, or the outcome of an answer tapped on the alert, shares the pane's id and stays.
+     */
+    internal fun withdrawWaiting(ctx: Context, serverId: String, paneId: String) {
+        AlertGrouping.clear("$serverId|$paneId")
+        val shown = runCatching {
+            ctx.getSystemService(NotificationManager::class.java).activeNotifications
+                .firstOrNull { it.id == id(serverId, paneId) && it.tag == null }?.notification?.extras?.getString(EXTRA_CARD_KIND)
+        }.getOrNull()
+        if (shown == CARD_ACTIONABLE || shown == CARD_WAITING) clear(ctx, serverId, paneId)
+    }
+
     fun clear(ctx: Context, serverId: String, paneId: String) {
         AlertGrouping.clear("$serverId|$paneId")
-        NotificationManagerCompat.from(ctx).cancel(id(serverId, paneId))
+        val gone = id(serverId, paneId)
+        buttonsLeave(ctx, gone)
+        withButtons.remove(gone)
+        NotificationManagerCompat.from(ctx).cancel(gone)
     }
 
     /** Opens the exact pending prompt in the app. There are no answer buttons or routing IDs. */
@@ -760,6 +1049,7 @@ object Notify {
                 .setAutoCancel(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setSilent(AlertRules.silent(ctx, AlertKind.NEEDS_YOU))
                 .build()
             post(ctx, 0, n, "hermes-prompt:$openKey")
         }.getOrDefault(false)
@@ -768,6 +1058,38 @@ object Notify {
     fun clearHermesPrompt(ctx: Context, openKey: String) {
         runCatching { NotificationManagerCompat.from(ctx).cancel("hermes-prompt:$openKey", 0) }
     }
+
+    /**
+     * 2.2.33: [count] requests of [agent] wait in the approval queue. The same sound as a question, but no command, no
+     * summary and no button: they are read and answered in the app. [paneId]: the chat it opens; without one, the list.
+     */
+    internal fun asks(ctx: Context, serverId: String, serverLabel: String, paneId: String?, tag: String, agent: String, count: Int, locked: Boolean) =
+        com.billmongan.herdrdroid.store.Vaults.whenKnown { asksNow(ctx, serverId, serverLabel, paneId, tag, agent, count, locked) }
+
+    private fun asksNow(ctx: Context, serverId: String, serverLabel: String, paneId: String?, tag: String, agent: String, count: Int, locked: Boolean) {
+        if (!allowed(ctx)) return
+        val hide = locked || com.billmongan.herdrdroid.store.Vaults.locked()
+        val text = if (hide) LOCKED_TEXT else (if (count == 1) "A command waits" else "$count commands wait") + " for your approval. Open the chat to read and answer."
+        val open = if (paneId != null) openIntent(ctx, serverId, paneId) else PendingIntent.getActivity(ctx, 0,
+            Intent(ctx, MainActivity::class.java).putExtra(EXTRA_QUESTIONS, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        fun builder() = NotificationCompat.Builder(ctx, ATTENTION).setSmallIcon(R.drawable.ic_notify).setColor(Palette.Orange.toArgb())
+        runCatching {
+            post(ctx, 0, builder()
+                .setContentTitle(if (hide) "HerdrDroid is locked" else "$agent needs you · $serverLabel")
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(builder().setContentTitle("HerdrDroid").setContentText("An approval is waiting").build())
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setSilent(AlertRules.silent(ctx, AlertKind.NEEDS_YOU))
+                .build(), "ask-queue:$tag")
+        }
+    }
+
+    internal fun clearAsks(ctx: Context, tag: String) { runCatching { NotificationManagerCompat.from(ctx).cancel("ask-queue:$tag", 0) } }
 
     private val summaryRequest = java.util.concurrent.atomic.AtomicInteger()
 
@@ -789,10 +1111,16 @@ object Notify {
         agg: QuestionsAggregator,
         locked: Boolean = com.billmongan.herdrdroid.store.Vaults.locked(),
         originFor: (com.billmongan.herdrdroid.questions.QuestionEntry) -> String? = { null },
+        /** 2.2.33: approvals in the servers' queues: counted, never named, and with no button. */
+        queued: Int = 0,
+        /** 2.2.33: finished agents whose message asks you something, a line for each. */
+        asked: List<String> = emptyList(),
     ): android.app.Notification? {
         if (!allowed(ctx)) return null
-        val count = agg.openCount()
+        val count = agg.openCount() + queued + asked.size
+        WaitingTileState.asked = asked.size
         WaitingTileState.aggregator = agg
+        WaitingTileState.queued = queued
         WaitingTileState.count = count
         if (count == 0) {
             clearWaiting(ctx)
@@ -808,14 +1136,16 @@ object Notify {
         )
         // Numbered entries, and a proposed command contributes only the generic notice: its text
         // (which may carry a token) never goes on the lock screen.
-        val privateText = if (locked) LOCKED_TEXT else entries.mapIndexed { index, e ->
+        val inQueue = if (queued == 0) emptyList() else listOf(if (queued == 1) "1 approval in the queue" else "$queued approvals in the queue")
+        val privateText = if (locked) LOCKED_TEXT else (entries.mapIndexed { index, e ->
             if (proposesCommand(e.prompt?.question.orEmpty())) return@mapIndexed COMMAND_NOTICE
             val pane = e.source.pane
             // Release audit M1 (2.2.17): masked before it is cut, like every other command view.
-            val cmd = redactCommandText(e.prompt?.parts?.command?.trim() ?: e.prompt?.question ?: "").take(80)
+            val text = e.prompt?.parts?.command?.trim() ?: e.prompt?.question ?: ""
+            val cmd = (if (e.prompt?.junieDialog == true || e.prompt?.freehandPicker == true) maskDialogText(text) else redactCommandText(text)).take(80)
             val number = if (entries.size == 1) "" else "#${index + 1} "
             "$number${pane.agentName ?: "agent"} · ${e.source.serverLabel}: $cmd"
-        }.joinToString("\n")
+        } + asked + inQueue).joinToString("\n")
         // 2.2.18: a lock-screen Approve only for a LOW-risk, non-approve-from-now-on entry with an exact
         // verified origin token. HIGH items, standing approvals and unbound entries open the card instead.
         // hd2218-lows-4 L3: the three action slots go to the first rows that can be approved, and each
@@ -872,16 +1202,19 @@ object Notify {
         agg: QuestionsAggregator,
         locked: Boolean = com.billmongan.herdrdroid.store.Vaults.locked(),
         originFor: (com.billmongan.herdrdroid.questions.QuestionEntry) -> String? = { null },
+        queued: Int = 0,
+        asked: List<String> = emptyList(),
     ): Boolean {
-        val n = waitingSummary(ctx, agg, locked = locked, originFor = originFor) ?: return false
+        val n = waitingSummary(ctx, agg, locked = locked, originFor = originFor, queued = queued, asked = asked) ?: return false
         return post(ctx, WAITING_NOTIFICATION_ID, n)
     }
 
     /**
      * The alert after a button was tapped (1.4.2): it says what is being sent, with no buttons, so a
-     * second tap can't race the first; the app replaces it with the outcome or clears it.
+     * second tap can't race the first; the app replaces it with the outcome or clears it. 2.2.33: an answer that
+     * [failed] sounds, so it isn't taken for one that went through.
      */
-    fun sending(ctx: Context, serverId: String, paneId: String, title: String, text: String) {
+    fun sending(ctx: Context, serverId: String, paneId: String, title: String, text: String, failed: Boolean = false) {
         if (!allowed(ctx)) return
         val n = NotificationCompat.Builder(ctx, ATTENTION)
             .setSmallIcon(R.drawable.ic_notify)
@@ -889,8 +1222,8 @@ object Notify {
             .setContentText(text)
             .setContentIntent(openIntent(ctx, serverId, paneId))
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
+            .setOnlyAlertOnce(!failed)
+            .setSilent(!failed || AlertRules.silent(ctx, AlertKind.FAILED_SEND))
             .build()
         runCatching { post(ctx, id(serverId, paneId), n) }
     }
@@ -899,8 +1232,12 @@ object Notify {
 /** Receives a notification button and passes it to the app, which answers in the pane. */
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == QuietSummary.SWIPED) return QuietSummary.clear(context)
         val server = intent.getStringExtra(Notify.EXTRA_SERVER) ?: return
         val pane = intent.getStringExtra(Notify.EXTRA_PANE) ?: return
+        if (intent.action == Reminders.ACTION) return Reminders.fire(context, server, pane)
+        if (intent.action == Notify.BUDGET_LEAVE) return com.billmongan.herdrdroid.TaskBudgets.leave(context, server, pane)
+        if (intent.action == Notify.ALERT_GONE) return Notify.alertGone(server, pane)
         // 2.2.17: only mark the prompt answered after the answer is actually accepted.
         val answeredIdentity = intent.getStringExtra("identity").orEmpty()
         val origin = intent.getStringExtra("origin").orEmpty()
@@ -910,7 +1247,7 @@ class ActionReceiver : BroadcastReceiver() {
             val at = labels.indexOf(text)
             val typedRow = intent.getStringExtra("typedRow").orEmpty()
             val taken = if (typedRow.isNotEmpty()) {
-                // The merged "Type your answer" (2.1.4): typed through its row after the app's checks.
+                // The merged "Type an answer or chat about this" (2.1.4): typed through its row after the app's checks.
                 !text.isNullOrEmpty() && AppBus.emit(NotifyAction(server, pane, text, true, intent.getStringExtra("question").orEmpty(),
                     label = intent.getStringExtra("label").orEmpty(), agent = intent.getStringExtra("agent"), isReply = true,
                     options = intent.getStringExtra("options").orEmpty(), identity = intent.getStringExtra("identity").orEmpty(), typedRow = typedRow, origin = origin))
@@ -930,7 +1267,7 @@ class ActionReceiver : BroadcastReceiver() {
             } else false
             if (taken && answeredIdentity.isNotEmpty()) AlertGrouping.answered("$server|$pane", answeredIdentity)
             if (!taken && !text.isNullOrEmpty())
-                Notify.sending(context, server, pane, "Open HerdrDroid to answer", "The app could not receive the reply. Tap to open it.")
+                Notify.sending(context, server, pane, "Open HerdrDroid to answer", "The app could not receive the reply. Tap to open it.", failed = true)
             return
         }
         val label = intent.getStringExtra("label").orEmpty()
@@ -942,14 +1279,14 @@ class ActionReceiver : BroadcastReceiver() {
             ),
         )
         if (taken && answeredIdentity.isNotEmpty()) AlertGrouping.answered("$server|$pane", answeredIdentity)
-        if (!taken) Notify.sending(context, server, pane, "Open HerdrDroid to answer", "The app wasn't running, so the answer wasn't sent. Tap to open it.")
+        if (!taken) Notify.sending(context, server, pane, "Open HerdrDroid to answer", "The app wasn't running, so the answer wasn't sent. Tap to open it.", failed = true)
     }
 }
 
 /**
- * Keeps HerdrDroid running while it watches agents in the background (the view model does the
- * watching). Shown as a quiet "Watching" notification; stopped from Settings or when the app
- * disconnects.
+ * Keeps HerdrDroid running while it watches agents, or only keeps its connection (2.2.32), in the
+ * background; the view model does the work. Shown as a quiet notification; stopped from Settings or
+ * when the app disconnects.
  */
 class WatchService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -961,23 +1298,69 @@ class WatchService : Service() {
         )
         val n = NotificationCompat.Builder(this, Notify.WATCHING)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("Watching your agents")
+            .setContentTitle(intent?.getStringExtra("title") ?: "Watching your agents")
             .setContentText(intent?.getStringExtra("text") ?: "HerdrDroid will tell you when one needs you or finishes.")
             .setContentIntent(open)
             .setOngoing(true)
             .build()
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
-        ServiceCompat.startForeground(this, 7, n, type)
+        // Android can refuse it (2.2.32): the day's time for this kind of service is used up.
+        running = runCatching { ServiceCompat.startForeground(this, 7, n, type) }
+            .onFailure { com.billmongan.herdrdroid.diag.DiagLog.log("link", "background service refused (${it.javaClass.simpleName})") }.isSuccess
+        starting = false
+        if (stopWanted) {
+            stopWanted = false
+            running = false
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
+        if (!running) stopSelf()
         return START_NOT_STICKY
     }
 
+    /**
+     * Android 15 and later: the service's time is up (6 hours in 24 for an app that targets Android 15), and it must
+     * stop within seconds or the app is crashed. The app compiles against Android 14, which has no such method to
+     * override; Android still calls this one, by its name and parameters.
+     */
+    @androidx.annotation.Keep
+    @Suppress("unused", "UNUSED_PARAMETER")
+    fun onTimeout(startId: Int, fgsType: Int) {
+        com.billmongan.herdrdroid.diag.DiagLog.log("link", "background service time limit reached")
+        timedOut = true
+        running = false
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        running = false
+        super.onDestroy()
+    }
+
     companion object {
-        fun start(ctx: Context, text: String) {
-            val i = Intent(ctx, WatchService::class.java).putExtra("text", text)
-            runCatching { ContextCompat.startForegroundService(ctx, i) }
+        /** The service is in the foreground state, so Android lets the app go on behind. */
+        var running by androidx.compose.runtime.mutableStateOf(false)
+            internal set
+        /** Android ended it for its time limit since the app was last left. */
+        var timedOut by androidx.compose.runtime.mutableStateOf(false)
+            internal set
+
+        fun start(ctx: Context, text: String, title: String? = null) {
+            val i = Intent(ctx, WatchService::class.java).putExtra("text", text).putExtra("title", title)
+            stopWanted = false
+            if (runCatching { ContextCompat.startForegroundService(ctx, i) }.isSuccess && !running) starting = true
         }
 
+        /**
+         * 2.3.2: Android crashes the app when a service that was asked for is stopped before it called startForeground,
+         * as when a server is left just after it opened. Such a stop waits for that call.
+         */
+        private var starting = false
+        private var stopWanted = false
+
         fun stop(ctx: Context) {
+            if (starting) { stopWanted = true; return }
+            running = false // Before onDestroy says so: a start right after this one has to count as starting.
             ctx.stopService(Intent(ctx, WatchService::class.java))
         }
     }

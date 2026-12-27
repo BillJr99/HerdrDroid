@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.7 (Bill, 2026-11-23: "Hermes pane failed to render a question and also doesn't show the Blue
+ * 2.2.7 (the user, 2026-11-23: "Hermes pane failed to render a question and also doesn't show the Blue
  * Dot and busy when the agent is actually working instead it shows under idle"): Hermes's live
  * composer at the bottom of its screen, the part prompt_toolkit redraws on every frame.
  *

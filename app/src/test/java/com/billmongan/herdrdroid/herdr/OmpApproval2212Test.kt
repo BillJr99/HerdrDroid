@@ -9,7 +9,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.12 (Bill, 2026-11-28: approving Oh My Pi's tool approval from the card says the question was
+ * 2.2.12 (the user, 2026-11-28: approving Oh My Pi's tool approval from the card says the question was
  * updated, or already sent, and only goes through after several tries): the card and its guard are
  * the approval box itself ("╭─ Allow tool: bash ─", its Command, its options, its footer), so the
  * spinner, the running times, a running tool's output and the "⎋ …" row around it never stop an
@@ -95,7 +95,7 @@ class OmpApproval2212Test {
 
     private val getJson = """{"result":{"pane":{"pane_id":"p1","tab_id":"t1","workspace_id":"w1","agent":"omp","agent_status":"blocked","cwd":"/w","terminal_id":"term-1","scroll":{"offset_from_bottom":0}}}}"""
 
-    private fun runCheck(python: Boolean, guardScreen: String, live: String): Int {
+    internal fun runCheck(python: Boolean, guardScreen: String, live: String): Int {
         val sh = listOf("/bin/sh", "/usr/bin/sh").map { File(it) }.firstOrNull { it.canExecute() }
         assumeTrue(sh != null)
         val dir = java.nio.file.Files.createTempDirectory("hd2212-omp-approval").toFile()

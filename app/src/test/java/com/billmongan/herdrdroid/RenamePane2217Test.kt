@@ -335,7 +335,7 @@ class RenamePane2217Test {
             vm.sessions()
             assertEquals(
                 "complete split inventory must migrate legacy pin to both panes, never drop w1:p2",
-                setOf("s1|#w1:p1", "s1|#w1:p2"),
+                setOf("s1|#w1:p1\tSplitTab", "s1|#w1:p2\tSplitTab"),
                 prefs.pinnedSessions.lines().filter { it.isNotBlank() }.toSet(),
             )
 

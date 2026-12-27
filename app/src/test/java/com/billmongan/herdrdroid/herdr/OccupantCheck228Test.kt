@@ -47,22 +47,22 @@ class OccupantCheck228Test {
             val pane = Pane("p1", "t1", "w1", "claude", Status.IDLE, "", "/w", terminalId = "term-1")
             get.writeText(json("term-1"))
             val bound = digest(json("term-1"))
-            runBlocking { h.sendMessage(pane, "hello", allowTerminalFallback = false, expectedConnection = seam.connection, occupant = bound, shellOnly = shellOnly) }
+            runBlocking { h.sendMessage(pane, "hello", allowTerminalFallback = false, expectedConnection = seam.connection, occupant = bound, shellOnly = shellOnly, clearBashMode = false) }
             assertEquals("shellOnly=$shellOnly: typed once", 1, sent.readLines().count { it.contains("hello") })
             // Scrolled back: still the same occupant, so the message goes.
             get.writeText(json("term-1", offset = 4))
-            runBlocking { h.sendMessage(pane, "again", allowTerminalFallback = false, expectedConnection = seam.connection, occupant = bound, shellOnly = shellOnly) }
+            runBlocking { h.sendMessage(pane, "again", allowTerminalFallback = false, expectedConnection = seam.connection, occupant = bound, shellOnly = shellOnly, clearBashMode = false) }
             assertEquals(1, sent.readLines().count { it.contains("again") })
             // Another occupant on the computer: refused there, nothing typed.
             get.writeText(json("term-2"))
             val before = sent.readText()
             assertThrows(OccupantChanged::class.java) {
-                runBlocking { h.sendMessage(pane, "never", allowTerminalFallback = false, expectedConnection = seam.connection, occupant = bound, shellOnly = shellOnly) }
+                runBlocking { h.sendMessage(pane, "never", allowTerminalFallback = false, expectedConnection = seam.connection, occupant = bound, shellOnly = shellOnly, clearBashMode = false) }
             }
             assertEquals("shellOnly=$shellOnly: nothing typed", before, sent.readText())
             // The send-text route (a pane waiting on you) is guarded the same way.
             assertThrows(OccupantChanged::class.java) {
-                runBlocking { h.sendMessage(pane.copy(status = Status.NEEDS_YOU), "never", expectedConnection = seam.connection, occupant = bound, shellOnly = shellOnly) }
+                runBlocking { h.sendMessage(pane.copy(status = Status.NEEDS_YOU), "never", expectedConnection = seam.connection, occupant = bound, shellOnly = shellOnly, clearBashMode = false) }
             }
             assertEquals(before, sent.readText())
             // Codex's re-review 3: a write that fails with 5 after the check passed is not a refusal: it may have gone in.
@@ -70,7 +70,7 @@ class OccupantCheck228Test {
             File(dir, "fail5").writeText("")
             val sentBefore = sent.readLines().size
             assertThrows(DeliveryUncertain::class.java) {
-                runBlocking { h.sendMessage(pane, "maybe", allowTerminalFallback = false, expectedConnection = seam.connection, occupant = bound, shellOnly = shellOnly) }
+                runBlocking { h.sendMessage(pane, "maybe", allowTerminalFallback = false, expectedConnection = seam.connection, occupant = bound, shellOnly = shellOnly, clearBashMode = false) }
             }
             assertEquals("the write was attempted", sentBefore + 1, sent.readLines().size)
             File(dir, "fail5").delete()
@@ -78,7 +78,7 @@ class OccupantCheck228Test {
             // An unreadable pane: the check failed, nothing typed.
             get.writeText("not json")
             assertThrows(CardCheckFailed::class.java) {
-                runBlocking { h.sendMessage(pane, "never", allowTerminalFallback = false, expectedConnection = seam.connection, occupant = bound, shellOnly = shellOnly) }
+                runBlocking { h.sendMessage(pane, "never", allowTerminalFallback = false, expectedConnection = seam.connection, occupant = bound, shellOnly = shellOnly, clearBashMode = false) }
             }
             assertEquals(before2, sent.readText())
         } finally {

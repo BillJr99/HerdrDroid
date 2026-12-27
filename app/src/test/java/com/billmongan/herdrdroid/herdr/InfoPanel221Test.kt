@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.1 (Bill, 2026-11-22: "also grok had a status pane open so make sure that 2.2.1 herdrdroid
+ * 2.2.1 (the user, 2026-11-22: "also grok had a status pane open so make sure that 2.2.1 herdrdroid
  * clears that too", "(for all panes)", "try to be robust to harness version changes").
  *
  * Fixtures: Grok's screen right after its status panel was closed (screens/grok/live-2026-11-22-closed,
@@ -38,7 +38,7 @@ class InfoPanel221Test {
         assertNull(dismissibleUsageFrame(agent, screen))
     }
 
-    // ---- Grok's status panel (the one left open on Bill's pane) --------------------------------
+    // ---- Grok's status panel (the one left open on the user's pane) --------------------------------
 
     @Test fun grokSessionInfoIsAKnownPanelAndHoldsSends() {
         assertNull("the exact 2.1.4 matcher never saw it", exactUsageFrame("grok", grokStatus))

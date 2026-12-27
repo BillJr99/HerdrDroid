@@ -51,6 +51,15 @@ class Updater(
     var dialog by mutableStateOf<UpdateDialogState?>(null)
         private set
 
+    /** The newer release that the last check found, which [offer] offers again. */
+    var newer by mutableStateOf<ReleaseInfo?>(null)
+        private set
+    /** Whether the check at this start asked about a new app: then nothing else is asked at this start. */
+    var asked by mutableStateOf(false)
+        private set
+
+    fun offer() { newer?.let { if (!busy()) dialog = UpdateDialogState.Available(it) } }
+
     val installedVersion: String get() = platform.installedVersionName
 
     @Volatile private var cancelled = false
@@ -104,8 +113,10 @@ class Updater(
                 is ReleaseRead.Skipped -> if (manual) note = "No update to install. ${read.reason}"
                 is ReleaseRead.Found -> {
                     val newer = installed != null && read.release.version > installed
+                    this.newer = read.release.takeIf { newer }
                     if (UpdateSchedule.shouldOffer(read.release.version, installed, prefs.skippedVersion, manual) && !busy()) {
                         dialog = UpdateDialogState.Available(read.release)
+                        if (!manual) asked = true
                     }
                     if (manual) note = if (newer) "HerdrDroid ${read.release.version} is available."
                     else "HerdrDroid ${platform.installedVersionName} is up to date."
@@ -220,6 +231,8 @@ class Updater(
     /** From Android's installer. A success replaces this app, so it rarely arrives. */
     fun installResult(status: Int, message: String?) {
         dialog = when (status) {
+            // 2.3.2: Android's installer is on screen, so ours has nothing more to say.
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> dialog.takeUnless { it is UpdateDialogState.Installing }
             PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> null
             else -> UpdateDialogState.Failed("The update wasn't installed" + (message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "."))
         }

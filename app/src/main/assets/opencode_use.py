@@ -1,0 +1,184 @@
+"""2.3.1: token totals from OpenCode's own log, for the Usage screen.
+
+Runs from memory: python3 -I - '<request>'. It opens each database read-only and selects numbers, model names and the
+error field of a reply. It never selects a message's text and never opens an account, credential or secret table. An
+error is only compared here with the patterns in the request; the reply says when it came, not what it said.
+
+Request: {"now", "windows": [{"id", "from", "store", "provider", "model", "dir"}], "tiers": [prompt sizes],
+"series": {"from", "step"}, "panes": [{"id", "dir", "sid"}], "limit": [patterns], "not": pattern}. Times are
+milliseconds on the phone's clock, and so are the times in the reply.
+"""
+import glob
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+import urllib.parse
+
+MAX_SERIES = 20000
+MAX_SECONDS = 15
+# The newest layout first. A database that was moved to a new layout can hold a reply in both: it counts once, by id.
+MESSAGE_TABLES = ("session_message", "message")
+SESSION_TABLES = ("session_v2", "session")
+SUMS = ("tokens.input", "tokens.output", "tokens.reasoning", "tokens.cache.read", "tokens.cache.write")
+
+
+def databases(home):
+    """(name, path) of each OpenCode on this computer: "" for the usual place, else the folder it was given."""
+    found, seen = [], set()
+    paths = [("", os.path.join(home, ".local", "share", "opencode", "opencode.db"))]
+    for path in sorted(glob.glob(os.path.join(home, ".local", "*", "data", "opencode", "opencode.db"))):
+        paths.append((path.split(os.sep)[-4], path))
+    for name, path in paths:
+        real = os.path.realpath(path)
+        if os.path.isfile(real) and real not in seen:
+            seen.add(real)
+            found.append((name, real))
+    return found
+
+
+def columns(c, table):
+    return {row[1] for row in c.execute("pragma table_info('%s')" % table)}
+
+
+def field(*names):
+    """The first of [names] a reply has; a row that is not JSON has none."""
+    parts = ["json_extract(data, '$.%s')" % n for n in names]
+    return "case when json_valid(data) then %s end" % (parts[0] if len(parts) == 1 else "coalesce(%s)" % ", ".join(parts))
+
+
+def replies(c, since):
+    """One row of numbers for each reply since [since]; None when no table this reader knows is there."""
+    known = False
+    ids = set()
+    for table in MESSAGE_TABLES:
+        have = columns(c, table)
+        if not {"id", "session_id", "time_created", "data"} <= have:
+            continue
+        known = True
+        kind = "type" if "type" in have else field("role")
+        sql = "select id, session_id, time_created, %s, %s, %s, %s, %s, substr(%s, 1, 4000) from %s where time_created >= ?" % (
+            kind, field("providerID", "model.providerID"), field("modelID", "model.id", "model.modelID"),
+            ", ".join(field(n) for n in SUMS), field("cost"), field("error"), table)
+        for row in c.execute(sql, (since,)):
+            if row[0] in ids or row[3] == "user":
+                continue
+            ids.add(row[0])
+            yield row
+    if not known:
+        raise LookupError("layout")
+
+
+def folders(c):
+    out = {}
+    for table in SESSION_TABLES:
+        if {"id", "directory"} <= columns(c, table):
+            for sid, folder in c.execute("select id, directory from %s" % table):
+                out.setdefault(sid, folder)
+    return out
+
+
+def number(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else 0
+
+
+def matches(want, store, provider, model, folder):
+    return all(want.get(k) in (None, v) for k, v in (("store", store), ("provider", provider), ("model", model), ("dir", folder)))
+
+
+def read(req, home, now=None):
+    # The phone's clock can differ from this computer's.
+    shift = int((time.time() * 1000 if now is None else now) - req["now"])
+    windows = req.get("windows") or []
+    tiers = sorted(req.get("tiers") or [])
+    series, step = req["series"]["from"], req["series"]["step"]
+    since = min([series] + [w["from"] for w in windows])
+    dirs = sorted({w["dir"] for w in windows if w.get("dir")})
+    limit = [re.compile(p, re.I) for p in req.get("limit") or []]
+    unless = re.compile(req["not"], re.I) if req.get("not") else None
+    totals = {w["id"]: {} for w in windows}
+    points, last, state, unread = {}, {}, {}, []
+    found = databases(home)
+
+    def add(into, key, nums):
+        old = into.get(key)
+        into[key] = list(nums) if old is None else [a + b for a, b in zip(old, nums)]
+
+    def is_limit(error):
+        # What stands after the limit's own words, such as when it resets, does not undo them.
+        for part in re.split(r"(?<=[.!?])\s+", " ".join(str(error).split())):
+            hit = next(filter(None, (p.search(part) for p in limit)), None)
+            if hit and "?" not in part and not (unless and unless.search(part[:hit.end()])):
+                return True
+        return False
+
+    for store, path in found:
+        try:
+            c = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(path), uri=True, timeout=3)
+        except sqlite3.Error:
+            unread.append([store, "open"])
+            continue
+        try:
+            end = time.monotonic() + MAX_SECONDS
+            c.set_progress_handler(lambda: time.monotonic() > end, 20000)
+            where = folders(c)
+            rows = list(replies(c, since + shift))
+        except LookupError:
+            unread.append([store, "layout"])
+            continue
+        except sqlite3.Error as e:
+            unread.append([store, "slow" if "interrupt" in str(e) else "read"])
+            continue
+        finally:
+            c.close()
+        for _, sid, created, _, provider, model, *nums, cost, error in rows:
+            if not isinstance(created, (int, float)):
+                continue
+            at = int(created) - shift
+            provider, model, folder = str(provider or "?"), str(model or "?"), where.get(sid)
+            nums = [number(n) for n in nums]
+            used = sum(nums) > 0
+            if not used and error is None:
+                continue
+            for key in (("sid", sid), ("dir", folder)):
+                if key[1] and at > last.get(key, (0,))[0]:
+                    last[key] = (at, store, provider, model)
+            seen = state.setdefault((store, provider), [0, 0])
+            if error is not None and is_limit(error):
+                seen[1] = max(seen[1], at)
+            elif error is None and nums[1] > 0:
+                seen[0] = max(seen[0], at)
+            if not used:
+                continue
+            prompt = nums[0] + nums[3] + nums[4]
+            tier = max([t for t in tiers if prompt > t] or [0])
+            cost = number(cost)
+            row = [1] + nums + [cost, 0 if cost else 1]
+            for w in windows:
+                if at >= w["from"] and matches(w, store, provider, model, folder):
+                    add(totals[w["id"]], (store, provider, model, tier), row)
+            if at >= series:
+                bucket = at - at % step
+                add(points, (bucket, None, store, provider, model, tier), row)
+                if folder in dirs:
+                    add(points, (bucket, folder, store, provider, model, tier), row)
+    panes = {}
+    for p in req.get("panes") or []:
+        hit = last.get(("sid", p.get("sid"))) or last.get(("dir", p.get("dir")))
+        if hit:
+            panes[p["id"]] = list(hit[1:])
+    kept = sorted(points.items(), key=lambda kv: kv[0][0], reverse=True)[:MAX_SERIES]
+    return {"v": 1, "stores": len(found), "unread": unread, "panes": panes,
+            "windows": {i: [list(k) + v for k, v in rows.items()] for i, rows in totals.items()},
+            "series": [list(k) + v for k, v in reversed(kept)], "cut": len(points) > MAX_SERIES,
+            "providers": [list(k) + v for k, v in state.items()]}
+
+
+def main():
+    print(json.dumps(read(json.loads(sys.argv[1]), os.path.expanduser("~")), separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    main()

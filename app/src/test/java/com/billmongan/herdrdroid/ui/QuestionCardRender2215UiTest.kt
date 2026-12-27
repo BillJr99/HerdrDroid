@@ -28,7 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.15 (Bill: "automate rendering"): every question capture's card, as the app builds it
+ * 2.2.15 (the user: "automate rendering"): every question capture's card, as the app builds it
  * ([QuestionCaptures.pipelineCard]), drawn by the chat's own [PromptCard] on a phone-sized screen. The question's
  * start and every option must be composed and reachable by scrolling, and no card may be the cut-off card when
  * the capture's history or Claude's log holds the question (that is checked on the model by QuestionInventory2215Test;
@@ -122,7 +122,7 @@ class QuestionCardRender2215UiTest {
                 .fetchSemanticsNodes().isEmpty())
             assertTrue("$id: top-off review drawn", rule.onAllNodesWithText("top off screen", substring = true)
                 .fetchSemanticsNodes().isEmpty())
-            // 2.2.15 (Bill: "No need to prompt me to see the entire question or to refresh a question"): no review
+            // 2.2.15 (the user: "No need to prompt me to see the entire question or to refresh a question"): no review
             // note, no Refresh question and no Reading state on a question the history or the log holds.
             assertTrue("$id: review note drawn", rule.onAllNodesWithTag("card-review-note").fetchSemanticsNodes().isEmpty())
             assertTrue("$id: Refresh question drawn", rule.onAllNodesWithTag("card-refresh-question").fetchSemanticsNodes().isEmpty())

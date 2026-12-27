@@ -20,6 +20,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,7 +52,9 @@ class MenuWriteGuard220Test {
         settle(4)
         assertEquals(emptyList<String>(), fake.writes())
         // 2.2.15: held, never typed over the draft; it waits and goes by itself once the box is empty.
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("text is typed in its input box"))
+        // 2.2.20: its queued row says why, with no notice.
+        assertTrue(vm.menuWaitWhy("w1:p1").orEmpty(), vm.menuWaitWhy("w1:p1").orEmpty().contains("text is typed in its input box"))
+        assertNull(vm.notice)
         assertTrue(vm.menuActionWaiting("w1:p1"))
     }
 
@@ -62,7 +65,8 @@ class MenuWriteGuard220Test {
         settle(4)
         assertEquals(emptyList<String>(), fake.writes())
         // 2.2.15: never typed over the question; it waits and goes once the question is gone.
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("waiting"))
+        assertTrue(vm.menuWaitWhy("w1:p1").orEmpty(), vm.menuWaitWhy("w1:p1").orEmpty().startsWith("Waits because"))
+        assertNull(vm.notice)
         assertTrue(vm.menuActionWaiting("w1:p1"))
     }
 

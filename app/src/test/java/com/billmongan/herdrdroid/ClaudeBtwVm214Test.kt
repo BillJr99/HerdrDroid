@@ -108,7 +108,7 @@ class ClaudeBtwVm214Test {
         fake.onEsc = { fake.screen = idle }
         open(fake)
         val overlay = com.billmongan.herdrdroid.herdr.UsageOverlay("occ", short)
-        val usage = AppViewModel.OpenUsage(server.id, fake.pane.id, 0L, fake.client, "claude", overlay)
+        val usage = AppViewModel.OpenUsage(server.id, fake.pane.id, 0L, fake.client, "claude", overlay, fake.client.connectionIdentity)
         val note = AppViewModel::class.java.getDeclaredMethod("noteSeenBtw", String::class.java, String::class.java, AppViewModel.OpenUsage::class.java)
             .apply { isAccessible = true }
         note.invoke(vm, server.id, fake.pane.id, usage)

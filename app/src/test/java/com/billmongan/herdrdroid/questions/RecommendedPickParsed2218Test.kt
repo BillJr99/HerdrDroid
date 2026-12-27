@@ -36,7 +36,7 @@ class RecommendedPickParsed2218Test {
     @Test fun aJunieQuestionWithNoCapturedHighlightEarnsNoPick() {
         val noArrow = junieQuestion.replace("   → ○ Red (recommended)", "     ○ Red (recommended)")
         val p = checkNotNull(detectJunieQuestion(noArrow))
-        assertEquals("Red (recommended)", p.choices.first().label)
+        assertTrue("2.2.20: without a visible focus the answer is given in the terminal", p.terminalReview && p.choices.isEmpty())
         assertNull(recommendedChoice(p))
     }
 
@@ -45,12 +45,5 @@ class RecommendedPickParsed2218Test {
         assertEquals("1", p.selected)
         assertEquals("Red (recommended)", recommendedChoice(p)?.label)
         assertNull(notificationRecommendedChoice(p))
-    }
-
-    /** Navigation is unchanged: the parser still assumes the cursor starts on row 1. */
-    @Test fun anAssumedHighlightStillDrivesTheArrowKeys() {
-        val noArrow = junieQuestion.replace("   → ○ Red (recommended)", "     ○ Red (recommended)")
-        val p = checkNotNull(detectJunieQuestion(noArrow))
-        assertEquals("1", p.selected)
     }
 }

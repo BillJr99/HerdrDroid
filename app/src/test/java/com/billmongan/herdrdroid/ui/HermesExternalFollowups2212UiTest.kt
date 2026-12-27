@@ -124,7 +124,7 @@ class HermesExternalFollowups2212UiTest {
             rule.onNodeWithText("Background task (Ctrl+B)").assertDoesNotExist()
             rule.onNodeWithText("Close session…").assertDoesNotExist()
 
-            rule.onNodeWithText("Usage history, all agents").performClick()
+            rule.onNodeWithText("Usage").performClick()
             rule.runOnUiThread { vm.openPane(pane.id) }
             rule.waitForIdle()
             rule.onNodeWithText("Telegram conversation  ▾").performClick()

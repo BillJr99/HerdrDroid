@@ -25,7 +25,7 @@ import org.robolectric.Shadows.shadowOf
 import java.time.Duration
 
 /**
- * 2.2.17 (Bill, 2026-12-10: "Herdrdroid doesn't let me send control b from the subshell screen
+ * 2.2.17 (the user, 2026-12-10: "Herdrdroid doesn't let me send control b from the subshell screen
  * says the screen changed"): Ctrl+B asked for from the terminal/subshell screen goes as a raw
  * terminal key, occupant- and frame-checked like every terminal key, never through the chat
  * page's guarded "move a task" check ([claudeKeyOffer] / BACKGROUND_CHECK), which a subshell

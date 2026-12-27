@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * 2.2.17 (hd2217-agy-tasks-draft, Bill 2026-12-13): agy draws its background task list BELOW the
+ * 2.2.17 (hd2217-agy-tasks-draft, the user 2026-12-13): agy draws its background task list BELOW the
  * empty "> " composer, between two rules, and the list must never be read as a typed draft. The
  * composer read stops at the composer's closing rule; the task rows and the /tasks footer are not
  * draft text. A real typed line after "> " still is.

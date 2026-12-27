@@ -7,7 +7,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill: "It still doesn't render all questions please fix 2.2.15"; "really work to make question
+ * 2.2.15 (the user: "It still doesn't render all questions please fix 2.2.15"; "really work to make question
  * rendering seamless and robust"). Every captured native question or dialog in the test resources (captures/,
  * claudecorpus/, every harness and size) goes through the app's card steps ([QuestionCaptures.pipelineCard]:
  * detect, the history and log recoveries, the card) and must give the card pinned in inventory-2215/expected.tsv:
@@ -18,7 +18,7 @@ class QuestionInventory2215Test {
     private data class Row(val id: String, val verdict: String, val question: String, val labels: List<String>, val why: String)
 
     private val expected: Map<String, Row> by lazy {
-        checkNotNull(javaClass.getResource("/inventory-2215/expected.tsv")).readText().lines()
+        checkNotNull(javaClass.getResource("/inventory-2215/expected.tsv")).readText().replace("\\u2014", "\u2014").lines()
             .filter { it.isNotBlank() && !it.startsWith("#") }
             .map { line ->
                 val f = line.split('\t')
