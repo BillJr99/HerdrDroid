@@ -15,6 +15,7 @@ import com.billmongan.herdrdroid.transcript.TranscriptRead
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -27,6 +28,13 @@ internal const val NO_CHANNEL = -3
 
 /** Single-quotes a value for the remote shell. */
 fun shq(s: String): String = "'" + s.replace("'", "'\"'\"'") + "'"
+
+/**
+ * A remote call that fell back to [default] on any failure except cancellation (races-36d7d7ef38):
+ * cancellation is never a normal result, so it still propagates.
+ */
+internal fun <T> cancelPropagating(block: () -> T, default: () -> T): T =
+    runCatching(block).getOrElse { if (it is CancellationException) throw it; default() }
 
 /**
  * A program path from the server settings as one shell word (1.3.0, from a code review: it went
@@ -316,7 +324,7 @@ class Herdr internal constructor(
             list.filter { it.agent.equals("omp", true) && it.status == Status.NEEDS_YOU } +
             updateReadable(list)
         val tails = if (askable.isEmpty()) emptyMap() else {
-            runCatching { previews(askable.map { it.id }, CLAUDE_STATUS_READ_LINES) }.getOrDefault(emptyMap())
+            cancelPropagating({ previews(askable.map { it.id }, CLAUDE_STATUS_READ_LINES) }, { emptyMap() })
         }
         val marked = if (askable.isEmpty()) list else try {
             val check: () -> List<Pane> = {
@@ -854,7 +862,7 @@ class Herdr internal constructor(
      * --version at once under one 10-second cap (1.4.1, from a code review: one at a time on the
      * connection's lock, pane reads waited up to a minute).
      */
-    suspend fun agentVersions(): Map<String, String> = runCatching { AgentVersions.parse(ssh.execNow(AgentVersions.script(), timeoutSeconds = 10).out) }.getOrDefault(emptyMap())
+    suspend fun agentVersions(): Map<String, String> = cancelPropagating({ AgentVersions.parse(ssh.execNow(AgentVersions.script(), timeoutSeconds = 10).out) }, { emptyMap() })
 
     /** The last few lines of every pane, fetched in one round trip. */
     suspend fun previews(ids: List<String>, lines: Int = 12): Map<String, Peek> {
