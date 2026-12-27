@@ -77,10 +77,7 @@ class CardLatency230Test {
         val out = StringBuilder()
         fun line(s: String) { out.appendLine(s); println(s) }
         line("CARD-LATENCY 2.3.0  (virtual server round trip; real time is the app's own work)")
-            line("agent rtt | screen-to-card reads, real ms, round trips, parses, emissions | tap-to-keys real ms, round trips | switch-to-card reads, real ms, round trips, parses")
-            // 2.3.6: the tap's own row, so a slow agent is visible without waiting for the summary below.
-            fun tapLine(t: Trial) = "CARD-TAP $agent $rtt | ${t.tapRealMs} ms | to keys ${tapsToSend(rig)} of " +
-                "${t.tapRoundTrips}${if (rig.moveThenConfirms) ", two trips allowed" else ""}, guard=${rig.cardGuardPresent}"
+        line("agent rtt | screen-to-card reads, real ms, round trips, parses, emissions | tap-to-keys real ms, round trips | switch-to-card reads, real ms, round trips, parses")
         val errors = mutableListOf<String>()
         val byRtt = linkedMapOf<Long, MutableList<Trial>>()
         // One discarded run: the first agent pays the class loading and JIT, which is not a card cost.
@@ -94,7 +91,9 @@ class CardLatency230Test {
                         val t = r.run()
                         byRtt.getOrPut(rtt) { mutableListOf() } += t
                         line("CARD-LATENCY $agent $rtt | $t | ${t.kinds()}")
-                        line(tapLine(t))
+                        // 2.3.6: the tap's own row, so a slow agent is visible without the summary below.
+                        line("CARD-TAP $agent $rtt | ${t.tapRealMs} ms | to keys ${r.tripsToSend} of " +
+                            "${t.tapRoundTrips}${if (r.moveThenConfirms) ", two trips allowed" else ""}, guard=${r.cardGuardPresent}")
                         if (t.tapDiag.isNotBlank()) line("CARD-LATENCY diag $agent $rtt | ${t.tapDiag}")
                     } finally {
                         r.close()
