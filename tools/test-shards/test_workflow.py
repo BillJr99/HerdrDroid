@@ -35,9 +35,10 @@ class WorkflowTest(unittest.TestCase):
     def test_every_gradle_job_waits_for_the_compile_job(self):
         """A compile error must stop one machine, not eleven."""
         jobs = load()["jobs"]
-        self.assertNotIn("needs", jobs["compile"])
+        self.assertEqual(jobs["compile"]["needs"], "reuse")
         for name in ("lint", "build", "unit-tests", "ui-emulator"):
-            self.assertEqual(jobs[name]["needs"], "compile", name)
+            needs = jobs[name]["needs"]
+            self.assertIn("compile", [needs] if isinstance(needs, str) else needs, name)
 
     def test_compiled_code_is_shared_and_only_a_help(self):
         jobs = load()["jobs"]
@@ -184,6 +185,30 @@ class WorkflowTest(unittest.TestCase):
         steps = yaml.safe_load(text)["jobs"]["quick"]["steps"]
         self.assertFalse([st for st in steps if "inputs." in str(st.get("run", ""))])
         self.assertIn("^[A-Za-z0-9_.]+$", text)
+    def test_a_main_push_with_a_green_full_run_of_the_same_sha_skips(self):
+        """builds-when-needed-1227 item 2: a main push whose sha already has a finished green
+        build.yml run ends early; a tag, a dispatch and a PR never skip."""
+        w = load()
+        jobs = w["jobs"]
+        self.assertIn("reuse", jobs)
+        reuse = jobs["reuse"]
+        self.assertEqual(reuse.get("outputs", {}).get("skip"), "${{ steps.check.outputs.skip }}")
+        self.assertEqual(reuse.get("permissions"), {"contents": "read", "actions": "read"})
+        check = next(s for s in reuse["steps"] if s.get("name") == "Same sha already green on main?")
+        script = check["run"]
+        self.assertIn("github.event_name", script)
+        self.assertIn("refs/heads/main", script)
+        self.assertIn("gh run list", script)
+        self.assertIn("--commit", script)
+        self.assertIn(".github/workflows/build.yml", script)
+        self.assertIn("conclusion", script)
+        # the early run still holds the APK of this sha, so bill-hd-publish can download it
+        self.assertTrue([s for s in reuse["steps"] if s.get("with", {}).get("name") == "HerdrDroid-apk"],
+                        "the early run must re-upload the green run's HerdrDroid-apk")
+        for name in ("repo-checks", "compile", "lint", "build", "unit-tests", "unit-tests-summary", "ui-emulator"):
+            needs = jobs[name]["needs"]
+            self.assertIn("reuse", [needs] if isinstance(needs, str) else needs, name)
+            self.assertIn("needs.reuse.outputs.skip", jobs[name]["if"], name)
 
 
 if __name__ == "__main__":
