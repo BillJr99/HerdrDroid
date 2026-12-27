@@ -38,6 +38,7 @@ class Security237ReproTest {
         val f = SuccessiveCardAnswerTest.Fixture("muse", start)
         try {
             with(f) {
+                vm.heldAnswerPause = { kotlinx.coroutines.delay(50) }
                 foreground(true)
                 status(Status.NEEDS_YOU)
                 repeat(3) { readSelectedPane() }
@@ -58,10 +59,12 @@ class Security237ReproTest {
                         else -> {
                             if (keys.startsWith("down")) focus += keys.split(" ").size
                             else checked++
-                            // Lock the app right as tick 1's verification read finishes, while tick 2 and Submit remain queued.
+                            // Let tick 1's verification read finish, then lock on tick 2's pre-send read.
                             if (!lockedOnce && keys == "space") {
                                 lockedOnce = true
-                                afterGuardedVisibleRead = { vm.refreshAppLock(needsUnlock = true) }
+                                afterGuardedVisibleRead = {
+                                    afterGuardedVisibleRead = { vm.refreshAppLock(needsUnlock = true) }
+                                }
                             }
                             redraw()
                         }
