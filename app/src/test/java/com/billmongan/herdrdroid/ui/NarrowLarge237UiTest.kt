@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
@@ -516,6 +518,46 @@ class NarrowLarge237UiTest {
         write("narrow-large-237-cards.tsv", rows)
         checkKnown("card", found)
         assertTrue("every case drawn", rows.size - 1 == cases.size)
+    }
+
+    @Test fun aPartlyVisibleDrawerStillReportsUnreachableButtons() {
+        rule.setContent {
+            Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.offset(x = (-60).dp).width(120.dp).testTag("session-drawer")) {
+                    Box(Modifier.width(48.dp).height(48.dp).clickable { })
+                }
+            }
+        }
+        rule.waitForIdle()
+        val got = faults("partly-open")
+        assertTrue("missed the button outside the window: $got",
+            got.any { it.rule == "c" && "outside the window" in it.detail })
+    }
+
+    @Test fun openDrawerControlsAreNamedAndReachable() {
+        val rig = longRig()
+        try {
+            var scale by mutableStateOf(1.3f)
+            rule.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(rule.density.density, scale)) {
+                    SessionDrawer(rig.vm)
+                }
+            }
+            for ((font, name) in scales) {
+                rule.runOnUiThread { scale = font }
+                rule.waitForIdle()
+                for (label in listOf("New session", "New task", "Search sessions")) {
+                    val node = rule.onNodeWithContentDescription(label).fetchSemanticsNode()
+                    val touch = node.touchBoundsInRoot
+                    assertTrue("$label at $name: $touch", touch.height >= 48 * rule.density.density &&
+                        touch.left >= -1 && touch.right <= root().size.width + 1)
+                }
+                val got = faults("drawer@$name")
+                assertTrue("drawer controls: $got", got.none { it.rule == "c" })
+            }
+        } finally {
+            rule.runOnUiThread { rig.close() }
+        }
     }
 
     /** Item 4, screens: every top level screen and every settings page at 320 dp with the two large font scales. */

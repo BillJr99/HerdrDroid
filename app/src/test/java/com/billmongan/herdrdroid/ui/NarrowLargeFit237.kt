@@ -150,7 +150,7 @@ object NarrowLargeFit237 {
             out += Fault(screen, "c", "$name is ${String.format(Locale.US, "%.1f", height / density)}dp high " +
                 "(${height.toInt()}px), under 48dp")
         }
-        if ((touch.left < -1f || touch.right > rootWidth + 1f) && !scrollParent(n)) {
+        if ((touch.left < -1f || touch.right > rootWidth + 1f) && !scrollParent(n) && !inClosedDrawer(n, rootWidth)) {
             out += Fault(screen, "c", "$name lies outside the window (${touch.left.toInt()}..${touch.right.toInt()} of " +
                 "${rootWidth.toInt()}px) and no scroll parent reaches it")
         }
@@ -183,6 +183,21 @@ object NarrowLargeFit237 {
                 }
             }
         }
+    }
+
+    // ModalNavigationDrawer keeps the closed sheet composed just outside the window.
+    // Only the fully hidden drawer is exempt from the window edge check. Its open state
+    // is measured separately, including the same buttons and search field.
+    private fun inClosedDrawer(n: SemanticsNode, rootWidth: Float): Boolean {
+        var at = n.parent
+        while (at != null) {
+            if (at.config.getOrNull(SemanticsProperties.TestTag) == "session-drawer") {
+                val x = at.positionInRoot.x
+                return x + at.size.width <= 0f || x >= rootWidth
+            }
+            at = at.parent
+        }
+        return false
     }
 
     /** An ancestor with a scroll action, which can bring an off-window target into view. */
