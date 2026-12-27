@@ -706,7 +706,7 @@ internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herd
             herdr.callPlugin(stopRoot, "loop.py", "shutdown", JSONObject(), connection, plugin.label)
         } catch (e: CancellationException) { throw e } catch (e: Exception) { why = e.message; null }
         if (stopped?.opt("ok") != true || stopped.opt("running") != false)
-            return "The loop worker did not stop." + (why?.let { " ($it)" } ?: "") + " Nothing was changed."
+            return "The loop worker did not stop. ($stopped $why) Nothing was changed."
     }
     if (act == PluginAct.REMOVE && plugin == AppPlugin.HERMES_TELEGRAM) try {
         info?.root?.let { herdr.callPlugin(it, "hermes_telegram.py", "close", JSONObject(), connection, plugin.label) }
