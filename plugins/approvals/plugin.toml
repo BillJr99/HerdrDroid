@@ -1,6 +1,6 @@
 id = "herdrdroid.approvals"
 name = "Approvals"
-version = "1.1.0"
+version = "1.1.1"
 runs = "herdr"
 description = "Tells the app at once when an approval request comes or goes, and sends your answers with a code where the app can't do that itself. It also lets the app tell agents how to ask you."
 min_herdr_version = "0.9.5"
@@ -18,11 +18,11 @@ check = "info"
 
 [[files]]
 path = "approvals.py"
-sha256 = "3004068b33df33d764d92a5bda43f0564e9478d642a7630090f25121d34769ac"
+sha256 = "d0cf9a533a6fe168fb7330ee49510cc35423c4b301746d0110e849eced93b3e2"
 
 [[files]]
 path = "herdr-plugin.toml"
-sha256 = "c26b6bd794553b7bc10996991b757582239f49db7a503417517c128730a947be"
+sha256 = "04f295977e7de7af4af841055372dfb1eeb97c21bbe4b82fcbb4bd850cb75575"
 
 [[files]]
 path = "README.md"

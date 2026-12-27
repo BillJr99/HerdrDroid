@@ -38,7 +38,9 @@ internal data class AdviceQuestion(
     val id: String, val digest: String, val pane: Pane, val question: String,
     val options: List<String>, val context: String, val serverId: String = "",
     private val card: Prompt? = null, private val prose: TextQuestion? = null, val alreadyMarked: Boolean = false, val boundPermission: Boolean = false,
+    val openedMs: Long = 0L,
 ) {
+    val heading get() = card?.question ?: question
     val permission get() = card?.let(::asksPermission) == true
     val shortened get() = isOmpCut(card) && card?.ompFromLog != true
     val isProse get() = prose != null
@@ -190,7 +192,8 @@ internal fun adviceForPrompt(
         // Secret words never travel: the masked form says what happened instead of the text.
         val hidden = unsafe(raw) || unsafe(p.approvalIdentity.orEmpty()) || p.parts?.blocks?.any { unsafe(it.text) } == true
         val asked = if (hidden) MASKED_COMMAND else raw
-        val occurrence = p.ompCallId?.takeIf { it.isNotBlank() } ?: instance
+        val occurrence = p.ompCallId?.takeIf { it.isNotBlank() }
+            ?: pane.stateChangeSeq?.takeIf { pane.terminalId != null && instance.isNotBlank() }?.let { "server:$it" } ?: instance
         val bound = occurrence.isNotBlank() && !pane.agent.isNullOrBlank() &&
             (!pane.terminalId.isNullOrBlank() || !pane.namedSession.isNullOrBlank()) &&
             !hidden && !partlyRead(p) && (!isOmpCut(p) || p.ompFromLog) && !asked.contains('…') && !asked.contains("...")
@@ -198,7 +201,8 @@ internal fun adviceForPrompt(
         val incomplete = if (partlyRead(p)) " (the command is not complete on screen)" else ""
         val identity = hashFields(listOf(pane.agent.orEmpty(), occurrence, if (hidden) "" else p.approvalIdentity.orEmpty()))
         return listOf(candidate(server, pane, "permission:$identity", 0, "${p.question}\n$asked$incomplete",
-            shownChoices(p.choices, p.copilotAsk).map { it.label }.filterNot(::isTypedAnswerChoice), "", card = p, boundPermission = bound))
+            shownChoices(p.choices, p.copilotAsk).map { it.label }.filterNot(::isTypedAnswerChoice), "", card = p, boundPermission = bound)
+            .copy(openedMs = instance.removePrefix("feed:").substringBefore(':').toLongOrNull() ?: 0L))
     }
     if (unsafe(p.question) || unsafe(p.approvalIdentity.orEmpty()) ||
         p.parts?.blocks?.any { unsafe(it.text) } == true || p.choices.any { unsafe(it.label) || unsafe(it.description.orEmpty()) }) return emptyList()

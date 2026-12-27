@@ -18,7 +18,12 @@ internal data class CoordinatorFile(
     val percent: Int = 95,
     /** 2.3.5: agents of the order that are never asked about the coordinator's own questions. */
     val publicOnly: List<String> = emptyList(),
+    val previous: String? = null,
+    val sinceMs: Long? = null,
 ) {
+    fun authorAt(writtenMs: Long): String? =
+        if (sinceMs != null && writtenMs > 0 && writtenMs < sinceMs) previous else name
+
     fun target(panes: List<Pane>): Pane? {
         if (paused || name == null) return null
         val matches = panes.filter { !it.isProbe && !it.agent.isNullOrBlank() && it.coordinatorTab == name }
@@ -38,7 +43,9 @@ internal fun readCoordinator(raw: String): CoordinatorFile? = runCatching {
     val order = labels("order")
     CoordinatorFile(root.label("coordinator"), if (root.isNull("pane_id")) null else root.get("pane_id") as String,
         (root.opt("paused") ?: false) as Boolean, settings.label("selected"), order,
-        ((settings.opt("handoff_percent") ?: 95) as Int).also { require(it in 50..99) }, labels("public_only"))
+        ((settings.opt("handoff_percent") ?: 95) as Int).also { require(it in 50..99) }, labels("public_only"),
+        runCatching { root.label("previous") }.getOrNull(),
+        runCatching { java.time.Instant.parse(root.getString("since")).toEpochMilli() }.getOrNull())
 }.getOrNull()
 
 // The command is constant. The settings travel on stdin only.

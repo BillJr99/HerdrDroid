@@ -118,7 +118,7 @@ internal fun agySubagentQuestion(screen: String): Prompt? {
     // waits. The same picker, its rows unchanged above the answer box, is a question to answer in Terminal.
     // Its hint sits on the last row, or over agy's own status row ("esc to cancel   Orchestrator · …").
     val writeIn = listOf(footerIndex, footerIndex - 1).firstOrNull { i ->
-        rows.getOrNull(i)?.trim() == QUESTION_WRITE_IN_HINT && (i == footerIndex || AGY_STATUS_ROW.matches(rows[footerIndex].trim()))
+        rows.getOrNull(i)?.trim() == QUESTION_WRITE_IN_HINT && (i == footerIndex || (AGY_STATUS_ROW.matches(rows[footerIndex].trim()) || AGY_LIVE_FOOTER.matches(rows[footerIndex].trim())))
     }
     if (writeIn != null) {
         val footerIndex = writeIn
@@ -177,8 +177,8 @@ private val FILE_ACCESS_PATH = Regex("""(Read|Write): (\S.*)""")
 /** The create dialog names the new file bare, then a "+N" (or "+N -M") change count. */
 private val FILE_CREATE_PATH = Regex("""([/~]\S.*?)(?:\s+\+\d+(?:\s+-\d+)?)?""")
 /** The native footer's own status chip, and nothing else after it: "esc to cancel", two or more spaces, "[mode · ]model · effort", e.g. "Orchestrator · Gemini 4 Neon · high" or the older "Gemini 3.8 Flash · low". */
-// hd236-agy-file: the footer may carry the needs-you chip and the agents hint.
-private val AGY_LIVE_FOOTER = Regex("""esc to cancel\s{2,}(?:[A-Za-z]+ · )?[^·]+ · [A-Za-z]+(?: · ⚑ \d+ needs? you · alt\+\[ agents)?""", RegexOption.IGNORE_CASE)
+// hd236-agy-file: the task count may precede the needs-you chip and the agents hint.
+private val AGY_LIVE_FOOTER = Regex("""esc to cancel\s{2,}(?:[A-Za-z]+ · )?[^·]+ · [A-Za-z]+(?: · \d+ task\(s\) · /tasks)?(?: · ⚑ \d+ needs? you · alt\+\[ agents)?""", RegexOption.IGNORE_CASE)
 private val FILE_NAV_HINT = Regex("""↑/↓ Navigate(?: · f full diff)?""")
 
 private fun fileChoice(row: String) = row.trim().removePrefix("> ").removePrefix("❯ ")

@@ -642,6 +642,41 @@ class Advice234Test {
         }
     }
 
+    @Test fun agyFileAdviceWithWorkerInChat() = agyFileAdvice(true)
+    @Test fun agyFileAdviceWithWorkerInWaiting() = agyFileAdvice(false)
+
+    private fun agyFileAdvice(chat: Boolean) = adviceRig {
+        vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
+        a.workerAgent = "agy"
+        a.plugins.listWorks = true
+        a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.4.0", true, "/srv/advice")
+        a.plugins.script = { command, _ ->
+            val result = JSONObject().put("ok", true)
+            if (command == "info") result.put("interface", 1).put("version", "1.4.0")
+                .put("running", true).put("last_round", System.currentTimeMillis() / 1000)
+            result
+        }
+        val screen = checkNotNull(AdviceRig::class.java.getResource("/screens/agy/captured-2.2.13-live/file-access.txt"))
+            .readText().trimEnd() + " · 1 task(s) · /tasks"
+        question(a, screen)
+        look(); later()
+        val prompt = checkNotNull(entry(a).prompt)
+        val label = prompt.choices.first().label
+        assertEquals(a.prompts.toString(), 1, a.leadAnswers("readme-probe.txt", label))
+        later()
+        assertEquals(label, vm.questionAdvice(a.server.id, "p1", prompt)?.answer)
+        rule.setContent {
+            if (chat) Column(Modifier.verticalScroll(rememberScrollState())) {
+                WithQuestionAdvice(vm, a.server.id, "p1") {
+                    PromptCard(prompt, "Agy", onChoice = {}, onKey = {}, onTypeAnswer = {})
+                }
+            } else Box(Modifier.width(360.dp).height(1900.dp)) { QuestionsScreen(vm) }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Coordinator recommends: $label").assertExists()
+        assertTrue(a.keys.isEmpty())
+    }
+
     /** hd236 "he is looking at it": a card with no recommendation pulls the running plugin, and the answer shows without a touch. */
     @Test fun aCardWithNoAdvicePullsThePluginAndShowsTheAnswerWithoutATouch() = adviceRig {
         vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)

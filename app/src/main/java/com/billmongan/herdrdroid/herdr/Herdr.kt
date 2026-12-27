@@ -438,6 +438,7 @@ class Herdr internal constructor(
             // 2.2.20: herdr says working for Claude's background agents too; its title shows "✳" then, a spinner in a turn.
             backgroundBusy = agent == "claude" && p.optString("agent_status") == "working" && p.optString("terminal_title").startsWith("✳ "),
             scrollOffset = p.optJSONObject("scroll")?.takeIf { it.has("offset_from_bottom") }?.optInt("offset_from_bottom"),
+            stateChangeSeq = (p.opt("state_change_seq") as? Number)?.toLong(),
             terminalId = p.opt("terminal_id")?.takeUnless { it == JSONObject.NULL }?.toString()?.takeIf { it.isNotBlank() },
         )
     }

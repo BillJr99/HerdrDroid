@@ -168,9 +168,37 @@ internal class ServerAdvice(private val vm: AppViewModel) {
 
     private fun String.norm() = trim().replace(Regex("""[\s\p{Z}]+"""), " ")
 
+    fun observed(server: String, pane: Pane, digest: String): Long? {
+        val terminal = pane.terminalId ?: return null
+        val seq = pane.stateChangeSeq ?: return null
+        if (!active(server)) return null
+        val row = status(server)?.info?.optJSONObject("dialogs")?.optJSONArray(adviceHash(pane.id)) ?: return null
+        if (row.optString(0) != adviceHash("$terminal:$seq") || row.optString(1) != digest) return null
+        return row.optLong(2).takeIf { it > 0 }
+    }
+
+    fun askAgain(server: String, source: String) {
+        val info = status(server)?.info ?: return
+        val id = key(info, source)
+        val sent = info.optJSONObject("chat_only")?.optLong(id) ?: return
+        if (sent <= 0 || vm.locked || !active(server) || !vm.coordinatorAdviceEnabled(server)) return
+        val client = vm.clientFor(server) ?: return
+        val connection = client.connectionIdentity ?: return
+        vm.viewModelScope.launch {
+            runCatching {
+                val root = client.pluginInfo(AppPlugin.ADVICE.id, connection)?.takeIf { it.installed && it.enabled }?.root
+                    ?: return@runCatching
+                if (!vm.locked && vm.coordinatorAdviceEnabled(server) && status(server)?.info === info)
+                    client.adviceCall(root, "now", connection, JSONObject().put("again", id).put("sent", sent))
+            }
+        }
+    }
+
     fun progress(server: String, source: String): String? {
         val info = status(server)?.info ?: return null
-        val t = info.optJSONObject("times")?.optJSONArray(key(info, source)) ?: return null
+        val id = key(info, source)
+        if (info.optJSONObject("chat_only")?.has(id) == true) return com.billmongan.herdrdroid.questions.ADVICE_CHAT_ONLY
+        val t = info.optJSONObject("times")?.optJSONArray(id) ?: return null
         return adviceProgress(t.optLong(1), System.currentTimeMillis() / 1000)
     }
 

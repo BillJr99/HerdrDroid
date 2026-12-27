@@ -16,7 +16,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -44,7 +44,7 @@ HEADER = ADVICE_FROM + (
     "~/.local/share/user-suggestions/coordinator/ID.json using its exact id and digest, your tab as by "
     "and one plain sentence as reason. For requests use v=1 and answer yes or no. For questions use v=2, "
     "copy pane and question too, and use one exact option label or an array of exact labels as answer. "
-    "For a question without options give a short answer. Write only those files.\n" + chr(96)*3 + "json\n")
+    "For a question without options give a short answer. Write only those files. The app shows only what is saved in that file. A reply in chat does not reach the button. Save the file first, then answer in chat.\n" + chr(96)*3 + "json\n")
 FENCE = chr(96)*3
 
 
@@ -931,6 +931,14 @@ def waiting_items(items):
 
 
 def pull(command, data, current):
+    if command == "now" and "again" in data:
+        # A tap may only retry the exact unanswered attempt published by this worker.
+        key, sent = data.get("again"), data.get("sent")
+        finished = (read(STATE / "status", {}) or {}).get("chat_only", {})
+        if not current or not isinstance(key, str) or type(sent) is not int or sent <= 0 or finished.get(key) != sent:
+            return dict(ok=False, error="This request is no longer waiting.")
+        update_views(lambda views: {**views, key: -sent})
+        return dict(ok=True)
     items, target, error = backlog(current)
     if error:
         return dict(ok=False, error=error)
@@ -984,6 +992,9 @@ class Worker:
         self.busy = {}
         self.last_notice = read(STATE / "last-notice", {}) or {}
         self.open_items = {}
+        self.turns = {}
+        self.chat_only = {}
+        self.dialogs = {}
         self.refused = {}
         self.wait_for = None
         self.counts = {"requests": 0, "questions": 0, "notices": 0}
@@ -1009,6 +1020,7 @@ class Worker:
         live = {pid: p for pid, p in panes.items() if allowed(p, cfg, setup)}
         self.wait_for = next((pid for pid, p in live.items() if p["agent_status"] == "working"), None)
         for pid in self.seen.keys() - live.keys():
+            self.dialogs.pop(digest(pid), None)
             self.rechecks.pop(pid, None)
             self.rows.pop(pid, None)
             self.seen.pop(pid)
@@ -1020,6 +1032,8 @@ class Worker:
             status = p["agent_status"]
             event = (p.get("terminal_id"), p["agent"], p["tab"], status, p.get("completion_seq"), p.get("state_change_seq"))
             same = self.seen.get(pid) == event
+            if not same:
+                self.dialogs.pop(digest(pid), None)
             if same and now < self.rechecks[pid][0]:
                 continue
             if status not in ("blocked", "done") and not (status == "idle" and p.get("completion_seq") is not None):
@@ -1040,6 +1054,20 @@ class Worker:
                 continue
             self.rows[pid] = fingerprint
             q = question(p, text, worker=True)
+            # A phone may see a permission after its file arrived. Retain only timing and
+            # hashes for the live occurrence, never its command or a second notice.
+            dialog_key = digest(pid)
+            if not q and status == "blocked" and p.get("terminal_id") and p.get("state_change_seq") is not None:
+                permission = question(p, text)
+                if permission and not permission.get("restricted"):
+                    stamp = digest(str(p["terminal_id"]) + ":" + str(p["state_change_seq"]))
+                    identity = [stamp, permission["digest"]]
+                    if self.dialogs.get(dialog_key, [])[:2] != identity:
+                        self.dialogs[dialog_key] = identity + [int(time.time() * 1000)]
+                else:
+                    self.dialogs.pop(dialog_key, None)
+            else:
+                self.dialogs.pop(dialog_key, None)
             if q:
                 self.questions[pid] = q
                 self.rechecks[pid] = [now + (4 if self.priority else 15)]
@@ -1050,7 +1078,8 @@ class Worker:
 
     def pending(self, now, panes, cfg, setup):
         self.open_items.clear()
-        views = (read(STATE / "views", {}) or {}) if self.priority else {}
+        views = read(STATE / "views", {}) or {}
+        self.chat_only.clear()
         for item in list(self.requests.values()) + list(self.questions.values()):
             if "question" not in item and ((self.priority and self.list_error)
                                            or not public_request(item, panes, cfg, setup)):
@@ -1064,13 +1093,26 @@ class Worker:
             if answered(item, self.routes.get(key)):
                 times[2] = times[2] or now
                 continue
+            turn = self.turns.get(key)
+            if turn:
+                pane = panes.get(turn["pane"])
+                if pane and pane.get("terminal_id") == turn["terminal"] and pane["tab"] == turn["tab"]:
+                    if pane["agent_status"] == "working":
+                        turn["working"] = True
+                    elif pane["agent_status"] in ("done", "idle") and not pane.get("background_busy"):
+                        seq = pane.get("completion_seq")
+                        if turn["working"] or (seq is not None and turn["seq"] is not None and seq != turn["seq"]):
+                            turn["finished"] = True
+                    if turn["finished"]:
+                        self.chat_only[key] = last
+            retry = key in self.chat_only and views.get(key) == -last
             if self.priority:
                 times[2] = 0
                 self.open_items[key] = item
                 delay = 60 if count < 2 or views.get(key) == last else 300
-                if not count or now - last >= delay:
+                if retry or not count or now - last >= delay:
                     yield key, item
-            elif count < 2 and (not count or now - last >= 300):
+            elif retry or count < 2 and (not count or now - last >= 300):
                 yield key, item
 
     def deliver(self, panes, cfg, setup, pending, now):
@@ -1160,8 +1202,12 @@ class Worker:
                     continue
                 return
             for key, row in pending.items():
-                if row in batch and not self.times[key][1]:
-                    self.times[key][1] = now
+                if row in batch:
+                    self.chat_only.pop(key, None)
+                    self.turns[key] = dict(pane=pid, terminal=p.get("terminal_id"), tab=p["tab"],
+                                           seq=p.get("completion_seq"), working=False, finished=False)
+                    if not self.times[key][1]:
+                        self.times[key][1] = now
             if self.priority:
                 self.last_notice = {k: t for k, t in self.last_notice.items() if now - t < 60}
                 self.last_notice[pid] = now
@@ -1203,7 +1249,7 @@ class Worker:
     def heartbeat(self, error=""):
         save("status", dict(last_round=int(time.time()),
                             last_error=error or self.private_error or self.list_error or self.send_error or self.warning,
-                            counts=self.counts, keys=self.keys))
+                            counts=self.counts, keys=self.keys, chat_only=self.chat_only, dialogs=self.dialogs))
 
     def step(self, now):
         cfg = settings(read(STATE / "config", {}))
@@ -1245,6 +1291,8 @@ class Worker:
         self.times = {key: t for key, t in self.times.items() if now - t[0] <= 7 * 86400}
         self.keys.clear()
         pending = dict(self.pending(now, panes, cfg, setup))
+        live_keys = set(self.keys.values())
+        self.turns = {k: turn for k, turn in self.turns.items() if k in live_keys}
         if not pending:
             self.since = None
         elif self.priority:
@@ -1257,9 +1305,9 @@ class Worker:
 
         if self.priority:
             self.publish(panes, cfg, setup)
-            if read(STATE / "views"):
-                update_views(lambda views: {k: last for k, last in views.items()
-                                            if k in self.open_items and self.sent.get(k, [0, 0])[1] == last})
+        if read(STATE / "views"):
+            update_views(lambda views: {k: last for k, last in views.items()
+                                        if type(last) is int and k in live_keys and self.sent.get(k, [0, 0])[1] == abs(last)})
         if self.times != before:
             save("times", dict(list(self.times.items())[-512:]))
 
@@ -1306,7 +1354,7 @@ def info():
                 version=VERSION, running=bool(current), pid=current.get("pid"), mode=cfg.get("mode", "always"),
                 waiting=len(items), waiting_error=waiting_error, oldest=items[0]["waited"] if items else 0,
                 last_round=status.get("last_round", 0), last_error=status.get("last_error", ""),
-                counts=status.get("counts", {}), keys=status.get("keys", {}), times=read(STATE / "times", {}) or {},
+                dialogs=status.get("dialogs", {}), chat_only=status.get("chat_only", {}), counts=status.get("counts", {}), keys=status.get("keys", {}), times=read(STATE / "times", {}) or {},
                 routes=read(STATE / "routes", {}) or {}, private_error=private_error())
 
 

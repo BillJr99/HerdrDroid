@@ -110,14 +110,44 @@ class AdviceApprovalsGaps237Test {
         }
     }
 
-    @Test fun permissionsNeedAnOccurrenceAndCannotUseLegacyFiles() {
+    @Test fun aLateHeadingForThePreviousCommandCannotRecommendTheNextCommand() {
+        val source = pane().copy(terminalId = "term")
+        fun ask(command: String, start: Long) =
+            adviceForPrompt("server", source, permission(command), instance = "feed:$start:1").single()
+        val first = ask("ls /work", 1000)
+        val next = ask("publish /work", 2000)
+        assertTrue(first.boundPermission && next.boundPermission)
+        assertEquals(first.heading, next.heading)
+        assertEquals(first.options, next.options)
+        assertTrue(first.question != next.question)
+        for (version in 1..2) for (id in listOf(first.id, "P-" + first.digest.take(16))) {
+            val file = org.json.JSONObject().put("id", id).put("digest", first.digest).put("v", version)
+                .put("by", "lead").put("pane", source.id).put("question", first.heading)
+                .put("answer", "Allow").put("reason", "For the listing.")
+            val rejected = mutableListOf<String>()
+            fun read() = readQuestionHints("coordinator/$id 2100 $file", listOf(next), "lead",
+                failed = { q, rejectedId, reason ->
+                    assertEquals(next, q)
+                    assertEquals(id, rejectedId)
+                    rejected += reason
+                })
+            assertTrue("v$version $id must not mark the next command", read().isEmpty())
+            assertTrue(rejected.single().isNotBlank())
+            file.put("question", first.question)
+            assertTrue(read().isEmpty())
+        }
+    }
+
+    @Test fun permissionsNeedAnOccurrenceEvenWhenLegacyTextMatches() {
         val source = pane().copy(terminalId = "term")
         fun ask(agent: String, instance: String) =
             adviceForPrompt("server", source.copy(agent = agent), permission(), instance = instance).single()
         val q = ask("claude", "first")
         val legacy = org.json.JSONObject().put("question", q.question).put("pane", source.id)
             .put("digest", "a".repeat(64)).put("id", "P-" + "a".repeat(16))
-        assertEquals(null, serverQuestion(legacy, "coordinator/" + legacy.getString("id"), listOf(q)))
+        assertEquals(q, serverQuestion(legacy, "coordinator/" + legacy.getString("id"), listOf(q)))
+        legacy.put("v", 2).put("by", "lead").put("answer", q.options.first()).put("reason", "Example")
+        assertTrue(readQuestionHints("coordinator/" + legacy.getString("id") + " " + legacy, listOf(q), "lead").isEmpty())
         assertTrue(q.id != ask("other", "first").id)
         assertTrue(q.id != ask("claude", "next").id)
         assertTrue(questionNotice(pane("lead", "other", "lead"), listOf(ask("claude", "")), emptySet()) == null)

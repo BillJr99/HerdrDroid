@@ -49,7 +49,7 @@ internal class KeptAdvice(private val vm: AppViewModel) {
 
     fun request(row: AskRow): AskHint? = data[row.key]?.let {
         val o = JSONObject(it)
-        AskHint(row.item.digest, o.getBoolean("approve"), o.getString("by"), o.getString("reason"), o.getBoolean("odd"), true)
+        AskHint(row.item.digest, o.getBoolean("approve"), o.getString("by"), o.getString("reason"), o.getBoolean("odd"), true, writtenMs = o.optLong("writtenMs"))
     }
 
     suspend fun questions(lead: String, open: List<AdviceQuestion>, found: Map<AdviceQuestion, QuestionAdvice>) =
@@ -59,7 +59,7 @@ internal class KeptAdvice(private val vm: AppViewModel) {
 
     suspend fun requests(open: List<AskRow>, hints: Map<String, AskHint>) =
         update(open.associate { row -> row.key to hints[row.key]?.takeIf { it.coordinator }?.let {
-            JSONObject().put("approve", it.approve).put("by", it.by).put("reason", it.reason).put("odd", it.odd).toString()
+            JSONObject().put("approve", it.approve).put("by", it.by).put("reason", it.reason).put("odd", it.odd).put("writtenMs", it.writtenMs).toString()
         } })
 
     private suspend fun update(changes: Map<String, String?>) {

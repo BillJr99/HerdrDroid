@@ -3091,7 +3091,7 @@ internal fun PromptCard(
             }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
             val recommended = recommendedOption(p, advice)
-            QuestionAdviceLines(advice, p.choices.map { it.label }, note = { LocalQuestionAdvice.current?.note(p) },
+            QuestionAdviceLines(advice, p.choices.map { it.label }, note = { LocalQuestionAdvice.current?.note(p) }, card = p,
                 onSend = recommended?.let { c -> { onChoice(c) } }, sending = sending)
         }
     } }

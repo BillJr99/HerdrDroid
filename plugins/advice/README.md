@@ -4,7 +4,7 @@ Install **Coordinator recommendations** on the server from the Plugins page. Her
 the worker when it loads the plugin. The coordinator can then suggest answers while your
 phone is off. You decide whether to send an answer.
 
-Update the plugin to 1.4.0 on the Plugins page for permission recommendations.
+Update the plugin to 1.4.1 on the Plugins page for permission recommendations.
 With 1.3.0 the app can still show advice on ordinary questions. For a permission
 dialog, keep the phone connected. The phone matches the command and choices to
 the current agent, terminal or session, and the open request in the question list,
@@ -15,7 +15,9 @@ handles queue requests and ordinary questions while the phone is away.
 The server worker saves delivery history before sending a notice. Phones keep
 separate histories for notices they send themselves. Two phones, or a restart
 before a phone saves its history, can send a duplicate request for advice.
-A recommendation never submits an answer.
+Save the recommendation file before replying in chat. If the turn ends without
+a file, the user can tap **Ask again**. A recommendation never submits an answer.
+If no connected phone can parse a permission dialog, nobody asks about it automatically.
 
 Without a dialog, a question ending in a question
 mark above a bulleted list gets a typed reply. The notice includes the question

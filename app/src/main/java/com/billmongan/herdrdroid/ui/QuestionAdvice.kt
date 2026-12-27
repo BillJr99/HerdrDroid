@@ -62,6 +62,7 @@ internal class QuestionAdviceSource(
     private val prompt: (Prompt) -> QuestionAdvice?, private val text: (TextQuestion) -> QuestionAdvice?,
     private val promptNote: (Prompt) -> String? = { null }, private val textNote: (TextQuestion) -> String? = { null },
     val onSettings: () -> Unit = {},
+    val again: (Any) -> Unit = {},
 ) {
     fun note(p: Prompt) = promptNote(p)
     fun note(q: TextQuestion) = textNote(q)
@@ -96,7 +97,14 @@ internal fun WithQuestionAdvice(vm: AppViewModel, serverId: String?, paneId: Str
     val source = remember(vm, serverId, paneId) {
         serverId?.let {
             QuestionAdviceSource({ p -> vm.questionAdvice(it, paneId, p) }, { q -> vm.questionAdvice(it, paneId, q) },
-                { p -> onCard(vm.questionNote(it, paneId, p)) }, { q -> onCard(vm.questionNote(it, paneId, q)) }, { vm.openAdviceSettings(it) })
+                { p -> onCard(vm.questionNote(it, paneId, p)) }, { q -> onCard(vm.questionNote(it, paneId, q)) }, { vm.openAdviceSettings(it) },
+                { card -> vm.waiting.batch.questionHints.askAgain(it) { q ->
+                    when (card) {
+                        is Prompt -> q.matches(it, paneId, card)
+                        is TextQuestion -> q.matches(it, paneId, card)
+                        else -> false
+                    }
+                } })
         }
     }
     CompositionLocalProvider(LocalQuestionAdvice provides source, content = content)
@@ -163,19 +171,26 @@ internal fun String.adviceClockRuns(): Boolean =
  * finished them.
  */
 @Composable
-internal fun AdviceNote(note: @Composable () -> String?, tag: String, onSettings: () -> Unit) {
+internal fun AdviceNote(note: @Composable () -> String?, tag: String, again: (() -> Unit)? = null, onSettings: () -> Unit) {
     val text = note() ?: return
     if (text.adviceClockRuns()) rememberAdviceTick()
+    if (text == com.billmongan.herdrdroid.questions.ADVICE_CHAT_ONLY && again != null) {
+        Column {
+            Text(text, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.polite().testTag(tag))
+            androidx.compose.material3.TextButton(onClick = again, modifier = Modifier.testTag("$tag-again")) { Text("Ask again") }
+        }
+        return
+    }
     Text(text, maxLines = if (text.startsWith(ADVICE_PROGRESS)) 1 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = if (text in SETTING_NOTES) Palette.Blue else Palette.Muted, fontSize = 13.sp,
     modifier = (if (text in SETTING_NOTES) Modifier.clickable(role = Role.Button, onClick = onSettings).heightIn(min = 48.dp).wrapContentHeight() else Modifier).polite().testTag(tag))
 }
 
 /** After the controls, so a late reply does not push them down. */
 @Composable
-internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>, agentPick: String? = null, note: (@Composable () -> String?)? = null, onSend: (() -> Unit)? = null, sending: Boolean = false) {
+internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>, agentPick: String? = null, note: (@Composable () -> String?)? = null, onSend: (() -> Unit)? = null, sending: Boolean = false, card: Any? = null) {
     if (advice == null) {
         val source = LocalQuestionAdvice.current
-        note?.let { AdviceNote(it, "question-advice") { source?.onSettings?.invoke() } }
+        note?.let { AdviceNote(it, "question-advice", card?.let { c -> { source?.again?.invoke(c); Unit } }) { source?.onSettings?.invoke() } }
         return
     }
     Column(Modifier.fillMaxWidth().polite()) {
