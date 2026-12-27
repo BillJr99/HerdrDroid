@@ -127,7 +127,7 @@ class LoopSettings237UiTest {
         rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) is PluginState.Installed } }
         rule.waitForIdle()
         rule.onNodeWithTag("loop-pane-${a.server.id}").performClick()
-        rule.onNodeWithTag("loop-pane-${a.server.id}-w1:p1").performClick()
+        rule.onNodeWithTag("loop-pane-${a.server.id}-p1").performClick()
         rule.onNodeWithTag("loop-prompt-${a.server.id}").performTextInput("Status?")
         rule.onNodeWithTag("loop-summary-go-${a.server.id}").performClick()
         rule.onNodeWithTag("loop-summary-${a.server.id}").assertExists()
@@ -145,7 +145,7 @@ class LoopSettings237UiTest {
         rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) is PluginState.Installed } }
         rule.waitForIdle()
         rule.onNodeWithTag("loop-pane-${a.server.id}").performClick()
-        rule.onNodeWithTag("loop-pane-${a.server.id}-w1:p1").performClick()
+        rule.onNodeWithTag("loop-pane-${a.server.id}-p1").performClick()
         rule.onNodeWithTag("loop-prompt-${a.server.id}").performTextInput("Status?")
         rule.onNodeWithTag("loop-summary-go-${a.server.id}").performClick()
         rule.onNodeWithTag("loop-start-go-${a.server.id}").performClick()

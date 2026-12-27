@@ -96,6 +96,7 @@ class PluginPages236UiTest {
     @Test fun everyPluginHasAPageAndTheRowOpensIt() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
         a.plugins.herdr[AppPlugin.APPROVAL_CODE.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/" + AppPlugin.APPROVAL_CODE.home)
+        a.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/" + AppPlugin.LOOP.home)
         a.plugins.links += "user-totp"
         val settings = mapOf(
             AppPlugin.COGLOAD to "plugin-settings-cogload",
