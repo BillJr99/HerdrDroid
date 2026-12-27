@@ -87,7 +87,8 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
         // hd236-gone-elsewhere: a blocked pane whose full, settled screen shows an empty composer and no
         // dialog asks nothing (the question was answered elsewhere, or herdr never cleared its status). The
         // display-only flag makes the drawer and badge show idle until the next list that proves otherwise.
-        if (p.status == Status.NEEDS_YOU && !p.isProbe && isStaleBlockedStatus(p.agent, p.status, tails[p.id])) {
+        if (p.status == Status.NEEDS_YOU && !p.isProbe && plainComposerAgent(p.agent) &&
+            isStaleBlockedStatus(p.agent, p.status, tails[p.id])) {
             com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: herdr says blocked, but its screen shows an empty composer and no dialog; showing it as idle")
             return@map p.copy(openCodeStaleBlock = true)
         }

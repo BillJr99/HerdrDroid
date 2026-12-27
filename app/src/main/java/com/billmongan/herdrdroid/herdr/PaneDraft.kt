@@ -619,6 +619,10 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
  * /new). Its question and permission dialogs take the input box's place, so a box on screen, empty or typed in, means there
  * is no question.
  */
+/** An agent whose own screen is the only place its questions can be: no other session, bridge or app pane. */
+internal fun plainComposerAgent(agent: String?): Boolean = agent?.lowercase() !in
+    setOf("grok", "vibe", "opencode", "hermes", "junie", "freehand") && !isOpenCode(agent)
+
 internal fun isStaleBlockedStatus(agent: String?, status: Status?, visible: String?): Boolean =
     isVibeStuckDraftStatusOverride(agent, status, visible) ||
         status == Status.NEEDS_YOU && isOpenCode(agent) && !visible.isNullOrBlank() && !openCodeBackgroundDrawer(agent, visible) &&
@@ -626,7 +630,9 @@ internal fun isStaleBlockedStatus(agent: String?, status: Status?, visible: Stri
         detectPrompt(forPhone(visible), true, agent) == null ||
         // hd236-gone-elsewhere: herdr can keep any other pane blocked after the question was answered elsewhere. A
         // full, settled screen that shows an empty composer and no dialog asks nothing, whatever the raw status says.
-        status == Status.NEEDS_YOU && !visible.isNullOrBlank() && paneBoxEmpty(visible, agent) &&
+        // Agents whose questions can live outside this screen (Grok's other sessions, Hermes, the app-like panes)
+        // keep their own rules.
+        status == Status.NEEDS_YOU && plainComposerAgent(agent) && !visible.isNullOrBlank() && paneBoxEmpty(visible, agent) &&
         !hasRealDialogSignal(visible, agent) && !visiblyWorking(agent, visible) &&
         detectPrompt(forPhone(visible), true, agent) == null
 

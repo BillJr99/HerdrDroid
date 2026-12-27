@@ -91,6 +91,10 @@ class GoneElsewhere236Test {
             runBlocking { rig.vm.refreshPanes() }
             assertEquals(Status.IDLE, rig.vm.sessions().single { it.server.id == rig.a.id }.status)
             rig.read()
+            assertEquals("entry after the list: ${rig.entry(rig.a)?.state}", EntryState.ANSWERED, rig.entry(rig.a)?.state)
+            assertEquals("questions: ${rig.vm.visibleQuestions().map { it.state }}", 0, rig.vm.visibleQuestions().count { it.state != EntryState.ANSWERED })
+            assertEquals("prose: ${rig.vm.prose.open().size}", 0, rig.vm.prose.open().size)
+            assertEquals("waiting: ${rig.vm.waiting.count(null)}", 0, rig.vm.waiting.count(null))
             assertEquals(0, rig.vm.openQuestionCount())
         } finally {
             rig.close()
