@@ -39,6 +39,8 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
             List(20) { "Pane $n, message $it. " + "Words of the reply. ".repeat(6) })
     })
     @Volatile var onQuota: () -> Unit = {}
+    @Volatile var extraAnswer: ((String) -> Pair<Int, String>?)? = null
+    val accepts = java.util.concurrent.atomic.AtomicInteger()
     val commands = CopyOnWriteArrayList<String>()
     /** Every byte the phone was sent, with SSH's own. */
     val toPhone = AtomicLong()
@@ -62,6 +64,7 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
         thread(isDaemon = true, name = "slow-proxy") {
             while (!proxy.isClosed) {
                 val phone = runCatching { proxy.accept() }.getOrNull() ?: break
+                accepts.incrementAndGet()
                 val far = Socket("127.0.0.1", sshd.port)
                 listOf(phone, far).forEach { it.tcpNoDelay = true; sockets += it }
                 late(phone, far, fromPhone); late(far, phone, toPhone)
@@ -126,6 +129,10 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
         private fun answer(): Int {
             // Python reads the whole script before it runs. Closing the channel with it still on its way ends the SSH connection.
             if ("sys.stdin" in command) input.readBytes()
+            extraAnswer?.invoke(command)?.let { (code, text) ->
+                if (text.isNotEmpty()) say(text)
+                return code
+            }
             when {
                 "@@detect" in command -> say("@@detect 1 1 0 0 \n")
                 "'--version'" in command || command.endsWith("--version") -> say("herdr 0\n")
