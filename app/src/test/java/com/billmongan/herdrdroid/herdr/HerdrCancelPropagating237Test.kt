@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -11,7 +12,7 @@ import org.junit.Test
  * cancelPropagating, so this pins the behavior they rely on.
  */
 class HerdrCancelPropagating237Test {
-    @Test fun cancellationIsNotTurnedIntoTheDefault() {
+    @Test fun cancellationIsNotTurnedIntoTheDefault() = runBlocking {
         val cancellation = CancellationException("stopped")
         val thrown = try {
             cancelPropagating<String>({ throw cancellation }, { "default" })
@@ -22,7 +23,7 @@ class HerdrCancelPropagating237Test {
         assertSame(cancellation, thrown)
     }
 
-    @Test fun anyOtherFailureStillTakesTheDefault() {
+    @Test fun anyOtherFailureStillTakesTheDefault() = runBlocking {
         assertEquals("default", cancelPropagating<String>({ throw IllegalStateException("read failed") }, { "default" }))
     }
 }

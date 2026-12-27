@@ -33,8 +33,14 @@ fun shq(s: String): String = "'" + s.replace("'", "'\"'\"'") + "'"
  * A remote call that fell back to [default] on any failure except cancellation (races-36d7d7ef38):
  * cancellation is never a normal result, so it still propagates.
  */
-internal fun <T> cancelPropagating(block: () -> T, default: () -> T): T =
-    runCatching(block).getOrElse { if (it is CancellationException) throw it; default() }
+internal suspend fun <T> cancelPropagating(block: suspend () -> T, default: suspend () -> T): T =
+    try {
+        block()
+    } catch (c: CancellationException) {
+        throw c
+    } catch (_: Exception) {
+        default()
+    }
 
 /**
  * A program path from the server settings as one shell word (1.3.0, from a code review: it went
