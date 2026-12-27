@@ -6,6 +6,7 @@ import sys
 from unittest import mock
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import unittest
@@ -447,18 +448,18 @@ class Captures(Rig):
         capture = REPO / "app/src/test/resources/screens/claude/background-agent-2.1.352/idle.ansi"
         self.assertTrue(capture.is_file(), "the Claude capture is missing")
         text = ANSI.sub("", capture.read_text(errors="replace")).strip()
-        self.assertEqual("empty", loop.box_state(text))
+        self.assertEqual("empty", loop.box_state(text, "claude"))
 
     def test_phrase_counts_with_lines_after_it_and_not_in_the_prompt(self):
         tail = "\n\n✻ Cooked for 45s\n\n────────\n❯ \n────────\n  ? for shortcuts\n"
         ask = "❯ Go on. When finished write ALL DONE\n  on its own line.\n\n"
-        self.assertTrue(loop.phrase_said("ALL DONE", ask + "● Tests pass.\n\n  **ALL DONE**" + tail))
-        self.assertTrue(loop.phrase_said("ALL DONE", ask + "● ALL DONE" + tail))
-        self.assertFalse(loop.phrase_said("ALL DONE", ask + "● Two tests left." + tail))
-        self.assertFalse(loop.phrase_said("ALL DONE", ask + "● Not ALL DONE yet." + tail))
+        self.assertTrue(loop.phrase_said("ALL DONE", ask + "● Tests pass.\n\n  **ALL DONE**" + tail, "claude"))
+        self.assertTrue(loop.phrase_said("ALL DONE", ask + "● ALL DONE" + tail, "claude"))
+        self.assertFalse(loop.phrase_said("ALL DONE", ask + "● Two tests left." + tail, "claude"))
+        self.assertFalse(loop.phrase_said("ALL DONE", ask + "● Not ALL DONE yet." + tail, "claude"))
         # Said to an earlier prompt, not to the newest.
-        self.assertFalse(loop.phrase_said("ALL DONE", "● ALL DONE\n\n" + ask + "● Working on it." + tail))
-        self.assertFalse(loop.phrase_said("ALL DONE", "● ALL DONE"))
+        self.assertFalse(loop.phrase_said("ALL DONE", "● ALL DONE\n\n" + ask + "● Working on it." + tail, "claude"))
+        self.assertFalse(loop.phrase_said("ALL DONE", "● ALL DONE", "claude"))
 
 
 class ReviewSafety(Rig):
@@ -582,6 +583,96 @@ class ReviewSafety(Rig):
             finally:
                 if worker.poll() is None:
                     worker.terminate()
+
+
+class ComposerCorpus(Rig):
+    root = REPO / "app/src/test/resources/screens"
+    agents = "claude codex agy pi omp opencode muse copilot kiro vibe".split()
+
+    def reply(self, raw, agent):
+        _, top, _ = loop.composer(raw, agent)
+        lines = raw.splitlines()
+        lines.insert(top, "● FINISHED")
+        return "\n".join(lines)
+
+    def test_capture_matrix(self):
+        for agent in self.agents:
+            directory = self.root / agent
+            idle = sorted(f for f in directory.rglob("*.ansi") if
+                          re.search(r"(^|-)(idle|empty)(-|\.)", f.name) and
+                          "busy" not in str(f.relative_to(directory)) and "suggestion" not in f.name)
+            dialogs = set()
+            drafts = set()
+            for meta in directory.rglob("*.expect*"):
+                if meta.name.endswith(".expect.json"):
+                    spec = json.loads(meta.read_text())
+                elif meta.suffix == ".expect":
+                    spec = dict(row.split(": ", 1) for row in meta.read_text().splitlines() if ": " in row)
+                else:
+                    continue
+                stem = meta.name.split(".expect")[0]
+                for ext in (".txt", ".ansi"):
+                    f = meta.with_name(stem + ext)
+                    if not f.is_file():
+                        continue
+                    if spec.get("card") in ("options", "terminal-review", "fallback", "card"):
+                        dialogs.add(f)
+                    if spec.get("kind") == "draft":
+                        drafts.add(f)
+            drafts.update(directory.rglob("draft.ansi"))
+            def empty(f):
+                return loop.box_state(f.read_text(), agent) == "empty"
+            accepted = [f for f in idle if empty(f)]
+            bad = [str(f.relative_to(directory)) for f in sorted(dialogs | drafts) if empty(f)]
+            print(agent, "idle", len(accepted), "/", len(idle), "dialogs", len(dialogs), "drafts", len(drafts), "unsafe", bad)
+            with self.subTest(agent=agent):
+                self.assertTrue(accepted)
+                self.assertFalse(bad)
+                for capture in accepted:
+                    raw = capture.read_text()
+                    _, top, _ = loop.composer(raw, agent)
+                    lines = raw.splitlines()
+                    lines.insert(top + 1, "continued draft")
+                    self.assertNotEqual("empty", loop.box_state("\n".join(lines), agent), capture)
+                    self.assertNotEqual("empty", loop.box_state("\n".join(lines[:top + 1]), agent), capture)
+                raw = accepted[0].read_text()
+                self.assertTrue(loop.phrase_said("FINISHED", self.reply(raw, agent), agent))
+                self.assertFalse(loop.phrase_said("NOT FINISHED", raw, agent))
+                _, top, _ = loop.composer(raw, agent)
+                boundary = {"omp": "╰─", "opencode": "┃"}.get(agent, ">")
+                older = "● FINISHED\n" + boundary + " next request\n" + "\n".join(raw.splitlines()[top:])
+                self.assertFalse(loop.phrase_said("FINISHED", older, agent))
+
+    def test_unknown_agent_and_unstyled_cursor_are_not_empty(self):
+        self.assertIsNone(loop.box_state(EMPTY, "unknown"))
+        self.assertIsNone(loop.box_state(EMPTY, None))
+        self.assertNotEqual("empty", loop.box_state("────────\n \n────────\nfolder\n0.0%/128k", "pi"))
+        self.assertNotEqual("empty", loop.box_state("────────\n  \x1b[7m \n────────\nfolder\n0.0%/128k", "pi"))
+
+    def test_only_the_matching_agent_may_ignore_a_hint(self):
+        raw = (self.root / "codex/run-as-command-2219/idle.ansi").read_text()
+        hint = "Ask Codex to do anything"
+        self.assertEqual("empty", loop.box_state(raw, "codex"))
+        self.assertNotEqual("empty", loop.box_state(raw, "muse"))
+        self.assertNotEqual("empty", loop.box_state(raw.replace(hint, hint + " else"), "codex"))
+        self.assertNotEqual("empty", loop.box_state(raw.replace("\x1b[2m", ""), "codex"))
+        self.assertNotEqual("empty", loop.box_state(raw.replace(hint, hint + "\n   typed"), "codex"))
+
+    def test_chat_about_keys_is_not_a_dialog(self):
+        self.assertEqual("empty", loop.box_state("Use Esc to cancel when asked.\n" + EMPTY, "claude"))
+        self.assertIsNone(loop.box_state(EMPTY + "\nEnter to select · Esc to cancel", "claude"))
+
+    def test_round_uses_the_live_agent_and_stops_on_its_reply(self):
+        for agent, path in [("codex", "run-as-command-2219/idle.ansi"), ("pi", "sim/idle.ansi"),
+                            ("omp", "sim/idle.ansi"), ("opencode", "sim/idle.ansi")]:
+            with self.subTest(agent=agent):
+                self.pane(agent=agent)
+                raw = (self.root / agent / path).read_text()
+                self.screen(raw)
+                self.start(phrase="FINISHED", replace=True)
+                self.screen(self.reply(raw, agent))
+                self.assertEqual(1, self.once()["stopped"])
+                self.assertFalse(self.typed())
 
 
 class Shipped(Rig):
