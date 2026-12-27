@@ -2,6 +2,9 @@ package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.AgentUse
+import com.billmongan.herdrdroid.herdr.AgentUseRow
+import com.billmongan.herdrdroid.quota.TokenSamples
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -118,5 +121,46 @@ class UsageAccounts230Test {
             "", emptyMap(), 6_000L,
         )
         assertEquals(80.0, accounts.single().readings.single().reading.tightest!!.usedPercent, 0.0)
+    }
+
+    private fun tokens(model: String, total: Long) = AgentUseRow("2026-01-01", model, total, 0, 0, 0, 0.0, 1)
+
+    @Test fun recordedTokenGrowthPredictsTheNextReadingWithinFivePoints() {
+        // Five-hour Codex samples, using relative times, token counts and percentages.
+        val samples = TokenSamples()
+        for ((time, total) in listOf(0L to 0L, 907000L to 14896040L, 1211000L to 18064909L)) {
+            val use = AgentUse("codex", listOf(tokens("gpt", 100 + total)), true)
+            samples.record("one", "/repo", use, time)
+            samples.record("one", "/repo/", use, time)
+            samples.record("two", "/repo", AgentUse("codex", listOf(tokens("gpt", time * time)), true), time)
+        }
+        val accounts = buildUsageAccounts(
+            listOf("linked" to mapOf("codex" to source("one", reading(907000, 21.0, "5-hour"))),
+                "one" to mapOf("codex" to source("one", reading(907000, 21.0, "5-hour"))),
+                "two" to mapOf("codex" to source("two", reading(900000, 21.0, "5-hour")))),
+            "", mapOf("one" to mapOf("codex" to reading(0, 20.0, "5-hour"))), 1211000, samples)
+        val shown = accounts.single().readings.single().reading.items.single()
+        assertTrue(shown.estimated)
+        assertEquals(21.0 + 3168869.0 / 14896040, shown.usedPercent, 1e-6)
+        assertEquals(21.0, shown.usedPercent, 5.0)
+        assertEquals(21.0, shown.realPercent!!, 0.0)
+    }
+
+    @Test fun modelWindowsUseOnlyTheirOwnCompleteCounts() {
+        val samples = TokenSamples()
+        fun record(time: Long, opus: Long, sonnet: Long, complete: Boolean = true) =
+            samples.record("one", "/repo", AgentUse("claude",
+                listOf(tokens("claude-opus", opus), tokens("claude-sonnet", sonnet)), complete), time)
+        record(0, 100, 20)
+        record(900000, 300, 120)
+        fun growth(label: String) = samples.growth("one", "claude", QuotaItem(label, 25.0, reset), 0, 900000, 1200000)
+        assertEquals(null, growth("Claude weekly"))
+        record(1200000, 350, 320)
+        assertEquals(0.25, growth("Claude opus weekly")!!, 0.0)
+        assertEquals(2.0, growth("Claude sonnet weekly")!!, 0.0)
+        assertEquals(250.0 / 300, growth("Claude weekly")!!, 1e-6)
+        assertEquals(null, growth("Claude haiku weekly"))
+        record(1200000, 350, 320, false)
+        assertEquals(null, growth("Claude weekly"))
     }
 }

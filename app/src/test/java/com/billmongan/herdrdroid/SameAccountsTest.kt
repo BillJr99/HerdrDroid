@@ -140,6 +140,26 @@ class SameAccountsTest {
         assertEquals(codex, vm.quotaFor(s2.id, codex2, false))
     }
 
+    @Test fun linkedPaneUsesTheReportingServersTokenHistory() {
+        val source = server("source", "One")
+        val other = server("other", "Two", same = source.id)
+        val now = System.currentTimeMillis()
+        val first = now - 20 * 60_000
+        val second = now - 5 * 60_000
+        state("servers", listOf(source, other))
+        state("current", source)
+        state("quotas", mapOf("claude" to reading(30.0, at = second)))
+        vm.quotaPrevious[source.id] = mutableMapOf("claude" to reading(20.0, at = first))
+        for ((at, count) in listOf(first to 100L, second to 300L, now to 400L)) {
+            val row = com.billmongan.herdrdroid.herdr.AgentUseRow("2026-01-01", "opus", count, 0, 0, 0, 0.0, 1)
+            val totals = com.billmongan.herdrdroid.herdr.AgentUse("claude", listOf(row), true)
+            vm.agentUse.samples.record(source.id, "/repo", totals, at)
+        }
+        val shown = checkNotNull(vm.quotaFor(other.id, pane("p", "claude-tmp2"), false))
+        assertTrue(shown.estimated)
+        assertEquals(35.0, shown.items.single().usedPercent, 0.0)
+    }
+
     @Test fun aNewerSessionRowCannotHideAPlanFromEitherLinkedServer() {
         val source = server("source", "One")
         val other = server("other", "Two", same = source.id)

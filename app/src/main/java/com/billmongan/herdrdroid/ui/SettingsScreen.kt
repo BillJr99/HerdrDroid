@@ -231,7 +231,7 @@ private fun TimedDefaultSetting(vm: AppViewModel) {
 @Composable
 internal fun UsageAlertSetting(vm: AppViewModel) = Section("Usage alerts") {
     SettingSwitch("Tell me when a limit passes 80% or 95%, or resets", vm.alertUsage, "In the silent notification",
-        "Checked each time the app reads an agent's usage, on this server and the others it watches. It joins the silent summary, unless you set Usage limits to sound in Android's notification settings.") { vm.changeAlertUsage(it) }
+        "The app checks five-hour limits every 5 minutes, daily limits every 15 minutes, weekly limits every 30 minutes and monthly limits every hour. At 90% it checks every 5 minutes. Pull down on Usage to check sooner. Between checks, the app labels estimates based on token counts and two readings of the same limit. Only real readings trigger alerts. It joins the silent summary, unless you set Usage limits to sound in Android's notification settings.") { vm.changeAlertUsage(it) }
 }
 
 @Composable

@@ -1022,12 +1022,12 @@ internal fun List<Server>.accountLink(owner: String, target: String?): String? =
  * report, an agent nobody could read has an empty reading, so no other figure stands in for it; and none does
  * before the first check of the open server is done, so a figure never changes its meaning on screen.
  */
-internal fun AppViewModel.accountQuota(serverId: String, pane: Pane?, isCurrent: Boolean, quotasAsked: String?): QuotaReading? {
+internal fun AppViewModel.accountQuota(serverId: String, pane: Pane?, isCurrent: Boolean, quotasAsked: String?): SourcedQuota? {
     val profile = QuotaProfiles.forAgent(pane?.agent)?.takeIf { showQuotas } ?: return null
     val now = System.currentTimeMillis()
     val all = if (isCurrent) quotas else serverQuotas[serverId].orEmpty()
-    effectiveReadings(serverId, all, now)[profile.agents.first()]?.let { return if (quotaOffline(it.serverId)) it.reading.copy(offline = true) else it.reading }
-    return QuotaReading(now, emptyList()).takeIf {
+    effectiveReadings(serverId, all, now)[profile.agents.first()]?.let { return if (quotaOffline(it.serverId)) it.copy(reading = it.reading.copy(offline = true)) else it }
+    return SourcedQuota(serverId, QuotaReading(now, emptyList())).takeIf {
         (isCurrent && quotasAsked != serverId) || all.any { (key, r) -> QuotaProfiles.forAgent(key)?.reportOnly == true && r.current(now) != null }
     }
 }

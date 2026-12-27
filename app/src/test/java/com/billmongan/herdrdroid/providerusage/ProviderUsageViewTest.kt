@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.providerusage
 
+import com.billmongan.herdrdroid.herdr.UsageWindow
+import com.billmongan.herdrdroid.pollWindows
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -60,6 +62,15 @@ class ProviderUsageViewTest {
     private fun cards(json: String, vararg shown: String) =
         providerSections(listOf(source("s1", "Desk", json)), nowMs, shown.toSet())
             .flatMap { it.cards + it.unavailable }
+
+    @Test fun pollingUsesPoolOrDatedWindowAndOnlyPercentsCanTriggerTheLimit() {
+        val json = file(nowSec,
+            row("claude", kind = "subscription", pool = "weekly", metric = "used_percent", value = 90, unit = "percent"),
+            row("openai", value = 95, windowStart = nowSec, resetAt = nowSec + 86_400),
+        )
+        assertEquals(listOf(UsageWindow(604_800, 90.0), UsageWindow(86_400, null, nowMs + 86_400_000)),
+            parseProviderUsage(json, allowSynthetic = false).pollWindows())
+    }
 
     @Test
     fun sampleHasThreeGroupsAndTheNewProviders() {

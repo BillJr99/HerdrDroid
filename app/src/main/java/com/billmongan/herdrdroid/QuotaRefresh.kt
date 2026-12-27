@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.UsageRequest
+import com.billmongan.herdrdroid.herdr.pollQuota
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneQuotaHold
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
@@ -18,14 +20,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-/** 2.3.0: the server's saved quota report is re-read at least this often while the app is in front. */
+/** Ask the shared schedule at least this often, even before a server has a known report. */
 internal const val REPORT_READ_EVERY_MS = 5 * 60_000L
 
-/**
- * Whether to read [serverId]'s saved quota report on this round (2.2.32): every minute (the client keeps one read that
- * long for every place) while the app is in front with the screen on, on a server whose report has given a figure
- * before ([known]). Any other server is asked at each agent's own pace, so one without a report is not asked in vain.
- */
+/** Foreground and linked accounts also check the schedule between regular rounds. */
 internal fun AppViewModel.reportDue(serverId: String, now: Long, known: Map<String, QuotaReading>): Boolean =
     (showQuotas && inFront && screenOn() && known.keys.any { QuotaProfiles.forAgent(it)?.reportOnly == true }) ||
         linkedReportDue(serverId, now, backgroundTry)
@@ -46,15 +44,16 @@ internal fun AppViewModel.rememberQuotaPrevious(serverId: String, key: String, o
 }
 
 /** Reads what is due of [s]'s usage on [h], a connection the app already has, and keeps whatever is newer than what is shown. */
-internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: List<Pane>, soon: Boolean = false) = coroutineScope {
+internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: List<Pane>, soon: Boolean = false,
+    request: UsageRequest = UsageRequest.NORMAL) = coroutineScope {
     // The report and passive profiles share a polling lock. OpenCode and the agent token totals have their own input channel.
     if (s.id != current?.id) launch { readOpenCodeUse(s.id, h, fresh, soon) }
     launch { readAgentUse(s.id, h, fresh) }
     val stored = prefs.quotas(s.id).toMutableMap()
     val previousStored = stored.toMap()
     val now = System.currentTimeMillis()
-    if (reportDue(s.id, now, stored)) {
-        val report = h.readQuotaReport().readings.mapValues { (_, r) -> r.resetsInZone(hostTzs[s.id]) }
+    if (soon || reportDue(s.id, now, stored) || fresh.any { QuotaProfiles.forAgent(it.agent)?.reportOnly == true }) {
+        val report = h.readQuotaReport(request).readings.mapValues { (_, r) -> r.resetsInZone(hostTzs[s.id]) }
         for ((key, reading) in report) {
             if (!reading.supersedes(stored[key], now)) continue
             stored[key] = reading
@@ -64,13 +63,10 @@ internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: L
     val byAgent = fresh.mapNotNull { p -> QuotaProfiles.key(p.agent)?.let { it to p } }.groupBy({ it.first }, { it.second })
     for ((agentKey, list) in byAgent) {
         val profile = QuotaProfiles.forAgent(list.first().agent) ?: continue
-        if (maxOf(stored[agentKey]?.at ?: 0L, backgroundTry["${s.id}/$agentKey"] ?: 0L) > now - profile.everyMs(inFront)) continue
-        if (!profile.hasPassiveSource) continue
-        // Let the open server collect its own footer readings.
-        if (s.id == current?.id && profile.screenUsage != null) continue
-        backgroundTry["${s.id}/$agentKey"] = now
+        if (!profile.hasPassiveSource || profile.reportOnly) continue
+        if (!soon && s.id == current?.id && profile.screenUsage != null) continue
         val r = try {
-            h.readQuota(list.map { it.id }, profile)
+            h.pollQuota(list.map { it.id }, profile, inFront, request)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -104,21 +100,23 @@ internal fun listedHold(pane: Pane): PaneQuotaHold? =
  * to share), else the newest current figure another saved server has for that kind of agent, named after that server.
  * Which account a pane is signed in to is not known, so such a figure never counts as the pane's own ([QuotaReading.own]).
  */
-internal fun AppViewModel.shownQuota(serverId: String, pane: Pane?, own: QuotaReading?): QuotaReading? {
+internal fun AppViewModel.shownQuota(serverId: String, pane: Pane?, own: SourcedQuota?): QuotaReading? {
     val key = QuotaProfiles.key(pane?.agent)
-    val base = shownQuotaBase(serverId, pane, own, key)
-    // A figure borrowed from another server is estimated from that server's own previous reading.
-    val source = base?.from?.let { label -> servers.firstOrNull { it.label == label }?.id } ?: serverId
-    return estimateQuota(quotaPrevious[source]?.get(key), base, System.currentTimeMillis())
+    val (source, base) = shownQuotaBase(serverId, pane, own, key) ?: return null
+    val previous = quotaPrevious[source]?.get(key)
+    val now = System.currentTimeMillis()
+    return estimateQuota(previous, base, now) { item ->
+        if (previous == null) null else agentUse.samples.growth(source, key, item, previous.at, base.at, now)
+    }
 }
 
 /** The real figure before any estimate: [shownQuota]'s old choice, plus the fallback to another saved server. */
-private fun AppViewModel.shownQuotaBase(serverId: String, pane: Pane?, own: QuotaReading?, key: String?): QuotaReading? {
-    if (!showQuotas || own?.plan != null) return own
+private fun AppViewModel.shownQuotaBase(serverId: String, pane: Pane?, own: SourcedQuota?, key: String?): SourcedQuota? {
+    if (!showQuotas || own?.reading?.plan != null) return own
     val agentKey = key?.takeUnless { QuotaProfiles.noPlan(pane?.agent) } ?: return own
     val now = System.currentTimeMillis()
     return servers.filter { it.id != serverId }.mapNotNull { s ->
         val there = quotas[agentKey]?.takeIf { s.id == current?.id } ?: serverQuotas[s.id]?.get(agentKey)
-        there?.current(now)?.takeIf { it.plan != null }?.copy(from = s.label, offline = quotaOffline(s.id))
-    }.maxByOrNull { it.at } ?: own
+        there?.current(now)?.takeIf { it.plan != null }?.let { SourcedQuota(s.id, it.copy(from = s.label, offline = quotaOffline(s.id))) }
+    }.maxByOrNull { it.reading.at } ?: own
 }

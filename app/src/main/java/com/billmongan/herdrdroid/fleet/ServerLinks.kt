@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.fleet
 
 import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.UsagePolls
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +15,8 @@ internal class ServerLinks(
     private val parkDelayMs: (Server) -> Long = { DEFAULT_PARK_MS },
     private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
+    // Keep timing across reconnects. The report contents belong to the connection that read them.
+    private val usage = mutableMapOf<String, UsagePolls>()
     private val entries = mutableMapOf<String, Entry>()
 
     companion object {
@@ -39,7 +42,10 @@ internal class ServerLinks(
         val current get() = entries[entry.server.id] === entry && !ssh.isClosed
         var client: Herdr?
             get() = entry.client
-            set(value) { entry.client = value }
+            set(value) {
+                if (value != null) value.usagePolls = usage.getOrPut(entry.server.id) { value.usagePolls }
+                entry.client = value
+            }
         private var released = false
 
         fun remembered(saved: Server) {
@@ -84,6 +90,7 @@ internal class ServerLinks(
     }
 
     fun reload(servers: List<Server>, previous: List<Server>? = null) {
+        usage.keys.removeAll { id -> servers.none { it.id == id } && (previous == null || previous.any { it.id == id }) }
         for (entry in entries.values.toList()) {
             val id = entry.server.id
             if (servers.none(entry::matches) && (previous == null || previous.any { it.id == id } || servers.any { it.id == id }))

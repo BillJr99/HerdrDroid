@@ -24,6 +24,12 @@ class PaneQuota2210Test {
         ).forEach { assertTrue(it, parsePaneQuotas(it, now).isEmpty()) }
     }
 
+    @Test fun paneCommandOnlyAddsRecognizedWindowNames() {
+        fun window(label: String) = parsePaneQuotas(valid.replace("12.5", """12.5,"window":"$label""""), now)["p1"]?.window
+        assertEquals("week", window("weekly"))
+        assertNull(window("unrecognized text"))
+    }
+
     @Test fun disabledSourceDoesNotRunAnythingAndConnectionChangeDropsResults() = runBlocking {
         var connection = Any()
         var calls = 0
@@ -57,6 +63,9 @@ class PaneQuota2210Test {
 
         result = 1 to valid.toByteArray()
         nano = 30_000_000_000L
+        assertEquals(12.5, shown())
+        assertEquals(1, calls)
+        nano = 300_000_000_000L
         // 2.2.32: a failed read keeps the last figure, with its own time.
         assertEquals(12.5, shown())
         assertEquals(12.5, shown())
@@ -69,6 +78,34 @@ class PaneQuota2210Test {
         result = 0 to ByteArray(QUOTA_OUTPUT_LIMIT + 1)
         assertNull(shown(command = "different-quota-source"))
         assertEquals(3, calls)
+    }
+
+    @Test fun newOccupantGetsOneEarlyCheckAndBusyChannelRetriesAfterAMinute() = runBlocking {
+        val connection = Any()
+        var nano = 0L
+        var calls = 0
+        val source = PaneQuotaSource({ connection }, { _, _ ->
+            calls++
+            (if (calls == 3) NO_CHANNEL else 0) to valid.toByteArray()
+        }, { nano }, { now })
+        suspend fun read(seconds: Long, vararg extra: Pane) {
+            nano = seconds * 1_000_000_000L
+            val all = listOf(pane, *extra)
+            source.decorate(all, "quota", connection) { all }
+        }
+        val unknown = pane.copy(id = "p2")
+        read(0)
+        read(59, unknown)
+        assertEquals(1, calls)
+        read(60, unknown)
+        read(120, unknown)
+        assertEquals(2, calls)
+        val changed = unknown.copy(terminalId = "next")
+        read(121, changed)
+        read(180, changed)
+        assertEquals(3, calls)
+        read(181, changed)
+        assertEquals(4, calls)
     }
 
     @Test fun quotaFromAReplacementPaneCannotLandOnThePreviousOccupant() = runBlocking {

@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.AgentUse
 import com.billmongan.herdrdroid.herdr.AgentUseSummary
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.UseSettings
 import com.billmongan.herdrdroid.herdr.readAgentUse
 import com.billmongan.herdrdroid.herdr.summarizeAgentUse
@@ -23,6 +24,7 @@ internal val AGENT_USE_READABLE = setOf("claude", "codex", "pi", "omp")
 
 /** 2.3.5: the token totals each server's agent session logs hold, per agent and folder. */
 internal class AgentUseStore {
+    val samples = com.billmongan.herdrdroid.quota.TokenSamples()
     var use by mutableStateOf<Map<String, Map<String, AgentUse>>>(emptyMap())
         private set
     private val tried = mutableMapOf<String, Long>()
@@ -36,6 +38,7 @@ internal class AgentUseStore {
     }
 
     fun took(serverId: String, key: String, read: AgentUse) {
+        samples.record(serverId, key.substringAfter('|'), read, System.currentTimeMillis())
         val retryKey = "$serverId|$key"
         if (read.complete) incomplete.remove(retryKey) else incomplete.add(retryKey)
         val map = use[serverId] ?: emptyMap()
@@ -49,7 +52,7 @@ internal suspend fun AppViewModel.readAgentUse(serverId: String, h: Herdr, panes
     val now = System.currentTimeMillis()
     val seen = mutableSetOf<String>()
     for (pane in panes) {
-        val agent = pane.agent.orEmpty()
+        val agent = QuotaProfiles.key(pane.agent) ?: pane.agent.orEmpty()
         // OpenCode's own reader already reads its tokens; never read them twice.
         if (agent.isEmpty() || agent == "opencode") continue
         // Only the agents the reader knows are asked; the rest would answer with a false zero (F2).
@@ -70,7 +73,7 @@ internal suspend fun AppViewModel.readAgentUse(serverId: String, h: Herdr, panes
 
 /** What the reader last said for one pane's folder, or null when it has not answered. */
 internal fun AppViewModel.agentUseOf(serverId: String, agent: String, cwd: String): AgentUse? =
-    agentUse.use[serverId]?.get("$agent|$cwd")
+    agentUse.use[serverId]?.get("${QuotaProfiles.key(agent) ?: agent}|$cwd")
 
 /** The tokens and dollars the card and the Usage screen show for one pane. */
 internal fun AppViewModel.agentUseSummary(serverId: String, agent: String, cwd: String): AgentUseSummary {

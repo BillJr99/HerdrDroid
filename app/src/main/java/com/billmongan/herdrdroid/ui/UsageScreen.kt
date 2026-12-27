@@ -35,6 +35,7 @@ import com.billmongan.herdrdroid.UsageAccount
 import com.billmongan.herdrdroid.agentUseEntries
 import com.billmongan.herdrdroid.providerUsageSections
 import com.billmongan.herdrdroid.refreshProviderUsage
+import com.billmongan.herdrdroid.herdr.UsageRequest
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PlotPoint
 import com.billmongan.herdrdroid.herdr.Status
@@ -52,9 +53,11 @@ fun UsageScreen(vm: AppViewModel) {
     val all = vm.usageAccounts()
     // The screen's own round: read when it opens, then every minute, and on a pull.
     LaunchedEffect(vm.servers.any { vm.serverLive(it.id) }) {
+        var request = UsageRequest.OPEN
         while (true) {
-            vm.refreshUsageServers()
-            vm.refreshProviderUsage()
+            vm.refreshUsageServers(request)
+            vm.refreshProviderUsage(request)
+            request = UsageRequest.NORMAL
             kotlinx.coroutines.delay(60_000)
         }
     }
@@ -70,7 +73,7 @@ fun UsageScreen(vm: AppViewModel) {
         val providers = vm.providerUsageSections()
         val agentTokens = vm.agentUseEntries()
         PullRefresh(
-            onRefresh = { vm.refreshUsageServers(); vm.refreshProviderUsage() },
+            onRefresh = { vm.refreshUsageServers(UsageRequest.PULL); vm.refreshProviderUsage(UsageRequest.PULL) },
             modifier = Modifier.fillMaxSize(),
         ) {
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -109,6 +112,11 @@ fun UsageScreen(vm: AppViewModel) {
                                 QuotaHeldBadge(r, hold = panes.firstNotNullOfOrNull { p -> vm.holdFor(server, p)?.takeUnless { it.none } })
                             }
                             quotaStatusDetail(r)?.let { Text(it.text, color = if (it.highlight) Palette.OrangeInk else Palette.Muted, fontSize = 12.sp) }
+                            if (r.past) {
+                                Text("Current usage is unknown. These are the last readings.", color = Palette.Muted, fontSize = 12.sp)
+                            } else if (!r.estimated && System.currentTimeMillis() - r.at >= com.billmongan.herdrdroid.quota.ESTIMATE_MIN_AGE_MS) {
+                                Text("Showing the last reading. No newer estimate is available.", color = Palette.Muted, fontSize = 12.sp)
+                            }
                             r.items.forEach { i ->
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row {

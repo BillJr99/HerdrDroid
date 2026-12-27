@@ -16,6 +16,10 @@ import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.CrossServerNotice
 import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.UsageRequest
+import com.billmongan.herdrdroid.herdr.NO_CHANNEL
+import com.billmongan.herdrdroid.herdr.pollQuota
+import com.billmongan.herdrdroid.providerusage.PROVIDER_USAGE_READ_COMMAND
 import com.billmongan.herdrdroid.herdr.PANE_HOLD_SCRIPT
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneQuotaHold
@@ -84,6 +88,10 @@ class QuotaRefresh2232Test {
         @Volatile var claudeUsed = 40
         @Volatile var vibeUsed = 50
         @Volatile var reportExit = 0
+        var providerExit = 0
+        var liveExit = 0
+        var cancelProvider = false
+        var cancelUsage = false
         override val connection: Any? = Any()
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any) = ExecResult(0, """{"ok":false,"why":"no log"}""", "")
         override suspend fun follow(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int = 0
@@ -95,15 +103,23 @@ class QuotaRefresh2232Test {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             val now = System.currentTimeMillis()
             return when {
+                command == PROVIDER_USAGE_READ_COMMAND -> {
+                    sent += "provider"
+                    if (cancelProvider) throw kotlinx.coroutines.CancellationException()
+                    ExecResult(providerExit, "", "")
+                }
                 "--report" in command -> {
                     sent += "report"
+                    if (cancelUsage) throw kotlinx.coroutines.CancellationException()
                     ExecResult(reportExit, if (reportExit != 0) "" else """{"observed_at":${now / 1000.0},"providers":{"claude":{"windows":[{"scope":"all","used_percent":$claudeUsed,"duration_seconds":604800,"reset_at":${(now + 72 * hour) / 1000}}]}}}""", "")
                 }
                 "muse usage" in command -> {
                     sent += "muse"
+                    if (cancelUsage) throw kotlinx.coroutines.CancellationException()
+                    if (liveExit != 0) return ExecResult(liveExit, "", "")
                     ExecResult(0, """{"allowance":{"weekly":{"resetsAtMs":${now + 72 * hour},"usedPercent":9}}}""", "")
                 }
-                "read" in command -> { sent += "screen"; ExecResult(0, "~/fixture/vibe      usage █████ $vibeUsed% · ctx ███  147k/202k", "") }
+                "read" in command -> { sent += "screen"; ExecResult(liveExit, "~/fixture/vibe      usage █████ $vibeUsed% · ctx ███  147k/202k", "") }
                 else -> ExecResult(0, "", "")
             }
         }
@@ -131,10 +147,10 @@ class QuotaRefresh2232Test {
 
     /** As if [minutes] had passed since every check and reading. */
     private fun age(fake: Fake, minutes: Long) {
-        @Suppress("UNCHECKED_CAST") val tries = field("lastQuotaTry").get(vm) as MutableMap<String, Long>
-        tries.keys.toList().forEach { tries[it] = tries.getValue(it) - minutes * 60_000L }
+        val polls = fake.client.usagePolls
+        val then = polls.now() + minutes * 60_000L
+        polls.now = { then }
         state("quotas", vm.quotas.mapValues { (_, r) -> r.copy(at = r.at - minutes * 60_000L) })
-        fake.client.javaClass.getDeclaredField("lastReport").apply { isAccessible = true }.set(fake.client, null)
         fake.sent.clear()
     }
 
@@ -144,13 +160,16 @@ class QuotaRefresh2232Test {
     private fun reading(percent: Double, at: Long, reset: String? = null) = QuotaReading(at, listOf(QuotaItem("Claude weekly", percent, reset)))
     private fun label(p: Pane = claude) = shownPaneQuota(vm.quotaFor(p), p)?.let { paneQuotaLabel(it, Instant.now()) }
 
-    // ---- What changes at the computer shows within about a minute --------------------------------
+    // ---- Reads follow the shortest reported window --------------------------------
 
-    @Test fun aNewFigureOnTheComputerShowsOnTheNextMinuteWithNoTap() {
+    @Test fun weeklyFiguresWaitHalfAnHourWithoutATap() {
         val fake = connected()
         tick()
         assertEquals("Quota week 40%", label())
         age(fake, 2)
+        tick()
+        assertTrue("early reads: ${fake.sent}", fake.sent.isEmpty())
+        age(fake, 28)
         fake.claudeUsed = 97; fake.vibeUsed = 61
         tick()
         assertEquals("one read of the report: ${fake.sent}", 1, fake.sent.count { it == "report" })
@@ -158,6 +177,24 @@ class QuotaRefresh2232Test {
         assertEquals("Quota 61%", label(panes[1]))
         assertTrue("${fake.sent}", "muse" in fake.sent)
         assertNotNull("the same figure holds the pane", quotaHeldLabel(vm.quotaFor(claude), ZonedDateTime.now()))
+    }
+
+    @Test fun usageOpenAndPullIncludeTheCurrentServer() {
+        val fake = connected()
+        tick()
+        age(fake, 3)
+        val now = fake.client.usagePolls.now()
+        vm.refreshUsageServers(com.billmongan.herdrdroid.herdr.UsageRequest.OPEN)
+        settle()
+        assertEquals(1, fake.sent.count { it == "report" })
+        fake.client.usagePolls.now = { now + 14_999 }
+        vm.refreshUsageServers(com.billmongan.herdrdroid.herdr.UsageRequest.PULL)
+        settle()
+        assertEquals(1, fake.sent.count { it == "report" })
+        fake.client.usagePolls.now = { now + 15_000 }
+        vm.refreshUsageServers(com.billmongan.herdrdroid.herdr.UsageRequest.PULL)
+        settle()
+        assertEquals(2, fake.sent.count { it == "report" })
     }
 
     @Test fun nothingIsReadEveryMinuteBehindAnotherApp() {
@@ -169,15 +206,104 @@ class QuotaRefresh2232Test {
         assertEquals(emptyList<String>(), fake.sent.toList())
     }
 
-    @Test fun aFirstReadThatGotNoAnswerIsTriedAgainAfterAMinute() {
+    @Test fun aFirstReadThatGotNoAnswerIsTriedAgainAfterFiveMinutes() {
         val fake = connected()
-        fake.reportExit = -3
+        fake.reportExit = 1
         tick()
         assertNull(label())
         fake.reportExit = 0
-        age(fake, 2)
+        age(fake, 4)
+        tick()
+        assertTrue("report" !in fake.sent)
+        age(fake, 1)
         tick()
         assertEquals("Quota week 40%", label())
+    }
+
+    @Test fun reconnectKeepsServerScheduleAndShownFiguresUntilAPull() {
+        val first = connected()
+        val lease = vm.serverLinks.acquire(server) { first.client.ssh }
+        lease.client = first.client
+        tick()
+        vm.refreshProviderUsage()
+        settle()
+        assertTrue(first.sent.containsAll(listOf("provider", "muse", "screen", "report")))
+        lease.release(park = false)
+        val fresh = Fake()
+        val next = vm.serverLinks.acquire(server) { fresh.client.ssh }
+        next.client = fresh.client
+        field("herdr").set(vm, fresh.client)
+        age(fresh, 1)
+        vm.refreshUsageServers()
+        vm.refreshProviderUsage()
+        settle()
+        assertTrue("early reads: ${fresh.sent}", fresh.sent.isEmpty())
+        assertEquals("Quota week 40%", label())
+        fresh.claudeUsed = 64
+        vm.refreshUsageServers(UsageRequest.PULL)
+        vm.refreshProviderUsage(UsageRequest.PULL)
+        settle()
+        assertTrue("${fresh.sent}", fresh.sent.containsAll(listOf("provider", "muse", "screen", "report")))
+        assertEquals("Quota week 64%", label())
+        next.release(park = false)
+    }
+
+    @Test fun noChannelRetriesReportProviderCommandAndFooterInOneMinute() {
+        val fake = connected()
+        fake.reportExit = NO_CHANNEL
+        fake.liveExit = NO_CHANNEL
+        fake.providerExit = NO_CHANNEL
+        fun read() {
+            vm.refreshUsageServers()
+            vm.refreshProviderUsage()
+            settle()
+        }
+        read()
+        val expected = listOf("report", "provider", "muse", "screen")
+        assertTrue("${fake.sent}", fake.sent.containsAll(expected))
+        age(fake, 0)
+        read()
+        assertTrue(fake.sent.isEmpty())
+        age(fake, 1)
+        read()
+        assertTrue("${fake.sent}", fake.sent.containsAll(expected))
+    }
+
+    @Test fun cancelledServerReadsRetryNormallyAfterOneMinute() {
+        val fake = connected()
+        fake.cancelUsage = true
+        fake.cancelProvider = true
+        vm.refreshProviderUsage()
+        settle()
+        val muse = checkNotNull(com.billmongan.herdrdroid.herdr.QuotaProfiles.forAgent("muse"))
+        fun read() = kotlinx.coroutines.runBlocking {
+            try { fake.client.savedReport() } catch (_: kotlinx.coroutines.CancellationException) { }
+            try { fake.client.pollQuota(emptyList(), muse, true, UsageRequest.NORMAL) }
+            catch (_: kotlinx.coroutines.CancellationException) { }
+        }
+        read()
+        val expected = setOf("provider", "report", "muse")
+        assertTrue(fake.sent.toString(), fake.sent.containsAll(expected))
+        age(fake, 1)
+        fake.cancelUsage = false
+        fake.cancelProvider = false
+        read()
+        vm.refreshProviderUsage()
+        settle()
+        assertTrue(fake.sent.toString(), fake.sent.containsAll(expected))
+    }
+
+    @Test fun cancelledProviderDoesNotBlockAPull() {
+        val fake = connected()
+        fake.cancelProvider = true
+        vm.refreshProviderUsage()
+        settle()
+        assertTrue("provider" in fake.sent)
+        age(fake, 1)
+        fake.cancelProvider = false
+        vm.refreshProviderUsage(UsageRequest.PULL)
+        settle()
+        assertTrue("provider" in fake.sent)
     }
 
     @Test fun aWatchedServersFiguresAreReadOnItsOwnConnection() {
@@ -197,13 +323,16 @@ class QuotaRefresh2232Test {
         scope.cancel()
     }
 
-    @Test fun theOpenDrawerReadsTheReportAgainAfterAMinute() {
+    @Test fun theOpenDrawerReusesTheReportUntilDue() {
         val fake = connected(mapOf("claude" to reading(40.0, System.currentTimeMillis())))
         state("panes", listOf(claude))
         rule.setContent { SessionDrawer(vm) }
         settle()
         age(fake, 0)
         fake.claudeUsed = 58
+        settle(61_000)
+        assertTrue("report" !in fake.sent)
+        age(fake, 30)
         settle(61_000)
         assertTrue("${fake.sent}", "report" in fake.sent)
         rule.onNodeWithText("Quota week 58%").assertExists()
@@ -215,8 +344,8 @@ class QuotaRefresh2232Test {
         val now = System.currentTimeMillis()
         val past = Instant.ofEpochMilli(now - 60_000).toString()
         for ((r, want) in listOf(
-            // 2.3.0: a passed reset shows 0% estimated; two days without one is only the last known figure.
-            reading(97.0, now - 30 * 60_000L, past) to "Quota week 0% (estimated) · 30m ago",
+            // After a reset only the dated, last known figure is available.
+            reading(97.0, now - 30 * 60_000L, past) to "Quota week 97% · 30m ago",
             reading(97.0, now - 72 * hour) to "Quota week 97% · 3d ago",
         )) {
             val fake = connected(mapOf("claude" to r))
@@ -224,17 +353,13 @@ class QuotaRefresh2232Test {
             tick()
             assertEquals(want, label())
             val shown = vm.quotaFor(claude)
-            if (r.items.single().resets != null) {
-                assertEquals("Was 0% used", quotaStatus(shownPaneQuota(shown, claude), shown, null))
-            } else {
-                assertEquals("Was at limit", quotaStatus(shownPaneQuota(shown, claude), shown, null))
-            }
+            assertEquals("Was at limit", quotaStatus(shownPaneQuota(shown, claude), shown, null))
             assertNull("an old window holds nothing", quotaHeldLabel(shown, ZonedDateTime.now()))
             assertFalse("and skips nothing", CrossServerNotice.quotaSkips(shown, 95))
             assertEquals("Usage has the same figure", 97.0, vm.usageOverview().first { it.first == "claude" }.second.plan!!.usedPercent, 0.0)
             // The next good read replaces it.
             fake.reportExit = 0
-            age(fake, 0)
+            age(fake, 5)
             tick()
             assertEquals("Quota week 40%", label())
         }
