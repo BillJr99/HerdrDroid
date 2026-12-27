@@ -1,0 +1,5 @@
+card: options
+blocked: false
+heading: Which approach should we take for the cache layer?
+options: Keep the in-memory map (Recommended) | Move to a small on-disk store | Drop caching for now | Other: type your own
+source: Reconstructed omp 19.4 Ask fixture, 2026-12-15, read from the screen.
