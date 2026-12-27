@@ -90,8 +90,8 @@ class CardTap236MeasureTest {
             // (arrows under one guard, Enter under the next screen's); every other answer needs one.
             val allowed = if (rig.moveThenConfirms) 2 else 1
             if (rig.tripsToSend > allowed) {
-                failures += "$agent: ${rig.tripsToSend} round trips to the keys, allowed $allowed, " +
-                    "card guard=${rig.cardGuardPresent}, commands=${rig.tapKinds}"
+<longcat_arg_value>                failures += "$agent: ${rig.tripsToSend} round trips to the keys, allowed $allowed, " +
+                    "card guard=${rig.cardGuardPresent}, commands=${rig.commands}"
             }
             // The whole tap counts too, so a quick path cannot hide a second, slower answer behind the
             // tap-to-keys number.
