@@ -33,7 +33,7 @@ slash is refused at start, because it is a command and not a message.
 ## Stopping
 
 Set at least one stop rule: `rounds` (a positive whole number) or `phrase` (text that ends
-the loop when the pane's last line above the input box holds it). Both may be set. A loop
+the loop when the agent's newest reply has it on a line of its own, so ask for it that way). Both may be set. A loop
 with only a phrase stops after 50 rounds, so it can never run forever. The interval between
 rounds is at least five minutes.
 

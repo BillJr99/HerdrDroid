@@ -435,16 +435,22 @@ class StartBox(Rig):
 class Captures(Rig):
     """H3: a real Claude screen gives a box and a last line above it, not a footer."""
 
-    def test_real_capture_last_line(self):
+    def test_real_capture_has_an_empty_box(self):
         capture = REPO / "app/src/test/resources/screens/claude/background-agent-2.1.352/idle.ansi"
         self.assertTrue(capture.is_file(), "the Claude capture is missing")
         text = ANSI.sub("", capture.read_text(errors="replace")).strip()
         self.assertEqual("empty", loop.box_state(text))
-        self.assertEqual("✔ Update installed · /restart to apply", loop.last_line(text))
 
-    def test_footer_is_not_the_last_line(self):
-        text = "● Done\nAll finished\n\n────────\n❯ \n────────\n  claude-3.7 · esc to interrupt\n"
-        self.assertEqual("All finished", loop.last_line(text))
+    def test_phrase_counts_with_lines_after_it_and_not_in_the_prompt(self):
+        tail = "\n\n✻ Cooked for 45s\n\n────────\n❯ \n────────\n  ? for shortcuts\n"
+        ask = "❯ Go on. When finished write ALL DONE\n  on its own line.\n\n"
+        self.assertTrue(loop.phrase_said("ALL DONE", ask + "● Tests pass.\n\n  **ALL DONE**" + tail))
+        self.assertTrue(loop.phrase_said("ALL DONE", ask + "● ALL DONE" + tail))
+        self.assertFalse(loop.phrase_said("ALL DONE", ask + "● Two tests left." + tail))
+        self.assertFalse(loop.phrase_said("ALL DONE", ask + "● Not ALL DONE yet." + tail))
+        # Said to an earlier prompt, not to the newest.
+        self.assertFalse(loop.phrase_said("ALL DONE", "● ALL DONE\n\n" + ask + "● Working on it." + tail))
+        self.assertFalse(loop.phrase_said("ALL DONE", "● ALL DONE"))
 
 
 class Shipped(Rig):

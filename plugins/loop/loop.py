@@ -33,7 +33,8 @@ BINS = [HOME / ".local/bin", HOME / "bin"]
 SYSTEM = [Path(d) for d in ("/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin")]
 PANE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,95}")
 BOX = re.compile(r"^\s*[❯›>]\s*(.*)$")
-RULE_CHARS = set("─━═╌╍┄┅┈┉┊┋╹▀-")
+#: What may stand around the phrase on its line: a bullet, quotes, bold marks, a full stop.
+TRIM = " \t●⏺•*_`\"'.!"
 MIN_INTERVAL = 5
 MAX_PHRASE_ROUNDS = 50
 TICK = 60
@@ -157,21 +158,16 @@ def box_state(text):
     return "draft" if found.group(1).strip() else "empty"
 
 
-def last_line(text):
-    """The last line of the pane's own output, above the input box and its rule."""
+def phrase_said(phrase, text):
+    """The phrase stands on a line of its own in the agent's newest reply: above the input box, below your last prompt.
+    A line of its own, because the prompt that asks for the phrase is on the screen too, and agents add lines such as
+    the time they took after their reply."""
     lines = text.splitlines()
-    box = None
-    for i, line in enumerate(lines):
-        if BOX.match(line):
-            box = i
-    if box is None:
-        return ""
-    for line in reversed(lines[:box]):
-        s = line.strip()
-        if not s or set(s) <= RULE_CHARS:
-            continue
-        return s
-    return ""
+    marks = [i for i, line in enumerate(lines) if BOX.match(line)]
+    if not marks:
+        return False
+    since = marks[-2] + 1 if len(marks) > 1 else 0
+    return any(line.strip(TRIM) == phrase.strip(TRIM) for line in lines[since:marks[-1]])
 
 
 def loop_path(pane):
@@ -308,6 +304,8 @@ def do_round(loop, now):
             p = snap.get(pane)
             names, pane_ids = private_lists()
             text = screen(pane) if p is not None else None
+        except private_panes.Unreadable:
+            return remember(loop, "private list unreadable", now)
         except (OSError, ValueError, subprocess.SubprocessError):
             return remember(loop, "unreadable", now)
         reason = ready(loop, p, text, names, pane_ids)
@@ -316,7 +314,7 @@ def do_round(loop, now):
                 remove_loop(pane)
                 return reason
             return remember(loop, reason, now)
-        if loop.get("phrase") and loop["phrase"] in last_line(text or ""):
+        if loop.get("phrase") and phrase_said(loop["phrase"], text or ""):
             remove_loop(pane)
             return "phrase"
         # Right before typing, look again: all of it, not only the agent.
@@ -325,6 +323,8 @@ def do_round(loop, now):
             p = snap.get(pane)
             names, pane_ids = private_lists()
             text = screen(pane) if p is not None else None
+        except private_panes.Unreadable:
+            return remember(loop, "private list unreadable", now)
         except (OSError, ValueError, subprocess.SubprocessError):
             return remember(loop, "unreadable", now)
         reason = ready(loop, p, text, names, pane_ids)
@@ -333,7 +333,7 @@ def do_round(loop, now):
                 remove_loop(pane)
                 return reason
             return remember(loop, reason, now)
-        if loop.get("phrase") and loop["phrase"] in last_line(text or ""):
+        if loop.get("phrase") and phrase_said(loop["phrase"], text or ""):
             remove_loop(pane)
             return "phrase"
         # Count the round before typing: an unclear send is still one round, never typed twice.
@@ -402,7 +402,7 @@ def start(data):
         raise Failure("stop", "Set rounds or a stop phrase.")
     if rounds is not None and (not isinstance(rounds, int) or isinstance(rounds, bool) or rounds < 1):
         raise Failure("rounds", "rounds is a positive whole number.")
-    if phrase is not None and (not isinstance(phrase, str) or not phrase.strip()):
+    if phrase is not None and (not isinstance(phrase, str) or not phrase.strip(TRIM) or "\n" in phrase):
         raise Failure("phrase", "The stop phrase is blank.")
     with state_lock():
         if read_loop(pane) is not None and data.get("replace") is not True:
