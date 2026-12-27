@@ -1,5 +1,5 @@
 card: options
 blocked: true
 heading: Question 4: choose the options for the sample case. This invented scenario compares ordinary choices for a public fixture. This invented scenario compares ordinary choices for a public fixture. This invented scenario compares ordinary choices for a public fixture. This invented scenario compares ordinary choices for a public fixture. This invented scenario compares ordinary choices for a public fixture. This invented scenario compares ordinary choices for a public fixture. This invented scenario compares ordinary choices for a public fixture. This invented scenario compares ordin?
-options: [ ] Option 4.1 | [ ] Option 4.2 | [ ] Option 4.3 | [ ] Option 4.4 | Type something. | Chat about this
+options: [ ] Option 4.1 | [ ] Option 4.2 | [ ] Option 4.3 | [ ] Option 4.4 | [ ] Type something | Chat about this
 source: Claude multi-question AskUserQuestion capture, read from the screen.
