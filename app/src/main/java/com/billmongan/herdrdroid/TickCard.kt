@@ -17,15 +17,18 @@ internal data class TickDisplay(
 
 internal fun Prompt.queuesTicks(): Boolean = !terminalReview && !historyReviewOnly && !clipped &&
     !readingQuestion && !asksPermission(this) && (ompAsk != null || loneCheckbox ||
-    claudeAsk && shownParts().tabs.size > 1)
+    claudeAsk && shownParts().tabs.size > 1 ||
+    (museAsk || openCodeForm) && multi && !partlyRead(this) && choices.any { isCheckbox(it.label) })
 
-private fun Prompt.tickState() = TickState(choices.filter { multi && isCheckbox(it.label) }.associate {
+internal fun Prompt.tickState() = TickState(choices.filter { multi && isCheckbox(it.label) }.associate {
     it.keys to (!it.label.startsWith("[ ]") && it.label.first() !in "☐◻□")
 }, claudeWriteIn)
 
 /** Stable keys from the original card to the screen now. Only numbered, unambiguous rows can move. */
 private fun Prompt.rowKeys(other: Prompt): Map<String, String>? {
     if (question != other.question || multi != other.multi || !other.queuesTicks()) return null
+    if (museAsk != other.museAsk || openCodeForm != other.openCodeForm) return null
+    if (museAsk && shownParts().blocks != other.shownParts().blocks) return null
     if (ompAsk?.questions != other.ompAsk?.questions || ompAsk?.openAt != other.ompAsk?.openAt) return null
     if (shownParts().tabs.map { it.copy(done = false) } != other.shownParts().tabs.map { it.copy(done = false) }) return null
     fun rows(p: Prompt) = p.choices.filterNot { it.keys == OmpAsk.SUBMIT }.map {
@@ -67,6 +70,9 @@ internal fun AppViewModel.tickDisplay(server: String?, paneId: String, prompt: P
         else TickDisplay(prompt.tickState().ticks, emptySet(), null, display?.note)
 }
 
+internal fun Prompt.isTickSubmit(pick: Choice) = pick.keys == OmpAsk.SUBMIT || pick == claudeCheckboxAction ||
+    museAsk && pick.label == "Submit answer" || pick.label.equals("Submit answers", true)
+
 internal fun AppViewModel.queueTick(a: HeldAnswer): Boolean {
     val key = a.server to a.pane.id
     val old = tickCards[key]
@@ -91,8 +97,7 @@ internal fun AppViewModel.queueTick(a: HeldAnswer): Boolean {
     }
     noteInstance(a)
     val card = existing ?: TickCard(this, a, target).also { tickCards[key] = it }
-    val submit = pick != null && (pick.keys == OmpAsk.SUBMIT || pick == p.claudeCheckboxAction ||
-        pick.label.equals("Submit answers", true))
+    val submit = pick != null && p.isTickSubmit(pick)
     card.add(TickEdit(card.originalKey(p, a.choice?.keys ?: "text"), a,
         toggle = toggle, submit = submit, text = typed?.text))
     return true

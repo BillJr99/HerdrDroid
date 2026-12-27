@@ -37,4 +37,50 @@ class FormTick237Test {
         assertNull(followTick(p, p.copy(parts = muse("q1").shownParts()), pick))
         assertNotNull(followTick(live, live, AnswerAct.Pick(live.choices[4])))
     }
+
+    @Test fun fiveFastTapsCancelOppositesAndKeepMuseSubmitLast() = runBlocking {
+        for (p in listOf(muse("q2"), form("tab2"))) {
+            val sent = mutableListOf<String>()
+            val queue = TickQueue<Choice>(p.tickState(), { 0L }) { edit, expected, write ->
+                assertTrue(write())
+                sent += edit.key
+                expected
+            }
+            val submit = p.choices.singleOrNull { p.isTickSubmit(it) }
+            assertEquals(p.museAsk, submit != null)
+            for (i in listOf(0, 1, 2, 1, 0)) {
+                val row = p.choices[i]
+                queue.add(TickEdit(row.keys, row, toggle = true))
+                if (i == 2 && submit != null) queue.add(TickEdit(submit.keys, submit, submit = true))
+            }
+            assertEquals(listOf("3"), queue.wanted.ticks.filterValues { it }.keys.toList())
+            assertTrue(sent.isEmpty())
+            queue.drain()
+            assertEquals(listOfNotNull("3", submit?.keys), sent)
+        }
+    }
+
+    @Test fun lostKeyStopsBeforeTheNextRowOrSubmit() = runBlocking {
+        for (p in listOf(muse("q2"), form("tab2"))) {
+            val sent = mutableListOf<String>()
+            val queue = TickQueue<Choice>(p.tickState(), { 0L }) { edit, _, write ->
+                if (write()) sent += edit.key
+                p.tickState()
+            }
+            for (row in p.choices.take(2)) queue.add(TickEdit(row.keys, row, toggle = true))
+            p.choices.find { p.isTickSubmit(it) }?.let { queue.add(TickEdit(it.keys, it, submit = true)) }
+            queue.drain()
+            assertEquals(listOf("1"), sent)
+            assertNotNull(queue.failure)
+            assertEquals(p.tickState(), queue.wanted)
+        }
+    }
+
+    @Test fun readBackTicksByParserKey() {
+        assertEquals(mapOf("1" to true, "2" to false, "3" to false, "4" to false), muse("q2-ticked").tickState().ticks)
+        val path = "/screens/opencode/captured-2.3.2-dialogs/question-tab2-60.ansi"
+        val raw = checkNotNull(javaClass.getResource(path)).readText()
+        val checked = checkNotNull(detectPrompt(raw.replaceFirst("[ ]", "[✓]"), false, "opencode"))
+        assertEquals(true, checked.tickState().ticks["1"])
+    }
 }
