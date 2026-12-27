@@ -109,7 +109,7 @@ class NeedsYou237Test {
         // Dialog card whose command sits in a TEXT block (or mentions Q-7a1b) rather than QKind.COMMAND.
         val dialog = Prompt(
             question = "Approve tool call?",
-            choices = listOf(Choice("Yes", "1"), Choice("No", "2")),
+            choices = listOf(Choice("Yes", "1", pressEnter = false), Choice("No", "2", pressEnter = false)),
             selected = "1",
             parts = QuestionParts(emptyList(), listOf(QBlock(QKind.TEXT, "Queued as Q-7a1b: $cmd"))),
         )
@@ -151,7 +151,7 @@ class NeedsYou237Test {
             // 2. Dialog card on a private pane (even coordinator's own "(Recommended)" choice) must return null advice.
             val prompt = Prompt(
                 question = "Proceed with private notes?",
-                choices = listOf(Choice("Yes (Recommended)", "1"), Choice("No", "2")),
+                choices = listOf(Choice("Yes (Recommended)", "1", pressEnter = false), Choice("No", "2", pressEnter = false)),
                 selected = "1",
             )
             assertNull(
