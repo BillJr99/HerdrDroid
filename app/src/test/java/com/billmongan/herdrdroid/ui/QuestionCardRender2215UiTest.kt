@@ -8,6 +8,7 @@ import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.hasTestTag
@@ -86,9 +87,16 @@ class QuestionCardRender2215UiTest {
                 val under = box.positionInRoot.y + box.size.height
                 val line = nodes(more).filter { it.positionInRoot.y >= under - 1 }.minByOrNull { it.positionInRoot.y }
                 assertTrue("$tag has no line to open it on ${shownNow?.question?.take(80)}", line != null)
+                val before = nodes(tag).count()
+                val cutBefore = nodes(tag).zip(nodes("$tag-content")).count { (b, all) -> b.size.height < all.size.height }
                 rule.runOnIdle { line!!.config[SemanticsActions.OnClick].action!!() }
+                fun cutNow() = nodes(tag).zip(nodes("$tag-content")).count { (b, all) -> b.size.height < all.size.height }
+                val opened = runCatching {
+                    rule.waitUntil(5_000) { Snapshot.sendApplyNotifications(); rule.waitForIdle(); cutNow() < cutBefore }
+                }.isSuccess
+                assertTrue("one tap must open $tag on ${shownNow?.question?.take(80)}: $before boxes, " +
+                    nodes(tag).zip(nodes("$tag-content")).joinToString { (b, all) -> "${b.size.height} of ${all.size.height}" }, opened)
             }
-            settle()
             assertTrue("$tag stays cut on ${shownNow?.question?.take(80)}", cut() == null)
         }
     }
@@ -123,7 +131,9 @@ class QuestionCardRender2215UiTest {
             // A cut question or command draws its hidden rows outside its box, where no scrolling reaches them and
             // performScrollTo never ends. Open it first, as a reader does.
             shownNow = card
+            val start = System.nanoTime()
             openCutBodies()
+            val open = System.nanoTime()
             for ((what, needle) in needles) {
                 if (needle.isEmpty()) continue
                 val nodes = rule.onAllNodesWithText(needle, substring = true, useUnmergedTree = true)
@@ -133,6 +143,8 @@ class QuestionCardRender2215UiTest {
                 }
                 runCatching { rule.onAllNodesWithText(needle, substring = true, useUnmergedTree = true)[0].performScrollTo() }
             }
+            val end = System.nanoTime()
+            if (end - start > 1_000_000_000L) System.err.println("SLOWCARD $id open ${(open - start) / 1_000_000} ms, scroll ${(end - open) / 1_000_000} ms")
             drawn++
         }
         if (problems.isNotEmpty()) fail(problems.size.toString() + " problem(s) in $drawn cards:\n" + problems.joinToString("\n"))
