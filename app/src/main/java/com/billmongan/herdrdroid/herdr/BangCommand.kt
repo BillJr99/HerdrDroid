@@ -302,6 +302,18 @@ internal object BangCommands {
     private val SELF = Regex("""(?i)\blet me\b(?! know)|\blet['\u2019]s\b""")
     private fun ownPlan(text: String) = SPAN.replace(text, "`").let { SELF.containsMatchIn(it) && !READER.containsMatchIn(it) }
 
+    /**
+     * 2.3.7 (the user: "This rendered as a command card"): "Next step is claude's: review it, then run `make test`" gives the
+     * step to someone else. A login name on the user's servers is the user.
+     */
+    private const val AGENT = """(?:the )?(?:claude|codex|gemini|agy|grok|omp|pi|muse|hermes|opencode|copilot|kiro|vibe|junie|freehand|coordinator)(?:-[\w-]+)?"""
+    private val SOMEONES_STEP = Regex("""(?i)\b(?:step|turn|job|task|part|move|action)s? (?:(?:is|are) (?!(?:let|that|what|here|there|it|who|how|today|now)['\u2019])([\p{L}][\w-]*)['\u2019]s|(?:(?:is|are) )?for ($AGENT) ?:)""")
+    private fun someoneElses(sentence: String): Boolean {
+        val m = SOMEONES_STEP.find(sentence) ?: return false
+        val name = m.groupValues[1].ifEmpty { m.groupValues[2] }.lowercase()
+        return com.billmongan.herdrdroid.ui.TextQuestion.readers.none { it.startsWith(name) || it.length >= 3 && name.startsWith(it) }
+    }
+
     /** Judged by the words around a command, not by the command's own. */
     private fun notOrder(line: String) = NOT_ORDER.containsMatchIn(YOU_RUN.replace(SPAN.replace(line, "`"), "run"))
 
@@ -345,7 +357,7 @@ internal object BangCommands {
     private fun asksFor(before: String, after: String, body: List<String>): Boolean {
         val first = body.firstOrNull { it.isNotBlank() } ?: return false
         if (!FIRST_WORD.containsMatchIn(first) || PROSE.containsMatchIn(first) && ' ' in first.trim() && first.trim().last() in ".?!") return false
-        if (notOrder(before)) return false
+        if (notOrder(before) || someoneElses(lastSentence(before.trimEnd()))) return false
         return before.trimEnd().trimEnd('*', '_').lastOrNull().let { it == ':' || it == '?' } && ORDERS.containsMatchIn(orderText(before)) ||
             POINTS.containsMatchIn(orderText(before).trim()) ||
             ASKED_AFTER.containsMatchIn(after) && !notOrder(after)
@@ -362,7 +374,8 @@ internal object BangCommands {
             val lead = orderText(line.substring(0, m.range.first))
             val asked = chain >= 0 && CHAIN.matches(line.substring(chain, m.range.first)) ||
                 ORDER_SPAN.containsMatchIn(lead) && (!NOUN_RUN.containsMatchIn(lead) || PURPOSE_ORDER.containsMatchIn(lead))
-            val take = !c.startsWith("!") && !placeholder(c) && !offeredOnly(leadIn(line, m.range.first)) && BARE.matches(c) &&
+            val take = !c.startsWith("!") && !placeholder(c) && !offeredOnly(leadIn(line, m.range.first)) &&
+                !someoneElses(lastSentence(line.substring(0, m.range.first))) && BARE.matches(c) &&
                 asked && looksLikeCommand(c) &&
                 (ORDER_TAIL.containsMatchIn(tail) || NEXT.containsMatchIn(tail))
             chain = if (take) m.range.last + 1 else -1
