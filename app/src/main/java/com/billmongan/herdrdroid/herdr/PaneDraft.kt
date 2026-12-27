@@ -696,6 +696,9 @@ internal fun draftSendBlock(draft: ComposerDraft, status: Status?, agent: String
     val last = text.split(Regex("""\s+""")).lastOrNull().orEmpty()
     val path = own != null && "/.herdrdroid/" in last
     return when {
+        // security-1bba3a100b: a paste label stands in for bytes no screen row shows. Entering it would send
+        // what nobody read, so the draft is refused until the user looks at the computer.
+        hasPasteLabel(text) -> "Not sent: the box holds a paste whose full text the screen does not show, so read it at the computer first."
         // 2.3.6: these say why a tap waits, not why the button is grey; the card keeps Send tappable and the app takes
         // the tap at once, then waits out what passes by itself.
         draft.partial -> "Sending waits: the box holds more rows than the screen shows, so the app reads it again. You can also send it at the computer."
