@@ -1,11 +1,11 @@
 package com.billmongan.herdrdroid.transcript
 
+import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 /**
@@ -98,8 +98,29 @@ class ClaudeAsksOnce236Test {
         assertEquals("" + rows.map { it.key }, asks.size, rows.size)
     }
 
-    @Test fun theCheckboxQuestionIsRead() {
+    /** The checkbox card, ticked and typed into: one record and one row, whatever is ticked. */
+    @Test fun theCheckboxQuestionIsOneRowWhateverIsTickedOrTyped() {
         val ask = asks.single { it.getBoolean("multiSelect") }
-        assertNotNull(detectPrompt(screen(ask), true, "claude"))
+        val labels = ask.getJSONArray("options").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("label") } }
+        fun card(ticks: Set<Int>, typed: String?) = Prompt(ask.getString("question"),
+            (labels.mapIndexed { i, l -> (if (i in ticks) "[✔] " else "[ ] ") + l } + (typed?.let { "[✔] $it" } ?: "[ ] Type something else"))
+                .mapIndexed { i, l -> Choice(l, "${i + 1}", false) },
+            selected = "1", multi = true, claudeAsk = true, claudeCheckboxAction = Choice("Submit", "submit", false))
+        val cards = listOf(card(emptySet(), null), card(setOf(0), null), card(setOf(0, 2), null), card(setOf(0, 2), "Bonu te rila"))
+        cards.forEach { last ->
+            var log = emptyList<QuestionItem>()
+            cards.takeWhile { it != last }.plus(last).forEachIndexed { i, c -> log = QuestionLog.seen(log, c, "claude", "m0", t0 + 1_000 + i) }
+            assertEquals("records " + log.map { it.sig }, 1, log.size)
+            log = QuestionLog.gone(log, working = true, t0 + 9_000)
+            val rows = QuestionLog.withQuestions(items(ask, 0, true), log, mapOf("a0" to t0))
+            assertEquals("rows " + rows, 1, rows.size)
+        }
+    }
+
+    @Test fun anotherQuestionWithTheSameWordsAndOneMoreOptionStaysApart() {
+        val ask = asks.first()
+        val more = JSONObject(ask.toString()).apply { getJSONArray("options").put(JSONObject().put("label", "Rovu").put("description", "Tebo.")) }
+        val log = lifecycle(more, 0, checkNotNull(detectPrompt(screen(more), true, "claude")), emptyList())
+        assertEquals(2, QuestionLog.withQuestions(items(ask, 0, true), log, mapOf("a0" to t0)).size)
     }
 }

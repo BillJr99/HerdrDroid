@@ -205,12 +205,20 @@ object QuestionLog {
 
     private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 
+    /** A checkbox card's own options, unticked and without the typed answer: neither makes it another question (2.3.6). */
+    private fun signedOptions(p: Prompt): List<String> {
+        val labels = p.choices.map { it.label }
+        if (p.claudeCheckboxAction == null) return labels
+        val own = labels.filterNot(::isAgentRow).map(::unticked)
+        return if (labels.any { norm(unticked(it)).startsWith("typesomething") }) own else own.dropLast(1)
+    }
+
     /** What tells one dialog from another: its steps for Claude's multi-question dialog, else its question and options. */
     fun signature(p: Prompt): String {
         val parts = p.shownParts()
         val steps = parts.tabs.filter { !it.submit }
         if (steps.size >= 2) return "steps:" + steps.joinToString("|") { norm(it.title) }
-        val options = p.choices.joinToString("|") { norm(it.label) }
+        val options = signedOptions(p).joinToString("|", transform = ::norm)
         // Muse's "Stage 1/2": the next stage of a command asks with the same heading and options (1.4.8).
         val stage = STAGE.find((parts.details + p.question).joinToString(" "))?.let { "${it.groupValues[1]}/${it.groupValues[2]}" }.orEmpty()
         val tail = "|st=$stage|op=$options"
@@ -499,7 +507,11 @@ object QuestionLog {
             val alias = "${space(known.options[i])} $description"
             if (alias in labels) null else alias to i
         }.groupBy({ it.first }, { it.second })
-        val rows = shown.options.filter { !isAgentRow(it) }
+        // 2.3.6: a checkbox row's tick is not part of its label, and a typed answer stands where "Type something" was.
+        val own = shown.options.filter { !isAgentRow(it) }
+        val typed = allowAliases && own.size == indices.size + 1 && own.all { CHECKBOX_MARK.containsMatchIn(it.trim()) } &&
+            shown.options.none { norm(unticked(it)).startsWith("typesomething") }
+        val rows = (if (typed) own.dropLast(1) else own).map(::unticked)
         if (rows.size != indices.size) return false
         val used = HashSet<Int>()
         for (row in rows) {
@@ -518,7 +530,8 @@ object QuestionLog {
      * questions and answers twice"): Claude Code now writes "Type something else"; it counted as an option of the screen's
      * question that the log's call did not have, so the two never paired and both showed.
      */
-    private fun isAgentRow(label: String) = norm(label).let { it.isEmpty() || it in AGENT_ROWS }
+    private fun isAgentRow(label: String) = norm(unticked(label)).let { it.isEmpty() || it in AGENT_ROWS }
+    private fun unticked(label: String) = label.trim().replace(CHECKBOX_MARK, "")
     private val AGENT_ROWS = setOf("typesomething", "typesomethingelse", "chataboutthis")
 
     /**
@@ -561,7 +574,7 @@ object QuestionLog {
     }
 
     /** A part's own options, without the rows an agent adds ("Type something.", "Chat about this"). */
-    private fun partOpts(p: QPart) = p.options.filterNot(::isAgentRow).map(::norm).toSet()
+    private fun partOpts(p: QPart) = p.options.filterNot(::isAgentRow).map { norm(unticked(it)) }.toSet()
     private fun opts(q: QuestionItem) = q.parts.map { p -> partOpts(p) }.filter { it.size >= 2 }
 
     /** Letters and digits a card's text needs to match as part of the log's text when no options confirm it. */
