@@ -107,7 +107,7 @@ class FleetHandoff228Test {
         val initial = endpoint.server
         for (replacement in listOf(initial.copy(user = "new"), initial.copy(host = "other.invalid"),
             initial.copy(fingerprint = "new"), initial.copy(useKey = true))) {
-            val owner = ServerLinks(this)
+            val owner = ServerLinks(this, clock = { System.nanoTime() / 1_000_000 })
             val old = owner.acquire(initial) { FakeEndpoint("old").ssh }
             old.ssh.beginSend()
             val next = owner.acquire(replacement) { FakeEndpoint("new").ssh }

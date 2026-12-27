@@ -9,14 +9,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -61,12 +61,27 @@ class QuestionCardRender2215UiTest {
 
     private var shownNow: Prompt? = null
 
+    /** A card measures itself first and then shows or drops its line: a frame later than the first idle moment. */
+    private fun settle() {
+        repeat(2) { rule.waitForIdle(); rule.mainClock.advanceTimeByFrame() }
+        rule.waitForIdle()
+    }
+
+    /** All that [n] and what is in it says. hasAnyDescendant goes on finding a line that has already changed. */
+    private fun words(n: SemanticsNode): String =
+        n.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString(" ") { it.text } + n.children.joinToString(" ") { words(it) }
+
     private fun openCutBodies() {
         for (tag in listOf("card-body-more", "card-code-more")) {
-            val shut = rule.onAllNodes(hasTestTag(tag) and !hasAnyDescendant(hasText("Show less")), useUnmergedTree = true)
+            fun shut() = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().filterNot { "Show less" in words(it) }
             // Opening one body can bring another line into the card, so look again until none is shut.
-            repeat(8) { if (shut.fetchSemanticsNodes().isNotEmpty()) shut[0].performSemanticsAction(SemanticsActions.OnClick) }
-            val left = shut.fetchSemanticsNodes()
+            for (round in 1..8) {
+                settle()
+                val node = shut().firstOrNull() ?: break
+                rule.runOnIdle { node.config[SemanticsActions.OnClick].action!!() }
+            }
+            settle()
+            val left = shut()
             assertTrue("$tag stays shut: ${left.size} on ${shownNow?.question?.take(80)}", left.isEmpty())
         }
     }

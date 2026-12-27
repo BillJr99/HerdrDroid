@@ -98,7 +98,7 @@ class AgyCreateFile2213Test {
         ────────────────────────────────
 
         Reason: sample policy text
-        /home/demo/work/notes/sample.json  +1
+        /data/demo/work/notes/sample.json  +1
           1  +  {"a": 1, "b":
                 "wrapped row"}
 
