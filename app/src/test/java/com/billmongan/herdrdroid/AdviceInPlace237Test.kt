@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.questions.ADVICE_FROM
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.adviceForPrompt
@@ -23,6 +24,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.checkNotNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -139,6 +141,24 @@ class AdviceInPlace237Test {
         assertEquals("same card", before.generation, again.generation)
         assertEquals(EntryState.READY, again.state)
         assertEquals("Keep everything", vm.questionAdvice(a.server.id, "p9", checkNotNull(again.prompt))?.answer)
+    }
+
+    /** The same hold in Chat: the coordinator's own dialog stays while its request is out. */
+    @Test fun theChatCardStaysWhileTheRequestIsOut() {
+        val frame = cleanupMenu.replace("(Recommended)", "")
+        chat(frame, Status.NEEDS_YOU, emptyList()) { f ->
+            rule.onAllNodesWithTag("card-title").assertCountEquals(1)
+            val prompt = checkNotNull(detectPrompt(frame, true, "claude")).forCard()
+            val asked = adviceForPrompt(f.vm.current!!.id, checkNotNull(f.vm.pane("p1")), prompt).single()
+            val prefs = f.vm.getApplication<Application>().getSharedPreferences("question-advice", 0)
+            prefs.edit().putStringSet(f.vm.current!!.id, setOf("${asked.id}:${asked.digest}")).apply()
+            // The notice goes into that pane; herdr says it works, the dialog is off the screen.
+            rule.runOnUiThread { f.frame = "❯ [FROM:herdrdroid] $notice"; f.status(Status.WORKING) }
+            f.readSelectedPane()
+            f.readSelectedPane()
+            rule.waitForIdle()
+            rule.onAllNodesWithTag("card-title").assertCountEquals(1)
+        }
     }
 
     /** A1: the app's own request in the coordinator's pane leaves the plain-text question card in place. */

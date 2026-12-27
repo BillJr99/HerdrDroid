@@ -164,10 +164,14 @@ internal fun AppViewModel.instantCard(paneId: String): CachedCard? {
     // 2.2.33: the stream saw it asked after the last read of the open pane, which shows no card: it needn't wait for the next one.
     fun askedSince() = shows != CardShows.CARD && now?.status == Status.NEEDS_YOU &&
         (cardCache.seenAt(server, paneId) ?: 0L) > (paneReader.openRead["$server|$paneId"] ?: 0L)
-    val cached = cardCache.get(server, paneId, now) ?: return null
+    val cached = cardCache.get(server, paneId, now)
+        // hd237-advice-in-place: herdr stopped calling the pane blocked while the request was typed in; the kept
+        // card still stands while its recommendation is out.
+        ?: cardCache.peek(server, paneId)?.takeIf { adviceRequestOut(server, paneId, it.prompt) }
+        ?: return null
     // hd237-advice-in-place: while this very question's recommendation is out, a screen that changed under the
     // typed notice does not take the kept card away.
-    val advicePending = adviceRequestOut(server, paneId, cached.prompt)
+    val advicePending = cached.prompt.let { adviceRequestOut(server, paneId, it) }
     if (!advicePending && paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null && shows != CardShows.READING && !askedSince()) {
         if (shows != CardShows.CARD || decision?.parsed?.let { cached.prompt.coversTail(it) } != true) return null
     }
