@@ -70,6 +70,27 @@ class ShownPaneAlerts2220Test {
         idle()
     }
 
+    @Test fun aMirroredHermesCommandPostsOneNotification() {
+        val main = here.copy(agent = "hermes")
+        val telegram = other.copy(agent = null, title = "Hermes Telegram")
+        val first = Fake(res("/screens/hermes/derived-1.4.9/1001-dangerous-command-approval.txt")
+            .replace("rm -rf /home/user/work/demo/build", "ls /work/Demo"))
+        val copy = Fake(res("/screens/hermes-telegram/captured-2.2.12-render/pending-134.txt")
+            .substringBefore("== question #2 ==")
+            .replace("git push origin main --token=***\n  | echo second line", "ls /work/Demo") + "Lab phone chat about>")
+        asks(main) { first.client }
+        settle()
+        assertTrue(shows(main))
+        asks(telegram) { copy.client }
+        settle()
+        assertTrue(copy.reads().isNotEmpty())
+        assertFalse(shows(telegram))
+        copy.screen = copy.screen.replace("/work/Demo", "/work/Other")
+        asks(telegram) { copy.client }
+        settle()
+        assertTrue(shows(main) && shows(telegram))
+    }
+
     // ---- on screen, and off again ---------------------------------------------------------------
 
     @Test fun openingThePaneTakesItsAlertBackAndLeavingItBringsItOnce() {

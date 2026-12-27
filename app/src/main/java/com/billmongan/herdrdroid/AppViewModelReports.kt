@@ -43,9 +43,8 @@ internal fun AppViewModel.paneIsPrivate(serverId: String, pane: Pane?, probe: Tm
 }
 
 private fun Pane.matchesName(name: String) =
-    (name.equals("hermes", true) && com.billmongan.herdrdroid.herdr.HermesTelegramScreen.identified(this)) || listOf(agent, tabLabel, serverTabLabel).any {
-    it.equals(name, true) || it?.startsWith("$name-", true) == true
-}
+    (name.equals("hermes", true) && com.billmongan.herdrdroid.herdr.HermesTelegramScreen.identified(this)) ||
+        listOf(agent, tabLabel, serverTabLabel).any { it.equals(name, true) || it?.startsWith("$name-", true) == true }
 
 internal fun PrivateMarks.matches(pane: Pane) = pane.id in panes || names.any { pane.matchesName(it) }
 

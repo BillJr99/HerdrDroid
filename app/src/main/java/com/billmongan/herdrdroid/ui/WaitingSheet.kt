@@ -1,5 +1,8 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.questions.EntryState
+import com.billmongan.herdrdroid.questions.hermesApprovalText
+import com.billmongan.herdrdroid.questions.hermesCopies
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -40,9 +43,9 @@ internal class ChatOwn(
     val asks: Set<String>,
     /** The Hermes prompts in the chat, as session and prompt id. */
     private val hermes: Set<Pair<String, String>>,
-    private val mirror: String? = null,
+    private val mirrors: Set<String> = emptySet(),
 ) {
-    fun pane(server: String, pane: String) = server == serverId && (pane == of.id || pane == mirror)
+    fun pane(server: String, pane: String) = server == serverId && (pane == of.id || pane in mirrors)
     fun draws(session: String, prompt: String) = session to prompt in hermes
 }
 
@@ -55,13 +58,27 @@ internal fun AppViewModel.chatOwn(pane: Pane, liveSession: String?): ChatOwn? {
         else -> hermesGatewayPrompts.map { it.sessionId to it.promptId }
     }
     val asks = waiting.chat.rows(server, pane, newestText(pane)).map { it.noteKey }
-    val entries = visibleQuestions()
-    val key = "$server|${pane.id}"
-    val other = if (entries.any { it.key == key && it.state == com.billmongan.herdrdroid.questions.EntryState.READY }) {
-        val pairs = com.billmongan.herdrdroid.questions.hermesCopies(entries)
-        (pairs[key] ?: pairs.entries.firstOrNull { it.value == key }?.key)?.removePrefix("$server|")
-    } else null
-    return ChatOwn(server, pane, asks.toSet(), hermes.toSet(), other)
+    if (!pane.agent.equals("hermes", true) && !com.billmongan.herdrdroid.herdr.HermesTelegramScreen.identified(pane))
+        return ChatOwn(server, pane, asks.toSet(), hermes.toSet())
+    val entries = visibleQuestions().filter { it.source.serverId == server &&
+        (it.source.pane.agent == "hermes" || com.billmongan.herdrdroid.herdr.HermesTelegramScreen.identified(it.source.pane)) }
+    val own = entries.singleOrNull { it.source.pane.id == pane.id && it.state == EntryState.READY }
+    val command = own?.prompt?.hermesApprovalText()
+    val shown = hermes.toMutableSet()
+    val mirrors = mutableSetOf<String>()
+    if (command != null) {
+        val key = "$server|${pane.id}"
+        val pairs = hermesCopies(entries)
+        (pairs[key] ?: pairs.entries.firstOrNull { it.value == key }?.key)?.let { mirrors += it.removePrefix("$server|") }
+    }
+    for (g in hermesGatewayPrompts) {
+        if (!g.isApproval || !g.commandWhole) continue
+        val id = g.sessionId to g.promptId
+        if (command == g.command) shown += id
+        if (id in shown) entries.filter { it.state == EntryState.READY && it.prompt?.hermesApprovalText() == g.command }
+            .forEach { mirrors += it.source.pane.id }
+    }
+    return ChatOwn(server, pane, asks.toSet(), shown, mirrors)
 }
 
 /**
