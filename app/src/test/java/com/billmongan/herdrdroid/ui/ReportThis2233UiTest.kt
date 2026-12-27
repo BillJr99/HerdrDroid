@@ -328,6 +328,11 @@ class ReportThis2233UiTest {
             rule.onNodeWithContentDescription("View report: ${r.title}").performScrollTo().performClick()
             assertEquals(null, vm.crashDelivery.status(r.id))
             rule.onNodeWithTag("report-coordinator").performScrollTo().performClick()
+            rule.runOnIdle { assertEquals(0, vm.crashDelivery.ticketsForTest()) }
+            rule.onNodeWithTag("report-preview").assertExists()
+            com.billmongan.herdrdroid.DraftSeal.seal = { it }
+            rule.onNodeWithTag("confirm-report").performClick()
+            rule.waitUntil(10_000) { rule.runOnIdle { vm.crashDelivery.ticketsForTest() == 1 } }
             rule.runOnIdle {
                 assertEquals(1, vm.crashDelivery.ticketsForTest())
                 assertTrue(checkNotNull(vm.crashDelivery.status(r.id)).startsWith("Waiting"))

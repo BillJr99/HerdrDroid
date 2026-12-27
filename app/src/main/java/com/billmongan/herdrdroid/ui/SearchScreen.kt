@@ -158,7 +158,7 @@ private fun HitView(vm: AppViewModel, hit: SearchHit, onBack: () -> Unit) {
                 Text("$name · read-only", fontSize = 12.sp, color = Palette.Muted)
             }
             val loaded = content?.items
-            if (!loaded.isNullOrEmpty()) TextButton(onClick = { vm.exportMarkdown(context, hit.title ?: "conversation", name, loaded) }) { Text("Export", softWrap = false) }
+            if (!loaded.isNullOrEmpty()) TextButton(onClick = { vm.exportMarkdown(null, hit.title ?: "conversation", name, loaded) }) { Text("Export", softWrap = false) }
         }
         HorizontalDivider(color = Palette.Line)
         ScreenToast()

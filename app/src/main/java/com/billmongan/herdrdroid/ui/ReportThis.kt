@@ -96,6 +96,12 @@ internal fun WithReports(vm: AppViewModel, content: @Composable () -> Unit) {
     id?.let { ReportReview(vm, it) { id = null } }
     // Last, so it opens over whatever asked for it.
     IssuePageHost(vm)
+    vm.markdownExport?.let { file ->
+        val close = { vm.markdownExport = null }
+        AlertDialog(onDismissRequest = close, title = { Text("Export as Markdown") },
+            text = { Column { ReportActions(vm, file.server) { file } } },
+            confirmButton = { TextButton(onClick = close) { Text("Close") } })
+    }
 }
 
 /** Notes in [content] are about [paneId] on [serverId], or about no single pane when it is null. */
@@ -162,12 +168,6 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
     var result by remember(id) { mutableStateOf<String?>(null) }
     var copied by remember(id) { mutableStateOf(false) }
     var deleting by remember(id) { mutableStateOf(false) }
-    val delivery = vm.crashDelivery
-    val targets = delivery.targets()
-    var selected by rememberSaveable(id) { mutableStateOf<String?>(null) }
-    val target = targets.firstOrNull { it.server == selected } ?: targets.firstOrNull { it.problem == null } ?: targets.firstOrNull()
-    // A ticket is askable while none is on its way; a second tap finds the button off.
-    val canSend = target != null && target.problem == null && delivery.canRequest(id)
     ReportReviewDialog(
         report, leftOut = store.leftOutScreen(id), server = server, saving = saving, result = result, copied = copied,
         onCopy = { lines, note ->
@@ -175,20 +175,13 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
             copyToClipboard(context, report.text(lines, note))
             copied = true
         },
-        deliveryLine = target?.let { t -> delivery.status(id) ?: t.problem ?: "Goes to ${t.agent} on ${t.label}" }
-            ?: "No coordinator is known.",
-        // The ticket reads the kept report, so the review's own words are kept before it is asked for.
-        onSend = if (canSend) {
-            { lines, note ->
-                val kept = store.keep(id, lines, note)
-                // The line under the button says how the ticket goes; a line here would stay behind.
-                if (kept == null) result = "It could not be kept on this phone, so it was not sent."
-                else { result = null; delivery.request(kept.id, target!!) }
+        actions = { lines, note ->
+            ReportActions(vm, report.serverId, id, "report-coordinator", copy = false, share = false,
+                saved = { store.keep(id, lines, note) }) {
+                com.billmongan.herdrdroid.PhoneReport("problem", report.text(lines, note), report.serverId,
+                    report.paneId, fromPane = true, publicAtCapture = report.open == true, filename = report.fileName)
             }
-        } else null,
-        otherTargets = targets.filter { it != target && it.problem == null }
-            .map { Triple(it.agent, it.label, it.server) },
-        onChooseTarget = { selected = it },
+        },
         onDelete = { deleting = true },
         onSave = { lines, note ->
             store.keep(id, lines, note)?.let { kept ->
@@ -249,7 +242,6 @@ private fun ReviewCrashReport(vm: AppViewModel, entry: ReportEntry, onDone: () -
     }
     var note by remember(r.name) { mutableStateOf<String?>(null) }
     var deleting by remember(r.name) { mutableStateOf(false) }
-    val save = rememberTextSave({ note = it }) { r.text }
     // The same words the row said, so a reader hears one report named twice rather than two things.
     val said = stackFirst(r.text).ifBlank { "${r.kind} report" }
     AlertDialog(
@@ -260,14 +252,14 @@ private fun ReviewCrashReport(vm: AppViewModel, entry: ReportEntry, onDone: () -
                 Text(r.text, color = Palette.Ink, fontFamily = Fonts.Mono, fontSize = 12.sp,
                     modifier = Modifier.heightIn(max = 240.dp).testTag("report-text"))
                 note?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, modifier = Modifier.testTag("report-result").semantics { liveRegion = LiveRegionMode.Polite }) }
-                ReportCoordinatorActions(vm, r.name)
+                CoordinatorButton(vm, r)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     val issue = CrashReport.issue(r)?.takeIf { issueNumber(it) != null }
                     if (issue != null) ReportAction("Open issue #${issueNumber(issue)}", said) { openWeb(context, issue) }
                     else ReportAction("Post to GitHub", said) { vm.openIssue(r) }
                     ReportAction("Copy", said) { copyToClipboard(context, r.text); note = "Copied." }
                     ReportAction("Share", said) { shareCrashReport(context, r) }
-                    ReportAction("Save…", said) { save("herdrdroid-${r.name}") }
+
                     ReportAction("Save on server", said) { note = "Saving…"; vm.saveCrash(r) { line, _ -> note = line } }
                     ReportAction("Delete", said) { deleting = true }
                 }
@@ -287,6 +279,7 @@ internal fun ReportReviewDialog(
     deliveryLine: String? = null, onSend: ((List<String>, String) -> Unit)? = null,
     otherTargets: List<Triple<String, String, String>> = emptyList(), onChooseTarget: (String) -> Unit = {},
     onDelete: (() -> Unit)? = null,
+    actions: (@Composable (List<String>, String) -> Unit)? = null,
 ) {
     // Saved small, by line number, so the review survives a restart whatever the report's length. Once the kept text changes, the old numbers mean nothing.
     var removed by rememberSaveable(report.id, report.lines) { mutableStateOf(intArrayOf()) }
@@ -313,6 +306,7 @@ internal fun ReportReviewDialog(
                 saving -> "Saving…"
                 else -> "Save puts it on $server. Until you save or share it, it stays on this phone."
             }, color = Palette.Muted, fontSize = 13.sp)
+        actions?.invoke(left(), note)
         // The button is always there while a target is known: off with its reason when none can take it.
         if (deliveryLine != null) {
             Button(onClick = { onSend?.invoke(left(), note) }, enabled = saving.not() && onSend != null,

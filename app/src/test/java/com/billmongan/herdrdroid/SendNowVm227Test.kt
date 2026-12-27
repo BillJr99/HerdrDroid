@@ -61,6 +61,8 @@ class SendNowVm227Test {
         var afterCut: () -> Unit = {}
         var cutUpload = false
         var uploadAttempts = 0
+        val reports = java.util.concurrent.CopyOnWriteArrayList<String>()
+        var acceptReports = false
         var cutBeforeWrite = false
         var cutAfterWrite = false
         private fun replaceLink(): Nothing {
@@ -150,6 +152,11 @@ class SendNowVm227Test {
 
         /** 2.2.20: Terminal view's own status reads carry stdin; this computer has no launcher for them. */
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if (acceptReports && com.billmongan.herdrdroid.herdr.UPLOAD_MARKER in command) {
+                check(expectedConnection === connection)
+                reports.add(input.decodeToString())
+                return ok("${com.billmongan.herdrdroid.herdr.UPLOAD_MARKER}\n/inbox/checked.txt\n${input.size}\nnosum")
+            }
             if (cutUpload && com.billmongan.herdrdroid.herdr.UPLOAD_MARKER in command) {
                 if (++uploadAttempts == 1) replaceLink()
                 check(expectedConnection === connection)

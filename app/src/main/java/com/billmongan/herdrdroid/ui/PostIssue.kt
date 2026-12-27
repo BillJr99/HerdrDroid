@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.PhoneReport
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -58,13 +60,19 @@ internal fun IssuePageHost(vm: AppViewModel) {
             server = vm.current?.label,
             onPost = { title, body -> vm.postIssue(draft, title, body) },
             onClose = { vm.issues.draft = null },
+            actions = { title, body ->
+                ReportActions(vm, draft.sourceServer) {
+                    PhoneReport("issue", "$title\n\n$body", draft.sourceServer, draft.sourcePane,
+                        fromPane = draft.crash == null, publicAtCapture = draft.reportId == null || report?.open == true)
+                }
+            },
         )
     }
 }
 
 /** The exact title and body that would be public, and the only button that sends them. */
 @Composable
-internal fun IssuePage(draft: IssueDraft, state: IssueState?, server: String?, onPost: (String, String) -> Unit, onClose: () -> Unit) {
+internal fun IssuePage(draft: IssueDraft, state: IssueState?, server: String?, onPost: (String, String) -> Unit, onClose: () -> Unit, actions: (@Composable (String, String) -> Unit)? = null) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var browser by remember { mutableStateOf<String?>(null) }
@@ -105,11 +113,12 @@ internal fun IssuePage(draft: IssueDraft, state: IssueState?, server: String?, o
                     browser?.let { Text(it, color = Palette.Ink, fontSize = 13.sp, modifier = say) }
                 }
                 null -> Text(
-                    "Nothing is sent until you tap Post issue. " +
+                    "Only Post issue publishes to GitHub. " +
                         if (server == null) "No server is open, so you can finish in the browser."
                         else "It is posted with gh on $server, under the GitHub account signed in there.",
                     color = Palette.Muted, fontSize = 13.sp)
             }
+            if (!secretTitle && secret == null) actions?.invoke(title, body.text)
             val taken = draft.taken()
             Text(
                 "${if (taken == 0) "No private details found" else if (taken == 1) "1 private detail taken out" else "$taken private details taken out"}. " +

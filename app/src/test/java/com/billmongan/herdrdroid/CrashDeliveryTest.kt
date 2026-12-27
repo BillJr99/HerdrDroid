@@ -53,11 +53,13 @@ class CrashDeliveryTest {
         assertNotNull(target(file.copy(publicOnly = listOf("lead"))).problem)
     }
 
-    @Test fun onePastePreservesLinesAndMasksTheReportAgain() = runBlocking {
-        val msg = reportMessage("freeze", "app version: 1.9.8\npassword: example\n192.0.2.1\n/stop\nlast\n") { error("unexpected file") }
-        assertTrue(msg.startsWith("HerdrDroid 1.9.8 freeze report from the phone. Please look into it.\n"))
-        assertFalse("example" in msg || "192.0.2.1" in msg)
-        assertTrue(msg.endsWith("\n/stop\nlast\n"))
+    @Test fun shortReportsAlsoUseOneFileAndOneTaggedLine() = runBlocking {
+        val msg = reportMessage("freeze", "app version: 1.9.8\npassword: example\n192.0.2.1\n/stop\nlast\n") {
+            assertFalse("example" in it || "192.0.2.1" in it)
+            assertTrue(it.endsWith("\n/stop\nlast\n"))
+            "/inbox/result.txt"
+        }
+        assertEquals("[FROM:herdrdroid] freeze report: /inbox/result.txt", msg)
         assertTrue(LongText.plan(msg) is LongText.Plan.Single)
     }
 
@@ -67,10 +69,11 @@ class CrashDeliveryTest {
         val msg = reportMessage("crash", text) { saves++; assertEquals(text, it); "/inbox/report.txt" }
         assertEquals(1, saves)
         assertTrue("/inbox/report.txt" in msg)
-        assertEquals(text.lines().take(10), msg.lines().drop(2))
+        assertEquals("[FROM:herdrdroid] crash report: /inbox/report.txt", msg)
     }
 
     private fun fixture() = SendNowVm227Test.Fixture("claude", "").also { f ->
+        f.acceptReports = true
         models += f.vm
         f.state("panes", f.vm.panes.map { it.copy(tabLabel = "lead") })
         f.vm.coordinatorSync.files["fixture"] = file
@@ -106,7 +109,8 @@ class CrashDeliveryTest {
         val row = vm.queued.single()
         assertEquals(report.name, row.report)
         assertFalse(row.command)
-        assertTrue("made up trace" in row.text)
+        assertEquals("[FROM:herdrdroid] freeze report: /inbox/checked.txt", row.text)
+        assertTrue("made up trace" in next.reports.single())
         val store = QueuedPromptStore(app.getSharedPreferences("test-reports", 0))
         assertTrue(store.save(listOf(row)))
         assertFalse(store.load().single().needsTap)
@@ -134,10 +138,46 @@ class CrashDeliveryTest {
         next.shown()
         vm.queuePass()
         next.drainUntil { vm.queued.isEmpty() }
-        assertEquals(1, next.writes.count { "made up trace" in it })
+        assertEquals(1, next.writes.count { "/inbox/checked.txt" in it })
         again.resume()
         assertTrue(vm.queued.isEmpty())
         assertTrue(CrashDelivery(vm).status(report.name)!!.startsWith("Sent to lead "))
+    }
+
+    @Test fun offlineReviewedFileSurvivesRestartAndUploadsOnce() {
+        val first = fixture()
+        first.state("link", Link.OFFLINE)
+        val delivery = first.vm.crashDelivery
+        val fileCopy = PhoneReport("usage", "50% used", "fixture").preview(first.vm, "check this")
+        runBlocking {
+            val target = delivery.targets().first()
+            assertTrue(delivery.submit("export-usage", target, fileCopy))
+            assertFalse(delivery.submit("export-usage", target, fileCopy))
+        }
+        val next = fixture()
+        next.vm.foreground = false
+        val again = next.vm.crashDelivery
+        repeat(2) { again.checked("fixture", next.vm.panes, file, next.connection!!) }
+        next.drainUntil { next.vm.queued.isNotEmpty() }
+        again.resume()
+        assertEquals(listOf(fileCopy.text), next.reports.toList())
+        assertEquals("[FROM:herdrdroid] usage report: /inbox/checked.txt", next.vm.queued.single().text)
+    }
+
+    @Test fun privatePaneAndMissingPaneHaveNoWordsInThePreview() {
+        val f = fixture()
+        f.state("panes", f.vm.panes.map { it.copy(agent = "hermes") })
+        for (kind in listOf("debug", "screen", "chat", "problem", "issue")) {
+            for (id in listOf("p1", "absent")) {
+                val local = PhoneReport(kind, "private words", "fixture", id)
+                assertEquals("private words", local.text)
+                val preview = local.preview(f.vm, "")
+                assertTrue(preview.limited)
+                assertTrue(preview.text.startsWith("Status: "))
+                assertFalse(preview.text.contains("private words"))
+                assertNull(preview.pane)
+            }
+        }
     }
 
     private fun report(): PendingCrashReport {

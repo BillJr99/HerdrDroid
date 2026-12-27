@@ -37,6 +37,7 @@ internal class IssueDraft(
     /** The report on this phone that remembers the issue, with what the user left in it. */
     val reportId: String? = null, val kept: List<String> = emptyList(), val note: String = "",
     val crash: PendingCrashReport? = null,
+    val sourceServer: String? = null, val sourcePane: String? = null,
 ) {
     private val first = issueTitle(title, known)
     private val body = cleanForIssue(lines.joinToString("\n").trim('\n'), known, frames = crash != null)
@@ -83,7 +84,8 @@ internal fun AppViewModel.openIssue(r: FailureReport, left: List<String>, note: 
     val open = r.open == true && paneIsPrivateForReport(r.serverId, r.paneId?.let { paneOn(r.serverId, it) }) == false
     val lines = listOf(r.times().replace(" UTC", "")) + left.take(at) + phoneLines() +
         listOfNotNull(note.trim().takeIf { it.isNotEmpty() }?.let { "Note: $it" })
-    issues.draft = IssueDraft(r.id, issueKnown(), r.title, lines, left.drop(at).takeIf { open }, reportId = r.id, kept = left, note = note)
+    issues.draft = IssueDraft(r.id, issueKnown(), r.title, lines, left.drop(at).takeIf { open }, reportId = r.id, kept = left, note = note,
+        sourceServer = r.serverId, sourcePane = r.paneId)
 }
 
 /** A crash or freeze report: class names and frames, never a screen. */
@@ -121,7 +123,7 @@ internal fun AppViewModel.openIssue(serverId: String, pane: Pane, fileName: Stri
     val lines = listOf("A screen the app read wrong.", "Agent: $agent, version ${versionFor(serverId, pane.agent) ?: "unknown"}",
         "App: HerdrDroid ${BuildConfig.VERSION_NAME}") + phoneLines()
     issues.draft = IssueDraft(fileName, issueKnown(), "Screen read wrong ($agent)", lines,
-        screen.lines().takeIf { paneIsPrivateForReport(serverId, pane) == false })
+        screen.lines().takeIf { paneIsPrivateForReport(serverId, pane) == false }, sourceServer = serverId, sourcePane = pane.id)
 }
 
 /**

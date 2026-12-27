@@ -1056,7 +1056,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         ChatMenuKeys.MODEL -> choosingModel = true
                         ChatMenuKeys.SESSIONS -> choosingSession = true
                         ChatMenuKeys.THINKING -> choosingThinking = true
-                        ChatMenuKeys.EXPORT_MARKDOWN -> vm.exportMarkdown(context, vm.transcriptTitle ?: "${pane?.agentName ?: "Agent"} in ${pane?.folder ?: ""}", pane?.agentName ?: "Agent",
+                        ChatMenuKeys.EXPORT_MARKDOWN -> vm.exportMarkdown(paneId, vm.transcriptTitle ?: "${pane?.agentName ?: "Agent"} in ${pane?.folder ?: ""}", pane?.agentName ?: "Agent",
                             com.billmongan.herdrdroid.transcript.QuestionLog.withQuestions(vm.transcriptItems, vm.questionsFor(paneId), vm.transcriptTimes, vm.hostOffsetMs(), vm.transcriptSeen))
                         ChatMenuKeys.WARNINGS ->
                             if (pane?.let { vm.warningsHidden(it) } == true) vm.showPaneWarnings(paneId) else vm.openPaneWarnings(paneId)

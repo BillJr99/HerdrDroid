@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.PhoneReport
+
 import com.billmongan.herdrdroid.usageAccounts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -163,6 +165,19 @@ fun UsageScreen(vm: AppViewModel) {
                 if (section.needsUpdate > 0) {
                     item(key = "provider-newer-${section.group.name}") {
                         Text("${section.needsUpdate} figures need a newer app", color = Palette.Muted, fontSize = 12.sp)
+                    }
+                }
+            }
+            for (server in all.flatMap { it.readings }.map { it.serverId }.distinct()) {
+                item(key = "export-$server") {
+                    Text("Usage on " + (vm.servers.firstOrNull { it.id == server }?.label ?: server))
+                    ReportActions(vm, server) {
+                        PhoneReport("usage", buildString {
+                            for (account in all) for (source in account.readings.filter { it.serverId == server }) {
+                                appendLine("${account.agent} at ${java.time.Instant.ofEpochMilli(source.reading.at)}")
+                                for (i in source.reading.items) appendLine("${i.label}: ${quotaPercent(i.usedPercent)} used")
+                            }
+                        }, server)
                     }
                 }
             }

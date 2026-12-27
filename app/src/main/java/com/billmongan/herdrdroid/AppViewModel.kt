@@ -14552,10 +14552,12 @@ class AppViewModel internal constructor(
     }
 
     /** Shares a conversation as a Markdown file. */
-    fun exportMarkdown(context: android.content.Context, title: String, agent: String, items: List<Item>) {
-        val md = toMarkdown(title, agent, items)
+    internal var markdownExport by mutableStateOf<PhoneReport?>(null)
+
+    fun exportMarkdown(paneId: String?, title: String, agent: String, items: List<Item>) {
         val name = title.replace(Regex("[^A-Za-z0-9._-]+"), "-").trim('-').take(60).ifBlank { "conversation" } + ".md"
-        com.billmongan.herdrdroid.ui.shareBytes(context, md.toByteArray(), name, "text/markdown", open = false)
+        markdownExport = PhoneReport("chat", toMarkdown(title, agent, items), current?.id, paneId,
+            fromPane = true, filename = name)
     }
 
     // -- Mode, thinking and sessions (2.2.0) --------------------------------------------------------

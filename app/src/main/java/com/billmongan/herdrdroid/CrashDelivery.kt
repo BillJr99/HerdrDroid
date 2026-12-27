@@ -8,7 +8,7 @@ import com.billmongan.herdrdroid.diag.CrashReport
 import com.billmongan.herdrdroid.diag.PendingCrashReport
 import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.diag.issueNumber
-import com.billmongan.herdrdroid.herdr.LongText
+import java.io.File
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import java.text.DateFormat
@@ -35,16 +35,13 @@ internal fun reportTarget(server: String, label: String, file: CoordinatorFile?,
 
 internal suspend fun reportMessage(kind: String, text: String, save: suspend (String) -> String): String {
     require(text.isNotBlank())
-    val masked = Redact.text(text).replace(Regex("""\b[\w.+-]+@[\w.-]+(?::\d+)?\b"""), "[server redacted]")
-    // A crash file says "app version: 2.3.5"; a problem report says "App: HerdrDroid 2.3.5".
-    val version = masked.lineSequence().mapNotNull { row ->
-        Regex("""(?:app version: ?|App: HerdrDroid )([A-Za-z0-9.+_-]{1,64})""").find(row)?.groupValues?.get(1)
-    }.firstOrNull() ?: BuildConfig.VERSION_NAME
-    val intro = "HerdrDroid $version $kind report from the phone. Please look into it."
-    val message = "$intro\n$masked"
-    if (LongText.plan(message) is LongText.Plan.Single) return message
-    val path = save(masked)
-    return "$intro\nFull report: $path\n" + masked.lineSequence().take(10).joinToString("\n")
+    val path = save(maskReport(text))
+    return reportLine(kind, path)
+}
+
+private fun reportLine(kind: String, path: String): String {
+    require(path.isNotBlank() && path.none { it.isISOControl() })
+    return "[FROM:herdrdroid] $kind report: $path"
 }
 
 /**
@@ -81,6 +78,8 @@ internal class CrashDelivery(private val vm: AppViewModel) {
     private val checked = mutableMapOf<String, Any>()
     private val preparing = mutableSetOf<String>()
 
+    private fun snapshot(id: String) = File(app.noBackupFilesDir, "report-$id")
+
     init {
         val existing = CrashReport.pending(app).map { it.name }.toSet()
         for ((key, value) in prefs.all) {
@@ -88,7 +87,7 @@ internal class CrashDelivery(private val vm: AppViewModel) {
             if (key.startsWith("target:")) {
                 val id = key.removePrefix("target:")
                 known[id] = ReportTarget(id, "", data.optString("agent"), data.opt("problem") as? String)
-            } else if (key in existing || vm.failureReports.get(key) != null) tickets[key] = data
+            } else if (data.has("snapshot") || key in existing || vm.failureReports.get(key) != null) tickets[key] = data
             else prefs.edit().remove(key).apply()
         }
     }
@@ -102,7 +101,7 @@ internal class CrashDelivery(private val vm: AppViewModel) {
     }
 
     fun forget(name: String) {
-        tickets.remove(name)
+        tickets.remove(name)?.optString("snapshot")?.takeIf { it.isNotEmpty() }?.let { snapshot(it).delete() }
         prefs.edit().remove(name).apply()
         vm.queued.firstOrNull { it.report == name && !it.leaving && !it.inFlight() }?.let { vm.leaveQueue(it.id) }
     }
@@ -150,6 +149,36 @@ internal class CrashDelivery(private val vm: AppViewModel) {
         resume()
     }
 
+    /** Keep the reviewed bytes, even if the original is edited or the app closes offline. */
+    suspend fun submit(name: String, target: ReportTarget, file: ReviewedFile): Boolean {
+        if (!canRequest(name) || target.problem != null || target !in targets()) return false
+        val id = java.util.UUID.randomUUID().toString()
+        val copy = snapshot(id)
+        try {
+            withContext(Dispatchers.IO) { copy.writeBytes(DraftSeal.seal(file.text.toByteArray())) }
+            if (!canRequest(name) || target !in targets()) return false
+            val ticket = JSONObject().put("server", target.server).put("label", target.label)
+                .put("agent", target.agent).put("snapshot", id).put("kind", file.kind).put("pane", file.pane)
+            record(name, ticket)
+            if (vm.current?.id != target.server && !vm.locked && !vm.lockUnknown && vm.serverLive(target.server))
+                vm.switchTo(target.server, null)
+            resume()
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        } finally {
+            if (tickets[name]?.optString("snapshot") != id) copy.delete()
+        }
+    }
+
+    private fun allowed(ticket: JSONObject): Boolean {
+        val pane = ticket.opt("pane") as? String ?: return true
+        val server = ticket.getString("server")
+        return vm.paneIsPrivateForReport(server, vm.paneOn(server, pane)) == false
+    }
+
     /** How many tickets are open, so a test can tell one tap from two. */
     internal fun ticketsForTest(): Int = tickets.size
 
@@ -177,6 +206,7 @@ internal class CrashDelivery(private val vm: AppViewModel) {
         val data = JSONObject(old.toString())
         if (error == null) data.put("sent", System.currentTimeMillis()) else data.put("error", error)
         record(name, data)
+        if (data.has("snapshot")) snapshot(data.getString("snapshot")).delete()
     }
 
     private fun ready(id: String) = vm.current?.id == id && !vm.locked && !vm.lockUnknown && vm.link == Link.CONNECTED &&
@@ -188,7 +218,7 @@ internal class CrashDelivery(private val vm: AppViewModel) {
     fun permits(row: AppViewModel.QueuedPrompt, pane: Pane): Boolean {
         val name = row.report ?: return true
         val ticket = tickets[name] ?: return false
-        if (!ready(row.serverId) || ticket.has("sent") || ticket.has("error") || row.mayHaveSent) return false
+        if (!allowed(ticket) || !ready(row.serverId) || ticket.has("sent") || ticket.has("error") || row.mayHaveSent) return false
         val file = currentFile(row.serverId) ?: return false
         val target = reportTarget(row.serverId, "", file, vm.panes)
         val current = file.target(vm.panes) ?: return false
@@ -217,12 +247,21 @@ internal class CrashDelivery(private val vm: AppViewModel) {
                 }
                 continue
             }
-            if (!preparing.add(name)) continue
+            if (!allowed(ticket) || !preparing.add(name)) continue
             vm.viewModelScope.launch {
                 try {
                     val message = withContext(Dispatchers.IO) {
-                        val (kind, text) = checkNotNull(body(name)) { "the report is gone" }
-                        reportMessage(kind, text) { client.uploadVerified(name, it.toByteArray()).path }
+                        if (ticket.has("snapshot")) {
+                            val bytes = DraftSeal.open(snapshot(ticket.getString("snapshot")).readBytes())
+                            val kind = ticket.getString("kind")
+                            val path = client.uploadVerified("$kind.txt", bytes, client.connectionIdentity) {
+                                tickets[name] === ticket && ready(id) && allowed(ticket)
+                            }.path
+                            reportLine(kind, path)
+                        } else {
+                            val (kind, text) = checkNotNull(body(name)) { "the report is gone" }
+                            reportMessage(kind, text) { client.uploadVerified(name, it.toByteArray()).path }
+                        }
                     }
                     if (!ready(id) || vm.herdr !== client || tickets[name] !== ticket) return@launch
                     val latest = currentFile(id)
