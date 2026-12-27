@@ -245,7 +245,7 @@ class CardLatency230Test {
             tapShown = vm.tappedChoices.any { it.paneId == id && it.keys == choice.keys && it.label == choice.label }
             val diag = com.billmongan.herdrdroid.diag.DiagLog.text().lines()
                 .filter { "answer" in it || "prompt" in it }.takeLast(12).joinToString(" / ")
-<longcat_arg_value>            val allKinds = kindsSince(mark)
+            val allKinds = kindsSince(mark)
             return Row(1, sentMs, commandsSince(mark), virtualSince(vmark), parses, 0, tapKinds.ifEmpty { allKinds },
                 if (sentMark < 0) emptyList() else commands.subList(mark, sentMark)).also { tapDiag = diag }
         }
