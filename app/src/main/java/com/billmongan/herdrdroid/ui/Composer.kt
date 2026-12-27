@@ -151,12 +151,22 @@ object SlashCommands {
 }
 
 /**
- * bugs-f3d96feadb: what the split Send button shows and announces, from one value. The visible
- * label ("Queue", "Steer") used to disagree with the accessible action ("Send when ready"), so
- * a screen reader described a different button than the one drawn.
+ * bugs-f3d96feadb: what the split Send button shows and announces. A steer or queue label describes
+ * its own action, so it is announced as itself; with no override the button says Send and announces
+ * what that click does (immediately, or when a working agent is ready).
  */
-internal fun splitSendLabel(sendLabel: String?, steerLabel: String?, working: Boolean, hasText: Boolean): String =
-    sendLabel ?: if (working && steerLabel != null && hasText) steerLabel else "Send"
+internal fun splitSendLabels(
+    sendLabel: String?,
+    steerLabel: String?,
+    working: Boolean,
+    hasText: Boolean,
+    steered: Boolean,
+): Pair<String, String> {
+    val workingSteer = working && steerLabel != null && hasText
+    val visible = sendLabel ?: (if (workingSteer) steerLabel else null) ?: "Send"
+    val announced = if (sendLabel != null || workingSteer) visible else if (steered) "Send when ready" else "Send immediately"
+    return visible to announced
+}
 
 /**
  * The message box for every chat: text that grows to six lines; a + button for attaching a file;
@@ -231,7 +241,7 @@ fun ChatComposer(
 
     val sendButton: @Composable () -> Unit = {
         val stopMode = working && onStop != null && value.isBlank()
-        val label = splitSendLabel(sendLabel, steerLabel, working, value.isNotBlank())
+        val (label, announced) = splitSendLabels(sendLabel, steerLabel, working, value.isNotBlank(), onSteer != null)
         // The split surface shows for every working draft that carries Stop or Steer. Without
         // it a working draft in Hermes, full Terminal, or an answering chat (no Steer) would have no Stop at all; with it, Stop is always exactly one
         // accessible control: the square when blank, this menu when a draft is present.
@@ -251,7 +261,7 @@ fun ChatComposer(
                     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier.fillMaxHeight().clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button,
-                                onClickLabel = label, onClick = onSend).padding(horizontal = 14.dp),
+                                onClickLabel = announced, onClick = onSend).padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
