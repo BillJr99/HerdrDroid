@@ -154,6 +154,14 @@ class NeedsYou237Test {
             assertNull("blank-command private request must never show recommendation", rig.vm.waiting.hintOf(rig.row("Q-priv1")))
             assertNull("private-pane request must never show recommendation", rig.vm.waiting.hintOf(rig.row("Q-priv2")))
 
+            // An agent can still suggest an answer locally, even with a coordinator file present.
+            rig.a.suggest("Q-priv2", answer = "no", by = "worker")
+            rig.read()
+            val own = checkNotNull(rig.vm.waiting.hintOf(rig.row("Q-priv2")))
+            assertEquals("worker", own.by)
+            assertFalse(own.coordinator)
+            assertFalse(own.approve)
+
             // 2. Dialog card on a private pane (even coordinator's own "(Recommended)" choice) must return null advice.
             val prompt = Prompt(
                 question = "Proceed with private notes?",
@@ -242,7 +250,7 @@ class NeedsYou237Test {
      * a row answered elsewhere on the next refresh.
      */
     @Test fun twoServersComposeListShowsRecommendationsCodePageAndDropsAnsweredElsewhere() {
-        val rig = AskRig(AskSide("Server-Alpha"), AskSide("Server-Beta"))
+        val rig = AskRig(AdviceSide("Server-Alpha"), AskSide("Server-Beta"))
         try {
             rig.coordinator("lead")
             rig.a.ask("Q-a1", command = "touch alpha.txt", age = 300, tab = "tab", summary = "Create alpha marker.")
