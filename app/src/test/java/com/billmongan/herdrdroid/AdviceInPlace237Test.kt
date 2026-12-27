@@ -156,6 +156,8 @@ class AdviceInPlace237Test {
             f.readSelectedPane()
             f.readSelectedPane()
             rule.waitForIdle()
+            assertTrue("pending after the flip",
+                f.vm.adviceRequestOut(f.vm.current!!.id, "p1", null))
             rule.onAllNodesWithTag("card-title").assertCountEquals(1)
         }
     }
