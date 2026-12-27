@@ -86,6 +86,15 @@ class CodexQueuedQuestion2215Test {
         }
     }
 
+    @Test fun incompleteOrContradictoryNavigationNeverOffersButtons() {
+        val narrow = res("multi-narrow.txt")
+        assertNull(CodexQueuedQuestion.picker(narrow.substringBeforeLast("\n")))
+        assertNull(CodexQueuedQuestion.picker(narrow.replace("1 of 3", "3 of 3")))
+        assertNull(CodexQueuedQuestion.picker(narrow.replace("1 of 3", "4 of 3")))
+        val wrapped = narrow.replace("shift+→ main prompt", "shift+→ ma\nin pro\nmpt")
+        assertEquals(wrapped.lines().size, CodexQueuedQuestion.pickerRegion(wrapped)?.count)
+    }
+
     @Test fun answerAndSkipLeaveTheNextPickerActionable() {
         for (skip in listOf(false, true)) autoFixture(res("multi-1.txt")) {
             val card = chat()
@@ -106,6 +115,8 @@ class CodexQueuedQuestion2215Test {
         for (next in listOf("2", "3")) for (skip in listOf(false, true)) autoFixture(res("multi-1.txt")) {
             val card = chat()
             frame = res("multi-$next.txt")
+            val replacement = checkNotNull(CodexQueuedQuestion.detect(frame))
+            assertFalse(com.billmongan.herdrdroid.questions.QuestionsAggregator.sameQuestion(card, replacement))
             assertFalse(CodexQueuedQuestion.matches(card, checkNotNull(CodexQueuedQuestion.picker(frame))))
             vm.answerChoice("p1", card, if (skip) card.choices.last() else card.choices.first(), target = checkNotNull(vm.paneTextTarget))
             drainWithTime { !vm.answerInFlight("p1") }

@@ -2347,6 +2347,7 @@ data class Prompt(
     /** Codex queued question. Only a collapsed picker needs Shift+Left. */
     internal val codexQueued: Boolean = false,
     internal val codexPickerOpen: Boolean = false,
+    internal val codexQueuePosition: String? = null,
     /**
      * 2.2.17: Codex's own resume-directory picker after an update ("Working directory · resume", four options,
      * the footer "enter continue · esc use session · ^c quit"). Its heading is no dialog edge and its header rows
@@ -2590,6 +2591,7 @@ internal fun claudeChatAnswerFits(shown: Prompt, fresh: Prompt): Boolean {
 internal fun cardAnswerStillFits(shown: Prompt, fresh: Prompt?): Boolean {
     if (shown.terminalReview || shown.historyReviewOnly || shown.readingQuestion ||
         fresh == null || fresh.terminalReview || fresh.historyReviewOnly || fresh.readingQuestion) return false
+    if (shown.codexQueuePosition != fresh.codexQueuePosition) return false
     if (shown.loneCheckbox) return claudeChatAnswerFits(shown, fresh)
     val s = shown.forCard()
     val f = fresh.forCard()
