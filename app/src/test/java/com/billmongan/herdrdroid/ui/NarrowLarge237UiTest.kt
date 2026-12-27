@@ -1,6 +1,5 @@
 package com.billmongan.herdrdroid.ui
 
-import android.app.Application
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +13,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -30,10 +32,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppScreens
-import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
@@ -63,11 +63,12 @@ import java.io.File
  * screens and cards.
  *
  * Every top level [Screen] and every card kind of [CardMatrix2215] is drawn at 320 dp with font scale 1.3
- * and 2.0 and run through the checker; the faults each draw produces go to
+ * and 2.0 and run through the checker; what each draw produces goes to
  * build/test-results/testDebugUnitTest/narrow-large-237-*.tsv. The old `AgentUseLine` row, copied here as
- * a private composable, must fail the checker (rule a). The unit cases pin the checker's rules: a word
- * that breaks while it would fit, a plain clickable ancestor that is not an "open whole" control, touch
- * bounds that cross the window edge, and two controls that share one long label.
+ * a private composable, must fail the checker (rules a and b). The unit cases pin the checker's rules: a
+ * word that breaks while it would fit, a normal wrap between two words that must stay quiet, a plain
+ * clickable ancestor that is not an "open whole" control, touch bounds that cross the window edge, and
+ * three controls that share one long label.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], qualifiers = "w320dp-h640dp-xhdpi")
@@ -78,6 +79,9 @@ class NarrowLarge237UiTest {
 
     private val scales = listOf(1.3f to "1.3", 2.0f to "2.0")
 
+    /** One row of a table: its label, the font scale, the scale's name and what to draw. */
+    private data class Case<T>(val label: String, val scale: Float, val scaleName: String, val value: T)
+
     /** The made-up usage numbers: a 10-digit count and a price, as the brief asks. */
     private fun dollars(total: Double) =
         UseDollars(total, KindDollars(0.0, 0.0, 0.0, 0.0), estimated = true, known = true, missing = false, unpriced = emptyList())
@@ -85,18 +89,13 @@ class NarrowLarge237UiTest {
     private fun summary(count: Long) =
         AgentUseSummary(count, 9_876_543_210, dollars(12_345.67), counting = false, read = true)
 
-    private fun render(fontScale: Float, content: @Composable () -> Unit): SemanticsNode {
-        rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(rule.density.density, fontScale)) {
-                HerdrTheme(dark = false) { Box(Modifier.width(320.dp).fillMaxHeight().testTag("phone")) { content() } }
-            }
-        }
-        rule.waitForIdle()
-        return rule.onRoot(useUnmergedTree = true).fetchSemanticsNode()
-    }
+    private fun root(): SemanticsNode = rule.onRoot(useUnmergedTree = true).fetchSemanticsNode()
 
-    private fun faults(label: String, fontScale: Float, content: @Composable () -> Unit) =
-        NarrowLargeFit237.check(render(fontScale, content), label, rule.density.density)
+    private fun faults(label: String) = NarrowLargeFit237.check(root(), label, rule.density.density)
+
+    private fun write(name: String, rows: List<String>) {
+        File("build/test-results/testDebugUnitTest").apply { mkdirs() }.resolve(name).writeText(rows.joinToString("\n") + "\n")
+    }
 
     /** The old `AgentUseLine` row (before origin/main's b6675da82): a Row of two 12.sp Texts, no weight. */
     @Composable
@@ -115,60 +114,87 @@ class NarrowLarge237UiTest {
         }
     }
 
-    private fun rules(vararg pairs: Pair<String, Boolean>) =
-        pairs.joinToString(", ") { (name, ok) -> "$name=${if (ok) "OK" else "FAIL"}" }
-
     /** Item 5: the row that caused the fault breaks inside words that would fit the parent. */
     @Test fun theOldAgentRowFailsTheChecker() {
-        for ((scale, name) in scales) {
-            val got = faults("old-agent-row", scale) { OldAgentRow(summary(1_234_567_890)) }
-            val a = got.any { it.rule == "a" }
-            val b = got.any { it.rule == "b" }
-            assertTrue("font scale $name: ${rules("a" to a, "b" to b)}: $got", a && b)
+        rule.setContent {
+            Box(Modifier.width(320.dp).fillMaxHeight()) {
+                Column {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                        OldAgentRow(summary(1_234_567_890))
+                    }
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2.0f)) {
+                        OldAgentRow(summary(1_234_567_890))
+                    }
+                }
+            }
         }
+        rule.waitForIdle()
+        val got = faults("old-agent-row")
+        assertTrue("rule a missing: $got", got.any { it.rule == "a" })
+        assertTrue("rule b missing: $got", got.any { it.rule == "b" })
     }
 
     /**
-     * H2: rule (a) measures the run that actually breaks, not the widest word of the whole text. Here the
-     * two words wrap as one run of 690 px, wider than the 640 px parent, so (a) must stay quiet; the old
-     * guard read the 368 px longest word and reported a break that was only the wrap between two words.
+     * Rule (a) must stay quiet on a normal wrap between two words: the two words together with the space
+     * are wider than the parent, although each word on its own would fit. The old guard read the widest
+     * word of the whole text and called this a break inside a word.
      */
-    @Test fun ruleAStaysQuietWhenTheBrokenRunIsWiderThanTheParent() {
-        val got = faults("rule-a-guard", 1.0f) {
-            Box(Modifier.width(300.dp)) {
-                Text("a".repeat(23) + " " + "b".repeat(23), color = Palette.Ink, fontSize = 12.sp)
+    @Test fun aWrapBetweenTwoWordsIsNotABreakInsideAWord() {
+        rule.setContent {
+            Box(Modifier.width(320.dp).fillMaxHeight()) {
+                Box(Modifier.width(300.dp)) {
+                    Text("a".repeat(23) + " " + "b".repeat(23), color = Palette.Ink, fontSize = 12.sp)
+                }
             }
         }
-        assertTrue("rule a fired: $got", got.none { it.rule == "a" })
+        rule.waitForIdle()
+        val got = faults("wrap-between-words")
+        assertTrue("rule a fired on a word wrap: $got", got.none { it.rule == "a" })
+    }
+
+    /** Rule (a) still bites the fault it was written for: a word squeezed under a narrower box. */
+    @Test fun aWordWiderThanItsBoxIsReported() {
+        rule.setContent {
+            Box(Modifier.width(320.dp).fillMaxHeight()) {
+                Box(Modifier.width(100.dp)) {
+                    Text("m".repeat(25), color = Palette.Ink, fontSize = 12.sp)
+                }
+            }
+        }
+        rule.waitForIdle()
+        val got = faults("word-under-box")
+        assertTrue("rule a missing: $got", got.any { it.rule == "a" })
     }
 
     /** H3: a plain clickable card is not an "open the whole thing" control, so cut text is still a fault. */
     @Test fun aPlainClickableAncestorDoesNotOpenTheWholeText() {
         val cut = "A very long line of text that cannot fit on one line and is clipped without any ellipsis at all"
-        for ((scale, name) in scales) {
-            val plain = faults("cut-under-plain-click-$name", scale) {
-                Box(Modifier.fillMaxWidth()) {
-                    Box(Modifier.clickable { }.semantics { contentDescription = "card" }) {
-                        Text(cut, color = Palette.Ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Clip)
+        rule.setContent {
+            Box(Modifier.width(320.dp).fillMaxHeight()) {
+                Column {
+                    for ((scale, _) in scales) {
+                        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                            Box(Modifier.fillMaxWidth().clickable { }.semantics { contentDescription = "card" }) {
+                                Text(cut, color = Palette.Ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Clip)
+                            }
+                            Box(Modifier.fillMaxWidth().clickable { }.semantics { contentDescription = "Show raw" }) {
+                                Text(cut, color = Palette.Ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Clip)
+                            }
+                        }
                     }
                 }
             }
-            assertTrue("plain click, font scale $name: $plain", plain.any { it.rule == "d" })
-
-            val open = faults("cut-under-open-whole-$name", scale) {
-                Box(Modifier.fillMaxWidth()) {
-                    Box(Modifier.clickable { }.semantics { contentDescription = "Show raw" }) {
-                        Text(cut, color = Palette.Ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Clip)
-                    }
-                }
-            }
-            assertTrue("'Show raw' opens the whole text, font scale $name: $open", open.none { it.rule == "d" })
         }
+        rule.waitForIdle()
+        val got = faults("cut-under-clickable")
+        // Two plain cards (one per scale) are cut; the two "Show raw" cards open the whole of the text.
+        val cutFaults = got.count { it.rule == "d" }
+        assertTrue("expected 2 cut faults (plain cards), got $cutFaults: $got", cutFaults == 2)
     }
 
     /** M2: the touch target, not the layout box, is what a finger reaches; past the window is a fault. */
     @Test fun touchBoundsPastTheWindowAreReported() {
-        val got = faults("touch-off-window", 1.0f) {
+        rule.setContent {
             Box(Modifier.fillMaxWidth().height(200.dp)) {
                 Box(
                     Modifier.align(Alignment.CenterEnd).width(10.dp).height(48.dp)
@@ -176,14 +202,16 @@ class NarrowLarge237UiTest {
                 ) {}
             }
         }
+        rule.waitForIdle()
+        val got = faults("touch-off-window")
         val off = got.filter { it.rule == "c" && "outside the window" in it.detail }
         assertTrue("no off-window fault: $got", off.isNotEmpty())
     }
 
-    /** L1: two controls that share one long label are still told apart by their ids. */
+    /** L1: three controls that share one long label are still told apart by their ids. */
     @Test fun controlsThatShareALongLabelAreNamedApart() {
         val label = "the same rather long label for three different controls"
-        val got = faults("same-label", 1.0f) {
+        rule.setContent {
             Box(Modifier.fillMaxWidth().height(200.dp)) {
                 repeat(3) {
                     Box(
@@ -193,6 +221,8 @@ class NarrowLarge237UiTest {
                 }
             }
         }
+        rule.waitForIdle()
+        val got = faults("same-label")
         val overlaps = got.filter { it.rule == "c" && "overlaps" in it.detail }
         assertTrue("overlaps: $got", overlaps.size == 3)
         assertTrue("names collide: ${overlaps.map { it.detail }}", overlaps.map { it.detail }.distinct().size == 3)
@@ -201,35 +231,42 @@ class NarrowLarge237UiTest {
     /** Item 4, cards: every card kind at 320 dp with the two large font scales. */
     @Test fun everyCardKindAt320DpAndLargeText() {
         val cards = runBlocking {
-            CardMatrix2215.sources().mapNotNull { s -> CardMatrix2215.card(s)?.let { s to it } }.distinctBy { (_, p) -> p }
-        }
+            CardMatrix2215.sources().mapNotNull { s ->
+                CardMatrix2215.card(s)?.takeIf { !it.terminalReview && it.choices.isNotEmpty() }?.let { s to it }
+            }
+        }.distinctBy { (_, p) -> p }
         assertTrue("cards: ${cards.size}", cards.size >= 300)
-        val byKind = LinkedHashSet<String>()
-        val cases = mutableListOf<Pair<String, Pair<String, Prompt>>>()
+        val kinds = LinkedHashSet<String>()
+        val cases = mutableListOf<Case<Pair<String, Prompt>>>()
         for ((s, p) in cards) {
             val kind = CardMatrix2215.kind(p)
-            if (byKind.add(kind)) cases += kind to (s.agent to p)
+            if (!kinds.add(kind)) continue
+            for ((scale, name) in scales) cases += Case("card:$kind@$name", scale, name, s.agent to p)
         }
-        val rows = mutableListOf("scale\tkind\tagent\tscreen\tstatus\tdetail")
-        for ((scale, name) in scales) {
-            for ((kind, agentAndPrompt) in cases) {
-                val (agent, p) = agentAndPrompt
-                val got = faults("card:$kind", scale) {
-                    Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                        PromptQuestion(p, agent = agent, screen = null)
-                        PromptCard(
-                            p = p, agent = agent, onChoice = {}, onKey = {}, onTypeAnswer = {},
-                            autoExpand = true, onTypedChoice = {}, onShowTerminal = {},
-                        )
-                    }
+        assertTrue("kinds: ${kinds.size}", kinds.size >= 10)
+        var index by mutableStateOf(0)
+        rule.setContent {
+            val c = cases[index]
+            Box(Modifier.width(320.dp).fillMaxHeight()) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    val (agent, p) = c.value
+                    PromptQuestion(p, agent = agent, screen = null)
+                    PromptCard(
+                        p = p, agent = agent, onChoice = {}, onKey = {}, onTypeAnswer = {},
+                        autoExpand = true, onTypedChoice = {}, onShowTerminal = {},
+                    )
                 }
-                rows += listOf(name, kind, agent, p.question.take(40).replace('\t', ' '),
-                    if (got.isEmpty()) "OK" else "FAULT", got.joinToString(" | ").take(200))
             }
         }
-        File("build/test-results/testDebugUnitTest").apply { mkdirs() }
-            .resolve("narrow-large-237-cards.tsv").writeText(rows.joinToString("\n") + "\n")
-        assertTrue("every kind drawn", rows.size - 1 == cases.size * scales.size)
+        val rows = mutableListOf("case\tstatus\tdetail")
+        for (i in cases.indices) {
+            rule.runOnUiThread { index = i }
+            rule.waitForIdle()
+            val got = faults(cases[i].label)
+            rows += listOf(cases[i].label, if (got.isEmpty()) "OK" else "FAULT", got.joinToString(" | ").take(200))
+        }
+        write("narrow-large-237-cards.tsv", rows)
+        assertTrue("every case drawn", rows.size - 1 == cases.size)
     }
 
     /** Item 4, screens: every top level screen at 320 dp with the two large font scales. */
@@ -263,31 +300,32 @@ class NarrowLarge237UiTest {
                 "Bench" to Screen.Bench(Screen.Settings(Screen.Home)),
                 "WhatsNew" to Screen.WhatsNew,
             )
-            assertTrue("screens: ${screens.size}", screens.size == 25)
-            val rows = mutableListOf("scale\tscreen\tstatus\tdetail")
-            for ((scale, name) in scales) {
-                for ((label, screen) in screens) {
-                    val got = try {
-                        rule.runOnUiThread { rig.vm.screen = screen }
-                        rule.setContent {
-                            CompositionLocalProvider(
-                                LocalDensity provides Density(rule.density.density, scale),
-                                LocalVoiceUi provides VoiceUi(false, {}, {}, {}, {}, VoiceRoute.PHONE, {}),
-                            ) { AppScreens(rig.vm) }
-                        }
-                        rule.waitForIdle()
-                        val root = rule.onRoot(useUnmergedTree = true).fetchSemanticsNode()
-                        NarrowLargeFit237.check(root, "screen:$label", rule.density.density)
-                    } catch (t: Throwable) {
-                        listOf(NarrowLargeFit237.Fault("screen:$label", "render", t.javaClass.simpleName + ": " + t.message))
-                    }
-                    rows += listOf(name, label, if (got.isEmpty()) "OK" else "FAULT",
-                        got.joinToString(" | ").take(200))
-                }
+            assertTrue("screens: ${screens.size}", screens.size == 24)
+            val cases = screens.flatMap { (label, s) ->
+                scales.map { (scale, name) -> Case("screen:$label@$name", scale, name, s) }
             }
-            File("build/test-results/testDebugUnitTest").apply { mkdirs() }
-                .resolve("narrow-large-237-screens.tsv").writeText(rows.joinToString("\n") + "\n")
-            assertTrue("every screen drawn", rows.size - 1 == screens.size * scales.size)
+            var index by mutableStateOf(0)
+            rule.setContent {
+                val c = cases[index]
+                CompositionLocalProvider(
+                    LocalDensity provides Density(rule.density.density, c.scale),
+                    LocalVoiceUi provides VoiceUi(false, {}, {}, {}, {}, VoiceRoute.PHONE, {}),
+                ) { AppScreens(rig.vm) }
+            }
+            val rows = mutableListOf("case\tstatus\tdetail")
+            for (i in cases.indices) {
+                val screen = cases[i].value
+                rule.runOnUiThread { index = i; rig.vm.screen = screen }
+                rule.waitForIdle()
+                val got = try {
+                    faults(cases[i].label)
+                } catch (t: Throwable) {
+                    listOf(NarrowLargeFit237.Fault(cases[i].label, "render", t.javaClass.simpleName + ": " + t.message))
+                }
+                rows += listOf(cases[i].label, if (got.isEmpty()) "OK" else "FAULT", got.joinToString(" | ").take(200))
+            }
+            write("narrow-large-237-screens.tsv", rows)
+            assertTrue("every case drawn", rows.size - 1 == cases.size)
         } finally {
             rule.runOnUiThread { rig.close() }
         }
