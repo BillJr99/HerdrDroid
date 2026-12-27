@@ -49,22 +49,26 @@ class ApprovalsTable(unittest.TestCase):
         self.assertEqual(got["summary"], "")
         self.assertEqual(got["command"], "look")
 
-    def test_command_over_8192_is_left_out_today(self):
-        # Step 2 gap 3: send its start with cut true instead.
-        self.assertIsNone(a.request(row(command="x" * 8193)))
+    def test_command_over_8192_is_sent_cut(self):
+        # Step 2 gap 3: send its start with cut true instead of dropping it.
+        got = a.request(row(command="x" * 8193))
+        self.assertIsNotNone(got)
+        self.assertTrue(got["cut"])
+        self.assertEqual(got["command"], "x" * 8192)
 
-    def test_masked_command_still_carries_its_text_today(self):
+    def test_masked_command_is_replaced(self):
         # Step 2 gap 2: ask with "the command is masked", never the text.
         got = a.request(row(command="deploy --token s3cret", masked=True))
         self.assertIsNotNone(got)
-        self.assertIn("s3cret", got["command"])
+        self.assertEqual(got["command"], "the command is masked")
         self.assertTrue(got["masked"])
 
-    def test_secret_word_in_command_reaches_the_request_today(self):
+    def test_secret_word_in_command_is_replaced(self):
         # Step 2 gap 2, same rule on both sides.
         got = a.request(row(command="login --password hunter2"))
         self.assertIsNotNone(got)
-        self.assertIn("hunter2", got["command"])
+        self.assertEqual(got["command"], "the command is masked")
+        self.assertTrue(got["masked"])
 
     def test_cut_flag_survives(self):
         got = a.request(row(cut=True))

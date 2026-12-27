@@ -478,6 +478,37 @@ def dialog(p, rows):
     if agent == "claude" and lines[-1] == "2. Cancel" and "Review your answers" in lines:
         if len(lines) >= 2 and lines[-2].lstrip("❯ ") == "1. Submit answers":
             return "Review your answers", ["Submit answers", "Cancel"], "", False
+    if agent == "hermes":
+        # The Dangerous Command box: title row, command row, then numbered options.
+        nums = [i for i, s in enumerate(lines) if NUMBER.match(s)]
+        if not nums:
+            return None
+        first = nums[0]
+        top = next((i for i in reversed(range(first)) if FRAME.match(lines[i])), None)
+        if top is None:
+            return None
+        title = next((s for s in lines[top + 1:first] if s), "")
+        command = " ".join(s for s in lines[top + 1:first] if s and s != title)
+        ask_rows = []
+        for s in lines[:top]:
+            if s.startswith("❯"):
+                ask_rows = [s[1:].strip()]
+            elif ask_rows and s and not EDGE.match(s) and not FRAME.match(s):
+                ask_rows.append(s)
+        picks = []
+        for s in lines[first:]:
+            if not s:
+                continue
+            match = NUMBER.match(s)
+            if not match:
+                break
+            picks.append(match[1])
+        if len(picks) < 2:
+            return None
+        if SENSITIVE.search(command or ""):
+            # The question echoes the command, so the title asks alone and masked.
+            return title, picks, "the command is masked", True
+        return " ".join(ask_rows) or title, picks, command, True
     if agent == "agy" and "Your answer:" in lines and lines[-1].startswith("esc to cancel"):
         lines = lines[:last(lines, "^Your answer:$")]
     # Numbered menus and radio lists have one contiguous option area.
@@ -625,9 +656,16 @@ def request(row):
     for k in ("reason", "summary"):
         if SENSITIVE.search(fields[k]):
             fields[k] = ""
-    if len(fields["command"]) > 8192:
-        return None
-    return dict(fields, id=ident, digest=key, masked=masked, cut=row.get("cut") is not False)
+    cut = row.get("cut") is not False
+    if masked or SENSITIVE.search(fields["command"] or ""):
+        # A masked or secret-holding command never travels as text.
+        fields["command"] = "the command is masked"
+        masked = True
+    elif len(fields["command"]) > 8192:
+        # An overlong command sends its start with cut true instead of vanishing silently.
+        fields["command"] = fields["command"][:8192]
+        cut = True
+    return dict(fields, id=ident, digest=key, masked=masked, cut=cut)
 
 
 def public_request(row, panes, cfg, setup):

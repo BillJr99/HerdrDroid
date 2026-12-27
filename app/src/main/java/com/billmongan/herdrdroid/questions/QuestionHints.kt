@@ -191,7 +191,9 @@ internal class QuestionHints(private val vm: AppViewModel) {
         val probe = probes[server] ?: return ADVICE_SOON
         val pane = vm.paneOn(server, paneId) ?: return ADVICE_SOON
         val private = vm.paneIsPrivate(server, pane, probe) ?: return "Checking which panes are private."
-        return if (pane.canShareAdvice(lead, private, includeOwn = true) && asks(pane).any(matches)) ADVICE_SOON else ADVICE_LEFT_OUT
+        val readable = asks(pane).any(matches)
+        return if (pane.canShareAdvice(lead, private, includeOwn = true) && readable) ADVICE_SOON
+        else leftOutLine(private, readable)
     }
 
     suspend fun privacyChanged(server: String) {
@@ -458,11 +460,16 @@ internal const val ADVICE_UNREADABLE = "Not sent to the coordinator: no readable
  * The true reason a card is left out. Today every left-out card shows the one
  * combined line; step 2 names private panes and unreadable screens apart.
  */
-internal fun leftOutLine(isPrivate: Boolean, @Suppress("UNUSED_PARAMETER") readable: Boolean): String = ADVICE_LEFT_OUT
+internal fun leftOutLine(isPrivate: Boolean, readable: Boolean): String = when {
+    isPrivate -> ADVICE_PRIVATE
+    !readable -> ADVICE_UNREADABLE
+    else -> ADVICE_LEFT_OUT
+}
 
 /** Which of several reasons one line gives: first what stops all of them. */
 internal val adviceNotes = listOf(NO_COORDINATOR, ADVICE_PAUSED, ADVICE_OFFLINE, ADVICE_QUIET, ADVICE_QUOTA,
-    ADVICE_LATE, ADVICE_WAITING, ADVICE_BUSY, ADVICE_SOON, ADVICE_OWN, ADVICE_LEFT_OUT, NONE_SET, ADVICE_OFF)
+    ADVICE_LATE, ADVICE_WAITING, ADVICE_BUSY, ADVICE_SOON, ADVICE_OWN, ADVICE_LEFT_OUT, ADVICE_PRIVATE,
+    ADVICE_UNREADABLE, NONE_SET, ADVICE_OFF)
 
 /** [note] as a card shows it. */
 internal fun onCard(note: String?): String? = note?.takeUnless { it == NONE_SET }

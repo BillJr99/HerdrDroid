@@ -78,12 +78,16 @@ internal data class AdviceQuestion(
         this.serverId == serverId && pane.id == paneId && prose == question
 }
 
+/** Telegram panes stay out even when hermes CLI panes share: direct messages are never coordinator input. */
+internal fun isHermesTelegramName(name: String): Boolean =
+    name.equals("hermes-telegram", true) || name.startsWith("hermes-telegram-", true)
+
 internal fun Pane.canShareAdvice(target: Pane, privatePane: Boolean?, includeOwn: Boolean = false): Boolean =
     privatePane == false && coordinatorLabel.matches(agent.orEmpty()) && coordinatorLabel.matches(coordinatorTab) &&
         !unsafe(agent.orEmpty()) && !unsafe(coordinatorTab) && !isProbe &&
         (includeOwn && sameOccupant(this, target) || id != target.id && (tabId.isBlank() || tabId != target.tabId) &&
             !coordinatorTab.equals(target.coordinatorTab, true)) &&
-        listOfNotNull(agent, tabLabel, serverTabLabel).none { it.substringBefore('-').equals("hermes", true) }
+        listOfNotNull(agent, tabLabel, serverTabLabel).none(::isHermesTelegramName)
 
 /** The command text a card shows, whole or cut: its command block, or the question when the box only shows rows. */
 internal fun visibleCommand(p: Prompt): String {
@@ -158,10 +162,17 @@ private fun permissionText(p: Prompt): String? =
     (askRows(p) + listOfNotNull(p.parts?.command, p.approvalIdentity?.takeUnless(hash::matches))).map { it.trim() }
         .filter { it.isNotEmpty() && it.words() != p.question.words() }.distinct().joinToString("\n").ifBlank { null }
 
+/** What a masked or secret-holding command says instead of its text, on both ask paths. */
+internal const val MASKED_COMMAND = "the command is masked"
+
+/** The command text the coordinator may see: replaced when it is masked or holds a secret word. */
+internal fun shareableCommand(item: AskItem): AskItem =
+    if (item.masked || unsafe(item.command)) item.copy(command = MASKED_COMMAND, masked = true) else item
+
 internal fun adviceForPrompt(
     server: String, pane: Pane, p: Prompt, items: List<Item> = emptyList(), instance: String = "",
 ): List<AdviceQuestion> {
-    if (p.hermesClarify || p.hermesTypedClarify || p.hermesTelegram || p.hermesExpandCommand ||
+    if (p.hermesTelegram || p.hermesExpandCommand ||
         p.readingQuestion || p.unreadQuestion || p.terminalReview || p.clipped || p.ompPart || p.ompAsk?.onSubmit == true ||
         p.parts?.tabs?.any { it.submit && it.current } == true || p.question.isBlank() || p.choices.isEmpty()) return emptyList()
     val turn = items.asReversed().asSequence().takeWhile { it !is UserItem }
@@ -172,8 +183,12 @@ internal fun adviceForPrompt(
     if (asksPermission(p)) {
         // Some agents word every permission alike, so the whole request is part of the question, and of its digest: advice on
         // one command never fits the next.
-        val asked = permissionText(p)?.takeUnless { partlyRead(p) || unsafe(it) } ?: return emptyList()
-        return listOf(candidate(server, pane, "permission:${p.ompCallId ?: instance}", 0, "${p.question}\n$asked",
+        val raw = permissionText(p) ?: return emptyList()
+        // Secret words never travel: the masked form says what happened instead of the text.
+        val asked = if (unsafe(raw)) MASKED_COMMAND else raw
+        // A half-drawn command still asks, saying it is not complete; the coordinator recommends no on cut text.
+        val incomplete = if (partlyRead(p)) " (the command is not complete on screen)" else ""
+        return listOf(candidate(server, pane, "permission:${p.ompCallId ?: instance}", 0, "${p.question}\n$asked$incomplete",
             shownChoices(p.choices, p.copilotAsk).map { it.label }.filterNot(::isTypedAnswerChoice), context, card = p))
     }
     val tool = turn.filterIsInstance<ToolItem>()

@@ -57,7 +57,9 @@ class Gaps(unittest.TestCase):
         pane = dict(agent="hermes", tab="t", pane_id="p1", agent_status="blocked", revision=1)
         got = a.question(pane, hermes_text())
         self.assertIsNotNone(got)
-        self.assertIn("touch demo-marker", got["question"] + got["command"])
+        self.assertIn("touch demo-marker", got["question"] + got["context"])
+        self.assertEqual(got["options"], ["Allow once", "Allow for this session",
+                                          "Add to permanent allowlist", "Deny"])
 
 
 if __name__ == "__main__":
