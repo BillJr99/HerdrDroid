@@ -9768,8 +9768,8 @@ class AppViewModel internal constructor(
                 readAfter(target?.server, paneId)
                 return@answerOnce
             }
-<longcat_arg_value>            clearCarry(target.server, paneId)
-<longcat_arg_value><longcat_arg_value>            val answeredNow = recentAnswerAge(target.server, paneId) { cardAnswerStillFits(it, fresh) } != null
+            clearCarry(target.server, paneId)
+            val answeredNow = recentAnswerAge(target.server, paneId) { cardAnswerStillFits(it, fresh) } != null
             if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null && !answeredNow &&
                 target.stillAsked(h, fresh)) {
                 report(submitUnsureNote(agentName))
