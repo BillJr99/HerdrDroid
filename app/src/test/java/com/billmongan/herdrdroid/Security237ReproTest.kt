@@ -59,12 +59,16 @@ class Security237ReproTest {
                         else -> {
                             if (keys.startsWith("down")) focus += keys.split(" ").size
                             else checked++
-                            // Let tick 1's verification read finish, then lock on tick 2's pre-send read.
+                            // Skip tick 1's stillAsked read and verification read, then lock during tick 2's pre-send read.
                             if (!lockedOnce && keys == "space") {
                                 lockedOnce = true
-                                afterGuardedVisibleRead = {
-                                    afterGuardedVisibleRead = { vm.refreshAppLock(needsUnlock = true) }
+                                var skip = 2
+                                fun arm() {
+                                    afterGuardedVisibleRead = {
+                                        if (skip-- > 0) arm() else vm.refreshAppLock(needsUnlock = true)
+                                    }
                                 }
+                                arm()
                             }
                             redraw()
                         }
