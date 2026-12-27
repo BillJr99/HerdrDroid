@@ -6566,13 +6566,7 @@ class AppViewModel internal constructor(
                 // own server, with nothing reported on the other, and [resumeHeldSends] takes it up again
                 // when that server is open. It was never typed, so it is never shown as sent.
                 outcome.why == "the computer changed" -> log("kept held for when its server is open again")
-                val origin = current?.id
-        if (origin != null && waitForInventory(pane, { why ->
-            refuseBound(bound ?: BoundSend(pane, text), origin)
-            noteSendProblem(origin, pane.id, why)
-            failed?.invoke(why, false)
-        }) { sendMessage(pane, text, force, failed, bound, onHold, delivered) }) return
-        // 2.2.8: a bound message whose pane has another occupant goes back to the message box.
+                // 2.2.8: a bound message whose pane has another occupant goes back to the message box.
                 p.bound != null && outcome.why == "the pane changed" -> {
                     refuseBound(p.bound, server, p.id)
                 }
