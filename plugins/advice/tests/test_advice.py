@@ -342,7 +342,7 @@ class Advice(unittest.TestCase):
     def test_waiting_when_no_request_fits(self):
         self.live_worker()
         self.screen("writer", "Ready.")
-        self.queue(row(command="x" * 8192), row(2, command="y" * 8192))
+        self.queue(row(summary="x" * 8192), row(2, summary="y" * 8192))
         self.step(0)
         self.assertEqual(2, self.a.info()["waiting"])
         out = self.a.execute("waiting", {})
@@ -356,8 +356,8 @@ class Advice(unittest.TestCase):
         self.live_worker()
         put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}, never_open=["writer"]))
         self.screen("writer", "Ready.")
-        self.queue(row(pane="writer", agent="writer", tab="writer", command="x" * 8192),
-                   row(2, pane="other", agent="lead", tab="lead", command="y" * 8192))
+        self.queue(row(pane="writer", agent="writer", tab="writer", summary="x" * 8192),
+                   row(2, pane="other", agent="lead", tab="lead", summary="y" * 8192))
         self.step(0)
         out = self.a.execute("waiting", {})
         self.assertEqual(["R-2"], [item["id"] for item in out["items"]])
@@ -533,7 +533,12 @@ class Advice(unittest.TestCase):
         folder.mkdir(parents=True)
         script = folder / "report.py"
         script.write_text("print('short report')")
-        req = self.a.request(row(cwd=str(folder), command="python3 report.py"))
+        # Oracle includes a six-digit clock in TMPDIR. Exercise redaction on the
+        # wire value, then point the script reader at the local fixture.
+        req = self.a.request(row(cwd="/work/project", command="python3 report.py"))
+        self.assertEqual("/work/project", req["cwd"])
+        self.assertEqual("", self.a.request(row(cwd="/work/123456/project"))["cwd"])
+        req["cwd"] = str(folder)
         dialog = dict(id="Dialog", question="Which?", pane="p", options=["Left"])
         prose = dict(id="Prose", question="When?", pane="q", options=[])
         body, batch = self.a.notice([prose, req, dialog], dict(self.panes[0], tab="lead"), priority=True)
@@ -832,9 +837,10 @@ class Advice(unittest.TestCase):
         self.assertIn("R-1", self.log())
 
     def test_command_as_listed(self):
+        # hd237-advice-approvals gap 2: a masked command never travels as text.
         for command in ("git show " + "1"*6, "fetch [masked]"):
             item = self.a.request(row(command=command, masked=True, summary="Enter a code", reason="OTP"))
-            self.assertEqual((command, "", ""), (item["command"], item["summary"], item["reason"]))
+            self.assertEqual(("the command is masked", "", ""), (item["command"], item["summary"], item["reason"]))
 
     def test_transitions(self):
         from unittest.mock import patch

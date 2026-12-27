@@ -15,20 +15,18 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.takesForcedInput
 import com.billmongan.herdrdroid.herdr.takesInputDuringBackgroundWork
-import com.billmongan.herdrdroid.plugins.AppPlugin
-import com.billmongan.herdrdroid.plugins.callPlugin
+import com.billmongan.herdrdroid.paneIsPrivate
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.sendAdvice
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import org.json.JSONArray
 import org.json.JSONObject
 
 /** [requests]: it is about requests of the approval queue, not about questions. */
 internal data class AdviceBatch(val target: Pane, val keys: Set<String>, val notice: String, val requests: Boolean = false) {
-    fun prioritized() = copy(notice = "Answer this first, before you go on with your work.\n" + notice)
+    fun prioritized() = copy(notice = PRIORITY + notice)
     fun current(open: List<AskRow>) = keys.all { key -> open.any { it.key == key } }
 }
 
@@ -69,16 +67,26 @@ internal fun requestNotice(target: Pane, rows: List<AskRow>): AdviceBatch? {
             "Recommend no if unsure, masked or cut. Create the folder if needed. For each ID write ~/.local/share/user-suggestions/coordinator/ID.json " +
             "using the exact id and digest, answer yes or no, and one plain sentence for the person. " +
             """{"v":1,"id":"ID","digest":"DIGEST","answer":"no","reason":"One short sentence.","by":"${target.coordinatorTab}"}""" + "\n```json\n")
+    fun lineFor(item: AskItem): String = JSONObject().put("id", item.id).put("digest", item.digest).put("pane", item.pane).put("tab", item.tab).put("agent", item.agent)
+        .put("cwd", item.cwd).put("reason", item.reason).put("summary", item.summary).put("command", item.command)
+        .apply { if (item.asksAs(target)) put("note", "This is your own request") }
+        .put("masked", item.masked).put("cut", item.cut).toString()
+        .noticeData() + "\n"
     val keys = mutableSetOf<String>()
     for (row in rows) {
-        val item = row.item
-        if (item.command.isBlank() || row.key in keys) continue
-        val line = JSONObject().put("id", item.id).put("digest", item.digest).put("pane", item.pane).put("tab", item.tab).put("agent", item.agent)
-            .put("cwd", item.cwd).put("reason", item.reason).put("summary", item.summary).put("command", item.command)
-            .apply { if (item.asksAs(target)) put("note", "This is your own request") }
-            .put("masked", item.masked).put("cut", item.cut).toString()
-            // No field may close the fence or pass for another sender's words.
-            .replace("`", "\\u0060").replace(Regex("(?i)\\[(?=from:)"), "\\\\u005b") + "\n"
+        if (row.item.command.isBlank() || row.key in keys ||
+            listOf(row.item.pane, row.item.tab, row.item.agent).any { unsafe(it) || isHermesTelegramName(it) }) continue
+        // Masked commands and secret words never travel as text.
+        var shown = shareableCommand(row.item)
+        var line = lineFor(shown)
+        // A row that fits no notice sends its start with cut true instead of vanishing silently.
+        if (keys.isNotEmpty() && notice.length + line.length + 3 > NOTICE_MOST) continue
+        while (notice.length + line.length + 3 > NOTICE_MOST) {
+            val shorter = shown.command.take(shown.command.length / 2).trimEnd(Char::isHighSurrogate).trimEnd() + " …"
+            if (shorter.length >= shown.command.length) break
+            shown = shown.copy(command = shorter, cut = true)
+            line = lineFor(shown)
+        }
         if (notice.length + line.length + 3 > NOTICE_MOST) continue
         notice.append(line)
         keys += row.key
@@ -86,7 +94,10 @@ internal fun requestNotice(target: Pane, rows: List<AskRow>): AdviceBatch? {
     return if (keys.isEmpty()) null else AdviceBatch(target, keys, "$notice```", requests = true)
 }
 
-private const val NOTICE_MOST = 8192
+private const val PRIORITY = "Answer this first, before you go on with your work.\n"
+internal val NOTICE_MOST = 8192 - PRIORITY.length
+
+internal fun String.noticeData() = replace("`", "\\u0060").replace(Regex("(?i)\\[(?=from:)"), "\\\\u005b")
 
 /** How long a notice may call itself "on its way": Bill's "brief moment", not the five minutes 2.3.4 used. */
 internal const val ON_THE_WAY_MS = 60_000L
@@ -148,7 +159,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         val noticed = seen[row.serverId]?.get(row.key)?.minus(clockShiftForTest)
         val sent = noticed == null || now - noticed < ON_THE_WAY_MS
         return when {
-            row.item.command.isBlank() -> ADVICE_LEFT_OUT
+            row.item.command.isBlank() -> ADVICE_UNREADABLE
             // Never asked because the coordinator works: still the old words, not a promise and not a plain state.
             !asked && vm.adviceWaitsForIdle(row.serverId, lead) -> ADVICE_BUSY
             row.key in late[row.serverId].orEmpty() -> ADVICE_LATE
@@ -160,7 +171,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
     fun tend(server: String) {
         fun enabled() = (vm.agentMessagingForeground || vm.watching) && !vm.locked && !vm.pluginChecks.recommendations.handles(server) && vm.coordinatorAdviceEnabled(server) &&
             !CogloadPrefs.quiet(vm.getApplication()) && !TypingHold.held(System.currentTimeMillis()) &&
-            vm.waiting.fresh(server)
+            vm.pluginChecks.recommendations.permissions(server) && vm.waiting.fresh(server)
         if (!enabled() || jobs[server]?.isActive == true) return
         fun open() = vm.waiting.open().filter { it.serverId == server && !vm.waiting.busy(it) }
         val sent = prefs.getStringSet(server, null).orEmpty()
@@ -183,18 +194,13 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         jobs[server] = vm.viewModelScope.launch {
             try {
                 fun panes() = vm.sessions().filter { it.server.id == server }.map { it.pane }
-                val root = vm.pluginChecks.approvalsRoot(client, connection)
-                // Older plugins omit the coordinator's own rows. Format the entire batch once on the phone in that case.
+                vm.pluginChecks.recommendations.readPrivacy(server, client, connection) ?: return@launch
                 val lead = client.coordinatorFile(connection, JSONObject())?.target(panes()) ?: return@launch
-                val batch = if (root != null && pending.none { it.item.asksAs(lead) }) {
-                    val items = JSONArray()
-                    for (row in pending) items.put(JSONObject().put("id", row.item.id).put("digest", row.item.digest))
-                    adviceBatch(client.callPlugin(root, checkNotNull(AppPlugin.APPROVALS.answersInfo), "advice", JSONObject().put("items", items),
-                        connection, "approvals", optional = true), pending, panes())
-                } else {
-                    requestNotice(lead, pending)
-                } ?: return@launch
-                fun current() = enabled() && vm.clientFor(server)?.connectionIdentity === connection && batch.current(open())
+                // Format locally so an older approvals plugin cannot restore masked fields.
+                fun share(row: AskRow) = vm.shareRequest(row, lead)
+                val batch = requestNotice(lead, pending.filter(::share)) ?: return@launch
+                fun current() = enabled() && vm.clientFor(server)?.connectionIdentity === connection &&
+                    batch.current(open().filter(::share))
                 if (current() && vm.sendAdvice(server, batch, ::current)) {
                     // Persist identifiers only. A request can be visible again after a reconnect.
                     prefs.edit().putStringSet(server, sent.withAsked(batch.keys)).apply()
@@ -207,4 +213,16 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
             }
         }
     }
+}
+
+internal fun AppViewModel.shareRequest(row: AskRow, lead: Pane): Boolean =
+    row.canShareWith(lead, sessions().filter { it.server.id == row.serverId }.map { it.pane }) {
+        paneIsPrivate(row.serverId, it, pluginChecks.recommendations.probe(row.serverId))
+    }
+
+/** Both ends must still be public, and the request must have one live owner. */
+internal fun AskRow.canShareWith(lead: Pane, panes: List<Pane>, privatePane: (Pane) -> Boolean?): Boolean {
+    val source = panes.singleOrNull { item.namesPane(it) || item.pane == it.id } ?: return false
+    if (item.agent.isNotBlank() && !item.agent.equals(source.agent, true)) return false
+    return privatePane(lead) == false && source.canShareAdvice(lead, privatePane(source), includeOwn = true)
 }

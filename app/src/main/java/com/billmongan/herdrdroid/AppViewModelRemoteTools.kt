@@ -1202,7 +1202,8 @@ internal suspend fun AppViewModel.sendAdvice(
         val s = noticeRecipients().singleOrNull { it.server.id == server && sameOccupant(it.pane, batch.target) } ?: return false
         fun allowed(): Boolean {
             val pane = paneOn(server, s.pane.id) ?: return false
-            return current() && sameOccupant(pane, s.pane) && paneIsPrivateForReport(server, pane) != true &&
+            return current() && sameOccupant(pane, s.pane) &&
+                paneIsPrivate(server, pane, pluginChecks.recommendations.probe(server)) == false &&
                 adviceReady(server, pane, promptTurnClear(server, pane.id)) &&
                 !com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(noticeQuota(s), crossServerNoticeQuota)
         }

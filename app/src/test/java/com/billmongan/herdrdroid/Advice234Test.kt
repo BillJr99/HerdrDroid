@@ -38,6 +38,7 @@ import com.billmongan.herdrdroid.questions.ADVICE_PAUSED
 import com.billmongan.herdrdroid.questions.ADVICE_QUIET
 import com.billmongan.herdrdroid.questions.ADVICE_QUOTA
 import com.billmongan.herdrdroid.questions.ADVICE_SOON
+import com.billmongan.herdrdroid.questions.ADVICE_UNREADABLE
 import com.billmongan.herdrdroid.questions.ADVICE_WAITING
 import com.billmongan.herdrdroid.questions.NONE_SET
 import com.billmongan.herdrdroid.questions.NO_COORDINATOR
@@ -314,15 +315,15 @@ class Advice234Test {
         }
     }
 
-    @Test fun aReopenedShortCommandGetsItsOwnAnswerFile() = adviceRig {
+    @Test fun aReopenedShortCommandCannotReceiveAnApproval() = adviceRig {
         val boxes = com.billmongan.herdrdroid.questions.AdviceChatMatch237Test()
         a.workerAgent = "omp"
         question(a, boxes.shortenedBox("2m"))
         look(); later()
-        assertEquals(1, a.leadAnswers("garden", "Approve"))
+        assertEquals(0, a.leadAnswers("garden", "Approve"))
         later()
         fun advice() = vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt))
-        assertEquals("Approve", advice()?.answer)
+        assertNull(advice())
         a.worker.status = "idle"
         a.worker.frame = "Done.\n❯ "
         look(); later()
@@ -335,7 +336,7 @@ class Advice234Test {
         val requests = a.prompts.flatMap { it.lines() }.filter { it.startsWith("{") && "garden" in it }
         val open = vm.adviceQuestions(a.server.id, checkNotNull(vm.adviceLead(a.server.id)))
         assertEquals("notices ${a.prompts.size}, open ${open.map { "${it.shortened} ${it.id.take(6)}" }}, entry ${entry(a).state}, note ${vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))}",
-            2, requests.map { JSONObject(it).getString("id") }.distinct().size)
+            0, requests.size)
     }
 
     @Test fun aCoordinatorThatCannotTakeAMessageIsLeftAlone() = adviceRig {
@@ -421,9 +422,9 @@ class Advice234Test {
         a.ask("Q-2", tab = "t9")
         look(); later()
         val line = JSONObject(a.prompts.single().lines().single { it.startsWith("{\"id\":\"Q-1\"") })
-        assertEquals("tool --key [masked] run", line.getString("command"))
+        assertEquals("the command is masked", line.getString("command"))
         assertEquals(true, line.getBoolean("masked"))
-        assertEquals(listOf("/work/demo", "Makes Q-1.", a.items.getValue("Q-1").getString("digest")), listOf("cwd", "summary", "digest").map(line::getString))
+        assertEquals(listOf("", "", a.items.getValue("Q-1").getString("digest")), listOf("cwd", "summary", "digest").map(line::getString))
         assertFalse(line.has("note"))
         val own = JSONObject(a.prompts.single().lines().single { it.startsWith("{\"id\":\"Q-2\"") })
         assertEquals("This is your own request", own.getString("note"))
@@ -783,7 +784,7 @@ class Advice234Test {
         assertNull(vm.questionNote(a.server.id, "p9", p))
         val unmarked = p.copy(choices = p.choices.map { it.copy(label = it.label.replace("(Recommended)", "")) })
         assertEquals(ADVICE_OWN, vm.questionNote(a.server.id, "p9", unmarked))
-        assertEquals(ADVICE_LEFT_OUT, vm.questionNote(a.server.id, "p1", p.copy(question = "Enter the 6 digit code")))
+        assertEquals(ADVICE_UNREADABLE, vm.questionNote(a.server.id, "p1", p.copy(question = "Enter the 6 digit code")))
         val file = vm.coordinatorSync.files.getValue(a.server.id)
         vm.coordinatorSync.files[a.server.id] = file.copy(paused = true)
         assertEquals(ADVICE_PAUSED, note())

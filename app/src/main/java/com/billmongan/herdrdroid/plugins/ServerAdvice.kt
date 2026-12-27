@@ -17,6 +17,8 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal fun supportsPermissions(info: JSONObject) = info.optString("version") == "1.4.0"
+
 internal fun adviceActive(info: JSONObject, now: Long) =
     info.opt("ok") == true && info.opt("id") == AppPlugin.ADVICE.id && info.opt("interface") == 1 &&
         info.opt("running") == true && now - info.optLong("last_round", 0) in -15L..90L
@@ -41,6 +43,20 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     private data class Check(val connection: Any, val at: Long, val info: JSONObject?, val config: String?)
     private val checks = mutableStateMapOf<String, Check>()
     private val jobs = mutableStateMapOf<String, Job>()
+    private val privacy = mutableStateMapOf<String, Pair<Any, TmpProbeResult?>>()
+
+    fun probe(server: String) = privacy[server]?.takeIf {
+        it.first === vm.clientFor(server)?.connectionIdentity
+    }?.second
+
+    suspend fun readPrivacy(server: String, client: Herdr, connection: Any): TmpProbeResult? {
+        val result = try { client.tmpProbe(connection, vm.tmpScriptBytes(), privacyOnly = true) }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (client.connectionIdentity !== connection) return null
+        privacy[server] = connection to result
+        return result
+    }
+
     private val configured = mutableMapOf<String, Long>()
     private val errors = mutableStateMapOf<String, String>()
     /** hd236 "he is looking at it": when a card asked the plugin to pull it, by server, pane and question. */
@@ -50,6 +66,11 @@ internal class ServerAdvice(private val vm: AppViewModel) {
 
     private fun status(server: String) = checks[server]?.takeIf { it.connection === vm.clientFor(server)?.connectionIdentity }
     fun installed(server: String) = status(server)?.info != null
+    // Only 1.4 distinguishes a permission occurrence from a text-only question.
+    fun permissions(server: String): Boolean {
+        val check = status(server) ?: return false
+        return server !in errors && (check.info == null || supportsPermissions(check.info))
+    }
     fun running(server: String) = status(server)?.info?.opt("running") == true
     fun busy(server: String) = jobs[server]?.isActive == true
     fun problem(server: String): String? = errors[server] ?: status(server)?.info?.takeIf {
@@ -216,8 +237,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
                 logAdvice(old?.info, info, server)
                 if (command != "stop" && (force || old?.config == null || old.info?.opt("mode") != info.opt("mode") ||
                         SystemClock.elapsedRealtime() - (configured[server] ?: 0) >= 30_000)) {
-                    val probe = try { client.tmpProbe(connection, vm.tmpScriptBytes(), privacyOnly = true) }
-                    catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                    val probe = readPrivacy(server, client, connection)
                     val body = config(server, probe, vm.sessions().filter { it.server.id == server }.map { it.pane })
                     if (force || old?.config != body.toString() || info.opt("mode") != body.opt("mode"))
                         client.adviceCall(root, "config", connection, body)

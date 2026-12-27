@@ -216,9 +216,12 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val hint = hints[row.key] ?: keptAdvice.request(row)
         // What the agent itself suggests stays on its own server, so a private pane may show that.
         if (hint?.coordinator != true) return hint
-        if (chat.paneFor(row)?.let { vm.paneIsPrivate(row.serverId, it) == true } == true) return null
+        val lead = vm.adviceLead(row.serverId) ?: return hint.local
+        if (!vm.pluginChecks.recommendations.permissions(row.serverId) || !vm.shareRequest(row, lead)) return hint.local
+        if (hint.approve && (hidden(row) || row.item.cut || shareableCommand(row.item).masked ||
+                !row.item.approveCanBeMarked())) return null
         // Recommendations switched off: nothing of the coordinator's shows.
-        if (!vm.coordinatorAdviceEnabled(row.serverId)) return null
+        if (!vm.coordinatorAdviceEnabled(row.serverId)) return hint.local
         return if (fromCoordinator(row, hint)) hint else hint.copy(coordinator = false)
     }
 
@@ -327,6 +330,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val suggested = if (list == null || !withHints || vm.locked) null else
             try { client.askHints(connection, list.items) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         if (vm.pluginChecks.off(serverId, AppPlugin.APPROVAL_QUEUE)) return
+        if (suggested?.values?.any { it.coordinator } == true && !vm.locked && vm.coordinatorAdviceEnabled(serverId)) {
+            vm.pluginChecks.recommendations.readPrivacy(serverId, client, connection)
+        }
         // A decision went out meanwhile: this list may still have its row.
         if (asOf != (decisions[serverId] ?: 0)) return poke()
         val live = vm.serverLive(serverId) && vm.clientFor(serverId)?.connectionIdentity === connection
@@ -339,8 +345,10 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val before = rows[serverId].orEmpty()
         if (suggested != null) for (row in fresh.orEmpty()) {
             val first = if (vm.coordinatorAdvice(serverId) == AdviceMode.ALWAYS) hints[row.key] ?: keptAdvice.request(row) else null
+            val received = suggested[row.item.id]
             val hint = first?.takeIf { it.coordinator && !it.odd && fromCoordinator(row, it) }
-                ?: suggested[row.item.id]?.takeIf { it.digest == row.item.digest }
+                ?.copy(local = if (received?.coordinator == true) received.local else received)
+                ?: received?.takeIf { it.digest == row.item.digest }
             if (hint == null) hints.remove(row.key) else hints[row.key] = hint
         }
         rows = if (fresh == null) rows - serverId else rows + (serverId to fresh)

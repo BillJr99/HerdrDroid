@@ -56,17 +56,17 @@ class AdviceChatMatch237Test {
     }
 
     /** (b) asked while the card is cut, the whole command arrives from omp's log afterwards. */
-    @Test fun adviceAskedWhileCutFitsTheWholeCommandThatArrivesLater() {
+    @Test fun cutAdviceCannotAuthorizeTheWholeCommandThatArrivesLater() {
         val asked = ask(card(cut("2m")))
         val whole = adviceForPrompt(server, pane, card(cut("2m"), listOf(PiCall("call-1", command)))).single()
-        assertTrue("the cut advice must fit the whole card", asked.fits(whole))
+        assertFalse("cut and whole requests have different identities", asked.fits(whole))
     }
 
     /** (c) the reverse: asked on the whole card, Chat reads the cut box. */
-    @Test fun adviceAskedOnTheWholeCardFitsTheCutReading() {
+    @Test fun wholeCommandAdviceCannotAuthorizeACutReading() {
         val asked = ask(card(cut("2m"), listOf(PiCall("call-1", command))))
         val cut = adviceForPrompt(server, pane, card(cut("2m"))).single()
-        assertTrue("the whole-card advice must fit the cut reading", asked.fits(cut))
+        assertFalse("the cut box does not identify the whole command", asked.fits(cut))
     }
 
     /** H1: only the box's decoration comes out of the comparison; a sign is part of the command. */
@@ -102,7 +102,7 @@ class AdviceChatMatch237Test {
     }
 
     /** (e) the coordinator answered the id the list saw; the chat reads the same waiting prompt again. */
-    @Test fun theAnswerFollowsTheSamePromptWhenOnlyIdentityFieldsChange() {
+    @Test fun aCutAnswerNeverFollowsAnAlias() {
         val askedCard = card(cut("2m"))
         val asked = ask(askedCard)
         val variants = listOf(
@@ -115,9 +115,9 @@ class AdviceChatMatch237Test {
         variants.forEach { (name, q) ->
             val aliases = mapOf("coordinator/${asked.id}" to (asked to q))
             val got = readQuestionHints(adviceFile(asked), listOf(q), "lead", aliases)
-            if (!got.containsKey(q)) bad += "$name (asked=${asked.id.take(10)} chat=${q.id.take(10)})"
+            if (got.containsKey(q)) bad += "$name (asked=${asked.id.take(10)} chat=${q.id.take(10)})"
         }
-        assertTrue("the answer must reach the chat's question: " + bad.joinToString("; "), bad.isEmpty())
+        assertTrue("an alias accepted a cut answer: " + bad.joinToString("; "), bad.isEmpty())
     }
 
     @Test fun aliasesRequireTheOriginalIdAndDigest() {
@@ -130,7 +130,9 @@ class AdviceChatMatch237Test {
     }
 
     @Test fun oneFileDoesNotHideTheNextOnTheSecondPoll() {
-        val first = ask(card(cut("2m")))
+        val first = adviceForPrompt(server, pane.copy(terminalId = "term"),
+            card(cut("2m"), listOf(PiCall("call-1", command)))).single()
+        assertTrue(first.boundPermission)
         val next = first.copy(id = "another")
         val files = listOf(first, first, next).joinToString("\n", transform = ::adviceFile)
         repeat(2) { assertEquals(setOf(first, next), readQuestionHints(files, listOf(first, next), "lead").keys) }
