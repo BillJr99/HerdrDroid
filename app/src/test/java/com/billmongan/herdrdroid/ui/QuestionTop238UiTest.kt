@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
@@ -23,8 +24,6 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -140,6 +139,24 @@ class QuestionTop238UiTest {
     private fun headlineNode(c: Case) =
         rule.onNode(hasTestTag("card-headline") and hasText(c.firstWords, substring = true), useUnmergedTree = true)
 
+    /** Controlled real finger drag on [scrollerTag] so swipes move steadily without a wild fling overshoot. */
+    private fun dragStep(scrollerTag: String, down: Boolean) {
+        rule.onNodeWithTag(scrollerTag).performTouchInput {
+            val cx = centerX
+            val fromY = if (down) height * 0.25f else height * 0.75f
+            val toY = if (down) height * 0.68f else height * 0.32f
+            down(Offset(cx, fromY))
+            val steps = 8
+            for (s in 1..steps) {
+                advanceEventTime(35L)
+                moveTo(Offset(cx, fromY + (toY - fromY) * s / steps))
+            }
+            advanceEventTime(160L)
+            up()
+        }
+        rule.waitForIdle()
+    }
+
     private fun swipeDownUntilHeadlineInView(scrollerTag: String, viewportTag: String, c: Case) {
         var lastTop = Float.NaN
         var stuck = 0
@@ -154,10 +171,7 @@ class QuestionTop238UiTest {
                 stuck = 0
             }
             lastTop = topVal
-            rule.onNodeWithTag(scrollerTag).performTouchInput {
-                swipeDown(startY = height * 0.25f, endY = height * 0.78f, durationMillis = 220)
-            }
-            rule.waitForIdle()
+            dragStep(scrollerTag, down = headline.top < viewport.top)
         }
     }
 
@@ -175,10 +189,7 @@ class QuestionTop238UiTest {
                 stuck = 0
             }
             lastBottom = bottomVal
-            rule.onNodeWithTag(scrollerTag).performTouchInput {
-                swipeUp(startY = height * 0.78f, endY = height * 0.22f, durationMillis = 220)
-            }
-            rule.waitForIdle()
+            dragStep(scrollerTag, down = btn.top < viewport.top)
         }
     }
 
