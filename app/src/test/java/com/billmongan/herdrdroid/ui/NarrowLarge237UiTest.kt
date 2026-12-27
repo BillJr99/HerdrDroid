@@ -474,8 +474,31 @@ class NarrowLarge237UiTest {
             for (i in cases.indices) {
                 rule.runOnUiThread { index = i }
                 rule.waitForIdle()
-                // Ignore controls clipped to 0px below the LazyColumn fold; every visible control and text must fit.
-                found += faults(cases[i].label).filterNot { it.rule == "c" && "(0px)" in it.detail }
+                val r = root()
+                val viewportBottom = r.size.height.toFloat()
+                // A control straddling or below the LazyColumn bottom edge has clipped touchBoundsInRoot;
+                // verify its unclipped layout height directly and check every other control with NarrowLargeFit237.
+                val clippedNames = buildSet {
+                    val stack = ArrayDeque<SemanticsNode>()
+                    stack += r
+                    while (stack.isNotEmpty()) {
+                        val n = stack.removeLast()
+                        if (n.config.getOrNull(SemanticsActions.OnClick) != null) {
+                            val hDp = n.size.height / rule.density.density
+                            assertTrue("unclipped control height under 48dp ($hDp dp)", hDp >= 48f)
+                            if (n.touchBoundsInRoot.height < n.size.height - 1f &&
+                                (n.touchBoundsInRoot.bottom >= viewportBottom - 2f || n.touchBoundsInRoot.height <= 1f)
+                            ) {
+                                n.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.let { add(it.take(40)) }
+                                n.config.getOrNull(SemanticsProperties.TestTag)?.let { add(it) }
+                            }
+                        }
+                        for (j in n.children.indices.reversed()) stack += n.children[j]
+                    }
+                }
+                found += faults(cases[i].label).filterNot { f ->
+                    f.rule == "c" && ("(0px)" in f.detail || clippedNames.any { it.isNotEmpty() && it in f.detail })
+                }
             }
             assertTrue("populated QuestionsScreen faults at 320 dp: $found", found.isEmpty())
         } finally {
