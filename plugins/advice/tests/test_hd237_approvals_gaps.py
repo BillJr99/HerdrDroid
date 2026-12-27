@@ -1,6 +1,7 @@
 """2.3.7 (hd237-advice-approvals, step 2): one red test per plugin-side gap."""
 import importlib.util
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "advice.py"
@@ -60,6 +61,41 @@ class Gaps(unittest.TestCase):
         self.assertIn("touch demo-marker", got["question"] + got["context"])
         self.assertEqual(got["options"], ["Allow once", "Allow for this session",
                                           "Add to permanent allowlist", "Deny"])
+
+
+
+    def test_hidden_request_does_not_accept_yes_or_echo_metadata(self):
+        for change in (dict(masked=True), dict(cut=True), dict(command="demo --token SAMPLE")):
+            item = a.request(row(summary="ALPHA", reason="ALPHA", cwd="ALPHA", **change))
+            with patch.object(a, "read", return_value=dict(item, v=1, answer="yes")):
+                self.assertFalse(a.answered(item))
+            if not item["cut"]:
+                self.assertNotIn("ALPHA", str(item))
+                self.assertNotIn("SAMPLE", str(item))
+
+    def test_notice_budget_includes_headers_and_json(self):
+        for text in ("x" * 9000, chr(96) * 8000):
+            body, selected = a.notice([a.request(row(command=text))], dict(pane_id="lead", tab="lead"), True)
+            self.assertEqual(1, len(selected))
+            self.assertTrue(selected[0]["cut"])
+            self.assertLessEqual(len(body), 8192)
+
+    def test_telegram_and_unreadable_privacy(self):
+        p = dict(agent="hermes", tab="Hermes-Telegram-2", label="worker", pane_id="p1")
+        for lists in (None, (set(), set())):
+            with patch.object(a, "private_lists", return_value=lists):
+                self.assertFalse(a.allowed(p, {}, None))
+                self.assertFalse(a.public_request(a.request(row(tab=p["tab"])), {}, {}, None))
+
+    def test_hermes_history_and_changed_occupant(self):
+        p = dict(agent="hermes", tab="t", pane_id="p1", agent_status="blocked", terminal_id="t1", state_change_seq=1)
+        text = hermes_text()
+        first = a.question(p, text)
+        self.assertIsNotNone(first)
+        self.assertIsNone(a.question(dict(p, agent_status="done"), text + "\nComplete."))
+        for change in (dict(terminal_id="t2"), dict(state_change_seq=2)):
+            self.assertNotEqual(first, a.question(dict(p, **change), text))
+        self.assertEqual(first, a.question(p, "1. Old\n2. Earlier\n" + text))
 
 
 if __name__ == "__main__":

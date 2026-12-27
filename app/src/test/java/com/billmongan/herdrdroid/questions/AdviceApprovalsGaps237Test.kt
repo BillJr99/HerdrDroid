@@ -103,4 +103,40 @@ class AdviceApprovalsGaps237Test {
             leftOutLine(false, false),
         )
     }
+
+    @Test fun unsafePermissionsCannotReceiveAllow() {
+        val source = pane().copy(terminalId = "term")
+        for (p in listOf(permission(topOffScreen = true), permission("demo --password SAMPLE"))) {
+            val q = adviceForPrompt("server", source, p, instance = "turn").single()
+            val reply = """coordinator/${q.id} {"v":1,"id":"${q.id}","digest":"${q.digest}","answer":"Allow","by":"lead","reason":"Example"}"""
+            assertTrue(readQuestionHints(reply, listOf(q), "lead").isEmpty())
+        }
+    }
+
+    @Test fun permissionsNeedAnOccurrenceAndCannotUseLegacyFiles() {
+        val source = pane().copy(terminalId = "term")
+        fun ask(agent: String, instance: String) =
+            adviceForPrompt("server", source.copy(agent = agent), permission(), instance = instance).single()
+        val q = ask("claude", "first")
+        val legacy = org.json.JSONObject().put("question", q.question).put("pane", source.id)
+            .put("digest", "a".repeat(64)).put("id", "P-" + "a".repeat(16))
+        assertEquals(null, serverQuestion(legacy, "coordinator/" + legacy.getString("id"), listOf(q)))
+        assertTrue(q.id != ask("other", "first").id)
+        assertTrue(q.id != ask("claude", "next").id)
+        assertTrue(questionNotice(pane("lead", "other", "lead"), listOf(ask("claude", "")), emptySet()) == null)
+    }
+
+    @Test fun queueNoticeRedactsCopiesAndReservesPrioritySpace() {
+        val r = row("q1", "ALPHA", masked = true)
+        val copy = r.copy(item = r.item.copy(summary = "ALPHA", reason = "ALPHA", cwd = "ALPHA"))
+        assertTrue("ALPHA" !in checkNotNull(requestNotice(pane(), listOf(copy))).notice)
+        val long = checkNotNull(requestNotice(pane(), listOf(row("q2", "x".repeat(9000)))))
+        assertTrue(long.prioritized().notice.length <= 8192)
+    }
+
+    @Test fun telegramAliasesNeverShare() {
+        for (name in listOf("hermes-telegram", "Hermes-Telegram-work", "hermes-telegram-2")) {
+            assertTrue(!pane("hermes", "h", name).canShareAdvice(pane(), false))
+        }
+    }
 }
