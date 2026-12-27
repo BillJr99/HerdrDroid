@@ -131,8 +131,10 @@ class AgyCreateFile2213Test {
      * waits (title says 1 needs you). The card shows then, with working buttons.
      */
     @Test fun twoRowCreateDialogShowsNeedsYouWhateverHerdrSays() {
-        Status.entries.forEach {
-            assertEquals(ScreenStatus.NEEDS_YOU, markScreenNeedsYou("p", "agy", twoRowCreateScreen(), it).status)
+        for (st in listOf(Status.DONE, Status.IDLE, Status.WORKING)) {
+            val shown = markScreenNeedsYou(listOf(pane(st)), mapOf("p1" to twoRowCreateScreen())).single()
+            assertEquals(Status.NEEDS_YOU, shown.status)
+            assertEquals(st, shown.sendStatus)
             assertTrue(checkNotNull(detectPrompt(twoRowCreateScreen(), true, "agy")).choices.isNotEmpty())
         }
     }
