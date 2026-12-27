@@ -13,7 +13,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -77,14 +76,16 @@ class Diag237Test {
         fun walk(n: SemanticsNode) {
             val get = n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
             if (get != null) {
-                val out = mutableListOf<TextLayoutResult>(); get(out)
+                val out = mutableListOf<TextLayoutResult>()
+                get(out)
                 out.forEach { r ->
                     val text = r.layoutInput.text.text
                     if (text.isNotBlank()) {
-                        val parentW = n.parent?.size?.width?.toFloat()
-                        parts += "node\"${text.take(28)}\" box=${n.size.width} parentW=$parentW lines=${r.lineCount} " +
-                            "minIntr=${r.multiParagraph.minIntrinsicWidth} paraW=${r.size.width} " +
-                            "broken=${broken(r, text).joinToString(",") { "${it.first}:${it.second.toInt()" }}
+                        val parentW = n.parent?.size?.width
+                        val br = broken(r, text).joinToString(";") { p -> p.first + ":" + p.second.toInt().toString() }
+                        parts.add("\"" + text.take(18) + "\" n=" + n.size.width + " p=" + parentW +
+                            " lc=" + r.lineCount + " mi=" + r.multiParagraph.minIntrinsicWidth.toInt() +
+                            " pw=" + r.size.width + " br=" + br)
                     }
                 }
             }
@@ -92,30 +93,39 @@ class Diag237Test {
         }
         walk(root)
         val faults = NarrowLargeFit237.check(root, label, rule.density.density)
-        fail("DIAG $label :: " + parts.joinToString(" || ") + " :: FAULTS " +
-            faults.joinToString(" || ") { "${it.rule}:${it.detail.take(90)}" })
+        val fl = faults.joinToString(";") { f -> f.rule + ":" + f.detail.take(60) }
+        fail("DIAG " + label + " || " + parts.joinToString(" || ") + " || FAULTS " + fl)
     }
 
     @Composable
     private fun OldRow(summary: AgentUseSummary) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Tokens today ${amountText(summary.today.toDouble(), LimitUnit.TOKENS)} · 7 days ${amountText(summary.week.toDouble(), LimitUnit.TOKENS)}",
-                color = Palette.Muted, fontSize = 12.sp)
-            Text(" · " + amountText(summary.dollars!!.total, LimitUnit.DOLLARS) + if (summary.dollars!!.estimated) " estimated" else "",
-                color = Palette.Muted, fontSize = 12.sp)
+            Text(
+                "Tokens today " + amountText(summary.today.toDouble(), LimitUnit.TOKENS) +
+                    " · 7 days " + amountText(summary.week.toDouble(), LimitUnit.TOKENS),
+                color = Palette.Muted, fontSize = 12.sp,
+            )
+            Text(
+                " · " + amountText(summary.dollars!!.total, LimitUnit.DOLLARS) +
+                    if (summary.dollars!!.estimated) " estimated" else "",
+                color = Palette.Muted, fontSize = 12.sp,
+            )
         }
     }
 
-    private fun summary() = AgentUseSummary(1_234_567_890, 9_876_543_210, dollars(12_345.67), counting = false, read = true)
+    private fun summary(count: Long) =
+        AgentUseSummary(count, 9_876_543_210, dollars(12_345.67), counting = false, read = true)
 
-    @Test fun oldRow2() = dump("oldRow2", 2f) { OldRow(summary()) }
-    @Test fun oldRow13() = dump("oldRow13", 1.3f) { OldRow(summary()) }
+    @Test fun oldRow2() = dump("oldRow2", 2f) { OldRow(summary(1_234_567_890)) }
+    @Test fun oldRow13() = dump("oldRow13", 1.3f) { OldRow(summary(1_234_567_890)) }
+
+    @Test fun oldRowHuge() = dump("oldRowHuge", 2f) { OldRow(summary(123_456_789_012_345)) }
 
     @Test fun narrowLongWord() = dump("narrowLongWord", 2f) {
-        Box(Modifier.width(60.dp)) { Text("aaaaaa ${"b".repeat(54)}", color = Palette.Ink, fontSize = 12.sp) }
+        Box(Modifier.width(60.dp)) { Text("aaaaaa " + "b".repeat(54), color = Palette.Ink, fontSize = 12.sp) }
     }
 
     @Test fun narrowShortWord() = dump("narrowShortWord", 2f) {
-        Box(Modifier.width(60.dp)) { Text("aaaaaaaa ${"b".repeat(6)}", color = Palette.Ink, fontSize = 12.sp) }
+        Box(Modifier.width(60.dp)) { Text("aaaaaaaa " + "b".repeat(6), color = Palette.Ink, fontSize = 12.sp) }
     }
 }
