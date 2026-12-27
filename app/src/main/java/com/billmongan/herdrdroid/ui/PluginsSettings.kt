@@ -178,7 +178,8 @@ private fun PluginRow(vm: AppViewModel, plugin: AppPlugin) {
     // 2.3.6 fix round 3 (L3): the list is where the user first looks, so a recommendations worker
     // that is on but not running is flagged here too, not only on the plugin's own page.
     val adviceDown = plugin == AppPlugin.ADVICE && vm.servers.any { s ->
-        (checks.state(s.id, plugin) as? PluginState.Installed)?.enabled == true && checks.recommendations.problem(s.id) != null
+        (checks.state(s.id, plugin) as? PluginState.Installed)?.enabled == true &&
+            checks.recommendations.problem(s.id)?.takeIf { !it.startsWith("Can't check") } != null
     }
     val alert = vm.servers.any { checks.needsYou(it.id, plugin) } || adviceDown
     Surface(color = Palette.Card, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Palette.Line),
@@ -341,9 +342,7 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
             val worker = plugin == AppPlugin.ADVICE && state.enabled
             val busy = work?.running == true || worker && service.busy(server.id)
             PluginPower(row, state.enabled, busy, worker, service.running(server.id), service.problem(server.id),
-                // 2.3.6 fix round 3 (L2): the page may show one server, but a failed check of any
-                // server is retried from here, as the unfiltered page already does.
-                retry = { vm.servers.forEach { checks.check(it.id) } },
+                retry = { checks.check(server.id) },
                 change = { on ->
                     if (!on && (plugin == AppPlugin.APPROVAL_CODE || plugin == AppPlugin.APPROVAL_QUEUE))
                         asking = PluginAct.DISABLE

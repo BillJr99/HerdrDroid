@@ -14,8 +14,7 @@ internal fun PluginPower(
         !on -> "Off"
         !worker -> "On. Runs when needed."
         busy -> "On, starting"
-        // 2.3.6 fix round 3 (L1): every reason is the worker not running, so say that and keep the
-        // reason, rather than showing a bare "Can't check" where the brief wants the state.
+        problem != null && problem.startsWith("Can't check") -> problem
         problem != null -> "On, but not running. $problem"
         running -> "On and running"
         else -> "Can't check"

@@ -32,8 +32,8 @@ import org.robolectric.annotation.Config
 
 /**
  * 2.3.6 fix round 3: the plugin switch keeps the features it feeds truthful. A switched-off plugin
- * says so where its feature shows, an on-but-not-running worker is named as such everywhere, and a
- * retry on one server's page rechecks every server.
+ * says so where its feature shows (M1/M2), and the Plugins list row flags a recommendations worker
+ * that really stopped, not a check that could not run (L3).
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w320dp-h1600dp")
@@ -61,15 +61,6 @@ class PluginToggleFix236UiTest {
     private fun entry(p: AppPlugin, enabled: Boolean = true, version: String = "1.2.3") =
         FakePlugins.Entry(version, enabled, ours + p.home)
 
-    /** L1: a reason is the worker not running, so PluginPower says that instead of a bare "Can't check". */
-    @Test fun l1WorkerProblemSaysNotRunningWithReason() {
-        rule.setContent {
-            PluginPower("advice-x", on = true, busy = false, worker = true, running = false,
-                problem = "Can't check. Refresh the plugin list.", retry = {}, change = {})
-        }
-        rule.onNodeWithText("On, but not running. Can't check. Refresh the plugin list.").assertExists()
-    }
-
     /** M1: the host (or another phone) switched ADVICE off, so no "Can't check" sits beside the Off switch. */
     @Test fun m1DisabledAdviceHasNoWorkerProblem() = rig {
         val p = AppPlugin.ADVICE
@@ -82,7 +73,7 @@ class PluginToggleFix236UiTest {
         assertEquals(null, vm.pluginChecks.recommendations.problem(a.server.id))
     }
 
-    /** L3: the Plugins list row flags a recommendations worker that is on but not running. */
+    /** L3: the Plugins list row flags a recommendations worker that stopped, but not a check that could not run. */
     @Test fun l3PluginsRowFlagsAStoppedAdviceWorker() = rig {
         val p = AppPlugin.ADVICE
         a.plugins.herdr[p.id] = entry(p)
@@ -93,29 +84,6 @@ class PluginToggleFix236UiTest {
         rule.setContent { PluginsScreen(vm, Screen.Tabs) }
         rule.waitForIdle()
         rule.onNodeWithTag("plugin-stands-${p.key}").assert(hasText("On, but not running", substring = true))
-    }
-
-    /** L2: Try again on one server's page rechecks every server, not only the one shown. */
-    @Test fun l2RetryOnAServerPageChecksEveryServer() = rig {
-        val p = AppPlugin.ADVICE
-        a.plugins.herdr[p.id] = entry(p)
-        b.plugins.herdr[p.id] = entry(p)
-        b.plugins.listWorks = false
-        done(vm.pluginChecks.check(a.server.id)); done(vm.pluginChecks.check(b.server.id))
-        assertTrue(vm.pluginChecks.state(b.server.id, p) is PluginState.Unknown)
-        b.plugins.listWorks = true
-        // A reason makes the Try again button appear on the page for one server.
-        a.plugins.script = { _, _ -> JSONObject().put("ok", true).put("running", false).put("last_error", "it stopped") }
-        vm.openPlugin(p, a.server.id)
-        rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
-                PluginScreen(vm, p, a.server.id, Screen.Tabs)
-            }
-        }
-        rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.recommendations.problem(a.server.id) != null } }
-        rule.onNodeWithText("Try again").performClick()
-        rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.state(b.server.id, p) is PluginState.Installed } }
-        assertTrue(vm.pluginChecks.state(b.server.id, p) is PluginState.Installed)
     }
 
     /** M2: the code card says the plugin is off and carries the way back. */
