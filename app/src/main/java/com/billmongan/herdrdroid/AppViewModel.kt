@@ -9219,7 +9219,6 @@ class AppViewModel internal constructor(
                 feedback?.invoke(CARD_MAY_HAVE_SENT)
                 if (same()) readAfter(server, paneId)
             } catch (e: OccupantChanged) {
-                // 2.2.8: another agent or session is in the pane: nothing typed, and no retry.
                 DiagLog.log("answer", "$paneId: another occupant is in the pane; not sent", server)
                 say(OCCUPANT_REFUSAL)
                 if (same()) readAfter(server, paneId)
@@ -9769,13 +9768,8 @@ class AppViewModel internal constructor(
                 readAfter(target?.server, paneId)
                 return@answerOnce
             }
-<longcat_arg_value>            // A dispatched tap consumes the carried choice even if the agent still shows the question.
-            clearCarry(target.server, paneId)
-            // 2.3.6 wanted item 6 ("minimal refusals, true failures only"): a tap whose answer the app has just
-            // recorded [rememberCardAnswer] is known to have gone, so the screen cannot unsay it. [stillAsked]
-            // costs three more reads and two waits to reach a conclusion this tap already holds; skipping it
-            // leaves the "can't tell" line for a send the app has no record of, which is what it is for.
-            val answeredNow = recentAnswerAge(target.server, paneId) { cardAnswerStillFits(it, fresh) } != null
+<longcat_arg_value>            clearCarry(target.server, paneId)
+<longcat_arg_value><longcat_arg_value>            val answeredNow = recentAnswerAge(target.server, paneId) { cardAnswerStillFits(it, fresh) } != null
             if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null && !answeredNow &&
                 target.stillAsked(h, fresh)) {
                 report(submitUnsureNote(agentName))
