@@ -18,7 +18,7 @@ check = "info"
 
 [[files]]
 path = "advice.py"
-sha256 = "30ebe7ba3305a245ebfd4bb38d141e3f58921a6a9f57956fa161d1573af53fa9"
+sha256 = "6f1a33da1d6e57405cf397be7e0a829e0da6bf12c0a4ca5e2db3ec3368fb0031"
 
 [[files]]
 path = "private_panes.py"
