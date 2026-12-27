@@ -10,12 +10,12 @@ import org.junit.Test
  */
 class RelayTextSplit237Test {
     @Test fun aTokenBrokenByASpaceIsStillFound() {
-        assertTrue(RelayText.split("sk-abcdef01 23456789"))
-        assertTrue(RelayText.split("ghp_" + "a".repeat(20) + " " + "b".repeat(5)))
+        assertTrue(RelaySecretScan.split("sk-abcdef01 23456789"))
+        assertTrue(RelaySecretScan.split("ghp_" + "a".repeat(20) + " " + "b".repeat(5)))
     }
 
     @Test fun ordinaryWordsAreNotAToken() {
-        assertFalse(RelayText.split("hello world"))
-        assertFalse(RelayText.split("fix the build\nand run the tests"))
+        assertFalse(RelaySecretScan.split("hello world"))
+        assertFalse(RelaySecretScan.split("fix the build\nand run the tests"))
     }
 }
