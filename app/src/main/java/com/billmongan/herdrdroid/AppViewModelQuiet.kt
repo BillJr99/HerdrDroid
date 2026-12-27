@@ -43,6 +43,11 @@ internal class Finishes {
  * the same agent has not worked again for [Follows.SETTLE_MS].
  */
 internal fun AppViewModel.noteFinish(serverId: String, serverLabel: String, p: Pane, before: Status?, client: () -> Herdr?) {
+    // hd236-gone-elsewhere: herdr kept a blocked status after the question was answered elsewhere. The list
+    // just proved the settled screen asks nothing, so its alert goes too; the next real change may raise it again.
+    if (p.status == Status.NEEDS_YOU && p.openCodeStaleBlock && Notify.isShowing(getApplication(), serverId, p.id)) {
+        Notify.clear(getApplication(), serverId, p.id)
+    }
     val key = serverId to p.id
     val who = Follows.key(serverId, p)
     val replaced = finishes.who.put(key, who).let { it != null && it != who }
