@@ -151,6 +151,14 @@ object SlashCommands {
 }
 
 /**
+ * bugs-f3d96feadb: what the split Send button shows and announces, from one value. The visible
+ * label ("Queue", "Steer") used to disagree with the accessible action ("Send when ready"), so
+ * a screen reader described a different button than the one drawn.
+ */
+internal fun splitSendLabel(sendLabel: String?, steerLabel: String?, working: Boolean, hasText: Boolean): String =
+    sendLabel ?: if (working && steerLabel != null && hasText) steerLabel else "Send"
+
+/**
  * The message box for every chat: text that grows to six lines; a + button for attaching a file;
  * the mic for dictation (Android's own speech recognizer, so the text can be checked before it
  * is sent); "/" for the agent's commands; and Send, which becomes Stop while the agent is working
@@ -223,7 +231,7 @@ fun ChatComposer(
 
     val sendButton: @Composable () -> Unit = {
         val stopMode = working && onStop != null && value.isBlank()
-        val label = sendLabel ?: if (working && steerLabel != null && value.isNotBlank()) steerLabel else null
+        val label = splitSendLabel(sendLabel, steerLabel, working, value.isNotBlank())
         // The split surface shows for every working draft that carries Stop or Steer. Without
         // it a working draft in Hermes, full Terminal, or an answering chat (no Steer) would have no Stop at all; with it, Stop is always exactly one
         // accessible control: the square when blank, this menu when a draft is present.
@@ -243,10 +251,10 @@ fun ChatComposer(
                     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier.fillMaxHeight().clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button,
-                                onClickLabel = if (onSteer != null) "Send when ready" else "Send immediately", onClick = onSend).padding(horizontal = 14.dp),
+                                onClickLabel = label, onClick = onSend).padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(label ?: "Send", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                         Box(Modifier.width(1.dp).height(24.dp).background(Palette.OnBlue.copy(alpha = 0.35f)))
                         Box(
