@@ -141,6 +141,12 @@ internal fun BoardScreen(
     onDraftDone: () -> Unit = {},
     /** A card to open at once, e.g. the duplicate found by a bench filing. */
     initialCard: Pair<String, String>? = null,
+    /** hd237-release-page: the releases named in card titles, the chosen one and its plan. */
+    releaseNames: List<String> = emptyList(),
+    releaseSelected: String = "",
+    onReleaseSelect: (String) -> Unit = {},
+    releasePlan: com.billmongan.herdrdroid.board.ReleasePlan? = null,
+    releaseAge: String? = null,
 ) {
     var showColumns by remember(columns) { mutableStateOf(columns) }
     var confirmingSetup by remember { mutableStateOf<BoardSetupRow?>(null) }
@@ -153,6 +159,7 @@ internal fun BoardScreen(
         mutableStateOf(initialCard?.let { listOf(BoardSelection(it.first, it.second)) } ?: emptyList())
     }
     var chartVisible by remember { mutableStateOf(false) }
+    var showRelease by rememberSaveable { mutableStateOf(false) }
     var editor by remember { mutableStateOf<BoardEditor?>(null) }
     val active = navigation.lastOrNull()
     val sources = servers.filter { tab == null || it.id == tab }.ifEmpty { servers }
@@ -175,7 +182,11 @@ internal fun BoardScreen(
     }
     val card = detail?.card?.takeIf { cached == null || it.rev == cached.rev && it.incarnation == cached.incarnation } ?: cached
     fun back() {
-        if (navigation.isEmpty()) onBack() else navigation = navigation.dropLast(1)
+        when {
+            navigation.isNotEmpty() -> navigation = navigation.dropLast(1)
+            showRelease -> showRelease = false
+            else -> onBack()
+        }
     }
     BackHandler(enabled = handleBack, onBack = ::back)
 
@@ -184,7 +195,7 @@ internal fun BoardScreen(
             IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, "Open menu", tint = Palette.Muted) }
             Text("Board", color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             if (active != null) TextButton(onClick = ::back) {
-                Text(if (navigation.size > 1) "Back to card" else "Back to boards")
+                Text(if (navigation.size > 1) "Back to card" else if (showRelease) "Back to release" else "Back to boards")
             }
             else {
                 if (destinations.isNotEmpty()) {
@@ -210,11 +221,24 @@ internal fun BoardScreen(
                 }
                 TextButton(onClick = { chartVisible = true }, enabled = sources.any { state[it.id]?.loaded == true },
                     modifier = Modifier.testTag("board-chart")) { Text("Chart") }
+                TextButton(onClick = { showRelease = true }, enabled = releaseNames.isNotEmpty(),
+                    modifier = Modifier.testTag("board-release")) { Text("Release") }
             }
         }
 
         ScreenToast()
-        if (active != null) {
+        if (showRelease && active == null) {
+            ReleaseScreen(
+                releases = releaseNames,
+                selected = releaseSelected,
+                onSelect = onReleaseSelect,
+                plan = releasePlan,
+                age = releaseAge,
+                onRefresh = { if (refreshIds.isNotEmpty()) onRefresh(refreshIds) },
+                onOpen = { server, id -> navigation = listOf(BoardSelection(server, id)) },
+                onBack = { showRelease = false },
+            )
+        } else if (active != null) {
             BoardCardDetail(
                 card = card, detail = detail, board = selectedBoard, online = online, id = active.id,
                 onOpen = { id ->

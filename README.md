@@ -647,6 +647,7 @@ are not imported.
   sideways to later columns, and up and down when a column is tall. Tap a box to open the card. A cycle is
   a dashed arrow.
 
+- **Release page (2.3.7).** Tap **Release** on the board to see one release. The top line counts the cards that are done, blocked and waiting for you. Each row shows a card with its state, its owner and the unfinished cards it waits for. **Needs you** marks a card that is waiting on you, and a card in work whose agent has an open question. Private agents never mark a card. Cards that need you come first, then blocked cards, cards in work, waiting cards and finished cards. Tap a row to open its card. To put a card in a release, start its title with the name in brackets, such as `[2.3.7]`. The page opens on the newest release, and you can choose another at the top. A build result shows only when the card holds one.
 - **Find a card.** **All** shows every available board, grouped by server. Choose a server
   to see its board alone. Filter by state to find open work or review completed cards.
   Each row shows the card's title, owner and state.
@@ -1649,6 +1650,8 @@ To keep a new test class safe:
 
 - **Tick several boxes in a row.** Claude, Oh My Pi, Muse and OpenCode cards show your choices as you tap. You can withdraw a pending submission while the app checks each change.
 - **OpenCode reviews can be sent.** On OpenCode's review page **Submit answers** now goes through once every question has an answer.
+- **Tick several boxes in a row.** Claude and Oh My Pi cards show your choices as you tap. You can withdraw a pending submission while the app checks each change.
+- **A release at a glance.** **Release** on the board shows the cards of one release, who has each, what it waits for and which ones need you.
 
 - **See who waits for you.** An agent with an open request in the approval queue, or with a question in its message, stands under **Needs you** in the left menu and in the agent list, also while it works on.
 - **The card stays put.** A question keeps its card, and your half-typed reply, while its agent is asked for a recommendation.

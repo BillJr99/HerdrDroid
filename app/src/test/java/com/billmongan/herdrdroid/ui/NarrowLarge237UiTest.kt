@@ -37,6 +37,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppScreens
 import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.AskSide
+import com.billmongan.herdrdroid.board.BoardCard
+import com.billmongan.herdrdroid.board.BoardServer
+import com.billmongan.herdrdroid.board.buildReleasePlan
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
@@ -55,6 +58,8 @@ import com.billmongan.herdrdroid.voice.LocalVoiceUi
 import com.billmongan.herdrdroid.voice.VoiceRoute
 import com.billmongan.herdrdroid.voice.VoiceUi
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -452,5 +457,42 @@ class NarrowLarge237UiTest {
         } finally {
             rule.runOnUiThread { rig.close() }
         }
+    }
+
+    /** hd237-release-page: the release page at 320 dp with the two large font scales and long names. */
+    @Test fun releasePageAt320DpAndLargeText() {
+        val cards = mapOf(
+            "a" to BoardCard(JSONObject().put("id", "a").put("title", "[2.3.7] $LONG_QUESTION")
+                .put("status", "blocked").put("owner", LONG_AGENT)
+                .put("waiting_on", JSONArray(listOf("b")))),
+            "b" to BoardCard(JSONObject().put("id", "b").put("title", "[2.3.7] $LONG_FOLDER")
+                .put("status", "doing").put("owner", LONG_AGENT)),
+            "c" to BoardCard(JSONObject().put("id", "c").put("title", "[2.3.7] $LONG_SERVER")
+                .put("status", "done").put("owner", LONG_AGENT)),
+        )
+        val plan = buildReleasePlan("2.3.7",
+            mapOf(LONG_SERVER to BoardServer("store", cards = cards))) { _, _ -> false }
+        val found = mutableListOf<NarrowLargeFit237.Fault>()
+        val rows = mutableListOf("case\tstatus\tdetail")
+        var index by mutableStateOf(0)
+        rule.setContent {
+            val (scale, _) = scales[index]
+            CompositionLocalProvider(LocalDensity provides Density(rule.density.density, scale)) {
+                Box(Modifier.width(320.dp).fillMaxHeight()) {
+                    ReleaseScreen(releases = listOf("2.3.7"), selected = "2.3.7",
+                        onSelect = {}, plan = plan, age = "Updated now", onRefresh = {},
+                        onOpen = { _, _ -> }, onBack = {})
+                }
+            }
+        }
+        for ((_, name) in scales) {
+            rule.runOnUiThread { index = scales.indexOfFirst { it.second == name } }
+            rule.waitForIdle()
+            val got = faults("release:$name")
+            found += got
+            rows += listOf("release:$name", if (got.isEmpty()) "OK" else "FAULT", got.joinToString(" | ")).joinToString("\t")
+        }
+        write("narrow-large-237-release.tsv", rows)
+        checkKnown("release", found)
     }
 }
