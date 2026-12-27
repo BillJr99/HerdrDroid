@@ -58,15 +58,13 @@ class Security237ReproTest {
                         else -> {
                             if (keys.startsWith("down")) focus += keys.split(" ").size
                             else checked++
+                            // Lock the app right as tick 1's verification read finishes, while tick 2 and Submit remain queued.
+                            if (!lockedOnce && keys == "space") {
+                                lockedOnce = true
+                                afterGuardedVisibleRead = { vm.refreshAppLock(needsUnlock = true) }
+                            }
                             redraw()
                         }
-                    }
-                }
-                // Lock the app right as tick 1's verification read finishes, while tick 2 and Submit remain queued.
-                afterGuardedVisibleRead = {
-                    if (!lockedOnce && checked == 1) {
-                        lockedOnce = true
-                        vm.refreshAppLock(needsUnlock = true)
                     }
                 }
                 val rows = p.choices.take(2) + p.choices.filter { p.isTickSubmit(it) }
