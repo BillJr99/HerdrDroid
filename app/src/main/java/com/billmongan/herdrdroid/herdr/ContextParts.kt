@@ -72,10 +72,11 @@ internal suspend fun Herdr.readContextParts(program: ByteArray, agent: String, c
 internal class ContextPartsStore {
     var parts by mutableStateOf<Map<String, ContextParts>>(emptyMap())
     var failed by mutableStateOf<Map<String, Boolean>>(emptyMap())
-    var loading by mutableStateOf(false)
+    var loading by mutableStateOf<Set<String>>(emptySet())
 
     fun clear() {
         parts = emptyMap()
         failed = emptyMap()
+        loading = emptySet()
     }
 }

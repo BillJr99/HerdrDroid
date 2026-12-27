@@ -54,7 +54,7 @@ class ContextPartsStoreTest {
 
     private fun waitDone(v: AppViewModel) {
         val end = System.nanoTime() + 5_000_000_000L
-        while (v.contextParts.loading && System.nanoTime() < end) {
+        while (v.contextParts.loading.isNotEmpty() && System.nanoTime() < end) {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(10)
         }
@@ -101,7 +101,62 @@ class ContextPartsStoreTest {
             waitDone(v)
             assertEquals("every tap reads again", 2, a.seen.size)
             assertTrue("a failed read is marked", v.contextPartsFailed(sa.id, "claude", "/work"))
-            assertFalse(v.contextParts.loading)
+            assertTrue(v.contextParts.loading.isEmpty())
+        } finally {
+        }
+    }
+
+    @Test fun aTapWithNoConnectionFailsInsteadOfHanging() {
+        val sa = server("a")
+        val v = vm()
+        try {
+            state(v, "current", sa)
+            state(v, "servers", listOf(sa))
+            // No herdr and no fleet: clientFor is null.
+            v.openContextParts(sa.id, "claude", "/work", "sess")
+            assertTrue("a missing connection is a failed read", v.contextPartsFailed(sa.id, "claude", "/work"))
+            assertTrue(v.contextParts.loading.isEmpty())
+        } finally {
+        }
+    }
+
+    @Test fun aSecondKeyReadsWhileTheFirstIsStillLoading() {
+        val gate = kotlinx.coroutines.channels.Channel<Unit>(1)
+        val a = object : com.billmongan.herdrdroid.herdr.Herdr.Commands {
+            override var connection: Any? = Any()
+            override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+                gate.receive()
+                return ExecResult(0, """{"ok":true,"agent":"claude","total":1,"parts":[]}""", "")
+            }
+            override suspend fun bulk(command: String) = ExecResult(0, "", "")
+            override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
+            override suspend fun terminal(command: String, expectedConnection: Any, typed: ReceiveChannel<String>, onText: (String) -> Unit) = 0
+        }
+        val b = Side("b", { """{"ok":true,"agent":"claude","total":2,"parts":[]}""" }, mutableListOf())
+        val sa = server("a"); val sb = server("b")
+        val ca = client(a, sa); val cb = client(b, sb)
+        val v = vm()
+        try {
+            field(v, "herdr").set(v, ca)
+            state(v, "current", sa)
+            state(v, "servers", listOf(sa, sb))
+            val fleet = Fleet(v.viewModelScope, { Credentials(null, null) }, { null }, { })
+            field(v, "fleet").set(v, fleet)
+            fleet.seedForTest(sb, cb.ssh, cb, FleetState(sb, listOf(Pane("p9", "t9", "w", "claude", Status.IDLE, "", "/work")), null, System.currentTimeMillis()))
+            v.openContextParts(sa.id, "claude", "/work", "sess")
+            assertTrue("the first key is loading", (sa.id + "|claude|/work") in v.contextParts.loading)
+            v.openContextParts(sb.id, "claude", "/work", "sess")
+            val end = System.nanoTime() + 5_000_000_000L
+            while (b.seen.isEmpty() && System.nanoTime() < end) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            assertTrue("the second key read while the first was loading", b.seen.isNotEmpty())
+            assertTrue("the second key is loading too", (sb.id + "|claude|/work") in v.contextParts.loading)
+            gate.trySend(Unit)
+            waitDone(v)
+            assertEquals(2L, v.contextPartsAt(sb.id, "claude", "/work")?.total)
+            assertEquals(1L, v.contextPartsAt(sa.id, "claude", "/work")?.total)
         } finally {
         }
     }
