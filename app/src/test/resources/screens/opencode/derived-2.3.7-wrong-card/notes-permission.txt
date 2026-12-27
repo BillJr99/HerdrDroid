@@ -2,17 +2,10 @@
        73 pair policy, 86 choose row names, 89 no-code preset instructions.
      - Whole-page body prose 4,510 words; route pages duplicate headings, so anchor
        ids repeat across pages and inbound links target the main page.
-     + 41 commands, 5 edits, 38 thoughts, 8 reads
-  ┃
-  ┃  ⠦ tools/status.py --list --limit 10
-  ┃
+     + 5 edits, 38 thoughts, 8 reads
+  ┃  ⠦ python3 tools/status.py --list --limit 10
      Press ctrl+b to move running work to the background
-
-  ┃
   ┃  △ Permission required
-  ┃
-  ┃  $ tools/status.py --list --limit 10
-  ┃
-  ┃   Allow once   Always allow   Reject       ctrl+f fullscreen  ⇆ select  enter confirm
-  ┃
-  ┃                                                                       ~/work/example  13.9K (6%)  ctrl+p commands
+  ┃  $ python3 tools/status.py --list --limit 10
+  ┃   Allow once   Always allow   Reject                                                 ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃                                                                       ~/work/fixture  13.9K (6%)  ctrl+p commands

@@ -1,20 +1,9 @@
   ┃  Read the project notes and go on with the first open task.
-  ┃
-  ┃  Tips for this brief:
-  ┃  - Close a card only with a verified note that names the evidence.
-  ┃  - Keep the reply lines short and send them to the coordinator.
-  ┃
-     + 25 commands, 1 edit, 18 thoughts, 3 reads
-  ┃
-  ┃  ⠹ tools/example.py --run --input fixture.json
-  ┃
+  ┃  Tips: close a card only with a verified note that names the evidence.
+     + 1 read, 1 tool
+  ┃  ⠹ python3 tools/inline_changes.py --dry-run --input fixture.json
      Press ctrl+b to move running work to the background
-
-  ┃
   ┃  △ Permission required
-  ┃
-  ┃  $ tools/example.py --run --input fixture.json
-  ┃
-  ┃   Allow once   Always allow   Reject       ctrl+f fullscreen  ⇆ select  enter confirm
-  ┃
-  ┃                                                                       ~/work/example  13.9K (6%)  ctrl+p commands
+  ┃  $ python3 tools/inline_changes.py --dry-run --input fixture.json
+  ┃   Allow once   Always allow   Reject                                                 ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃                                                                       ~/work/fixture  13.9K (6%)  ctrl+p commands
