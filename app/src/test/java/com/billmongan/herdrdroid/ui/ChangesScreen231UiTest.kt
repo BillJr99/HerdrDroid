@@ -12,7 +12,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -106,12 +109,17 @@ class ChangesScreen231UiTest {
         (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(v) as MutableState<Any?>).value = value
     }
 
+    private var testVm: AppViewModel? = null
+    private var testHerdr: Herdr? = null
+
     private fun vm(dir: File, status: Status = Status.WORKING) = rule.runOnUiThread {
+        val h = Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, Shell())
         AppViewModel(app).also { v ->
             made += v
+            testVm = v
+            testHerdr = h
             v.holdReconnectForTest()
-            AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }
-                .set(v, Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, Shell()))
+            AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.set(v, h)
             state(v, "current", server)
             state(v, "link", Link.CONNECTED)
             state(v, "panes", listOf(pane(dir, status)))
@@ -121,12 +129,34 @@ class ChangesScreen231UiTest {
 
     private fun show(v: AppViewModel) = rule.setContent { (v.screen as? Screen.Changes)?.let { ChangesScreen(v, it) } }
     // A server read resumes on Android's main looper after IO, outside the Compose test clock.
-    private fun awaitReply(ready: () -> Boolean) = rule.waitUntil(20_000) {
-        shadowOf(Looper.getMainLooper()).idle()
-        Snapshot.sendApplyNotifications()
-        rule.waitForIdle()
-        ready()
+    private fun awaitReply(ready: () -> Boolean) = try {
+        rule.waitUntil(20_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Snapshot.sendApplyNotifications()
+            rule.waitForIdle()
+            ready()
+        }
+    } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+        // Seen once on a busy machine: say what the screen showed, and which threads wait for what.
+        val waiting = Thread.getAllStackTraces().filterKeys { "Dispatcher" in it.name || "key-store" in it.name || it === Looper.getMainLooper().thread }
+        val v = testVm
+        val texts = runCatching { screenTexts() }.getOrElse { "unreadable: $it" }
+        throw AssertionError(
+            "What was expected never happened.\n" +
+                "texts on screen:\n$texts\n" +
+                "pane ids: ${v?.panes?.map { it.id }}\n" +
+                "still the test's Herdr: ${v != null && v.herdr === testHerdr}\n" +
+                waiting.entries.joinToString("\n\n") { (t, at) -> t.name + " " + t.state + "\n" + at.take(25).joinToString("\n") },
+            e,
+        )
     }
+
+    private fun screenTexts(): String =
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
+            .fetchSemanticsNodes(false)
+            .sortedBy { it.positionInRoot.x }
+            .joinToString("\n") { n -> n.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString(" ") { it.text } }
+
     private fun waitFor(tag: String) = awaitReply { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     private fun waitForText(text: String) = awaitReply { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
 
@@ -143,13 +173,7 @@ class ChangesScreen231UiTest {
         try {
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
             show(v)
-            try {
-                waitForText("a b.txt")
-            } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
-                // Seen once on a busy machine: say which threads wait, and for what.
-                val waiting = Thread.getAllStackTraces().filterKeys { "Dispatcher" in it.name || "key-store" in it.name || it === Looper.getMainLooper().thread }
-                throw AssertionError("The files did not appear.\n" + waiting.entries.joinToString("\n\n") { (t, at) -> t.name + " " + t.state + "\n" + at.take(25).joinToString("\n") }, e)
-            }
+            waitForText("a b.txt")
             rule.onNodeWithText("a b.txt").assertIsDisplayed()
             assertEquals(false, held.isCompleted)
         } finally {
