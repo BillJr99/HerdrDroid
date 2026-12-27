@@ -1,0 +1,160 @@
+package com.billmongan.herdrdroid
+
+import android.os.Looper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+
+@RunWith(AndroidJUnit4::class)
+class LoneCheckbox236Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
+    private val names = listOf("0", "1-space", "2-digit3", "3-down-enter", "4-on-typerow", "5-typed", "6-on-submit", "7-after")
+    private fun raw(i: Int) = checkNotNull(javaClass.getResource("/captures/lone236/multi-${names[i]}.ansi")).readText()
+    private fun parse(s: String) = detectPrompt(s, blocked = true, agent = "claude")
+    private fun card(i: Int) = checkNotNull(parse(raw(i))).also { assertTrue("frame $i", it.multi && !it.terminalReview) }
+
+    @Test fun capturesKeepFocusTicksAndWriteIn() {
+        val focus = listOf("1", "1", "1", "2", "5", "5", CLAUDE_CHECKBOX_ACTION)
+        listOf("", "1", "13", "123", "123", "1235", "1235").forEachIndexed { i, ticks ->
+            val p = card(i)
+            assertEquals(focus[i], p.selected)
+            assertEquals("12345", p.choices.joinToString("") { it.keys })
+            assertEquals(ticks, p.choices.filter { !it.label.startsWith("[ ]") }.joinToString("") { it.keys })
+            assertTrue(p.isClaudeWriteInChoice(p.choices.last()))
+            assertEquals(if (i >= 5) "Peas and a row of dill" else null, p.claudeWriteIn)
+            assertEquals("Submit", p.claudeCheckboxAction?.label)
+        }
+        assertTrue(claudeChatAnswerFits(card(5), card(6)))
+        assertFalse(claudeChatAnswerFits(card(1), card(2)))
+        assertTrue(claudeSubmitReceipt(card(6), raw(7)))
+        assertFalse(claudeSubmitReceipt(card(1), raw(7)))
+        assertNull(detectPrompt(raw(7), false, "claude"))
+        assertNull(detectUnnumberedMenu(stripAnsi(raw(7))))
+        assertNull(parse(raw(7)))
+    }
+
+    @Test fun singleChoiceAndTabbedCardsKeepTheirActions() {
+        fun load(path: String) = checkNotNull(parse(checkNotNull(javaClass.getResource("/captures/$path")).readText()))
+        val single = load("hd2217/claude-ask/claude-2.1.341-ask1-q1-133.txt")
+        assertFalse(single.multi)
+        assertNull(single.claudeCheckboxAction)
+        val tabbed = load("hd2218/claude-ask/multi-ask-q1-multiselect-60.txt")
+        assertEquals("Next", tabbed.claudeCheckboxAction?.label)
+        assertEquals(3, tabbed.shownParts().tabs.size)
+    }
+
+    @Test fun narrowWrappedFormKeepsTheDescriptionWithItsRow() {
+        val narrow = listOf("─".repeat(60), "  Ask · Garden", "  │ Which beds?", "  ❯ 1. [ ] Tomatoes",
+            "           Needs the most sun and someone to water",
+            "           the plants each morning.", "    2. [ ] Beans", "    3. [ ] Type something else",
+            "       Submit", "  ↑/↓ to navigate · space to toggle · esc to cancel").joinToString("\n")
+        val p = checkNotNull(parse(narrow))
+        assertEquals("Needs the most sun and someone to water the plants each morning.", p.choices.first().description)
+        assertEquals("[ ] Beans", p.choices[1].label)
+    }
+
+    @Test fun missingOrDuplicateRowsCannotSubmit() {
+        val plain = stripAnsi(raw(0))
+        for (bad in listOf(plain.replace("2. [ ]", "3. [ ]"), plain.replace("Submit", "Next"),
+            plain.lines().filterNot { "Beans" in it }.joinToString("\n"), plain.replace("Submit", "Submit\n  ↓ 3 more lines"))) {
+            assertNull(parse(bad)?.claudeCheckboxAction)
+        }
+    }
+
+    private fun fixture(i: Int, block: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("claude", raw(i))
+        try {
+            f.status(Status.NEEDS_YOU)
+            repeat(3) { f.readSelectedPane() }
+            f.block()
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    private fun SuccessiveCardAnswerTest.Fixture.tap(p: Prompt, choice: Choice): Boolean {
+        var delivered = false
+        vm.answerChoice("p1", p, choice, target = checkNotNull(vm.cardTarget("p1")), onDelivered = { delivered = true })
+        drainWithTime { !vm.answerInFlight("p1") }
+        return delivered
+    }
+
+    @Test fun toggleBothWays() {
+        for (i in 0..1) fixture(i) {
+            afterKeys = { raw(1 - i) }
+            assertTrue(tap(card(i), card(i).choices.first()))
+            assertEquals(listOf("space"), sent)
+        }
+    }
+
+    @Test fun anotherEditorKeepsTheCard() {
+        for (name in listOf("", " in nano", " in Visual Studio Code")) for (i in 4..5) {
+            val p = checkNotNull(parse(stripAnsi(raw(i)).replace(" in Vim", name)))
+            assertEquals("editor '$name', frame $i", "Submit", p.claudeCheckboxAction?.label)
+        }
+        assertNull(parse(stripAnsi(raw(5)).replace(" in Vim", " · tab to switch"))?.claudeCheckboxAction)
+    }
+
+    @Test fun aRowBelowTheFocusIsTickedOnlyOnceItHasTheFocus() {
+        val moved = stripAnsi(raw(0)).replace("❯ 1.", "  1.").replace("  2. [ ] Beans", "❯ 2. [ ] Beans")
+        assertEquals("2", parse(moved)?.selected)
+        fixture(0) {
+            afterKeys = { if (it == "down") moved else moved.replace("[ ] Beans", "[✔] Beans") }
+            assertTrue(tap(card(0), card(0).choices[1]))
+            assertEquals(listOf("down", "space"), sent)
+        }
+        fixture(0) {
+            // The arrow was lost: nothing is ticked.
+            afterKeys = { raw(0) }
+            assertFalse(tap(card(0), card(0).choices[1]))
+            assertFalse("space" in sent)
+        }
+    }
+
+    @Test fun typingChecksTheLastRowWithoutEnter() = fixture(4) {
+        val p = card(4)
+        afterText = raw(5)
+        var delivered = false
+        vm.answerTyped(checkNotNull(vm.cardTarget("p1")), p, p.choices.last(), "Peas and a row of dill", feedback = {}) { delivered = true }
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertTrue(delivered)
+        assertFalse(sent.any { "enter" in it })
+    }
+
+    @Test fun submitOnceOnlyAfterFreshFocus() = fixture(5) {
+        afterKeys = { if (it == "down") raw(6) else raw(7) }
+        val p = card(5)
+        val delivered = tap(p, p.claudeCheckboxAction!!)
+        assertTrue("sent=$sent notice=${vm.notice} checks=$cardChecksRefused", delivered)
+        assertEquals(listOf("down", "enter"), sent)
+    }
+
+    @Test fun focusedSubmitRequiresANewReceipt() {
+        for (old in listOf(false, true)) fixture(6) {
+            if (old) frame = raw(7) + "\n" + raw(6)
+            afterKeys = { raw(7) }
+            val p = card(6)
+            val delivered = tap(p, p.claudeCheckboxAction!!)
+            assertEquals("sent=$sent notice=${vm.notice}", !old, delivered)
+            assertEquals(listOf("enter"), sent)
+        }
+    }
+
+    @Test fun changedTicksRefuseSubmit() = fixture(2) {
+        val p = card(1)
+        assertFalse(tap(p, p.claudeCheckboxAction!!))
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun changedDuringMoveNeverPressesEnter() = fixture(5) {
+        afterKeys = { stripAnsi(raw(6)).replace("[✔] Beans", "[ ] Beans") }
+        val p = card(5)
+        assertFalse(tap(p, p.claudeCheckboxAction!!))
+        assertEquals(listOf("down"), sent)
+    }
+}

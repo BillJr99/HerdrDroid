@@ -79,6 +79,7 @@ In 2.2.18, if a tap arrives while the agent redraws the question, the app makes 
 | Hermes | slash command confirm | from the program | 3 | ↑/↓ + Enter, Enter | 1 | no |
 | Hermes | dangerous command approval, newer composer layout (2.2.7) | from the program | 4 | ↑/↓ + Enter, Enter | 2 | no |
 | Hermes | dangerous command approval with the command cut short, newer layout (2.2.7) | from the program | 0 in Chat | Terminal only | 0 | no |
+| Hermes | dangerous command approval, command still cut after Show full command (2.3.6) | from the program | 4 | ↑/↓ + Enter, Enter | 0 | no |
 | Hermes | slash command confirm, newer composer layout (2.2.7) | from the program | 3 | ↑/↓ + Enter, Enter | 1 | no |
 | Muse Code | command approval | captured | 3 | its letter shortcut, Esc | 1 | yes |
 | Muse Code | proceed approval | captured | 2 | its letter shortcut, Esc | 0 | yes |

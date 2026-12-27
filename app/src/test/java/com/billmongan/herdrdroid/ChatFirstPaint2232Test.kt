@@ -27,6 +27,7 @@ import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.transcript.CachedChat
 import com.billmongan.herdrdroid.transcript.ChatStore
+import com.billmongan.herdrdroid.transcript.LiveSession
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.ui.AgentScreen
@@ -404,6 +405,19 @@ class ChatFirstPaint2232Test {
         readBehind("b", "c")
         refresh(a, c)
         assertEquals(1, vm.transcriptItems.size)
+    }
+
+    /** hd236 B4: herdr still names the session the pane was in before a restart. The old log's last
+     *  sentence is history, not a question. */
+    @Test fun theOldSessionsLastSentenceIsNotAQuestionWhenHerdrIsBehind() {
+        start(listOf(pane("p1", "pi", session = "a")))
+        state("liveSessions", mapOf("paint|p1" to LiveSession("b", null, null, "pi-live", true, "a")))
+        computer.log.complete(answer("Shall I wait?"))
+        content()
+        open("p1")
+        settle("p1")
+        repeat(60) { tick(100) }
+        assertTrue(vm.prose.open().none { it.question.question == "Shall I wait?" })
     }
 
     /** Fourth delta review: a read that changes nothing does not make the old chat the new session's. */

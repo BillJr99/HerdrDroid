@@ -1,5 +1,8 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.herdr.sameOmpBox
+import com.billmongan.herdrdroid.herdr.keepOmpCommand
+
 import androidx.compose.runtime.mutableStateMapOf
 import com.billmongan.herdrdroid.herdr.CardShows
 import com.billmongan.herdrdroid.herdr.Occupant
@@ -28,7 +31,9 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
 
     fun put(server: String, card: CachedCard) {
         if (cards.size >= MAX) cards.minByOrNull { it.value.at }?.let { cards.remove(it.key) }
-        cards[key(server, card.pane.id)] = card
+        val prompt = if (card.prompt.ompApproval)
+            card.prompt.keepOmpCommand(get(server, card.pane.id, card.pane)?.prompt) else card.prompt
+        cards[key(server, card.pane.id)] = if (prompt === card.prompt) card else card.copy(prompt = prompt)
     }
 
     /** The card kept for the pane, when [now] (the pane as listed; null when it is not) can still be asking it. */
@@ -70,7 +75,7 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
 private fun Prompt.worthKeeping() = choices.isNotEmpty() && !terminalReview && !historyReviewOnly && !clipped &&
     !readingQuestion && !unreadQuestion
 
-private fun sameAsk(a: Prompt, b: Prompt) = cardAnswerStillFits(a, b) || claudeChatAnswerFits(a, b)
+internal fun sameAsk(a: Prompt, b: Prompt) = sameOmpBox(a, b) || cardAnswerStillFits(a, b) || claudeChatAnswerFits(a, b)
 
 /** Keep the full card for display only when a shorter read still shows the same question rows and every option. */
 private fun Prompt.coversTail(tail: Prompt): Boolean {

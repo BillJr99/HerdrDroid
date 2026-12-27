@@ -152,9 +152,29 @@ internal fun withOmpLog(card: Prompt?, calls: List<PiCall>): Prompt? {
     val parts = card.shownParts()
     if (call == null) return card.copy(parts = parts.copy(blocks = parts.blocks + QBlock(QKind.TEXT, OMP_PART_NOTE))).withSpanOf(card)
     val reason = rows.takeWhile { !it.trimStart().startsWith("Command:") }.joinToString(" ") { it.trim() }.trim().takeIf { from > 0 }
-    return card.copy(question = "Command: ${call.command}", ompRecovered = true,
+    return card.copy(question = "Command: ${call.command}", ompCallId = call.id,
         parts = QuestionParts(emptyList(), listOfNotNull(
             QBlock(QKind.HEADING, "Allow tool: bash"), reason?.let { QBlock(QKind.TEXT, it) },
             QBlock(QKind.COMMAND, call.command)))).withSpanOf(card)
 }
-internal val Prompt.ompFromLog: Boolean get() = ompRecovered
+/** Alerts read the box without the chat log. Match the reminder to those same words. */
+internal fun Prompt.reminderQuestion(): String =
+    if (ompFromLog) dialogRows?.let { ompToolApproval(it.rows.joinToString("\n")) }?.question ?: question else question
+
+internal val Prompt.ompFromLog: Boolean get() = ompCallId != null
+
+/** Display only. A missing log can fill in later. Two known calls must agree even if the box looks identical. */
+internal fun sameOmpBox(a: Prompt, b: Prompt): Boolean {
+    if (!a.ompApproval || !b.ompApproval || a.choices != b.choices) return false
+    if (a.ompFromLog && b.ompFromLog && (a.ompCallId != b.ompCallId || a.question != b.question)) return false
+    val left = a.dialogRows ?: return false
+    val right = b.dialogRows ?: return false
+    return left.options == right.options && left.rows.size == right.rows.size &&
+        left.rows.indices.all { it in left.options || left.rows[it] == right.rows[it] }
+}
+
+/** Preserve only the description. Keep the live selection and rows, and require the original call on a tap. */
+internal fun Prompt.keepOmpCommand(previous: Prompt?): Prompt {
+    if (ompFromLog || previous?.ompFromLog != true || !sameOmpBox(previous, this)) return this
+    return copy(question = previous.question, parts = previous.parts, ompCallId = previous.ompCallId).withSpanOf(this)
+}

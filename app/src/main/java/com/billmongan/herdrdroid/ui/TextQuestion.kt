@@ -131,9 +131,21 @@ internal data class TextQuestion(val message: String, val question: String, val 
         /** "one or two of them", "more or less": no choice between two answers. */
         private val LOOSE_OR = Regex("""\b(?:one|two|three|\d+|more|once|sooner)\s+or\s+(?:more|two|three|four|\d+|less|another|later|twice)\b|\bor\s+(?:so|something|anything|similar|whatever|any other)\b""", RegexOption.IGNORE_CASE)
         private val ASKS_LIST = Regex("""\b(?:questions?|you|your|answers?|decide|decisions?|need|confirm)\b""", RegexOption.IGNORE_CASE)
+        /** hd236 B5: a spinner's working row ("✳ Working… (12s)", "✻ Ebbing…") is the agent at work, never a question. */
+        private val WORKING_ROW = Regex("""^\s*[✳✻✽✶✢·*]\s*(?:Working|Ebbing|Baking|Running|Thinking|Crunching)\b""")
+
+        /** hd236 B5: a command echo, a tool's own row or code is never a question, whatever herdr's status says. */
+        private fun neverQuestion(message: String): Boolean {
+            val lines = message.replace("\r", "").lines().filter { it.isNotBlank() }
+            val first = lines.firstOrNull()?.trim() ?: return true
+            if (first.startsWith("$ ") || first.startsWith(">")) return true
+            if (first.startsWith("●") || first.startsWith("⏺")) return true
+            return WORKING_ROW.containsMatchIn(lines.lastOrNull()?.trim().orEmpty())
+        }
 
         /** The question [message] ends with, or null: one in a quote or code, or one that more text answers, is not one. */
         fun of(message: String, agent: String? = null): TextQuestion? {
+            if (neverQuestion(message)) return null
             val blocks = blocksOf(message).toMutableList()
             // 2.2.33: a short closing line may follow, in the question's own paragraph or under it.
             blocks.lastOrNull()?.takeIf { it.options == null && blocks.size > 1 && closes(sentencesOf(it.text)) }?.let { closing ->
@@ -535,7 +547,10 @@ internal const val TEXT_QUESTION_SETTLE_MS = 3_000L
 @Composable
 internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?, items: List<Item>?, screen: String, readScreen: suspend () -> Unit) {
     val agent = canonicalAgent(vm.pane(paneId)?.agent.orEmpty())
-    val logged = remember(items, agent) { items?.let { TextQuestion.inLog(it, agent) } }
+    // hd236 B4: herdr still names the session the pane was in before a restart, so the log's last
+    // sentence belongs to a session the running process no longer writes. It is never a question.
+    val staleSession = vm.liveSession(paneId)?.herdrStale == true
+    val logged = remember(items, agent, staleSession) { if (staleSession) null else items?.let { TextQuestion.inLog(it, agent) } }
     val drawn = remember(items, screen, agent, status, logged) {
         when {
             items == null -> TextQuestion.onScreen(screen, agent)
@@ -696,7 +711,7 @@ internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, said: S
             said?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, color = Palette.Ink, modifier = Modifier.testTag("text-question-said")) } }
             val advice = LocalQuestionAdvice.current?.prose(q)
             ProseAnswer(q, sending, onSend, onPick, advice)
-            QuestionAdviceLines(advice, q.choices.map { it.label }, q.recommended, LocalQuestionAdvice.current?.note(q),
+            QuestionAdviceLines(advice, q.choices.map { it.label }, q.recommended, { LocalQuestionAdvice.current?.note(q) },
                 onSend = recommendedReply(q, advice, onSend, onPick), sending = sending)
         }
     }
@@ -797,7 +812,7 @@ internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen
                 OutlinedButton(onClick = onOpen, modifier = Modifier.testTag("prose-open")) { Text("Open chat") }
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("prose-dismiss")) { Text("Dismiss") }
             }
-            QuestionAdviceLines(advice, w.question.choices.map { it.label }, w.question.recommended, LocalQuestionAdvice.current?.note(w.question),
+            QuestionAdviceLines(advice, w.question.choices.map { it.label }, w.question.recommended, { LocalQuestionAdvice.current?.note(w.question) },
                 onSend = recommendedReply(w.question, advice, onSend, onPick))
         }
     }

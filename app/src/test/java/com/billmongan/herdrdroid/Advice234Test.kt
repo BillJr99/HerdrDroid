@@ -497,20 +497,150 @@ class Advice234Test {
         assertEquals(before, rule.onNodeWithTag("answer-coordinator").getUnclippedBoundsInRoot())
     }
 
+    /** hd236 B2/M3: the card is already on screen when the minute ends, so the words must change with no touch and no new data. */
+    @Test fun anOpenCardStopsPromisingWhenTheMinuteEnds() = adviceRig {
+        question(a, menu); a.ask("Q-1")
+        look(); later()
+        vm.waiting.batch.advice.asked(a.server.id, setOf(vm.waiting.open().single().key))
+        bar()
+        rule.onNodeWithTag("recommended-advice").assertTextContains(ADVICE_WAITING)
+        // Nothing else happens: only the clock moves past the minute (shifted, not idled for a real one).
+        vm.waiting.batch.advice.clockShiftForTest = 61_000L
+        rule.mainClock.advanceTimeBy(61_000)
+        rule.waitForIdle()
+        // The card on screen changes by itself: no touch, no new data, no other state.
+        rule.onNodeWithTag("recommended-advice").assertTextContains("No recommendation yet", substring = true)
+        val shown = vm.waiting.batch.advice.note(vm.waiting.open().single())
+        assertTrue("the VM says so: $shown", shown != ADVICE_WAITING && shown != ADVICE_SOON)
+    }
+
+    /** hd236 B7: a recommendation the phone kept shows at once in Chat and in Waiting on you, also after the app starts again. */
+    @Test fun savedAdviceShowsAtOnceInTheChatAndWaitingOnYouAfterARestart() {
+        val seal = DraftSeal.seal
+        val open = DraftSeal.open
+        DraftSeal.seal = { it }
+        DraftSeal.open = { it }
+        val first = AdviceRig()
+        try {
+            first.question(first.a, menu); first.a.ask("Q-1")
+            first.look(); first.later()
+            assertEquals(1, first.a.leadAnswers("Which cleanup", "Keep everything"))
+            first.later()
+            val p = checkNotNull(first.entry(first.a).prompt)
+            assertEquals("Keep everything", first.vm.questionAdvice(first.a.server.id, "p1", p)?.answer)
+            // The server's own copy is gone: only what the phone kept is left.
+            first.a.hints.deleteRecursively()
+        } finally { first.ask.close() }
+        val second = AdviceRig(first.a, first.b)
+        try {
+            second.look(); second.later()
+            val p = checkNotNull(second.entry(second.a).prompt)
+            assertEquals("the phone's saved advice", "Keep everything", second.vm.questionAdvice(second.a.server.id, "p1", p)?.answer)
+            assertTrue("Waiting on you", second.vm.recommendations().coordinator.any { it.answer == "Keep everything" })
+            rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
+                WithQuestionAdvice(second.vm, second.a.server.id, "p1") {
+                    PromptCard(p, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
+                }
+                com.billmongan.herdrdroid.ui.RecommendedBar(second.vm, second.vm.recommendations(), "list")
+            } }
+            rule.onNodeWithText("Coordinator recommends: Keep everything").assertExists()
+            rule.onNodeWithTag("recommended-count").assertTextContains("1 question", substring = true)
+        } finally {
+            second.ask.close()
+            first.a.home.deleteRecursively(); first.b.home.deleteRecursively()
+            DraftSeal.seal = seal; DraftSeal.open = open
+        }
+    }
+
+    /** hd236 "he is looking at it": a card with no recommendation pulls the running plugin, and the answer shows without a touch. */
+    @Test fun aCardWithNoAdvicePullsThePluginAndShowsTheAnswerWithoutATouch() = adviceRig {
+        vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
+        a.plugins.listWorks = true
+        a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.2.0", true, "/srv/advice")
+        val pid = "P-" + "a".repeat(16)
+        val digest = "a".repeat(64)
+        val pulls = mutableListOf<String>()
+        lateinit var asked: String
+        a.plugins.raw = { command, _ -> if (command == "waiting")
+            "```json\n" + JSONObject().put("id", pid).put("pane", "p1").put("question", asked).put("digest", digest) + "\n```" else null }
+        a.plugins.script = { command, body -> when (command) {
+            "info" -> JSONObject().put("ok", true).put("interface", 1).put("running", true).put("last_round", System.currentTimeMillis() / 1000)
+            "now" -> {
+                pulls += body.optString("id")
+                val folder = java.io.File(a.hints, "coordinator").apply { mkdirs() }
+                java.io.File(folder, "$pid.json").writeText(JSONObject().put("v", 2).put("id", pid).put("digest", digest)
+                    .put("pane", "p1").put("question", asked).put("answer", "Keep everything").put("reason", "It fits the plan.").put("by", "lead").toString())
+                JSONObject().put("ok", true)
+            }
+            else -> JSONObject().put("ok", true)
+        } }
+        question(a, menu); look()
+        asked = checkNotNull(entry(a).prompt).question
+        assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        // The same card in the same minute pulls nothing again.
+        vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))
+        settle { vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt)) != null }
+        assertEquals(listOf(pid), pulls)
+        val p = checkNotNull(entry(a).prompt)
+        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
+            WithQuestionAdvice(vm, a.server.id, "p1") { PromptCard(p, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {}) }
+        } }
+        rule.onNodeWithText("Coordinator recommends: Keep everything").assertExists()
+    }
+
+    /** hd236: a plugin with no `now` answers nothing, and the card is no worse for it. */
+    @Test fun anOlderPluginWithoutNowIsLeftAlone() = adviceRig {
+        vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
+        a.plugins.listWorks = true
+        a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.1.0", true, "/srv/advice")
+        val pid = "P-" + "a".repeat(16)
+        lateinit var asked: String
+        a.plugins.raw = { command, _ -> if (command == "waiting")
+            "```json\n" + JSONObject().put("id", pid).put("pane", "p1").put("question", asked).put("digest", "a".repeat(64)) + "\n```" else null }
+        question(a, menu); look()
+        asked = checkNotNull(entry(a).prompt).question
+        assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        // Let the pull run, but do not idle far enough to make the question late.
+        repeat(3) { ask.idle(); Thread.sleep(20) }
+        assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+    }
+
+    /** Bill 2026-12-26: "It shouldn't say on the way except for that brief moment when it is considering." Sixty seconds, not five minutes; after that the card says who holds it and still asks once more. */
+    @Test fun onTheWayLastsOnlySixtySecondsThenSaysWhoHoldsIt() = adviceRig {
+        question(a, menu); a.ask("Q-1")
+        look(); later()
+        val row = vm.waiting.open().single()
+        // Sent for certain: Answers232Test marks it the same way, so the card's words depend only on the clock.
+        vm.waiting.batch.advice.asked(a.server.id, setOf(row.key))
+        assertEquals(ADVICE_WAITING, vm.waiting.batch.advice.note(row))
+        later(38)
+        assertEquals("still inside the minute", ADVICE_WAITING, vm.waiting.batch.advice.note(row))
+        // Re-reads must not restart the minute: the clock is the first read, not this one.
+        var late: String? = null
+        repeat(12) { later(10); late = vm.waiting.batch.advice.note(row) }
+        assertTrue("gone by two minutes of reads, was [$late]", late != ADVICE_WAITING && late != ADVICE_SOON)
+        assertTrue("the promise is gone after the minute: $late", late != ADVICE_WAITING && late != ADVICE_SOON)
+        assertTrue("says who holds it: $late", late!! == ADVICE_LATE || late.startsWith("No recommendation yet: "))
+        assertEquals(2, a.prompts.size)
+    }
+
     @Test fun afterFiveMinutesItSaysSoAndAsksOnceMore() = adviceRig {
         question(a, menu); a.ask("Q-1")
         look(); later(); later()
         assertEquals(2, a.prompts.size)
         val row = vm.waiting.open().single()
-        fun notes() = setOf(vm.waiting.batch.advice.note(row), vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        val p = checkNotNull(entry(a).prompt)
+        /** The card may say the late word or the plain state; what it may not do at either minute is promise "on its way". */
+        fun honest() = vm.waiting.batch.advice.note(row).let { it != ADVICE_WAITING && it != ADVICE_SOON } &&
+            vm.questionNote(a.server.id, "p1", p).let { it == null || it != ADVICE_WAITING && it != ADVICE_SOON }
         later(200)
-        assertEquals(setOf(ADVICE_WAITING), notes())
+        assertTrue("the promise is gone after the minute", honest())
         later(120); later(30); later(70)
-        assertEquals(setOf(ADVICE_LATE), notes())
+        assertTrue(honest())
         assertEquals("each once more", 4, a.prompts.size)
         later(400); later(400)
         assertEquals("and no more", 4, a.prompts.size)
-        assertEquals(setOf(ADVICE_LATE), notes())
+        assertTrue(honest())
         assertEquals("a late answer still counts", 2, a.leadAnswers("Which cleanup", "Keep everything"))
         later()
         assertEquals("Keep everything", vm.recommendations().coordinator.single().answer)
@@ -609,13 +739,17 @@ class Advice234Test {
         assertEquals("also after five minutes: nobody asked it yet", ADVICE_BUSY, vm.recommendations().note)
         assertEquals(ADVICE_BUSY, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
         rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
-            com.billmongan.herdrdroid.ui.RecommendedBar(vm, vm.recommendations(), "list"); ApprovalForm(vm, "chat", vm.waiting.open(), 1200.dp)
+            com.billmongan.herdrdroid.ui.RecommendedBar(vm, vm.recommendations(), "list")
+            ApprovalForm(vm, "chat", vm.waiting.open(), 1900.dp)
         } }
         for (tag in listOf("recommended-advice", "ask-advice")) {
             vm.screen = Screen.Tabs
             rule.onNodeWithTag(tag).performScrollTo().assertTextContains(ADVICE_BUSY).performClick()
             rule.waitForIdle()
-            assertEquals(tag, Screen.Cogload, vm.screen)
+            val opened = rule.runOnIdle { vm.screen }
+            assertTrue("$tag opened a screen", opened is Screen.Plugin)
+            assertEquals("the Coordinator recommendations page", com.billmongan.herdrdroid.plugins.AppPlugin.ADVICE.key,
+                (opened as? Screen.Plugin)?.plugin)
         }
         a.lead.status = "idle"; a.lead.frame = "❯ "; a.lead.title = ""
         later(); later()
@@ -665,7 +799,10 @@ class Advice234Test {
         vm.screen = Screen.Tabs
         rule.onNodeWithTag("recommended-advice").performScrollTo().assertTextContains(ADVICE_OFF).performClick()
         rule.waitForIdle()
-        assertEquals(Screen.Cogload, vm.screen)
+        // 2.3.6: the recommendations have their own page now.
+        val opened = rule.runOnIdle { vm.screen }
+        assertTrue(opened is Screen.Plugin)
+        assertEquals(com.billmongan.herdrdroid.plugins.AppPlugin.ADVICE.key, (opened as Screen.Plugin).plugin)
     }
 
     /** The old switch, turned off by hand, is Never now. On or untouched is Always. */

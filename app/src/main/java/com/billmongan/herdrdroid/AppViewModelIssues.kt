@@ -80,7 +80,7 @@ internal fun AppViewModel.openIssue(r: FailureReport, left: List<String>, note: 
     // The mark can't be taken out of a report. One kept before 2.3.2 may have lost it: then only the lines above count.
     val at = left.indexOf(SCREEN_MARK).takeIf { it >= 0 }
         ?: if (r.open == null) left.indexOfFirst { it.startsWith("App: HerdrDroid") } + 1 else left.size
-    val open = r.open == true && paneIsPrivate(r.serverId, r.paneId?.let { paneOn(r.serverId, it) }) == false
+    val open = r.open == true && paneIsPrivateForReport(r.serverId, r.paneId?.let { paneOn(r.serverId, it) }) == false
     val lines = listOf(r.times().replace(" UTC", "")) + left.take(at) + phoneLines() +
         listOfNotNull(note.trim().takeIf { it.isNotEmpty() }?.let { "Note: $it" })
     issues.draft = IssueDraft(r.id, issueKnown(), r.title, lines, left.drop(at).takeIf { open }, reportId = r.id, kept = left, note = note)
@@ -121,7 +121,7 @@ internal fun AppViewModel.openIssue(serverId: String, pane: Pane, fileName: Stri
     val lines = listOf("A screen the app read wrong.", "Agent: $agent, version ${versionFor(serverId, pane.agent) ?: "unknown"}",
         "App: HerdrDroid ${BuildConfig.VERSION_NAME}") + phoneLines()
     issues.draft = IssueDraft(fileName, issueKnown(), "Screen read wrong ($agent)", lines,
-        screen.lines().takeIf { paneIsPrivate(serverId, pane) == false })
+        screen.lines().takeIf { paneIsPrivateForReport(serverId, pane) == false })
 }
 
 /**

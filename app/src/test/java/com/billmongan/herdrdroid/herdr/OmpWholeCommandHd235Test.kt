@@ -2,6 +2,8 @@ package com.billmongan.herdrdroid.herdr
 
 import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
+import com.billmongan.herdrdroid.questions.QuestionSource
+import com.billmongan.herdrdroid.questions.QuestionsAggregator
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,5 +59,52 @@ class OmpWholeCommandHd235Test {
         // Ambiguous: no answer may be sent for either, so the card keeps only what the box shows.
         assertFalse(checkNotNull(p).ompFromLog)
         assertEquals(OMP_PART_NOTE, p.parts!!.blocks.last().text)
+    }
+
+    private val source = QuestionSource("s", "Server", true, Pane("p", "t", "w", "omp", Status.NEEDS_YOU, "", "/work"))
+    private val list = QuestionsAggregator().apply { update(listOf(source)) }
+    private fun approval(id: String?, text: String = command) =
+        withOmpLog(ompToolApproval(box(listOf("Command: $first…"))), listOfNotNull(id?.let { PiCall(it, text) }))!!
+    private fun read(prompt: Prompt) = list.run {
+        applyRead(source, com.billmongan.herdrdroid.questions.QuestionRead(prompt, null))
+        entries().single()
+    }
+
+    @Test fun lateLogFillsTheSameCard() {
+        val before = read(approval(null))
+        val after = read(approval("one"))
+        assertEquals(command, after.prompt!!.parts!!.command)
+        assertEquals(before.generation, after.generation)
+    }
+
+    @Test fun missingLogKeepsTheCommandAndItsSendGuard() {
+        val before = read(approval("one"))
+        val after = read(approval(null))
+        assertEquals(before.prompt, after.prompt)
+        assertEquals(before.generation, after.generation)
+        assertFalse(cardAnswerStillFits(after.prompt!!, approval(null)))
+    }
+
+    @Test fun anotherCallEvenWithIdenticalTextNeedsItsOwnAnswer() {
+        val one = approval("one")
+        val two = approval("two")
+        assertFalse(read(one).generation == read(two).generation)
+        assertFalse(cardAnswerStillFits(one, two))
+        assertFalse(cardAnswerStillFits(one, approval("three", command.replace("row 40", "other"))))
+    }
+
+    @Test fun theBoxConfirmsAcrossLogReadsButNotAcrossCalls() {
+        val gate = QuestionConfirm()
+        fun offer(p: Prompt) = gate.offer("p", QuestionRead(p, topped = true, complete = true))
+        val cut = approval(null)
+        val full = approval("one")
+        assertEquals(cut.question, full.reminderQuestion())
+        assertFalse(offer(cut))
+        assertTrue(offer(full))
+        assertTrue(offer(cut))
+        assertFalse(offer(approval("two")))
+        assertTrue(offer(approval("two")))
+        gate.forget("p")
+        assertFalse(offer(cut))
     }
 }

@@ -1084,7 +1084,7 @@ internal fun AppViewModel.noticeCandidatesImpl(): List<Pair<Session, com.billmon
             .map(::agentFacingName)
         com.billmongan.herdrdroid.herdr.CrossServerNotice.text(others, askBeforeAgentMessages)?.let { candidate(s, it, "") }
     }
-    val cards = if (!noticeActive(true)) emptyList() else all.filter { noticeActive(true, it.server.id) && paneIsPrivate(it.server.id, it.pane) != true }
+    val cards = if (!noticeActive(true)) emptyList() else all.filter { noticeActive(true, it.server.id) && paneIsPrivateForReport(it.server.id, it.pane) != true }
         .map { candidate(it, com.billmongan.herdrdroid.herdr.ApprovalNotice.forServer(waiting.hasQueue(it.server.id) == true), com.billmongan.herdrdroid.herdr.ApprovalNotice.KIND) }
     return messaging + cards
 }
@@ -1202,7 +1202,7 @@ internal suspend fun AppViewModel.sendAdvice(
         val s = noticeRecipients().singleOrNull { it.server.id == server && sameOccupant(it.pane, batch.target) } ?: return false
         fun allowed(): Boolean {
             val pane = paneOn(server, s.pane.id) ?: return false
-            return current() && sameOccupant(pane, s.pane) && paneIsPrivate(server, pane) != true &&
+            return current() && sameOccupant(pane, s.pane) && paneIsPrivateForReport(server, pane) != true &&
                 adviceReady(server, pane, promptTurnClear(server, pane.id)) &&
                 !com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(noticeQuota(s), crossServerNoticeQuota)
         }

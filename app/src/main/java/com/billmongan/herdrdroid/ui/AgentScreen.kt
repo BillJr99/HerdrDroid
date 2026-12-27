@@ -3066,7 +3066,7 @@ internal fun PromptCard(
             }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
             val recommended = recommendedOption(p, advice)
-            QuestionAdviceLines(advice, p.choices.map { it.label }, note = LocalQuestionAdvice.current?.note(p),
+            QuestionAdviceLines(advice, p.choices.map { it.label }, note = { LocalQuestionAdvice.current?.note(p) },
                 onSend = recommended?.let { c -> { onChoice(c) } }, sending = sending)
         }
     } }
@@ -3477,12 +3477,14 @@ internal fun ApproveAllDialog(vm: AppViewModel, pending: AppViewModel.ApproveAll
     val title = when {
         skipKiroReminder -> "Stay on V2 and stop Kiro's startup reminder?"
         hooks -> "Trust all Codex hooks?"
+        pending.prompt.hermesCutApproval -> "The rest of the command is not shown. Allow it once?"
         pending.choice.changes -> "Do this now?"
         else -> "Approve everything from now on?"
     }
     val explanation = when {
         skipKiroReminder -> "Kiro will stay on V2 and stop showing this reminder at startup."
         hooks -> "New hooks will run when their events occur and can run outside the sandbox. Trust them only if you have reviewed them."
+        pending.prompt.hermesCutApproval -> "Only this one command runs, once. Nothing is sent until you confirm."
         pending.choice.changes -> "It changes or removes files, a conversation or settings. Nothing is sent until you confirm."
         else -> "${agentName ?: "The agent"} will do this again without asking you. Nothing is sent until you confirm."
     }

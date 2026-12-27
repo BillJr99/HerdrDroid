@@ -301,16 +301,17 @@ internal fun CogloadScreen(vm: AppViewModel) {
         CogloadHelpDialog(onDismiss = { showHelp = false })
     }
 
-    val advicePlace = remember { BringIntoViewRequester() }
     val pausePlace = remember { BringIntoViewRequester() }
-    var adviceFor by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(vm.seek) {
         val seek = vm.seek ?: return@LaunchedEffect
-        val to = if (seek == SEEK_PAUSE) pausePlace else if (seek.startsWith(SEEK_ADVICE)) advicePlace else return@LaunchedEffect
-        if (to === advicePlace) adviceFor = seek.removePrefix(SEEK_ADVICE).trim().ifEmpty { null }
+        if (seek.startsWith(SEEK_ADVICE)) {
+            vm.openAdviceSettings(seek.removePrefix(SEEK_ADVICE).trim().ifBlank { null })
+            return@LaunchedEffect
+        }
+        if (seek != SEEK_PAUSE) return@LaunchedEffect
         // The page is laid out first.
         withFrameNanos { }
-        to.bringIntoView()
+        pausePlace.bringIntoView()
         vm.seek = null
     }
 
@@ -420,9 +421,12 @@ internal fun CogloadScreen(vm: AppViewModel) {
             sync.notes[id]?.let { Text(it, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.polite().testTag("coordinator-sent")) }
         },
         advice = {
-            Column(Modifier.bringIntoViewRequester(advicePlace).testTag("coordinator-settings-advice")) {
-                // A card of another server led here: its setting too, with its name.
-                Section("Recommendations") { CoordinatorAdviceSettings(vm, vm.servers.filter { it.id == id || it.id == adviceFor }) }
+            // 2.3.6: the recommendations are the ADVICE plugin's settings, so this page keeps only the link to them.
+            Column(Modifier.testTag("coordinator-settings-advice")) {
+                Section("Recommendations") {
+                    OutlinedButton(onClick = { vm.openAdviceSettings(serverId) },
+                        modifier = Modifier.testTag("coordinator-recommendations-link")) { Text("Recommendations settings") }
+                }
             }
         },
         under = {
