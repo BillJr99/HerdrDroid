@@ -19,6 +19,8 @@ import urllib.parse
 
 MAX_SERIES = 20000
 MAX_SECONDS = 15
+PARTS_MAX_BYTES = 60 * 1024 * 1024
+PARTS_MAX_SECONDS = 3.0
 SECRET_LABEL = re.compile(
     r"(?is)(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{12,}|xox[baprs]-[A-Za-z0-9-]{8,}|"
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----"
@@ -194,13 +196,17 @@ def read_parts(req, home, now=None):
     counted and `why` says the compaction point is unknown rather than inventing one.
     """
     cwd = str(req.get("cwd") or "")
-    deadline = time.monotonic() + 3.0
-    budget = 60 * 1024 * 1024
+    session = str(req.get("session") or "")
+    deadline = time.monotonic() + PARTS_MAX_SECONDS
+    budget = PARTS_MAX_BYTES
     parts = {"user": 0, "agent": 0, "pics": 0, "files": {}, "tools": {}}
     total = None
     cut = False
     used = 0
-    best = None
+    if not session:
+        return {"ok": True, "agent": "opencode", "total": None, "parts": [], "cut": False,
+                "why": "the pane's own session is unknown; nothing counted"}
+    found = None
     for store, path in databases(home):
         try:
             c = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(path), uri=True, timeout=3)
@@ -211,23 +217,31 @@ def read_parts(req, home, now=None):
                 have = columns(c, table)
                 if not {"id", "directory"} <= have:
                     continue
-                order = "time_updated" if "time_updated" in have else "rowid"
-                row = c.execute("select id from %s where directory = ? order by %s desc limit 1" % (table, order), (cwd,)).fetchone()
+                row = c.execute("select id from %s where directory = ? and id = ? limit 1" % table, (cwd, session)).fetchone()
                 if row:
-                    best = (c, row[0])
+                    found = (c, row[0])
                     break
         except sqlite3.Error:
             continue
-        if best:
+        if found:
             break
-    if not best:
+    if not found:
         return {"ok": True, "agent": "opencode", "total": None, "parts": [], "cut": False,
-                "why": "no OpenCode session for this folder"}
-    c, sid = best
+                "why": "no log for this session"}
+    c, sid = found
     try:
-        rows = c.execute("select id, type, seq, data, time_created from session_message where session_id = ? order by seq", (sid,)).fetchall()
+        rows = c.execute("select id, type, seq, data, time_created from session_message where session_id = ? order by seq desc", (sid,)).fetchall()
     except sqlite3.Error:
         rows = []
+    # The newest rows are what fill memory now. Keep them up to the budget, then walk oldest-first.
+    kept = []
+    for row in rows:
+        if used + len(row[3] or "") > budget:
+            cut = True
+            break
+        used += len(row[3] or "")
+        kept.append(row)
+    kept.reverse()
     parts_rows = {}
     try:
         for mid, data in c.execute("select message_id, data from session_part where session_id = ?", (sid,)):
@@ -285,9 +299,8 @@ def read_parts(req, home, now=None):
             elif "image" in str(t).lower():
                 parts["pics"] += 1
 
-    for mid, typ, seq, data, created in rows:
-        used += len(data or "")
-        if used > budget or time.monotonic() >= deadline:
+    for mid, typ, seq, data, created in kept:
+        if time.monotonic() >= deadline:
             cut = True
             break
         try:

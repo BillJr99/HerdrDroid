@@ -58,7 +58,7 @@ import com.billmongan.herdrdroid.herdr.windowStart
 @Composable
 fun UsageScreen(vm: AppViewModel) {
     var partsKey by remember { mutableStateOf<String?>(null) }
-    var partsTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var partsTarget by remember { mutableStateOf<PartsTarget?>(null) }
     val all = vm.usageAccounts()
     // The screen's own round: read when it opens, then every minute, and on a pull.
     LaunchedEffect(vm.servers.any { vm.serverLive(it.id) }) {
@@ -157,8 +157,9 @@ fun UsageScreen(vm: AppViewModel) {
                             val pane = vm.sessions().firstOrNull {
                                 it.server.id == entry.serverId && it.pane.agent == entry.agent && it.pane.cwd == entry.cwd
                             }?.pane
-                            vm.openContextParts(entry.serverId, entry.agent, entry.cwd, pane?.namedSession ?: pane?.sessionLog)
-                            partsTarget = Triple(entry.serverId, entry.agent, entry.cwd)
+                            val session = pane?.namedSession ?: pane?.sessionLog
+                            vm.openContextParts(entry.serverId, entry.agent, entry.cwd, session)
+                            partsTarget = PartsTarget(entry.serverId, entry.agent, entry.cwd, session)
                             partsKey = "${entry.serverId}|${entry.agent}|${entry.cwd}"
                         })
                     }
@@ -195,7 +196,7 @@ fun UsageScreen(vm: AppViewModel) {
                 onDismissRequest = { partsKey = null; partsTarget = null },
                 confirmButton = {
                     TextButton(onClick = {
-                        if (t != null) vm.openContextParts(t.first, t.second, t.third)
+                        if (t != null) vm.openContextParts(t.serverId, t.agent, t.cwd, t.session)
                     }) { Text("Try again") }
                 },
                 text = { Text("Could not read the log.") },
@@ -208,6 +209,9 @@ fun UsageScreen(vm: AppViewModel) {
         )
     }
 }
+
+/** hd238 B: the tap that opened the sheet, kept so Try again reads the same pane's session. */
+private data class PartsTarget(val serverId: String, val agent: String, val cwd: String, val session: String?)
 
 private fun panesOn(vm: AppViewModel, serverId: String, agent: String) = run {
     val stored = vm.serverPanes[serverId].orEmpty()

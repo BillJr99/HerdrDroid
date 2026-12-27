@@ -562,7 +562,13 @@ def read_parts(req):
     if not session:
         return {"ok": True, "agent": agent, "total": None, "parts": [], "cut": False,
                 "why": "the pane's own session is unknown; nothing counted"}
-    files = [f for f in files if session in os.path.basename(f)]
+    # herdr may name the session by id or by the full path of its log; match either way, and only
+    # against the folder's own files (never the given path itself).
+    needle = os.path.basename(session) if "/" in session else session
+    if not needle:
+        return {"ok": True, "agent": agent, "total": None, "parts": [], "cut": False,
+                "why": "the pane's own session is unknown; nothing counted"}
+    files = [f for f in files if needle in os.path.basename(f)]
     if not files:
         return {"ok": True, "agent": agent, "total": None, "parts": [], "cut": False,
                 "why": "no log for this session"}

@@ -142,6 +142,14 @@ class ClaudeParts(PartsBase):
         self.assertIn("oldest", out["why"])
         self.assertFalse(any(p["label"] == "Your messages" for p in out["parts"]))
 
+    def test_a_full_path_session_matches_its_own_log(self):
+        write(self.log(), [
+            {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "path"}],
+                                            "usage": {"input_tokens": 13, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}},
+        ])
+        out = self.parts("claude", session=self.log())
+        self.assertEqual(13, out["total"])
+
     def test_cut_says_so(self):
         old = use.PARTS_MAX_BYTES
         use.PARTS_MAX_BYTES = 1
@@ -219,7 +227,7 @@ class OpenCodeParts(unittest.TestCase):
         c.execute("insert into blob_ref values ('s1','u1','h1',1)")
         c.execute("insert into blob values ('h1','image/png',2048)")
         c.commit()
-        out = oc.read({"action": "parts", "cwd": "/home/dev/work"}, self.home)
+        out = oc.read({"action": "parts", "cwd": "/home/dev/work", "session": "s1"}, self.home)
         self.assertEqual(69, out["total"])
         labels = {p["label"]: p for p in out["parts"]}
         self.assertEqual(len("val c"), labels["/home/dev/work/c.kt"]["chars"])
@@ -237,9 +245,41 @@ class OpenCodeParts(unittest.TestCase):
                                        "content": "x"}}]}
         c.execute("insert into session_message values ('a1','s1','assistant',1,?,1)", (json.dumps(a),))
         c.commit()
-        out = oc.read({"action": "parts", "cwd": "/home/dev/work"}, self.home)
+        out = oc.read({"action": "parts", "cwd": "/home/dev/work", "session": "s1"}, self.home)
         labels = {p["label"] for p in out["parts"]}
         self.assertFalse(any("sk-ant" in l for l in labels), labels)
+
+    def test_the_requested_session_not_the_newest(self):
+        c = self.db()
+        c.execute("insert into session_v2 values ('s2','/home/dev/work','old',0)")
+        c.execute("insert into session_message values ('u2','s2','user',1,?,1)", (json.dumps({"text": "old"}),))
+        old = {"tokens": {"input": 3, "cache": {"read": 30, "write": 0}, "output": 0}}
+        c.execute("insert into session_message values ('a2','s2','assistant',2,?,2)", (json.dumps(old),))
+        c.commit()
+        out = oc.read({"action": "parts", "cwd": "/home/dev/work", "session": "s2"}, self.home)
+        self.assertEqual(33, out["total"])
+        missing = oc.read({"action": "parts", "cwd": "/home/dev/work", "session": "nope"}, self.home)
+        self.assertIsNone(missing["total"])
+        self.assertIn("no log for this session", missing["why"])
+        empty = oc.read({"action": "parts", "cwd": "/home/dev/work"}, self.home)
+        self.assertIsNone(empty["total"])
+        self.assertIn("session is unknown", empty["why"])
+
+    def test_the_newest_rows_are_kept_when_the_budget_is_small(self):
+        old = oc.PARTS_MAX_BYTES
+        c = self.db()
+        last = 0
+        for i, n in ((1, 10), (2, 20), (3, 30)):
+            data = json.dumps({"tokens": {"input": n, "cache": {"read": 0, "write": 0}, "output": 0}})
+            c.execute("insert into session_message values (?,?,?,?,?,?)", ("a%d" % i, "s1", "assistant", i, data, i))
+            last = len(data)
+        c.commit()
+        oc.PARTS_MAX_BYTES = last + 1
+        self.addCleanup(lambda: setattr(oc, "PARTS_MAX_BYTES", old))
+        out = oc.read({"action": "parts", "cwd": "/home/dev/work", "session": "s1"}, self.home)
+        self.assertEqual(30, out["total"])
+        self.assertTrue(out["cut"])
+        self.assertIn("oldest", out["why"])
 
 
 if __name__ == "__main__":
