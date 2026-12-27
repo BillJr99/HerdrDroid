@@ -208,6 +208,7 @@ class CrashReportOfferUiTest {
         val vm = AppViewModel(app)
         try {
             val kinds = listOf("debug", "screen", "diagnostics", "crash", "freeze", "problem", "chat", "bench", "usage", "issue")
+            val picker = com.billmongan.herdrdroid.SettingsDiagnosticLog2216UiTest.DocumentPicker()
             val selected = androidx.compose.runtime.mutableStateOf(kinds.first())
             com.billmongan.herdrdroid.DraftSeal.seal = { it }
             rule.runOnIdle {
@@ -221,20 +222,25 @@ class CrashReportOfferUiTest {
             }
             rule.setContent {
                 val kind = selected.value
-                androidx.compose.runtime.key(kind) {
-                    Column { ReportActions(vm, "fixture", "export-$kind") {
-                        com.billmongan.herdrdroid.PhoneReport(kind, "$kind content", "fixture")
-                    } }
+                androidx.compose.runtime.CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides picker) {
+                    androidx.compose.runtime.key(kind) {
+                        Column { ReportActions(vm, "fixture", "export-$kind") {
+                            com.billmongan.herdrdroid.PhoneReport(kind, "$kind content", "fixture")
+                        } }
+                    }
                 }
             }
             for ((index, kind) in kinds.withIndex()) {
                 rule.runOnIdle { selected.value = kind }
+                val destination = android.net.Uri.parse("content://report-test/$kind.txt")
+                val output = java.io.ByteArrayOutputStream()
+                shadowOf(app.contentResolver).registerOutputStream(destination, output)
+                picker.prefix = "herdrdroid-$kind.txt"
                 rule.onNodeWithText("Save to phone").performClick()
-                val picker = rule.runOnIdle { shadowOf(rule.activity).nextStartedActivity }
-                assertEquals(Intent.ACTION_CREATE_DOCUMENT, picker.action)
-                assertEquals("herdrdroid-$kind.txt", picker.getStringExtra(Intent.EXTRA_TITLE))
+                rule.runOnIdle { picker.complete(destination) }
+                assertEquals("$kind content", output.toString("UTF-8"))
                 rule.onNodeWithText("Send to coordinator").performClick()
-                rule.onNodeWithTag("report-preview").assertTextContains("$kind content")
+                rule.onNodeWithTag("report-preview").assertTextContains(if (kind == "diagnostics") "[omitted]" else "$kind content")
                 rule.runOnIdle { assertEquals(index, vm.crashDelivery.ticketsForTest()) }
                 rule.onNodeWithTag("confirm-report").performClick()
                 rule.waitUntil(10_000) { rule.runOnIdle { vm.crashDelivery.ticketsForTest() == index + 1 } }

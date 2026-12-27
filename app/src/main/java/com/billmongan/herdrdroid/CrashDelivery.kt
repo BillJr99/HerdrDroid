@@ -87,7 +87,10 @@ internal class CrashDelivery(private val vm: AppViewModel) {
             if (key.startsWith("target:")) {
                 val id = key.removePrefix("target:")
                 known[id] = ReportTarget(id, "", data.optString("agent"), data.opt("problem") as? String)
-            } else if (data.has("snapshot") || key in existing || vm.failureReports.get(key) != null) tickets[key] = data
+            } else if (data.has("snapshot") || key in existing || vm.failureReports.get(key) != null) {
+                if (key.startsWith("export-") && (data.has("sent") || data.has("error"))) prefs.edit().remove(key).apply()
+                else tickets[key] = data
+            }
             else prefs.edit().remove(key).apply()
         }
     }
@@ -151,6 +154,7 @@ internal class CrashDelivery(private val vm: AppViewModel) {
 
     /** Keep the reviewed bytes, even if the original is edited or the app closes offline. */
     suspend fun submit(name: String, target: ReportTarget, file: ReviewedFile): Boolean {
+        if (file.server != null && file.server != target.server) return false
         if (!canRequest(name) || target.problem != null || target !in targets()) return false
         val id = java.util.UUID.randomUUID().toString()
         val copy = snapshot(id)
@@ -193,6 +197,7 @@ internal class CrashDelivery(private val vm: AppViewModel) {
             vm.current?.id != data.getString("server") -> "Waiting. It is sent when you open ${data.optString("label", data.getString("server"))}."
             known[data.getString("server")]?.problem != null -> "Waiting. " + known[data.getString("server")]?.problem
             data.has("changed") -> "Goes to $agent now."
+            !allowed(data) -> "Waiting for confirmation that this pane is public."
             row?.note != null -> "Waiting for $agent. " + row.note
             vm.locked || vm.lockUnknown -> "Waiting for unlock."
             vm.link != Link.CONNECTED -> "Waiting for a connection to $agent."

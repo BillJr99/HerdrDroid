@@ -214,7 +214,7 @@ internal fun ReportReview(vm: AppViewModel, id: String, onDone: () -> Unit) {
             onDone()
         },
     )
-    if (deleting) DeleteReportDialog({ deleting = false }) { store.delete(id); delivery.forget(report.id); onDone() }
+    if (deleting) DeleteReportDialog({ deleting = false }) { store.delete(id); vm.crashDelivery.forget(report.id); onDone() }
 }
 
 /** Every way to delete a report asks first. */

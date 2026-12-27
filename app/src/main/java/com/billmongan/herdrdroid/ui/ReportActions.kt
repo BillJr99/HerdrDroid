@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ReportActions(
     vm: AppViewModel, server: String?, ticket: String? = null, tag: String = "file-coordinator",
-    copy: Boolean = true, share: Boolean = true, saved: () -> Unit = {},
+    copy: Boolean = true, share: Boolean = true, enabled: Boolean = true, saved: () -> Unit = {},
     file: () -> PhoneReport,
 ) {
     val context = LocalContext.current
@@ -33,14 +33,14 @@ internal fun ReportActions(
     val save = rememberTextSave({ result = it; saving = null }) { saving?.text }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (copy) TextButton(onClick = { copyToClipboard(context, file().text); result = "Copied." }) { Text("Copy") }
-        if (share) TextButton(onClick = {
+        if (share) TextButton(enabled = enabled, onClick = {
             val f = file()
             shareBytes(context, f.text.toByteArray(), f.filename,
                 if (f.filename.endsWith(".md")) "text/markdown" else "text/plain", open = false)
         }) { Text("Share") }
-        TextButton(onClick = { val f = file(); saving = f; save(f.filename) }) { Text("Save to phone") }
+        TextButton(enabled = enabled, onClick = { val f = file(); saving = f; save(f.filename) }) { Text("Save to phone") }
         if (target != null) TextButton(onClick = { selected = target.server; preview = file() },
-            enabled = delivery.canRequest(key), modifier = Modifier.testTag(tag)) { Text("Send to coordinator") }
+            enabled = enabled && delivery.canRequest(key), modifier = Modifier.testTag(tag)) { Text("Send to coordinator") }
     }
     result?.let { Text(it) }
     val status = delivery.status(key)
@@ -63,6 +63,7 @@ internal fun ReportActions(
         title = { Text("Send to ${target.agent} on ${target.label}?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (f.kind == "diagnostics") Text("Only connection details and event times are included.")
                 if (reviewed.limited) Text("Private or unknown pane. Only status and timing are included, plus your optional comment.")
                 OutlinedTextField(comment, { comment = it.lineSequence().first().take(240) },
                     singleLine = true, label = { Text("Optional comment") })

@@ -461,8 +461,9 @@ private fun Diagnostics(vm: AppViewModel) {
             note = null
         }) { Text("Clear") }
     }
-    if (hasEntries) ReportActions(vm, vm.current?.id, copy = false) {
-        PhoneReport("diagnostics", DiagLog.text(), vm.current?.id)
+    ReportActions(vm, vm.current?.id, copy = false, enabled = hasEntries) {
+        PhoneReport("diagnostics", DiagLog.text(), vm.current?.id,
+            filename = "herdrdroid-diagnostics-${System.currentTimeMillis()}.txt")
     }
     note?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
 }
