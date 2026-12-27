@@ -49,7 +49,14 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     fun busy(server: String) = jobs[server]?.isActive == true
     fun problem(server: String): String? = errors[server] ?: status(server)?.info?.takeIf {
         it.opt("running") != true
-    }?.optString("last_error")?.takeIf { it.isNotBlank() }
+    }?.let { info ->
+        info.optString("last_error").takeIf { it.isNotBlank() } ?: when (info.optString("stopped_by")) {
+            "command" -> "A command stopped the worker."
+            "switch" -> "The plugin switch stopped the worker."
+            "remove" -> "Removing the plugin stopped the worker."
+            else -> null
+        }
+    }
     fun active(server: String) = status(server)?.info?.let { adviceActive(it, System.currentTimeMillis() / 1000) } == true
     fun handles(server: String) = active(server) || status(server) == null && busy(server)
     fun line(server: String): String = errors[server] ?: when {
@@ -75,6 +82,12 @@ internal class ServerAdvice(private val vm: AppViewModel) {
 
     data class PrivatePanes(val names: List<String>, val panes: List<String>, val unreadable: String?)
 
+    private val privateReads = mutableMapOf<String, Any>()
+
+    fun readOnThisConnection(server: String) = privateReads[server]?.let {
+        it === vm.clientFor(server)?.connectionIdentity
+    } == true
+
     suspend fun privatePanes(server: String, change: JSONObject? = null): PrivatePanes? {
         val client = vm.clientFor(server) ?: return null
         val connection = client.connectionIdentity ?: return null
@@ -87,7 +100,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
                 val values = out.getJSONArray(key)
                 return List(values.length()) { requireNotNull((values.opt(it) as? String)?.takeIf(String::isNotBlank)) }
             }
-            PrivatePanes(strings("names"), strings("panes"), null)
+            PrivatePanes(strings("names"), strings("panes"), null).also { privateReads[server] = connection }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

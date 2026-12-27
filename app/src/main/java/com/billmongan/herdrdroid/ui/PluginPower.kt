@@ -12,7 +12,7 @@ internal fun PluginPower(
 ) {
     val status = when {
         !on -> "Off"
-        !worker -> "On"
+        !worker -> "On. Runs when needed."
         busy -> "On, starting"
         problem != null && problem.startsWith("Can't check") -> problem
         problem != null -> "On, but not running. $problem"
@@ -20,7 +20,7 @@ internal fun PluginPower(
         else -> "Can't check"
     }
     SettingSwitch("On", on, tag = "plugin-on-$row", enabled = !busy, onChange = change)
-    if (status != "On") Text(status, color = Palette.Ink, fontSize = 14.sp)
+    Text(status, color = Palette.Ink, fontSize = 14.sp)
     if (on && worker && !busy && (!running || problem != null))
         TextButton(onClick = retry) { Text("Try again") }
 }

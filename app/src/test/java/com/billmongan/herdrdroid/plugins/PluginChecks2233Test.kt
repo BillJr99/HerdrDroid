@@ -224,6 +224,45 @@ class PluginChecks2233Test {
         assertEquals("The worker did not start.", service.problem(a.server.id))
     }
 
+    @Test fun privateCommandsUseTheServersReadBack() = rig {
+        val p = AppPlugin.ADVICE
+        a.plugins.herdr[p.id] = FakePlugins.Entry("1.2.3", true, ours + p.key)
+        val service = vm.pluginChecks.recommendations
+        var name = ""
+        a.plugins.script = { command, body ->
+            if (command == "private-set" && body.getBoolean("on")) name = body.getString("name")
+            org.json.JSONObject().put("ok", command in listOf("private-get", "private-set"))
+                .put("names", org.json.JSONArray(listOf(name).filter { it.isNotEmpty() }))
+                .put("panes", org.json.JSONArray(listOf("pane-1"))).put("error", "")
+        }
+        runBlocking {
+            assertEquals(emptyList<String>(), service.privatePanes(a.server.id)?.names)
+            val saved = service.privatePanes(a.server.id, org.json.JSONObject().put("name", "writer").put("on", true))
+            assertEquals(ServerAdvice.PrivatePanes(listOf("writer"), listOf("pane-1"), null), saved)
+            assertEquals(saved, service.privatePanes(a.server.id))
+        }
+    }
+
+    @Test fun aCommandStopExplainsWhyTheWorkerIsDown() = rig {
+        val p = AppPlugin.ADVICE
+        a.plugins.herdr[p.id] = FakePlugins.Entry("1.2.3", true, ours + p.key)
+        a.plugins.script = { _, _ -> org.json.JSONObject("""{"ok":true,"running":false,"stopped_by":"command"}""") }
+        val service = vm.pluginChecks.recommendations
+        service.refresh(a.server.id, true, "stop")
+        until("stop reason") { !service.busy(a.server.id) }
+        assertEquals("A command stopped the worker.", service.problem(a.server.id))
+    }
+
+    @Test fun aDisabledExternalCopyCannotBeEnabledByRelinking() = rig {
+        val p = AppPlugin.APPROVALS
+        a.plugins.herdr[p.id] = FakePlugins.Entry("0.1.0", false, "/work/mine", PluginFiles.CHANGED)
+        check()
+        a.plugins.disableFails = true
+        assertTrue(run(p, PluginAct.UPDATE).failed)
+        assertFalse(a.plugins.herdr.getValue(p.id).enabled)
+        assertFalse(a.plugins.ran.any { " plugin link " in it })
+    }
+
     @Test fun oldListWithoutEnabledMeansOn() {
         val row = org.json.JSONObject("""{"result":{"plugins":[{"plugin_id":"old","version":"1.0.0"}]}}""")
         assertTrue(parsePluginInfo(row, "old")!!.enabled)
