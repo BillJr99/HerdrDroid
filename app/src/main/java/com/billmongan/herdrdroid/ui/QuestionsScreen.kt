@@ -357,7 +357,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         statuses = vm.waiting.unchecked(),
         expired = vm.waiting.expiredRows(),
         onDismissExpired = vm.waiting::dismissRanOut,
-        alsoChat = { s, p -> own?.pane(s, p) == true },
+        alsoChat = { s, p, k -> own?.pane(s, p) == true || k.isNotEmpty() && k in own?.asks.orEmpty() },
         queueRetry = { vm.waiting.poke() },
         freshServer = { vm.waiting.fresh(it) },
     ) }
@@ -503,7 +503,7 @@ internal fun QuestionsList(
     statuses: List<com.billmongan.herdrdroid.questions.WaitingOnYou.QueueStatus> = emptyList(),
     expired: List<com.billmongan.herdrdroid.questions.AskRow> = emptyList(),
     onDismissExpired: (String) -> Unit = {},
-    alsoChat: (String, String) -> Boolean = { _, _ -> false },
+    alsoChat: (String, String, String) -> Boolean = { _, _, _ -> false },
     /** hd238-waiting-has-queue: Try again on an unread server's line. */
     queueRetry: () -> Unit = {},
     /** Whether a request's server was read on this connection; a stale row is greyed. */
@@ -585,7 +585,7 @@ internal fun QuestionsList(
                         onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
                         onBack = onBack?.let { back -> { back(e) } }, held = held(e), canWait = { canWait(e, it) })
                 } } }
-                    if (alsoChat(w.entry.source.serverId, w.entry.source.pane.id))
+                    if (alsoChat(w.entry.source.serverId, w.entry.source.pane.id, ""))
                         Text("Also in this chat", color = Palette.Muted, fontSize = 12.sp)
                 }
                 is Waiting.Gateway -> Box(Modifier.padding(horizontal = 12.dp)) {
@@ -600,7 +600,7 @@ internal fun QuestionsList(
                     if (freshServer(w.row.serverId)) Modifier else Modifier.alpha(0.6f))) {
                     Column {
                         askCard(w.row)
-                        if (alsoChat(w.row.serverId, w.row.item.pane))
+                        if (alsoChat(w.row.serverId, w.row.item.pane, w.row.noteKey))
                             Text("Also in this chat", color = Palette.Muted, fontSize = 12.sp)
                     }
                 }
