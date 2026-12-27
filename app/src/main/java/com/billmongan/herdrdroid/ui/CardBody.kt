@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
@@ -102,21 +103,21 @@ internal fun CutBody(
                 .fillMaxWidth()
                 .then(
                     if (opened.open) Modifier
-                    // At most the cap, so a short body takes only its own height. The graphics
-                    // layer clips what draws outside, and the content keeps its full size in the
-                    // semantics tree.
-                    else Modifier.heightIn(max = cap).graphicsLayer { clip = true },
+                    // At most the cap, so a short body takes only its own height. The graphics layer
+                    // clips what draws outside, and the content lays out at its full height, so a
+                    // screen reader and a test still reach the whole text.
+                    else Modifier.heightIn(max = cap).clipToBounds(),
                 ),
+            // Which end of a taller-than-the-cap body shows: a question its END next to the
+            // answers, a command its START beside the button that runs it.
+            contentAlignment = if (fromEnd) Alignment.Bottom else Alignment.Top,
         ) {
             Column(
                 Modifier
                     .fillMaxWidth()
                     // Unbounded, so a body taller than the cap measures at its full height and the
-                    // line knows it. A question shows its END next to the answers; a command its START.
-                    .wrapContentHeight(
-                        align = if (fromEnd) Alignment.Bottom else Alignment.Top,
-                        unbounded = true,
-                    )
+                    // line knows it.
+                    .wrapContentHeight(unbounded = true)
                     .onSizeChanged { size -> if (!opened.open) taller = size.height > capPx }
                     .testTag(tag),
             ) { content() }

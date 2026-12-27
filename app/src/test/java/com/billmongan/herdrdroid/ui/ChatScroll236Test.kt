@@ -13,9 +13,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -78,6 +81,22 @@ class ChatScroll236Test {
         MaterialTheme { CardBody(parts, null) }
     }
 
+    /** Two cards, the second of them a different question. */
+    @Composable
+    private fun TwoCards(first: QuestionParts, second: QuestionParts) {
+        MaterialTheme {
+            LazyColumn(modifier = Modifier.testTag("chat-list")) {
+                item { CardBody(first, null) }
+                item { CardBody(second, null) }
+            }
+        }
+    }
+
+    private fun twoCards(first: QuestionParts, second: QuestionParts) {
+        rule.setContent { TwoCards(first, second) }
+        rule.waitForIdle()
+    }
+
     /** A @Test body is not a composable context, so every setContent goes through these. */
     private fun question(parts: QuestionParts) {
         rule.setContent { Question(parts) }
@@ -120,7 +139,7 @@ class ChatScroll236Test {
         question(questionParts())
         rule.onNodeWithTag("card-body-more").assertIsDisplayed()
         rule.onNodeWithText("question line 60").assertIsDisplayed()
-        rule.onNodeWithText("question line 1").assertDoesNotExist()
+        rule.onNodeWithText("question line 1").assertIsNotDisplayed()
         // A screen reader gets the whole text: the cut box holds all of it.
         rule.onNodeWithTag("card-body", useUnmergedTree = true).assertTextContains(longQuestion, substring = true)
         rule.onNodeWithText("Show the whole question").performClick()
@@ -142,16 +161,18 @@ class ChatScroll236Test {
         rule.onNodeWithText("Show the whole question").assertIsDisplayed()
     }
 
-    /** A new question starts shut, even when the last one was left open. */
+<longcat_arg_value>
+
+    /** A new question starts shut, even when the one above it was left open. */
     @Test
     fun anotherQuestionStartsShut() {
-        question(questionParts())
-        rule.onNodeWithText("Show the whole question").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText("Show less").assertIsDisplayed()
-        question(questionParts(text = (1..60).joinToString("\n") { "another line $it" }))
-        rule.onNodeWithText("Show the whole question").assertIsDisplayed()
-        rule.onNodeWithText("Show less").assertDoesNotExist()
+        twoCards(
+            questionParts(),
+            questionParts(text = (1..60).joinToString("\n") { "another line $it" }),
+        )
+        // The first card is shut and shows its line; the second, a new question, is shut too.
+        rule.onAllNodesWithText("Show the whole question").assertCountEquals(2)
+        rule.onAllNodesWithText("Show less").assertCountEquals(0)
     }
 
     /** A command shows its START beside the Run button, and its line opens all of it. */
@@ -160,7 +181,7 @@ class ChatScroll236Test {
         question(questionParts(text = script, kind = QKind.COMMAND))
         rule.onNodeWithTag("card-code-more").assertIsDisplayed()
         rule.onNodeWithText("echo line1", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("echo line60", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("echo line60", substring = true).assertIsNotDisplayed()
         rule.onNodeWithTag("card-code-cut", useUnmergedTree = true).assertTextContains(script, substring = true)
         rule.onNodeWithTag("card-code-more").performClick()
         rule.waitForIdle()

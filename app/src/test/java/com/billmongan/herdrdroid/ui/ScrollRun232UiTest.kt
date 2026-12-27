@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
@@ -91,7 +92,7 @@ class ScrollRun232UiTest {
         assertTrue("the command box has no vertical scroll range: $axis", axis == null)
         rule.onNodeWithTag("bang-more").assertIsDisplayed()
         rule.onNodeWithText("echo step 1", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("echo step 60", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("echo step 60", substring = true).assertIsNotDisplayed()
         rule.onNodeWithTag("bang-more").performClick()
         rule.waitForIdle()
         rule.onNodeWithText(script, substring = true).assertExists()
