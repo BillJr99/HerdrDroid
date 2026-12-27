@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.questions.hermesApprovalText
+import com.billmongan.herdrdroid.questions.sameHermesCommand
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -743,6 +745,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
         // pane's screen, so the Hermes pane's chat shows it as its own card.
         if (isHermes) vm.hermesGatewayPrompts.forEach { g ->
+            if (g.isApproval && g.commandWhole && sameHermesCommand(g.command, prompt?.hermesApprovalText())) return@forEach
             androidx.compose.runtime.key(g.sessionId, g.promptId) {
                 HermesGatewayCard(g, sending = vm.hermesGatewayAnswering != null) { choice, answer, confirmed ->
                     vm.answerHermesGatewayPrompt(g, choice, answer, confirmed)

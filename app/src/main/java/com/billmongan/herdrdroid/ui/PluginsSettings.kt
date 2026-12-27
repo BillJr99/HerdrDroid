@@ -256,12 +256,16 @@ private fun PrivatePanesServer(vm: AppViewModel, server: Server) {
     }
     val enabled = live && !busy && !marks.unreadable && marks.known
     val panes = vm.sessions().filter { it.server.id == id }.map { it.pane }.filter { !it.isProbe }
-    val names = panes.associateWith { it.serverTabLabel ?: it.tabLabel.ifBlank { it.agent.orEmpty() } }
+    val names = panes.associateWith {
+        if (com.billmongan.herdrdroid.herdr.HermesTelegramScreen.identified(it)) "hermes"
+        else it.serverTabLabel ?: it.tabLabel.ifBlank { it.agent.orEmpty() }
+    }
     for ((pane, name) in names) {
         val covered = marks.names.firstOrNull { mark ->
             !mark.equals(name, true) && (name.startsWith("$mark-", true) || pane.agent.equals(mark, true))
         }
-        SettingSwitch(name.ifBlank { pane.id }, marks.matches(pane), tag = "private-pane-${pane.id}",
+        val label = if (com.billmongan.herdrdroid.herdr.HermesTelegramScreen.identified(pane)) "Hermes Telegram" else name
+        SettingSwitch(label.ifBlank { pane.id }, marks.matches(pane), tag = "private-pane-${pane.id}",
             enabled = enabled && covered == null, note = covered?.let { "$it also covers $name." }) { want ->
             change(name.takeIf { it.isNotBlank() && (want || it in marks.names) }, pane.id, want)
         }

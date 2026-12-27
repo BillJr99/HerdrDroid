@@ -74,7 +74,7 @@ data class Pane(
     val agentName: String
         // 2.2.7: a named launch of OpenCode is OpenCode, with its name kept so two can be told apart.
         get() = if (isOpenCode(agent) && agent!!.lowercase() != "opencode") "OpenCode (${agent.substringAfter('-')})" else when (agent?.lowercase()) {
-            null, "" -> title.ifBlank { "Shell" }
+            null, "" -> if (HermesTelegramScreen.identified(this)) "Hermes Telegram" else title.ifBlank { "Shell" }
             "claude" -> "Claude"
             "codex" -> "Codex"
             "hermes" -> "Hermes"

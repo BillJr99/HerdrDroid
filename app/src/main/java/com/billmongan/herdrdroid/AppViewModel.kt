@@ -7897,7 +7897,7 @@ class AppViewModel internal constructor(
      */
     internal fun questionSources(): List<com.billmongan.herdrdroid.questions.QuestionSource> =
         sessions().filterNot { it.pane.isProbe }.mapNotNull {
-            val waiting = it.status == Status.NEEDS_YOU
+            val waiting = it.waitsOnTerminal()
             val candidate = !waiting && it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS
             if (!waiting && !candidate) null
             else com.billmongan.herdrdroid.questions.QuestionSource(it.server.id, it.server.label, it.current, it.pane, candidate = candidate,
@@ -8105,21 +8105,7 @@ class AppViewModel internal constructor(
     fun openQuestionCount(): Int = waitingCount(null)
 
     /** [openQuestionCount] without what [own]'s chat shows itself. */
-    internal fun waitingCount(own: com.billmongan.herdrdroid.ui.ChatOwn?): Int {
-        fun mine(server: String, pane: String) = own?.pane(server, pane) == true
-        val entries = visibleQuestions().filter { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED && !mine(it.source.serverId, it.source.pane.id) }
-        val rows = buildList<Waiting> {
-            entries.forEach { add(Waiting.Question(it)) }
-            hermesPromptCards.filterNot { own?.draws(it.key.sessionId, it.key.promptId) == true }
-                .forEach { add(Waiting.Hermes(it)) }
-            additionalGatewayPrompts.filterNot { own?.draws(it.sessionId, it.promptId) == true }
-                .forEach { add(Waiting.Gateway(it, 0L)) }
-        }
-        val blocked = sessions().count { !it.pane.isProbe && it.status == Status.NEEDS_YOU && !mine(it.server.id, it.pane.id) }
-        return (blocked - entries.size).coerceAtLeast(0) + distinctWaitingRows(rows, current?.id).size +
-            bangCardsShown().count { !bangRun(it).tapped && !mine(it.serverId, it.paneId) } +
-            waiting.count(own)
-    }
+    internal fun waitingCount(own: com.billmongan.herdrdroid.ui.ChatOwn?) = countWaiting(own)
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 
@@ -10913,6 +10899,7 @@ class AppViewModel internal constructor(
         private set
     private val unlockedThisSession = mutableSetOf<String>()
     internal val finishes = Finishes()
+    private val hermesAlerts = com.billmongan.herdrdroid.questions.HermesApprovalAlerts()
     internal val lastStatus = mutableMapOf<Pair<String, String>, Status>()
     internal var fleet: Fleet? = null
     private var watchJob: Job? = null
@@ -11480,6 +11467,7 @@ class AppViewModel internal constructor(
             for (key in tracked) {
                 if (key.first != serverId || key.second in live) continue
                 lastStatus.remove(key)
+                hermesAlerts.forget(key)
                 alertJobs.remove(key)?.cancel()
                 alertOrigins.remove(key)
                 summaryOrigins.remove(key)
@@ -11500,6 +11488,7 @@ class AppViewModel internal constructor(
             val key = serverId to p.id
             val before = lastStatus[key]
             lastStatus[key] = p.status
+            if (p.status != Status.NEEDS_YOU) hermesAlerts.forget(key)
             val onScreen = paneOnScreen(serverId, p.id)
             if (before != null && before != p.status) {
                 notAsking -= key
@@ -11536,7 +11525,7 @@ class AppViewModel internal constructor(
                 continue
             }
             noteFinish(serverId, serverLabel, p, before, client)
-            if (!left && (before == null || before == p.status) || p.agent == null) continue
+            if (!left && (before == null || before == p.status) || p.agent == null && !HermesTelegramScreen.identified(p)) continue
             // A new state ends both the old read and its authority to answer. A pane left is in the same state.
             if (!left) {
                 alertOrigins.remove(serverId to p.id)
@@ -11555,6 +11544,7 @@ class AppViewModel internal constructor(
                     }
                     // Glyphs kept (2.1.2), as the tap's read keeps them, so the question identity the
                     // alert carries is computed from the same text the tap compares it with.
+                    val waitStarted = System.currentTimeMillis()
                     val alertClient = client()
                     val alertConnection = alertClient?.connectionIdentity
                     val live = if (codexWaiting && alertClient != null && alertConnection != null)
@@ -11592,9 +11582,18 @@ class AppViewModel internal constructor(
                     }
                     // A screen that couldn't be read: one plain notice, no question and no Reply (1.4.2, from review).
                     // Silent where most likely nothing is asked: an error, a stale status, a question just answered (2.2.20).
+                    fun alertOnce(card: Prompt?) = hermesAlerts.show(serverId, p, card, waitStarted)
+                    // An unread Hermes mirror can become a different approval or outlast its peer.
+                    var retry = 0
+                    while (text.isBlank() && !alertOnce(null)) {
+                        delay(UNREAD_LOOKS_MS.getOrNull(retry++) ?: UNREAD_SLOW_LOOK_MS)
+                        if (!waitsUnseen()) return@launch
+                        text = nextRead()
+                        if (!isActive || !waitsUnseen()) return@launch
+                    }
                     if (text.isBlank()) {
                         // The look before this one read the screen, and nothing was asked.
-                        if (left && !firstLook) {
+                        if (left && !firstLook && retry == 0) {
                             lookAgain[key] = android.os.SystemClock.elapsedRealtime() + LOOK_AGAIN_MS
                             return@launch
                         }
@@ -11640,6 +11639,7 @@ class AppViewModel internal constructor(
                         val slowAt = android.os.SystemClock.elapsedRealtime() + UNREAD_SLOW_AFTER_MS
                         var gone = 0
                         fun tell() {
+                            if (!alertOnce(null)) return
                             notAsking -= key
                             Notify.unread(app, serverId, serverLabel, p.id, p.agentName, dialog = true)
                             unreadShown = true
@@ -11698,6 +11698,7 @@ class AppViewModel internal constructor(
                     // 2.2.2: a question read before its dialog finished drawing could carry chat text. The
                     // alert comes at once, saying only that a question is asked, and is updated in place
                     // (no second sound) once two reads in a row give the same complete dialog.
+                    if (!alertOnce(prompt)) return@launch
                     var card = prompt
                     // Past the fingerprint window the alert carries no question at all: nothing to confirm.
                     val neutralFirst = prompt != null && com.billmongan.herdrdroid.herdr.needsConfirmation(prompt) &&
@@ -12249,7 +12250,7 @@ class AppViewModel internal constructor(
     }
 
     fun sessions(includeShells: Boolean = false): List<Session> {
-        fun listed(p: Pane) = p.agent != null || (includeShells && !p.isProbe)
+        fun listed(p: Pane) = p.agent != null || (!p.isProbe && (includeShells || HermesTelegramScreen.identified(p)))
         val pins = pins()
         val out = mutableListOf<Session>()
         val cur = current

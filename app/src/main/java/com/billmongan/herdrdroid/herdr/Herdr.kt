@@ -2335,6 +2335,8 @@ data class Prompt(
     internal val hermesExpandCommand: Boolean = false,
     /** hd236: a four-option Dangerous Command box whose command stays cut; Allow once confirms first. */
     internal val hermesCutApproval: Boolean = false,
+    /** Whole visible command for matching a Telegram copy. Never a send target. */
+    internal val hermesCommand: String? = null,
     /**
      * 2.2.15: a prompt block of the herdr "Hermes Telegram" pane ([HermesTelegramPrompt]); each choice's keys are the
      * pane command typed for it ("/approve 3 once"), then Enter, never arrows or digits.
@@ -7334,6 +7336,15 @@ private fun detectPlainPrompt(
         }
         return menuCard(question ?: "Choose an option", finalChoices, selected, vibeCard, parts, multi, shortcuts && !codexPicker,
             approvalIdentity, checkboxAction, topOff, rebuiltTall, if (topOff || rebuiltTall) raw else null)
+            .let { card ->
+                if (agent != "hermes" || approvalStart < 0 || topOff || finalChoices.any { it.label == "Show full command" }) card
+                else {
+                    val command = approvalRows.drop(approvalStart + 1).map { row ->
+                        row.trim().removeSurrounding("│").trim()
+                    }.joinToString("\n").trim()
+                    card.copy(hermesCommand = command.takeIf { it.isNotBlank() && "…" !in it && "..." !in it })
+                }
+            }
             .also { p ->
                 // 2.2.8 (Codex's review 4B): the parser's exact rows, the question block it read down to the
                 // last option's last row, with each option's own row; none when they can't be mapped.

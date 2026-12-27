@@ -205,6 +205,13 @@ internal object HermesTelegramPrompt {
         if (m.groupValues[2] != n || m.groupValues[3] != n) return null
         val offered = m.groupValues[1].split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val command = mutableListOf<String>()
+        // Preserve row boundaries separately for mirror matching. The displayed text and choices
+        // still follow the conservative wrap rules below.
+        val matchRows = mutableListOf<String>()
+        fun addRow(row: String) {
+            command += row
+            matchRows += row
+        }
         val text = mutableListOf<String>()
         // The "shown in full" line opens the block; at a narrow pane it wraps onto a second row.
         var body = body0
@@ -215,6 +222,10 @@ internal object HermesTelegramPrompt {
             break
         }
         var prev = ""
+        fun continuation(row: String) {
+            matchRows += row
+            command[command.lastIndex] = command.last() + (if (prev.length >= width) "" else " ") + row
+        }
         // Final review round 2 (codex new P1 1): a command row wider than the pane is hard-wrapped, and the screen read
         // trims the spaces at each cut, so how many spaces stood at the wrap (one, several, none) cannot be known. The
         // card shows the command joined as well as it can, but offers no approval for it: only Deny, or Terminal.
@@ -245,9 +256,9 @@ internal object HermesTelegramPrompt {
                     i < markerAt -> {
                         if (r.length >= width - WRAP_SLACK || marker in r) wrapped = true
                         when {
-                            c != null -> command += c.groupValues[1]
+                            c != null -> addRow(c.groupValues[1])
                             command.isNotEmpty() && r.isNotBlank() -> {
-                                command[command.lastIndex] = command.last() + (if (prev.length >= width) "" else " ") + r
+                                continuation(r)
                                 wrapped = true
                             }
                             else -> {
@@ -274,16 +285,16 @@ internal object HermesTelegramPrompt {
                 (c != null || r.startsWith("reason: ") || r.startsWith("command: "))
             when {
                 continues -> {
-                    command[command.lastIndex] = command.last() + (if (prev.length >= width) "" else " ") + r
+                    continuation(r)
                     wrapped = true
                 }
                 r == WHOLE -> whole = true
-                c != null -> command += c.groupValues[1]
+                c != null -> addRow(c.groupValues[1])
                 r.startsWith("command: ") -> text += r
                 r.startsWith("reason: ") -> text += r.removePrefix("reason: ")
                 // A command row wider than the pane, wrapped onto a row without its "  | " mark.
                 command.isNotEmpty() && text.isEmpty() && r.isNotBlank() -> {
-                    command[command.lastIndex] = command.last() + (if (prev.length >= width) "" else " ") + r
+                    continuation(r)
                     wrapped = true
                 }
                 r.isNotBlank() -> text += r
@@ -306,7 +317,9 @@ internal object HermesTelegramPrompt {
             listOfNotNull(command.takeIf { it.isNotEmpty() }?.let { QBlock(QKind.COMMAND, it.joinToString("\n")) }) +
             (text + extra).map { QBlock(QKind.TEXT, it) }
         val question = (listOf(heading) + command + text).joinToString(" ")
-        return finish(question, choices, blocks, note)
+        val result = finish(question, choices, blocks, note)
+        return if (whole && wrapped && !result.terminalReview && matchRows.isNotEmpty())
+            result.copy(hermesCommand = matchRows.joinToString("\n")) else result
     }
 
     private fun question(heading: String, n: String, body: List<String>, note: String?, width: Int): Prompt {
