@@ -1,0 +1,362 @@
+# hd237 narrow-and-large-text fit checker: the faults the table tests are allowed to find.
+#
+# One line per fault: <screen or card case> <TAB> <rule a b c d> <TAB> <control>, with no pixel
+# numbers and no node id. A fault the run finds that is not here fails the test; a line here that
+# the run no longer finds also fails, so a fixed fault is removed from this file.
+#
+# Generated from the 53693b510 run of ui.NarrowLarge237UiTest (tsv-53693b510/), then re-checked.
+card:approval@1.3	c	an unnamed control
+card:approval@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:approval@2.0	c	an unnamed control
+card:approval@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:ask-multi@1.3	c	an unnamed control
+card:ask-multi@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:ask-multi@2.0	c	an unnamed control
+card:ask-multi@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:ask@1.3	c	an unnamed control
+card:ask@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:ask@2.0	c	an unnamed control
+card:ask@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:button-row@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:button-row@2.0	c	an unnamed control
+card:button-row@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:clarify@1.3	c	an unnamed control
+card:clarify@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:clarify@2.0	c	an unnamed control
+card:clarify@2.0	c	card-menu
+card:clarify@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:clipped-command@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:clipped-command@1.3	d	cd /work/agent-wt/sample-app-bug-report && src=.run-out/run-
+card:clipped-command@2.0	c	an unnamed control
+card:clipped-command@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:clipped-command@2.0	d	cd /work/agent-wt/sample-app-bug-report && src=.run-out/run-
+card:exit-dialog@1.3	c	an unnamed control
+card:exit-dialog@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:exit-dialog@2.0	c	an unnamed control
+card:exit-dialog@2.0	c	card-menu
+card:exit-dialog@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:form@1.3	c	an unnamed control
+card:form@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:form@2.0	a	message: REVIEW READY omp corpus-final2 SHIP|BLOCK
+card:form@2.0	c	an unnamed control
+card:form@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:hooks-review@1.3	c	an unnamed control
+card:hooks-review@1.3	c	card-menu
+card:hooks-review@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:hooks-review@2.0	c	an unnamed control
+card:hooks-review@2.0	c	card-menu
+card:hooks-review@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:letter-menu@1.3	c	an unnamed control
+card:letter-menu@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:letter-menu@2.0	c	an unnamed control
+card:letter-menu@2.0	c	card-menu
+card:letter-menu@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:menu-multi@1.3	c	an unnamed control
+card:menu-multi@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:menu-multi@2.0	c	an unnamed control
+card:menu-multi@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:menu@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:menu@2.0	c	an unnamed control
+card:menu@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:model-picker@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:model-picker@2.0	c	an unnamed control
+card:model-picker@2.0	c	card-menu
+card:model-picker@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:permission-mode@1.3	c	an unnamed control
+card:permission-mode@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:permission-mode@2.0	c	an unnamed control
+card:permission-mode@2.0	c	card-menu
+card:permission-mode@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:privacy@1.3	c	an unnamed control
+card:privacy@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:privacy@2.0	c	an unnamed control
+card:privacy@2.0	c	card-menu
+card:privacy@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:quota@1.3	c	an unnamed control
+card:quota@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:quota@2.0	a	Spark becomes your default model. Switch back anytime with /
+card:quota@2.0	c	an unnamed control
+card:quota@2.0	c	card-menu
+card:quota@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:startup@1.3	c	an unnamed control
+card:startup@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:startup@2.0	c	an unnamed control
+card:startup@2.0	c	card-menu
+card:startup@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:update@1.3	a	Update now runs fixture-agent-with-a-very-long-display-name'
+card:update@1.3	b	Update now (runs sh -c 's=$(curl -fsSL https://example.com/d
+card:update@1.3	c	an unnamed control
+card:update@1.3	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+card:update@2.0	b	Update now (runs sh -c 's=$(curl -fsSL https://example.com/d
+card:update@2.0	c	an unnamed control
+card:update@2.0	d	cd /work/a-very-long-fixture-folder-name && herdr --model fi
+screen:Agent@1.3	a	fixture-server-with-a-very-long-name-watched · work
+screen:Agent@1.3	c	an unnamed control
+screen:Agent@2.0	c	an unnamed control
+screen:Bench@1.3	a	Pass: Report includes version/build/elapsed/counts and one s
+screen:Bench@1.3	a	Pass: The key strip follows Show/Hide in Chat and Terminal v
+screen:Bench@1.3	a	Steps: Open Codex resume/session picker with a working-direc
+screen:Bench@1.3	a	Steps: Open Grok with an empty composer and observe ghost/su
+screen:Bench@1.3	c	Mark A01 Report redaction as fail
+screen:Bench@1.3	c	Mark A01 Report redaction as pass
+screen:Bench@1.3	c	Mark A01 Report redaction as unavailable
+screen:Bench@1.3	c	Mark A02 Report shape and counts as fail
+screen:Bench@1.3	c	Mark A02 Report shape and counts as pass
+screen:Bench@1.3	c	Mark A02 Report shape and counts as unavailable
+screen:Bench@1.3	c	Mark B01 Chat send on each agent kind as fail
+screen:Bench@1.3	c	Mark B01 Chat send on each agent kind as pass
+screen:Bench@1.3	c	Mark B01 Chat send on each agent kind as unavailab
+screen:Bench@1.3	c	Mark B02 Claude chat-view question cards as fail
+screen:Bench@1.3	c	Mark B02 Claude chat-view question cards as pass
+screen:Bench@1.3	c	Mark B02 Claude chat-view question cards as unavai
+screen:Bench@1.3	c	Mark B03 Terminal arrow keys as fail
+screen:Bench@1.3	c	Mark B03 Terminal arrow keys as pass
+screen:Bench@1.3	c	Mark B03 Terminal arrow keys as unavailable
+screen:Bench@1.3	c	Mark B04 Approval allow and deny as fail
+screen:Bench@1.3	c	Mark B04 Approval allow and deny as pass
+screen:Bench@1.3	c	Mark B04 Approval allow and deny as unavailable
+screen:Bench@1.3	c	Mark B05 Subagent view as fail
+screen:Bench@1.3	c	Mark B05 Subagent view as pass
+screen:Bench@1.3	c	Mark B05 Subagent view as unavailable
+screen:Bench@1.3	c	Mark B06 Codex resume working-directory picker as 
+screen:Bench@1.3	c	Mark B07 Grok ghost text as fail
+screen:Bench@1.3	c	Mark B07 Grok ghost text as pass
+screen:Bench@1.3	c	Mark B07 Grok ghost text as unavailable
+screen:Bench@1.3	c	Mark B08 Codex queued question reveal as fail
+screen:Bench@1.3	c	Mark B08 Codex queued question reveal as pass
+screen:Bench@1.3	c	Mark B08 Codex queued question reveal as unavailab
+screen:Bench@1.3	c	Mark B09 Hide keys and Show keys as fail
+screen:Bench@1.3	c	Mark B09 Hide keys and Show keys as pass
+screen:Bench@1.3	c	Mark B09 Hide keys and Show keys as unavailable
+screen:Bench@1.3	c	Mark B10 Warning hide/show under load as fail
+screen:Bench@1.3	c	Mark B10 Warning hide/show under load as pass
+screen:Bench@1.3	c	Mark B10 Warning hide/show under load as unavailab
+screen:Bench@1.3	c	bench-B01-start
+screen:Bench@1.3	c	bench-B02-start
+screen:Bench@1.3	c	bench-B03-start
+screen:Bench@1.3	c	bench-B04-start
+screen:Bench@1.3	c	bench-B05-start
+screen:Bench@1.3	c	bench-B06-start
+screen:Bench@1.3	c	bench-B07-start
+screen:Bench@1.3	c	bench-B08-start
+screen:Bench@1.3	c	bench-B09-start
+screen:Bench@1.3	c	bench-B10-start
+screen:Bench@2.0	a	B10 Warning hide/show under load
+screen:Bench@2.0	a	Pending release checks are preloaded. Safe diagnostics run o
+screen:Bench@2.0	a	Steps: Open Grok with an empty composer and observe ghost/su
+screen:Bench@2.0	a	Steps: Open a pane with a subagent. Open the subagent view a
+screen:Bench@2.0	a	Steps: Run safe local diagnostics. Verify report header/coun
+screen:Bench@2.0	b	Pass: Report includes version/build/elapsed/counts and one s
+screen:Bench@2.0	c	Mark A01 Report redaction as fail
+screen:Bench@2.0	c	Mark A01 Report redaction as pass
+screen:Bench@2.0	c	Mark A01 Report redaction as unavailable
+screen:Bench@2.0	c	Mark A02 Report shape and counts as fail
+screen:Bench@2.0	c	Mark A02 Report shape and counts as pass
+screen:Bench@2.0	c	Mark A02 Report shape and counts as unavailable
+screen:Bench@2.0	c	Mark B01 Chat send on each agent kind as fail
+screen:Bench@2.0	c	Mark B01 Chat send on each agent kind as pass
+screen:Bench@2.0	c	Mark B01 Chat send on each agent kind as unavailab
+screen:Bench@2.0	c	Mark B02 Claude chat-view question cards as fail
+screen:Bench@2.0	c	Mark B02 Claude chat-view question cards as pass
+screen:Bench@2.0	c	Mark B02 Claude chat-view question cards as unavai
+screen:Bench@2.0	c	Mark B03 Terminal arrow keys as fail
+screen:Bench@2.0	c	Mark B03 Terminal arrow keys as pass
+screen:Bench@2.0	c	Mark B03 Terminal arrow keys as unavailable
+screen:Bench@2.0	c	Mark B04 Approval allow and deny as fail
+screen:Bench@2.0	c	Mark B04 Approval allow and deny as pass
+screen:Bench@2.0	c	Mark B04 Approval allow and deny as unavailable
+screen:Bench@2.0	c	Mark B05 Subagent view as fail
+screen:Bench@2.0	c	Mark B05 Subagent view as pass
+screen:Bench@2.0	c	Mark B05 Subagent view as unavailable
+screen:Bench@2.0	c	Mark B06 Codex resume working-directory picker as 
+screen:Bench@2.0	c	Mark B07 Grok ghost text as fail
+screen:Bench@2.0	c	Mark B07 Grok ghost text as pass
+screen:Bench@2.0	c	Mark B07 Grok ghost text as unavailable
+screen:Bench@2.0	c	Mark B08 Codex queued question reveal as fail
+screen:Bench@2.0	c	Mark B08 Codex queued question reveal as pass
+screen:Bench@2.0	c	Mark B08 Codex queued question reveal as unavailab
+screen:Bench@2.0	c	Mark B09 Hide keys and Show keys as fail
+screen:Bench@2.0	c	Mark B09 Hide keys and Show keys as pass
+screen:Bench@2.0	c	Mark B09 Hide keys and Show keys as unavailable
+screen:Bench@2.0	c	Mark B10 Warning hide/show under load as fail
+screen:Bench@2.0	c	Mark B10 Warning hide/show under load as pass
+screen:Bench@2.0	c	Mark B10 Warning hide/show under load as unavailab
+screen:Bench@2.0	c	bench-B01-start
+screen:Bench@2.0	c	bench-B02-start
+screen:Bench@2.0	c	bench-B03-start
+screen:Bench@2.0	c	bench-B04-start
+screen:Bench@2.0	c	bench-B05-start
+screen:Bench@2.0	c	bench-B06-start
+screen:Bench@2.0	c	bench-B07-start
+screen:Bench@2.0	c	bench-B08-start
+screen:Bench@2.0	c	bench-B09-start
+screen:Bench@2.0	c	bench-B10-start
+screen:Board@1.3	a	fixture-server-with-a-very-long-name-watched · work
+screen:Board@1.3	c	an unnamed control
+screen:Board@2.0	c	an unnamed control
+screen:Cogload@1.3	a	fixture-server-with-a-very-long-name-watched · work
+screen:Cogload@1.3	b	Copies the bundled plugin to ~/.local/share/herdrdroid/plugi
+screen:Cogload@1.3	c	More about servers that are not asked
+screen:Cogload@1.3	c	an unnamed control
+screen:Cogload@1.3	c	cogload-draft
+screen:Cogload@1.3	c	cogload-send
+screen:Cogload@1.3	c	coordinator-advice-always-fixture-server-with-a-ve
+screen:Cogload@1.3	c	coordinator-advice-idle-fixture-server-with-a-very
+screen:Cogload@1.3	c	coordinator-advice-never-fixture-server-with-a-ver
+screen:Cogload@1.3	c	coordinator-section-Decisions
+screen:Cogload@1.3	c	coordinator-section-Health
+screen:Cogload@1.3	c	coordinator-section-Message
+screen:Cogload@1.3	c	coordinator-section-Queue
+screen:Cogload@1.3	c	settings-pause-messages
+screen:Cogload@2.0	b	Copies the bundled plugin to ~/.local/share/herdrdroid/plugi
+screen:Cogload@2.0	c	More about servers that are not asked
+screen:Cogload@2.0	c	an unnamed control
+screen:Cogload@2.0	c	cogload-draft
+screen:Cogload@2.0	c	cogload-send
+screen:Cogload@2.0	c	coordinator-advice-always-fixture-server-with-a-ve
+screen:Cogload@2.0	c	coordinator-advice-idle-fixture-server-with-a-very
+screen:Cogload@2.0	c	coordinator-advice-never-fixture-server-with-a-ver
+screen:Cogload@2.0	c	coordinator-section-Decisions
+screen:Cogload@2.0	c	coordinator-section-Health
+screen:Cogload@2.0	c	coordinator-section-Message
+screen:Cogload@2.0	c	coordinator-section-Queue
+screen:Cogload@2.0	c	settings-pause-messages
+screen:EditServer@1.3	c	an unnamed control
+screen:EditServer@2.0	a	The command that runs herdr on that computer, such as herdr 
+screen:EditServer@2.0	c	an unnamed control
+screen:History@1.3	d	Agent · 
+screen:History@2.0	d	Agent · 
+screen:Home@1.3	a	fixture-server-with-a-very-long-name-watched · work
+screen:Home@1.3	c	an unnamed control
+screen:Home@2.0	b	Servers
+screen:Home@2.0	c	an unnamed control
+screen:Part:APPEARANCE@1.3	c	an unnamed control
+screen:Part:APPEARANCE@2.0	c	an unnamed control
+screen:Part:CHATS@1.3	c	More about Make a checkpoint before each message
+screen:Part:CHATS@2.0	c	More about Make a checkpoint before each message
+screen:Part:CHATS@2.0	c	More about Show proof under a finished turn
+screen:Part:CHATS@2.0	c	an unnamed control
+screen:Part:DIAGNOSTICS@1.3	b	Clear
+screen:Part:DIAGNOSTICS@1.3	c	an unnamed control
+screen:Part:DIAGNOSTICS@1.3	d	Clear
+screen:Part:DIAGNOSTICS@2.0	a	Copy bundle
+screen:Part:DIAGNOSTICS@2.0	a	Share bundle
+screen:Part:DIAGNOSTICS@2.0	b	Copy bundle
+screen:Part:DIAGNOSTICS@2.0	b	Share bundle
+screen:Part:DIAGNOSTICS@2.0	c	More tools
+screen:Part:DIAGNOSTICS@2.0	c	an unnamed control
+screen:Part:DIAGNOSTICS@2.0	d	Clear
+screen:Part:NOTIFICATIONS@1.3	c	quiet-hours
+screen:Part:NOTIFICATIONS@2.0	a	One silent notification a day
+screen:Part:NOTIFICATIONS@2.0	b	One silent notification a day
+screen:Part:NOTIFICATIONS@2.0	c	About Morning summary
+screen:Part:NOTIFICATIONS@2.0	c	About sounds
+screen:Part:NOTIFICATIONS@2.0	c	morning-on
+screen:Part:NOTIFICATIONS@2.0	c	quiet-hours
+screen:Part:TIMED@2.0	b	Pick a reversible recommended option after a wait
+screen:Part:UPDATES@1.3	c	HerdrDroid 2.3.5
+screen:Part:UPDATES@2.0	c	HerdrDroid 2.3.5
+screen:Part:UPDATES@2.0	c	whats-new
+screen:Part:VOICE@1.3	c	About voice commands
+screen:Part:VOICE@2.0	c	About voice commands
+screen:Part:VOICE@2.0	c	an unnamed control
+screen:Plugins@1.3	c	Install: Approval code on fixture-server-with-a-ve
+screen:Plugins@1.3	c	Install: Approval queue on fixture-server-with-a-v
+screen:Plugins@1.3	c	Install: Approvals on fixture-server-with-a-very-l
+screen:Plugins@1.3	c	Install: Board on fixture-server-with-a-very-long-
+screen:Plugins@1.3	c	Install: Coordinator on fixture-server-with-a-very
+screen:Plugins@1.3	c	Install: Coordinator recommendations on fixture-se
+screen:Plugins@1.3	c	Install: Hermes Telegram on fixture-server-with-a-
+screen:Plugins@1.3	c	Install: Hermes bridge on fixture-server-with-a-ve
+screen:Plugins@1.3	c	Lower quota limit
+screen:Plugins@1.3	c	More about Agent cross-server messaging
+screen:Plugins@1.3	c	More about Approval code
+screen:Plugins@1.3	c	More about Approval queue
+screen:Plugins@1.3	c	More about Approvals
+screen:Plugins@1.3	c	More about Board
+screen:Plugins@1.3	c	More about Coordinator
+screen:Plugins@1.3	c	More about Coordinator recommendations
+screen:Plugins@1.3	c	More about Hermes Telegram
+screen:Plugins@1.3	c	More about Hermes bridge
+screen:Plugins@1.3	c	More about the quota limit
+screen:Plugins@1.3	c	Raise quota limit
+screen:Plugins@1.3	c	an unnamed control
+screen:Plugins@1.3	c	ask-before-agent-messages
+screen:Plugins@1.3	c	code-create
+screen:Plugins@1.3	c	notice-hours
+screen:Plugins@1.3	c	notice-include-limited
+screen:Plugins@1.3	c	notice-now
+screen:Plugins@1.3	c	plugin-fold-advice
+screen:Plugins@1.3	c	plugin-fold-approval-code
+screen:Plugins@1.3	c	plugin-fold-approval-queue
+screen:Plugins@1.3	c	plugin-fold-approvals
+screen:Plugins@1.3	c	plugin-fold-cogload
+screen:Plugins@1.3	c	plugin-fold-herdr-bridge
+screen:Plugins@1.3	c	plugin-fold-hermes-telegram
+screen:Plugins@1.3	c	plugin-fold-messaging
+screen:Plugins@1.3	c	plugin-settings-advice
+screen:Plugins@1.3	c	plugin-settings-board
+screen:Plugins@1.3	c	plugin-settings-cogload
+screen:Plugins@1.3	c	run-as-me-switch
+screen:Plugins@2.0	a	Coordinator recommendations
+screen:Plugins@2.0	b	Coordinator recommendations
+screen:Plugins@2.0	b	fixture-server-with-a-very-long-name-watched
+screen:Plugins@2.0	c	Install: Approval code on fixture-server-with-a-ve
+screen:Plugins@2.0	c	Install: Approval queue on fixture-server-with-a-v
+screen:Plugins@2.0	c	Install: Approvals on fixture-server-with-a-very-l
+screen:Plugins@2.0	c	Install: Board on fixture-server-with-a-very-long-
+screen:Plugins@2.0	c	Install: Coordinator on fixture-server-with-a-very
+screen:Plugins@2.0	c	Install: Coordinator recommendations on fixture-se
+screen:Plugins@2.0	c	Install: Hermes Telegram on fixture-server-with-a-
+screen:Plugins@2.0	c	Install: Hermes bridge on fixture-server-with-a-ve
+screen:Plugins@2.0	c	Lower quota limit
+screen:Plugins@2.0	c	More about Agent cross-server messaging
+screen:Plugins@2.0	c	More about Approval code
+screen:Plugins@2.0	c	More about Approval queue
+screen:Plugins@2.0	c	More about Approvals
+screen:Plugins@2.0	c	More about Board
+screen:Plugins@2.0	c	More about Coordinator
+screen:Plugins@2.0	c	More about Coordinator recommendations
+screen:Plugins@2.0	c	More about Hermes Telegram
+screen:Plugins@2.0	c	More about Hermes bridge
+screen:Plugins@2.0	c	More about the quota limit
+screen:Plugins@2.0	c	Raise quota limit
+screen:Plugins@2.0	c	an unnamed control
+screen:Plugins@2.0	c	ask-before-agent-messages
+screen:Plugins@2.0	c	code-create
+screen:Plugins@2.0	c	notice-hours
+screen:Plugins@2.0	c	notice-include-limited
+screen:Plugins@2.0	c	notice-now
+screen:Plugins@2.0	c	plugin-fold-advice
+screen:Plugins@2.0	c	plugin-fold-approval-code
+screen:Plugins@2.0	c	plugin-fold-approval-queue
+screen:Plugins@2.0	c	plugin-fold-approvals
+screen:Plugins@2.0	c	plugin-fold-cogload
+screen:Plugins@2.0	c	plugin-fold-herdr-bridge
+screen:Plugins@2.0	c	plugin-fold-hermes-telegram
+screen:Plugins@2.0	c	plugin-fold-messaging
+screen:Plugins@2.0	c	plugin-settings-advice
+screen:Plugins@2.0	c	plugin-settings-board
+screen:Plugins@2.0	c	plugin-settings-cogload
+screen:Plugins@2.0	c	run-as-me-switch
+screen:Questions@1.3	a	fixture-server-with-a-very-long-name-watched · work
+screen:Questions@1.3	b	Waiting on you
+screen:Questions@1.3	c	an unnamed control
+screen:Questions@2.0	a	Waiting on you
+screen:Questions@2.0	b	Waiting on you
+screen:Questions@2.0	c	an unnamed control
+screen:Servers@1.3	c	More about Keep connected in the background
+screen:Servers@1.3	c	More about cached chats
+screen:Servers@1.3	c	clear-cache
+screen:Servers@2.0	a	2.3.5
+screen:Servers@2.0	b	2.3.5
+screen:WhatsNew@1.3	c	whats-new-open-COORDINATOR
+screen:WhatsNew@1.3	c	whats-new-open-PLUGINS
+screen:WhatsNew@1.3	c	whats-new-open-QUESTIONS
+screen:WhatsNew@1.3	c	whats-new-open-SETTINGS
+screen:WhatsNew@1.3	c	whats-new-open-USAGE
+screen:WhatsNew@2.0	c	whats-new-open-COORDINATOR
+screen:WhatsNew@2.0	c	whats-new-open-PLUGINS
+screen:WhatsNew@2.0	c	whats-new-open-QUESTIONS
+screen:WhatsNew@2.0	c	whats-new-open-SETTINGS
+screen:WhatsNew@2.0	c	whats-new-open-USAGE
