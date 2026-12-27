@@ -130,15 +130,18 @@ class NarrowLarge237UiTest {
     }
 
     /**
-     * Every fault of a table must be one line of narrow-large-237-known.txt, and every line of it must still
-     * be found: a new squeeze fails here, and a fixed one says "remove the line".
+     * Every fault of a table must be one line of narrow-large-237-known.txt, and every line of that
+     * table's half of the file must still be found: a new squeeze fails here, and a fixed one says
+     * "remove the line". The file holds both tables, so each test reads the lines whose case starts
+     * with its own name ("card:" or "screen:").
      */
     private fun checkKnown(table: String, found: List<NarrowLargeFit237.Fault>) {
         val resource = checkNotNull(javaClass.getResource("/narrow-large-237-known.txt")) {
             "narrow-large-237-known.txt is missing from the test resources"
         }
         val expected = File(resource.toURI()).readText().lines()
-            .filter { it.isNotBlank() && !it.startsWith("#") }.toSet()
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .filter { it.substringBefore('\t').startsWith(table + ":") }.toSet()
         val got = found.map { key(it) }.toSet()
         val unknown = got - expected
         val fixed = expected - got
