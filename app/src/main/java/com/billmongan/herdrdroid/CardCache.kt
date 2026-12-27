@@ -93,6 +93,7 @@ private fun Prompt.coversTail(tail: Prompt): Boolean {
 internal fun AppViewModel.rememberCard(server: String, pane: Pane, prompt: Prompt?, screen: String,
     readAt: Long = android.os.SystemClock.elapsedRealtime()) {
     val key = "$server|${pane.id}"
+    waiting.preview.checked(key)
     if (prompt == null || !prompt.worthKeeping()) {
         // A redraw can hide a question for a moment: the first read without one keeps the open
         // card, the next consecutive one drops it.

@@ -61,7 +61,11 @@ class WaitingFirstFrame238Test {
 
     @get:org.junit.Rule val folder = org.junit.rules.TemporaryFolder()
 
-    @Test fun coldStartRestoresAllSealedDialogsWithoutTargetsAndLockForgetsThem() {
+    @Test fun coldStartRestoresAllSealedDialogsWithoutTargetsAndLockForgetsThem() = restoredDialogs(false)
+
+    @Test fun checkedAndDisconnectedPreviewsStayGone() = restoredDialogs(true)
+
+    private fun restoredDialogs(disconnect: Boolean) {
         val rig = AskRig()
         try {
             val vm = rig.vm
@@ -83,10 +87,22 @@ class WaitingFirstFrame238Test {
             assertEquals(3, first.size)
             assertTrue(first.all { it.state == EntryState.READING && it.prompt != null && it.target == null })
             assertTrue(vm.questionsFeed.entries.isEmpty())
+            if (disconnect) {
+                vm.rememberCard(rig.a.server.id, panes.first(), null, "")
+                assertEquals(2, vm.visibleInboxQuestions().size)
+                vm.waiting.preview.dropServer(rig.a.server.id)
+                vm.waiting.preview.warm()
+                rig.idle()
+                assertTrue(vm.visibleInboxQuestions().isEmpty())
+                return
+            }
+            vm.exportMarkdown("p1", "Sample", "agent", emptyList())
+            assertNotNull(vm.markdownExport)
             rig.state("current", rig.a.server)
             rig.state("panes", listOf(panes.first().copy(terminalId = "new")))
             assertTrue(vm.visibleInboxQuestions().isEmpty())
             vm.refreshAppLock(true)
+            assertNull(vm.markdownExport)
             rig.state("current", null)
             rig.state("locked", false)
             assertTrue(vm.visibleInboxQuestions().isEmpty())

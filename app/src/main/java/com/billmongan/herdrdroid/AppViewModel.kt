@@ -1205,6 +1205,7 @@ class AppViewModel internal constructor(
         // Its kept chats go with it, from memory and from the phone (1.2.9).
         transcriptCache.keys.filter { it.startsWith("${server.id}|") }.forEach(::dropCached)
         deletedServers += server.id
+        waiting.preview.dropServer(server.id)
         viewModelScope.launch(chatSaveDispatcher) { chatStore?.removeServer(server.id) }
         if (current?.id == server.id) {
             paneReader.refused = paneReader.connection
@@ -1853,6 +1854,7 @@ class AppViewModel internal constructor(
      * another server): its connection is parked for a quick return and the watcher takes it over.
      */
     private fun disconnectQuietly() {
+        current?.id?.let { waiting.preview.dropServer(it) }
         watchJob?.cancel()
         if (!watching) WatchService.stop(getApplication())
         forgetTyped()
@@ -1868,6 +1870,7 @@ class AppViewModel internal constructor(
 
     /** [byUser]: an answer that waits for this server goes with it; after a problem it stays and says what became of it. */
     fun disconnect(byUser: Boolean = true) {
+        current?.id?.let { waiting.preview.dropServer(it) }
         current?.id?.let { cardCache.dropServer(it); if (byUser) dropAnswers(it) }
         if (byUser) signInPane = null
         endLinkSession("disconnect")
