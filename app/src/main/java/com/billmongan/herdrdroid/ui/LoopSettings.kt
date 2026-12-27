@@ -31,6 +31,8 @@ import com.billmongan.herdrdroid.paneIsPrivate
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.LoopRow
 import com.billmongan.herdrdroid.plugins.loop
+import com.billmongan.herdrdroid.plugins.loopIdentity
+import kotlinx.coroutines.delay
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.store.Server
 
@@ -61,18 +63,37 @@ internal fun LoopSettings(vm: AppViewModel, servers: List<Server>) {
     if (servers.isEmpty()) return
     SectionHead("Loops")
     servers.forEach { s -> key(s.id) {
+        val online = vm.serverLive(s.id) && !vm.locked
+        val client = vm.clientFor(s.id)
         val loops = vm.loop.loops(s.id)
-        LaunchedEffect(s.id, vm.serverLive(s.id)) { vm.loop.refresh(s.id) }
-        if (loops.isEmpty()) SettingNote(
-            if (vm.loop.problem(s.id) == null) "No loop is running." else "Couldn't read the loops.",
-            "loop-empty-${s.id}",
-        )
-        loops.forEach { row -> LoopRowView(vm, s, row) }
-        if (vm.loop.problem(s.id) != null) TextButton(
-            onClick = { vm.loop.refresh(s.id, true) },
+        LaunchedEffect(s.id, online, client?.connectionIdentity) {
+            if (online) while (true) {
+                vm.loop.refresh(s.id)
+                delay(30_000)
+            }
+        }
+        SectionHead("Loops on ${s.label}")
+        val message = when {
+            !online -> "Offline. Reconnect to check Loop."
+            !vm.loop.loaded(s.id) -> if (vm.loop.problem(s.id) == null) "Reading loops…" else "Couldn't read the loops."
+            !vm.loop.running(s.id) -> "The worker is stopped. Restart Loop before starting a loop."
+            !vm.loop.known(s.id) -> "Could not check which panes are public."
+            loops.isEmpty() -> "No loop is running."
+            else -> null
+        }
+        if (message != null) SettingNote(message, "loop-empty-${s.id}")
+        if (online && vm.loop.loaded(s.id)) {
+            loops.forEach { row -> LoopRowView(vm, s, row) }
+            if (loops.isNotEmpty()) TextButton(
+                enabled = !vm.loop.busy(s.id), onClick = { vm.loop.stopAll(s.id, loops) },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("loop-stop-all-${s.id}"),
+            ) { Text("Stop all loops on ${s.label}") }
+            if (vm.loop.running(s.id) && vm.loop.known(s.id)) StartLoop(vm, s)
+        }
+        if (online) TextButton(
+            enabled = !vm.loop.busy(s.id), onClick = { vm.loop.refresh(s.id, true) },
             modifier = Modifier.heightIn(min = 48.dp).testTag("loop-refresh-${s.id}"),
-        ) { Text("Try reading them again") }
-        StartLoop(vm, s)
+        ) { Text("Refresh loops") }
         vm.loop.problem(s.id)?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("loop-error-${s.id}")) }
     } }
 }
@@ -89,9 +110,9 @@ private fun LoopRowView(vm: AppViewModel, server: Server, row: LoopRow) {
         row.phrase?.let { Text("Stops on: $it", color = Palette.Muted, fontSize = 13.sp) }
         Text(loopReason(row.lastReason), color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("loop-last-${server.id}-${row.pane}"))
         TextButton(
-            onClick = { vm.loop.stop(server.id, row.pane, row.id) },
+            enabled = !vm.loop.busy(server.id), onClick = { vm.loop.stop(server.id, row) },
             modifier = Modifier.heightIn(min = 48.dp).testTag("loop-stop-${server.id}-${row.pane}")
-                .semantics { contentDescription = "Stop the loop on ${row.pane}" },
+                .semantics { contentDescription = "Stop the loop on ${row.pane} on ${server.label}" },
         ) { Text("Stop") }
     }
 }
@@ -103,13 +124,14 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
     var minutes by remember { mutableStateOf("5") }
     var rounds by remember { mutableStateOf("") }
     var phrase by remember { mutableStateOf("") }
-    var summary by remember { mutableStateOf(false) }
-    var replace by remember { mutableStateOf(false) }
-    val choices = eligiblePanes(vm, server).map { it.id to sessionName(it) }
-    val chosen = choices.firstOrNull { it.first == pane }
+    val panes = eligiblePanes(vm, server)
+    val choices = panes.map { it.id to sessionName(it) }
+    val chosen = panes.firstOrNull { it.id == pane }
     val existing = vm.loop.loops(server.id).firstOrNull { it.pane == pane }
-    val mins = minutes.toIntOrNull() ?: 0
-    val count = rounds.toIntOrNull()
+    var summary by remember(pane, chosen?.loopIdentity(), existing?.id) { mutableStateOf(false) }
+    var replace by remember(pane, chosen?.loopIdentity(), existing?.id) { mutableStateOf(false) }
+    val mins = minutes.takeIf { it.all(Char::isDigit) }?.toIntOrNull() ?: 0
+    val count = rounds.takeIf { it.all(Char::isDigit) }?.toIntOrNull()
     val roundsBad = rounds.isNotBlank() && (count == null || count < 1)
     val roundsOk = count != null && count >= 1
     /** Any edit drops the old confirmation, so a changed pane, prompt or rule never starts unchecked. */
@@ -117,18 +139,18 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
     Column(Modifier.fillMaxWidth().testTag("loop-start-${server.id}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Start a loop on ${server.label}", color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         ChoiceMenu(
-            chosen?.second ?: "Choose a pane",
+            chosen?.let { sessionName(it) } ?: "Choose a pane",
             "Choose a pane", "loop-pane-${server.id}", choices,
         ) { edit { pane = it; replace = false } }
         OutlinedTextField(
             prompt, { edit { prompt = it } }, label = { Text("Prompt") }, modifier = Modifier.fillMaxWidth().testTag("loop-prompt-${server.id}"),
         )
         OutlinedTextField(
-            minutes, { v -> edit { minutes = v.filter(Char::isDigit) } }, label = { Text("Minutes between rounds (5 or more)") },
+            minutes, { v -> edit { minutes = v } }, label = { Text("Minutes between rounds (5 or more)") },
             singleLine = true, modifier = Modifier.fillMaxWidth().testTag("loop-minutes-${server.id}"),
         )
         OutlinedTextField(
-            rounds, { v -> edit { rounds = v.filter(Char::isDigit) } }, label = { Text("Rounds (a positive whole number)") },
+            rounds, { v -> edit { rounds = v } }, label = { Text("Rounds (a positive whole number)") },
             singleLine = true, isError = roundsBad, modifier = Modifier.fillMaxWidth().testTag("loop-rounds-${server.id}"),
         )
         OutlinedTextField(
@@ -145,18 +167,18 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
             modifier = Modifier.heightIn(min = 48.dp).testTag("loop-replace-${server.id}")
                 .semantics { contentDescription = "Replace the loop on ${existing.pane}" },
         ) { Text(if (replace) "Replace its loop, said above." else "Replace the loop on ${existing.pane}") }
-        val canStart = pane.isNotBlank() && prompt.isNotBlank() && mins >= 5 && !roundsBad &&
+        val canStart = chosen != null && !vm.loop.busy(server.id) && prompt.isNotBlank() && mins >= 5 && !roundsBad &&
             (roundsOk || phrase.isNotBlank()) && (existing == null || replace)
-        if (summary) {
+        if (summary && chosen != null) {
             Text(
-                "A loop on ${chosen?.second ?: pane} on ${server.label}: every ${mins.coerceAtLeast(5)} minutes, " +
-                    (count?.let { "$it rounds" } ?: "until the phrase \"$phrase\" appears, at most 50 rounds") + ".",
+                "${sessionName(chosen)} on ${server.label}, every $mins minutes for up to ${count ?: 50} rounds." +
+                    (if (phrase.isNotBlank()) " Stop on “$phrase”." else "") + "\n$prompt",
                 color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("loop-summary-${server.id}"),
             )
             Button(
                 onClick = {
                     summary = false
-                    vm.loop.start(server.id, pane, prompt, mins.coerceAtLeast(5), count, phrase.takeIf { it.isNotBlank() }, replace)
+                    vm.loop.start(server.id, chosen, prompt, mins, count, phrase, existing?.id?.takeIf { replace })
                 },
                 enabled = canStart,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("loop-start-go-${server.id}"),
@@ -174,7 +196,8 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
 /** The panes a loop can use: a named agent, not a probe, not private. */
 private fun eligiblePanes(vm: AppViewModel, server: Server): List<Pane> = vm.sessions()
     .filter { it.server.id == server.id && !it.pane.isProbe && !it.pane.agent.isNullOrBlank() }
-    .filter { vm.paneIsPrivate(server.id, it.pane) != true }
+    // The server list has just checked privacy and reader support for this exact session.
+    .filter { vm.loop.eligible(server.id, it.pane) && vm.paneIsPrivate(server.id, it.pane) != true }
     .filter { it.pane.status == Status.IDLE || it.pane.status == Status.DONE || it.pane.status == Status.WORKING }
     .map { it.pane }
     .distinctBy { it.id }

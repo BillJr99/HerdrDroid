@@ -697,7 +697,7 @@ private const val LOOP_LEFT = "The connection or screen changed. Check Loop agai
 
 /** The installed files may be edited. Run only the APK copy, with no import from that folder. */
 private suspend fun stopLoops(herdr: Herdr, connection: Any, current: () -> Boolean): String? {
-    val command = "$PY -I -B - shutdown"
+    val command = "${herdr.PY} -I -B - shutdown"
     return try {
         val code = ShippedPlugins.loop()
         if (!current()) return LOOP_LEFT
@@ -818,7 +818,9 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
     val hermes = plugin.host == PluginHost.HERMES
     val program = if (hermes) "Hermes" else "herdr"
     val command = if (hermes) "hermes plugins" else "herdr plugin"
-    val restart = if (hermes) "\n\nHermes loads the change the next time its gateway restarts. The app does not restart it." else ""
+    val restart = if (plugin == AppPlugin.LOOP && act in setOf(PluginAct.DISABLE, PluginAct.REMOVE, PluginAct.UPDATE))
+        "\n\nThis ends every loop on $server. A prompt already sent cannot be recalled."
+    else if (hermes) "\n\nHermes loads the change the next time its gateway restarts. The app does not restart it." else ""
     return when (act) {
         PluginAct.INSTALL, PluginAct.UPDATE -> {
             val had = state as? PluginState.Installed

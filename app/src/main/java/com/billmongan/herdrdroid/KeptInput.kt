@@ -42,6 +42,7 @@ internal class KeptPane {
 
 /** Everything half typed goes: on app lock, on leaving a server and when one is removed. */
 internal fun AppViewModel.forgetTyped() {
+    loopVisit++
     keptPane.clear()
     askTwoQuestion = ""
     forgetCodes()

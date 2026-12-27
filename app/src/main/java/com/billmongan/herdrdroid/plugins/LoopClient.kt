@@ -8,16 +8,23 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.store.PasswordVault
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.shq
+import org.json.JSONArray
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.security.SecureRandom
 
-/** One loop on one pane, as the program's `list` reports it. */
-private val allLoops = java.util.WeakHashMap<AppViewModel, LoopClient>()
+internal val AppViewModel.loop: LoopClient get() = loopClient
 
-internal val AppViewModel.loop: LoopClient
-    get() = synchronized(allLoops) { allLoops.getOrPut(this) { LoopClient(this) } }
+internal fun AppViewModel.loopGuard(server: String, client: Herdr, connection: Any): () -> Boolean {
+    val visit = loopVisit
+    val origin = current?.id
+    return { !locked && loopVisit == visit && current?.id == origin && serverLive(server) &&
+        clientFor(server) === client && client.connectionIdentity === connection }
+}
+
+internal fun Pane.loopIdentity() = listOf(agent.orEmpty(), terminalId.orEmpty(), sessionId.orEmpty())
 
 internal data class LoopRow(
     val id: String,
@@ -38,25 +45,22 @@ internal data class LoopRow(
  * travels in the JSON request on stdin, never in an argument, a log or an error.
  */
 internal class LoopClient(private val vm: AppViewModel) {
-    private val rows = mutableStateMapOf<String, List<LoopRow>>()
+    private class Page(val rows: List<LoopRow>, val targets: JSONObject?, val running: Boolean, val valid: () -> Boolean)
+    private val pages = mutableStateMapOf<String, Page>()
     private val errors = mutableStateMapOf<String, String>()
-    private val jobs = mutableStateMapOf<String, Job>()
+    private val jobs = mutableStateMapOf<String, Any>()
     private val prefs by lazy { vm.getApplication<Application>().getSharedPreferences("loop", Context.MODE_PRIVATE) }
 
-    fun loops(server: String): List<LoopRow> = rows[server].orEmpty()
-    fun problem(server: String): String? = errors[server]
-    fun busy(server: String) = jobs[server]?.isActive == true
-
-    private suspend fun root(client: Herdr, connection: Any): String? =
-        client.pluginInfo(AppPlugin.LOOP.id, connection)?.takeIf { it.installed && it.enabled }?.root
-
-    /** The program's own reply, over the connection this operation started on. Null when it could not be reached. */
-    private suspend fun raw(client: Herdr, connection: Any, root: String, command: String, body: JSONObject): JSONObject? {
-        val shell = client.pluginCommand(root, "loop.py", command)
-        val payload = body.toString().toByteArray(Charsets.UTF_8)
-        val result = client.commands?.input(shell, payload, connection)
-            ?: client.transport.execInputNow(shell, payload, 20, connection)
-        return runCatching { JSONObject(result.out) }.getOrNull()
+    private fun page(server: String) = pages[server]?.takeIf { it.valid() }
+    fun loops(server: String) = page(server)?.rows.orEmpty()
+    fun problem(server: String) = errors[server]
+    fun loaded(server: String) = page(server) != null
+    fun running(server: String) = page(server)?.running == true
+    fun known(server: String) = page(server)?.targets != null
+    fun busy(server: String) = server in jobs
+    fun eligible(server: String, pane: Pane): Boolean {
+        val target = page(server)?.targets?.optJSONArray(pane.id) ?: return false
+        return pane.loopIdentity().withIndex().all { (i, part) -> part.isNotBlank() && target.optString(i) == part }
     }
 
     private fun saved(server: String): String? = prefs.getString("token_${server}", null)
@@ -65,107 +69,111 @@ internal class LoopClient(private val vm: AppViewModel) {
      * The 64 lowercase hex characters the phone made at first use, sealed in the vault. The server file holds
      * only their SHA-256, written privately and put in place without following a link. Nothing here is logged.
      */
-    private suspend fun ensureToken(server: String, client: Herdr, connection: Any): String? {
-        saved(server)?.let { return runCatching { PasswordVault.decrypt(it) }.getOrNull() }
-        val token = SecureRandom().let { r -> ByteArray(32).also { r.nextBytes(it) } }
-            .joinToString("") { "%02x".format(it) }
+    private suspend fun ensureToken(server: String, client: Herdr, connection: Any, valid: () -> Boolean, renew: Boolean): String? {
+        if (!renew) saved(server)?.let { return runCatching { PasswordVault.decrypt(it) }.getOrNull() }
+        val token = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val encrypted = runCatching { PasswordVault.encrypt(token) }.getOrNull() ?: return null
-        val verifier = sha256(token.toByteArray(Charsets.US_ASCII))
-        val dir = "\$HOME/.local/state/herdr/plugins/${AppPlugin.LOOP.id}"
-        val shell = "install -d -m 700 $dir && cat > $dir/.token.tmp && chmod 600 $dir/.token.tmp && mv -f $dir/.token.tmp $dir/token"
-        val result = client.commands?.input(shell, verifier.toByteArray(), connection)
-            ?: client.transport.execInputNow(shell, verifier.toByteArray(), 10, connection)
-        if (result.exit != 0) return null
-        prefs.edit().putString("token_${server}", encrypted).apply()
+        val verifier = sha256(token.toByteArray(Charsets.US_ASCII)).toByteArray()
+        val dir = "\"\$HOME/.local/state/herdr/plugins/${AppPlugin.LOOP.id}\""
+        val write = """import os, sys, tempfile
+with tempfile.NamedTemporaryFile(dir=sys.argv[1], delete=False) as f:
+    f.write(sys.stdin.buffer.read())
+os.replace(f.name, os.path.join(sys.argv[1], "token"))"""
+        val shell = "install -d -m 700 $dir && ${client.PY} -I -B -c ${shq(write)} $dir"
+        if (!valid()) return null
+        val result = client.commands?.input(shell, verifier, connection)
+            ?: client.transport.execInputNow(shell, verifier, 10, connection)
+        if (result.exit != 0 || !valid()) return null
+        prefs.edit().putString("token_$server", encrypted).apply()
         return token
     }
 
-    private suspend fun send(
-        server: String, command: String, body: JSONObject = JSONObject(),
-        reply: (JSONObject) -> Unit = {},
-    ): JSONObject? {
-        if (vm.locked || !vm.serverLive(server)) return null
-        val client = vm.clientFor(server) ?: return null
-        val connection = client.connectionIdentity ?: return null
-        val root = root(client, connection)
-        if (root == null) {
-            if (vm.pluginChecks.state(server, AppPlugin.LOOP) is PluginState.Installed)
-                errors[server] = "Can't reach the plugin. Refresh the plugin list."
-            return null
-        }
-        return try {
-            if (command == "start") {
-                val token = ensureToken(server, client, connection)
-                if (token == null) {
-                    errors[server] = "The start token could not be written. Unlock the app and try again."
-                    return null
-                }
-                // Provisioning suspends: the server, the connection and the lock are checked again before typing.
-                if (vm.locked || !vm.serverLive(server) || vm.clientFor(server) !== client ||
-                    client.connectionIdentity !== connection
-                ) {
-                    errors[server] = "The connection changed while the token was written. Try again."
-                    return null
-                }
-                body.put("token", token)
-            }
-            var out = raw(client, connection, root, command, body)
-            // A reinstall or a wiped state folder leaves the phone's token without its verifier. Make a new one once.
-            if (command == "start" && out?.optJSONObject("error")?.optString("code") == "token") {
-                prefs.edit().remove("token_$server").apply()
-                val retry = ensureToken(server, client, connection)
-                if (retry != null) {
-                    body.put("token", retry)
-                    out = raw(client, connection, root, command, body)
-                }
-            }
-            return when {
-                out == null -> { errors[server] = "The loop program did not answer."; null }
-                out.opt("ok") == true -> { errors.remove(server); reply(out); out }
-                else -> {
-                    val code = out.optJSONObject("error")?.optString("code")
-                    if (code == "changed") refresh(server, true)
-                    errors[server] = out.optJSONObject("error")?.optString("message").orEmpty()
-                        .ifBlank { "The loop program refused." }
-                    null
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            errors[server] = "The loop program did not answer."
-            null
-        }
-    }
-
     fun refresh(server: String, force: Boolean = false) {
-        if (vm.locked || !vm.serverLive(server)) return
-        if (!force && busy(server)) return
-        jobs[server] = vm.viewModelScope.launch {
-            val out = send(server, "list")
-            if (out != null) rows[server] = parse(out.optJSONArray("loops"))
-        }
+        if (force && !busy(server)) pages.remove(server)
+        request(server, "list")
     }
 
-    fun start(server: String, pane: String, prompt: String, interval: Int, rounds: Int?, phrase: String?, replace: Boolean) {
-        if (vm.locked || !vm.serverLive(server)) return
-        if (busy(server)) return
-        jobs[server] = vm.viewModelScope.launch {
-            val body = JSONObject().put("pane", pane).put("prompt", prompt).put("interval", interval)
-            rounds?.let { body.put("rounds", it) }
-            phrase?.takeIf { it.isNotBlank() }?.let { body.put("phrase", it) }
-            if (replace) body.put("replace", true)
-            send(server, "start", body) { refresh(server, true) }
-        }
+    fun start(server: String, pane: Pane, prompt: String, interval: Int, rounds: Int?, phrase: String?, replace: String?) {
+        if (!running(server) || !eligible(server, pane)) return
+        val body = JSONObject().put("pane", pane.id).put("occupant", JSONArray(pane.loopIdentity()))
+            .put("prompt", prompt).put("interval", interval)
+        rounds?.let { body.put("rounds", it) }
+        phrase?.takeIf { it.isNotBlank() }?.let { body.put("phrase", it) }
+        replace?.let { body.put("replace", true).put("id", it) }
+        request(server, "start", body)
     }
 
-    fun stop(server: String, pane: String, id: String?) {
-        if (vm.locked || !vm.serverLive(server)) return
-        if (busy(server)) return
-        jobs[server] = vm.viewModelScope.launch {
-            val body = JSONObject().put("pane", pane)
-            id?.let { body.put("id", it) }
-            send(server, "stop", body) { refresh(server, true) }
+    fun stop(server: String, row: LoopRow) {
+        if (row in loops(server)) request(server, "stop", JSONObject().put("pane", row.pane).put("id", row.id))
+    }
+
+    fun stopAll(server: String, shown: List<LoopRow>) {
+        if (shown.isNotEmpty() && shown == loops(server))
+            request(server, "stop-all", JSONObject().put("ids", JSONObject(shown.associate { it.pane to it.id })))
+    }
+
+    private fun request(server: String, command: String, body: JSONObject = JSONObject()) {
+        if (vm.locked || busy(server)) return
+        val client = vm.clientFor(server)
+        val connection = client?.connectionIdentity
+        if (client == null || connection == null || !vm.serverLive(server)) {
+            pages.remove(server)
+            errors[server] = "Offline. Reconnect to check Loop."
+            return
+        }
+        val current = vm.loopGuard(server, client, connection)
+        jobs[server] = connection
+        vm.viewModelScope.launch {
+            try {
+                val info = client.pluginInfo(AppPlugin.LOOP.id, connection)
+                val root = info?.takeIf { it.installed && it.enabled }?.root
+                if (root == null) {
+                    pages.remove(server)
+                    errors[server] = "Could not reach Loop. Check that it is on."
+                    return@launch
+                }
+                suspend fun call(action: String, data: JSONObject): JSONObject {
+                    val shell = client.pluginCommand(root, "loop.py", action)
+                    val input = data.toString().toByteArray()
+                    check(current())
+                    val result = client.commands?.input(shell, input, connection)
+                        ?: client.transport.execInputNow(shell, input, 20, connection)
+                    check(current())
+                    val out = JSONObject(result.out)
+                    check((result.exit == 0) == (out.opt("ok") == true))
+                    return out
+                }
+                var refusal: String? = null
+                if (command != "list") {
+                    suspend fun change(renew: Boolean): JSONObject {
+                        check(current())
+                        if (command == "start") {
+                            val token = ensureToken(server, client, connection, current, renew)
+                                ?: error("Verifier unavailable")
+                            body.put("token", token)
+                        }
+                        return call(command, body)
+                    }
+                    var out = change(false)
+                    if (command == "start" && out.optJSONObject("error")?.optString("code") == "token") out = change(true)
+                    if (out.opt("ok") != true) refusal = out.optJSONObject("error")?.optString("message") ?: "Loop refused."
+                }
+                val out = call("list", JSONObject())
+                if (out.opt("ok") != true || out.optString("version") != "1.0.1") {
+                    pages.remove(server)
+                    errors[server] = "Could not verify Loop. Update it on the Plugins screen."
+                    return@launch
+                }
+                pages[server] = Page(parse(out.getJSONArray("loops")), out.optJSONObject("targets"), out.getBoolean("running"), current)
+                if (refusal == null) errors.remove(server) else errors[server] = refusal
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                pages.remove(server)
+                errors[server] = "Could not confirm the result. Read the loops again."
+            } finally {
+                jobs.remove(server)
+            }
         }
     }
 

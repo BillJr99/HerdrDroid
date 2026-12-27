@@ -334,6 +334,8 @@ internal class PluginChecks(private val vm: AppViewModel) {
         val client = vm.clientFor(server)
         val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
         if (client == null || connection == null) { work[key] = PluginWork(OFFLINE, failed = true); return null }
+        val current = if (plugin == AppPlugin.LOOP) vm.loopGuard(server, client, connection)
+            else ({ vm.clientFor(server) === client && client.connectionIdentity === connection })
         val had = state(server, plugin) as? PluginState.Installed
         work[key] = PluginWork("Starting...", running = true)
         return vm.viewModelScope.launch {
@@ -342,7 +344,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
                 if (act == PluginAct.INSTALL || act == PluginAct.UPDATE) {
                     val files = withContext(Dispatchers.IO) { plugin.files.associateWith { asset(plugin, it) } }
                     val r = installPlugin(plugin, client, connection, files, copies()[plugin]?.version,
-                        stillCurrent = { vm.clientFor(server) === client && client.connectionIdentity === connection },
+                        stillCurrent = current,
                         onProgress = { work[key] = PluginWork(it, running = true) }, had = had.takeIf { act == PluginAct.UPDATE },
                         agreed = agreed, keepReadme = keepReadme, update = act == PluginAct.UPDATE)
                     if (r is PluginInstallResult.Asks) {
@@ -351,7 +353,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
                     }
                     kept = (r as? PluginInstallResult.Success)?.kept
                     (r as? PluginInstallResult.Failure)?.let { "${it.step}: ${it.message}" }
-                } else switchPlugin(plugin, act, client, connection)
+                } else switchPlugin(plugin, act, client, connection, if (plugin == AppPlugin.LOOP) current else ({ true }))
             } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "The server did not answer." }
             val now = check(server).await()[plugin]
             if (plugin == AppPlugin.COGLOAD) vm.cogloadSession.forgetRoot()
@@ -397,6 +399,8 @@ internal class PluginChecks(private val vm: AppViewModel) {
         val client = vm.clientFor(server)
         val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
         if (client == null || connection == null) { work[key] = PluginWork(OFFLINE, failed = true); return }
+        val current = if (plugin == AppPlugin.LOOP) vm.loopGuard(server, client, connection)
+            else ({ vm.clientFor(server) === client && client.connectionIdentity === connection })
         work[key] = PluginWork("Checking the server first...", running = true)
         vm.viewModelScope.launch {
             // The last look can be old: look now, and stop if the plugin is back or the read fails.
@@ -412,7 +416,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
             work[key] = PluginWork("Removing leftovers...", running = true)
             val result = try {
                 removeLeftovers(plugin, client, connection,
-                    stillCurrent = { vm.clientFor(server) === client && client.connectionIdentity === connection },
+                    stillCurrent = current,
                     onProgress = { work[key] = PluginWork(it, running = true) })
             } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             check(server)

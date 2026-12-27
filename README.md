@@ -1007,27 +1007,32 @@ A filled choice with a border and the words **Coordinator recommends** marks the
 
 ### Loop
 
-Install **Loop** on the Plugins screen. Open **Plugins**, tap **Loop**, and the page lists
-every loop on each server that has the plugin: its pane, the next round, how many rounds it has
-done of how many, its stop phrase and what the last round did. A **Stop** button on a row ends
-that loop. Below the list, **Start a loop** chooses a pane, a prompt, the minutes between rounds
-(five or more), the number of rounds and an optional stop phrase. The pane choice leaves out a
-private pane. The summary shows what will run before you tap **Start**.
+Open **Plugins**, install **Loop** and tap its name. Each server has its own list.
+It shows the pane, next round, rounds completed, stop phrase and last result.
+**Stop** ends the loop on that row. **Stop all** ends the listed loops on that
+server and leaves the worker ready. If the list changes first, check it again.
 
-A loop types only when the pane is idle, its box is empty, no question or approval is open, and
-the agent and terminal are the ones it started for. It never answers a question or an approval.
-It stops after the number of rounds, or when the pane's last line holds the stop phrase. A loop
-with only a phrase stops after 50 rounds, so it cannot run forever. The page says the reason when
-a round is skipped, and shows the program's own words when it refuses.
+Choose a public pane with a supported agent, enter your prompt and set an interval
+of at least five minutes. Set a round limit, a stop phrase or both. Ask the agent
+to put the phrase on a line of its own in its newest reply. The first rule reached
+ends the loop. With a phrase alone, the limit is 50 rounds. Check the summary
+before starting or replacing a loop. A replacement applies only to the loop you saw.
 
-The app makes a 32-byte start token the first time you start a loop on a server, keeps it sealed
-like the other secrets on the phone, and writes only its SHA-256 to the plugin's state folder as a
-verifier with mode 0600. The token itself travels in the start request and is never written to a log
-or a report. The plugin refuses a start without it. A program that can read the state folder still
-cannot start a loop, but a program that can write there can; that is true of every plugin.
+The worker checks the agent, terminal, session, privacy, idle state and empty
+input box before each delivery. It skips open questions and approvals. The screen
+can still change between the last check and delivery. An uncertain send counts
+as a round. The worker never retries it. Once started, the loop can run while
+the phone is offline. Refresh the page to check the worker when you reconnect.
 
-Before an update, a disable or a removal, the app asks the plugin to shut down its worker and goes
-on only once the program says it has stopped. A replacement on the same pane asks first.
+The phone seals a random 32-byte start token in its vault. It sends the token on
+standard input. The server stores only a SHA-256 verifier with owner-only access.
+Anyone who can write to the same account can replace the verifier.
+
+Updating, turning off or removing Loop ends its loops. After you confirm any
+conflicts, the app sends its bundled shutdown code over standard input, even if
+someone edited the server copy. It preserves edited files. If it cannot confirm
+shutdown, loops may still run. Check the server, reconnect and retry before
+removing files. A prompt already delivered cannot be recalled.
 
 ### How an agent suggests an answer
 
@@ -1055,7 +1060,7 @@ A plugin runs as your own user on the server, with that user's rights. This is w
 - **Board** reads and writes its own Git store in herdr's state folder.
 - **Coordinator** runs the server's own tools for pane health, the message queue, the board and decisions, and writes the short hold while you type. It does not return the text of queued messages.
 - **Coordinator recommendations** reads the open requests, checks public panes and asks the coordinator for suggestions. It skips unknown and private panes and never answers a request.
-- **Loop** reads the pane list and the screen of the pane its loop is on, and types the prompt when the pane is ready. It writes one file per loop and the start token in its state folder.
+- **Loop** reads the pane list and the screen of the pane its loop is on, and types the prompt when the pane is ready. It writes one file per loop and a verifier for the start token in its state folder.
 - **Hermes Telegram** connects to the Hermes gateway on the same computer and reads and sends messages in the conversation that you open.
 - **Approvals** starts the server's approval tool. It decides nothing by itself: every answer needs a code from your authenticator, which only that tool checks. It keeps no code. It can prepare a notice with the displayed request for the coordinator.
 - **Approval code** makes the key for your codes on the server when you set one up, keeps it in your home folder, and checks codes. It uses no network. A program that runs as your user can read the key. See [what it does not stop](plugins/approval-code/README.md#what-it-does-not-stop).
@@ -1100,7 +1105,7 @@ The scripts that read chats, usage and screens run from memory and are not saved
 | Board setup | In the Board's settings folder: `board-state.json` and `herdrdroid-setup-archive`. In the plugin folder: `.board-setup-nonce` or `.board-setup-adopt`. Beside it: `~/.local/share/herdrdroid/plugins/.board-setup.lock`, `~/.local/share/herdrdroid/plugins/.board-setup-retry` and, after a setup that was cut off, `.board-stage-` and random letters | Where the board is, and proof that the app set it up | When the Board is set up. The app's setup and the plugin write them | A few KB. The archive keeps what an earlier, failed setup left | Folder names | Not while you use the Board, because it could not find its cards. The cards themselves stay |
 | <a id="saves-cogload"></a>Coordinator | `~/.local/state/herdr/plugins/herdrdroid.cogload/typing.json` | Whether you are typing, and since when | When you type in the app, or pause messages | Under 1 KB. Replaced in place | No | Safe. It is made again |
 | <a id="saves-advice"></a>Coordinator recommendations | `~/.local/state/herdr-advice` | Settings, worker status, stop source, identifiers, hashes and the worker lock | While running | Replaced in place | No | Removing the plugin leaves the lock file and settings in place. Stop the worker before deleting this folder. |
-| <a id="saves-loop"></a>Loop | `~/.local/state/herdr/plugins/herdrdroid.loop/` | One file per loop (pane, prompt, cadence, stop rule, last round) and a SHA-256 verifier of the start token, with `state.lock` | While a loop runs | One small file per loop, removed when the loop stops or is removed | The prompt and the verifier | Safe once no loop runs. The verifier lets a program of your login prove it saw the token, so keep it |
+| <a id="saves-loop"></a>Loop | `~/.local/state/herdr/plugins/herdrdroid.loop/` | One file per loop (pane, prompt, cadence, stop rule, last round) and a SHA-256 verifier of the start token, with `state.lock` | While a loop runs | One small file per loop, removed when the loop stops or is removed | The prompt and the verifier | Remove only after shutdown. The phone replaces a missing verifier on the next start |
 | <a id="saves-hermes-telegram"></a>Hermes Telegram | In `~/.local/state/herdr/plugins/herdrdroid.hermes-telegram/`: `answers.log`, `errors.log`, `last-chat.json` and `closed-by-user`. Started without herdr, it uses `~/.local/state/herdr-hermes-telegram` | When you answered from the tab, without the command or the answer. Where an error happened. The id of the last conversation. Whether you closed the tab | When you use the tab | One line for each answer or error. The two logs are never cleaned up | An id, and no text of a message | Safe. The tab opens without the last conversation |
 | <a id="saves-approvals"></a>Approvals | None | Nothing | Never | Nothing | No | The requests and answers belong to your approval tool, which has its own store |
 | <a id="saves-approval-code"></a>Approval code | `~/.local/state/user-totp/` with `state.json` and `lock`, and the link `~/.local/bin/user-totp` | The key behind your codes, the last used codes and the times of wrong ones. The link points to the plugin's program | The key when you set up a code, on the server itself or copied from another server of yours. The link when you install the plugin | Under 1 KB. **Remove** deletes the link and leaves the key | **Yes, very.** Only your user can open it | Your codes stop working there. Create a new one in the app |

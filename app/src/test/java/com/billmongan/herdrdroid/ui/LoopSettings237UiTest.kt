@@ -172,7 +172,7 @@ fi
 """.trimIndent(),
         )
         fakeHerdr.setExecutable(true)
-        rig.a.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.0.0", true, root.absolutePath)
+        rig.a.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.0.1", true, root.absolutePath)
         rig.a.plugins.real = { command, input ->
             when {
                 command.contains("loop.py") -> {
@@ -187,7 +187,18 @@ fi
                 else -> null
             }
         }
-        try { rig.test() } finally { rule.runOnUiThread { rig.close() } }
+        // Hold only the fixture worker lock. No real worker can type during these page tests.
+        val worker = ProcessBuilder("python3", "-I", "-c",
+            "import fcntl, sys; f=open(sys.argv[1], 'w'); fcntl.flock(f, fcntl.LOCK_EX); print('ready', flush=True); sys.stdin.read()",
+            File(state, "lock").path).start()
+        try {
+            check(worker.inputStream.bufferedReader().readLine() == "ready")
+            rig.test()
+        } finally {
+            worker.outputStream.close()
+            worker.waitFor()
+            rule.runOnUiThread { rig.close() }
+        }
     }
 
     private fun AskRig.settled(id: String = a.server.id) {
