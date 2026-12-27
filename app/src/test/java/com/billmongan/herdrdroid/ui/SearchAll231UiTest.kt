@@ -49,6 +49,8 @@ import com.billmongan.herdrdroid.transcript.CachedChat
 import com.billmongan.herdrdroid.transcript.ChatStore
 import com.billmongan.herdrdroid.transcript.UserItem
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -93,11 +95,14 @@ class SearchAll231UiTest {
                 command.substringAfter("__find__ '").substringBeforeLast("'").replace("'\"'\"'", "'")), Charsets.UTF_8))
             asks?.add(arg)
             if (holdSearch) kotlinx.coroutines.awaitCancellation()
-            val p = ProcessBuilder("sh", "-c", command).apply { environment()["HOME"] = home.path }.start()
-            p.outputStream.use { it.write(input) }
-            val out = p.inputStream.readBytes().decodeToString()
-            val rc = p.waitFor()
-            return ExecResult(rc, out, "")
+            // Off the main thread, as HerdrSsh.execInputNow is, so a slow search never freezes the screen.
+            return withContext(Dispatchers.IO) {
+                val p = ProcessBuilder("sh", "-c", command).apply { environment()["HOME"] = home.path }.start()
+                p.outputStream.use { it.write(input) }
+                val out = p.inputStream.readBytes().decodeToString()
+                val rc = p.waitFor()
+                ExecResult(rc, out, "")
+            }
         }
     }
 
