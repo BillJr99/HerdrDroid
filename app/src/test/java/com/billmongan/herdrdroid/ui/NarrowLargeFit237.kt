@@ -135,14 +135,19 @@ object NarrowLargeFit237 {
         rootWidth: Float,
         out: MutableList<Fault>,
     ) {
-        // The touch bounds are what a finger reaches, so they are the one measure here too: a target
-        // whose touch area crosses the window edge is reported, not its layout box.
+        // The touch bounds are what a finger reaches, so a target whose touch area crosses the window
+        // edge is reported, not its layout box. Height, though, comes from the unclipped size:
+        // touchBoundsInRoot is Rect.Zero both for a target an ancestor clipped away and for one that
+        // is itself zero high, and the unclipped size tells those apart. A clipped target is not a
+        // short target, so it is skipped; a zero-high one is.
         val touch = n.touchBoundsInRoot
-        val heightDp = touch.height / density
         val name = nameOf(n)
-        if (heightDp < 48f) {
-            out += Fault(screen, "c", "$name is ${String.format(Locale.US, "%.0f", heightDp)}dp high " +
-                "(${touch.height.toInt()}px), under 48dp")
+        if (touch != Rect.Zero || n.size.height == 0) {
+            val heightDp = n.size.height / density
+            if (heightDp < 48f) {
+                out += Fault(screen, "c", "$name is ${String.format(Locale.US, "%.0f", heightDp)}dp high " +
+                    "(${n.size.height}px), under 48dp")
+            }
         }
         if ((touch.left < -1f || touch.right > rootWidth + 1f) && !scrollParent(n)) {
             out += Fault(screen, "c", "$name lies outside the window (${touch.left.toInt()}..${touch.right.toInt()} of " +
@@ -192,12 +197,15 @@ object NarrowLargeFit237 {
     /**
      * Whether something up the tree opens the whole text. A click is not enough: nearly every card
      * and drawer row is clickable, so only a click whose own label says it opens the whole of the
-     * text (a card's Show raw or Show terminal) counts.
+     * text (a card's Show raw or Show terminal) counts. A box that scrolls sideways also reaches the
+     * whole of a long line, which is how the app shows a one-line command or path: it is cut on
+     * purpose and there is a way to read all of it.
      */
     private fun opensWhole(n: SemanticsNode): Boolean {
         var at: SemanticsNode? = n
         var up = 0
         while (at != null && up < 6) {
+            if (at.config.getOrNull(SemanticsProperties.HorizontalScrollAxisRange) != null) return true
             val click = at.config.getOrNull(SemanticsActions.OnClick) != null ||
                 at.config.getOrNull(SemanticsActions.OnLongClick) != null
             if (click && opensWholeLabel(at)) return true

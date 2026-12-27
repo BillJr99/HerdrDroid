@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -331,6 +332,35 @@ class NarrowLarge237UiTest {
         val got = faults("touch-off-window")
         val off = got.filter { it.rule == "c" && "outside the window" in it.detail }
         assertTrue("no off-window fault: $got", off.isNotEmpty())
+    }
+
+    /**
+     * Rule (c) reads height from the unclipped size, so a target an ancestor clipped away is not a
+     * short target: its touch bounds are zero, but its own size is a real height. A target that is
+     * itself zero high has no such excuse and still fails. Neither box has a scroll parent.
+     */
+    @Test fun aClippedAwayTargetIsNotShortAndAZeroHeightOneStillIs() {
+        rule.setContent {
+            Box(Modifier.width(320.dp).fillMaxHeight()) {
+                Column {
+                    Box(Modifier.fillMaxWidth().height(0.dp).clipToBounds()) {
+                        Box(
+                            Modifier.fillMaxWidth().height(60.dp)
+                                .clickable { }.semantics { contentDescription = "clipped-away" },
+                        ) {}
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().height(0.dp)
+                            .clickable { }.semantics { contentDescription = "zero-height" },
+                    ) {}
+                }
+            }
+        }
+        rule.waitForIdle()
+        val got = faults("clip-and-zero")
+        val heights = got.filter { it.rule == "c" && " under 48dp" in it.detail }
+        assertTrue("clipped-away target reported as short: $heights", heights.none { "clipped-away" in it.detail })
+        assertTrue("zero-height target not reported: $heights", heights.any { "zero-height" in it.detail })
     }
 
     /** L1: three controls that share one long label are still told apart by their ids. */
