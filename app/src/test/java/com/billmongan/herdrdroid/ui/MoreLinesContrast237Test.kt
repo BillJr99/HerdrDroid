@@ -13,12 +13,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
+import org.robolectric.annotation.Config
+
 /**
  * 2.3.7 (the user: "the 'About N more lines' line is too quiet"): the expander now uses the link color,
  * Palette.Blue semibold like "Show all N lines". The chat shows it on the page background for an agent's
  * message and inside the own-message bubble, so the color has to keep WCAG AA (4.5:1) there in every
  * palette, light and dark.
  */
+@Config(sdk = [34])
 class MoreLinesContrast237Test {
     @get:Rule val rule = createComposeRule()
 
