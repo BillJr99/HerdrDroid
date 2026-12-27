@@ -6,6 +6,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.plugins.pluginChecks
+import com.billmongan.herdrdroid.transcript.UserItem
 
 /**
  * hd237-advice-in-place: whether a recommendation for exactly this question is still on its way.
@@ -23,7 +24,16 @@ internal fun AppViewModel.adviceRequestOut(serverId: String, paneId: String, pro
     if (questionAdvice(serverId, paneId, shown) != null) return false
     val asked = adviceForPrompt(serverId, pane, shown).singleOrNull() ?: return false
     val prefs = getApplication<Application>().getSharedPreferences("question-advice", Context.MODE_PRIVATE)
-    if ("${asked.id}:${asked.digest}" in prefs.getStringSet(serverId, null).orEmpty()) return true
+    val keys = prefs.getStringSet(serverId, null).orEmpty()
+    if ("${asked.id}:${asked.digest}" in keys) return true
+    // The id the phone filed may carry the open question's log key, which a cold recompute cannot reproduce.
+    // The typed notice names the same id and digest, so read it there too (item 5: this text is the app's own).
+    if (cardItems(serverId, paneId).orEmpty().filterIsInstance<UserItem>().any { item ->
+            (item.text.startsWith("[FROM:herdrdroid]") || item.text.startsWith(ADVICE_FROM)) && keys.any { key ->
+                val id = key.substringBefore(':'); val digest = key.substringAfter(':')
+                "\"id\":\"$id\"" in item.text && "\"digest\":\"$digest\"" in item.text
+            }
+        }) return true
     val lead = adviceLead(serverId)?.coordinatorTab.orEmpty()
     return lead.isNotEmpty() && pluginChecks.recommendations.asked(serverId, asked.sourceKey, lead)
 }
