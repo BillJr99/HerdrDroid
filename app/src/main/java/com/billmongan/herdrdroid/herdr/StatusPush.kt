@@ -32,6 +32,9 @@ internal object NeedsYouCadence {
 
     fun listGapMs(drawerOpen: Boolean): Long = if (drawerOpen) DRAWER_LIST_GAP_MS else LIST_GAP_MS
 
+    /** The pause after a round: the round's own delay, or [retry] when there was no round. */
+    fun pauseFromRound(r: StatusPush.Round?, retry: Long): Long = r?.delayMs ?: retry
+
     fun fleetGapMs(watching: Boolean, drawerOpen: Boolean, foreground: Boolean): Long = when {
         drawerOpen && foreground -> FLEET_DRAWER_GAP_MS
         watching -> FLEET_WATCHING_GAP_MS
@@ -75,14 +78,15 @@ internal class StatusPush(private val now: () -> Long) {
     private var connection: Any? = null
     private val quiet = mutableMapOf<String, Quiet>()
     private val empty = mutableMapOf<String, EmptyWake>()
-    private var emptyStreak = 0
+    /** Wakes in a row that brought nothing new, for each pane: one noisy pane never slows another. */
+    private val streaks = mutableMapOf<String, Int>()
     private var lastWakeLog = 0L
 
     private fun adopt(h: Herdr) {
         if (owner === h && connection === h.connectionIdentity) return
         quiet.clear()
         empty.clear()
-        emptyStreak = 0
+        streaks.clear()
         owner = h
         connection = h.connectionIdentity
     }
@@ -124,7 +128,7 @@ internal class StatusPush(private val now: () -> Long) {
             val fresh = refresh()
             if (fresh != null) {
                 val changed = seen(fresh) != before
-                emptyStreak = if (changed) 0 else emptyStreak + 1
+                streaks[wake.paneId] = if (changed) 0 else (streaks[wake.paneId] ?: 0) + 1
                 list.firstOrNull { it.id == wake.paneId }?.takeIf { wake.screen || changed }?.let { noteEmptyWake(it, changed, h) }
             }
             val watchedPane = watched.firstOrNull { it.id == wake.paneId }
@@ -137,7 +141,7 @@ internal class StatusPush(private val now: () -> Long) {
                 com.billmongan.herdrdroid.diag.DiagLog.log("watch", "${wake.paneId}: its screen matched a dialog footer, but nothing needs you; not watching its screen for a minute")
             }
             // A wake that brought nothing new backs off; any real change is back to 2 s at once.
-            val gap = if (emptyStreak >= 2) NeedsYouCadence.EMPTY_WAKE_MAX_GAP_MS else NeedsYouCadence.EMPTY_WAKE_GAP_MS
+            val gap = if ((streaks[wake.paneId] ?: 0) >= 2) NeedsYouCadence.EMPTY_WAKE_MAX_GAP_MS else NeedsYouCadence.EMPTY_WAKE_GAP_MS
             (gap - (now() - start)).coerceAtLeast(0L)
         } else {
             // A pass that ran its time rearms at once; one that couldn't run backs off.
@@ -157,7 +161,7 @@ internal class StatusPush(private val now: () -> Long) {
         val e = empty[id]
         val count = if (changed) 0 else if (e == null || e.occupant != occupant || e.state != state) 1 else e.count + 1
         if (count == 0) empty.remove(id) else empty[id] = EmptyWake(occupant, state, count)
-        if (count >= 2) {
+        if (count >= 2 && state != null) {
             quiet[id] = Quiet(occupant, state, now() + NeedsYouCadence.SCREEN_QUIET_MS)
             com.billmongan.herdrdroid.diag.DiagLog.log("watch", "$id: its screen woke twice with nothing new; not watching its screen for a minute")
         }
