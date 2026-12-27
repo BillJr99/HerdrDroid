@@ -109,7 +109,7 @@ class Diag237Test {
         walk(root)
         val faults = NarrowLargeFit237.check(root, label, rule.density.density)
         val fl = faults.joinToString(";") { f -> f.rule + ":" + f.detail.take(70) }
-        fail("DIAG " + label + " || " + parts.joinToString(" || ") + " || FAULTS " + fl)
+        fail("DIAG " + label + " || FAULTS " + fl + " || " + parts.joinToString(" || "))
     }
 
     @Composable
@@ -159,6 +159,24 @@ class Diag237Test {
         }
     }
 
+    @Test fun probeH2ii() = dump("probeH2ii", 1f) {
+        Box(Modifier.width(180.dp)) {
+            Text("a".repeat(25) + " " + "b".repeat(25), color = Palette.Ink, fontSize = 12.sp)
+        }
+    }
+
+    @Test fun probeH2iii() = dump("probeH2iii", 1f) {
+        Box(Modifier.width(300.dp)) {
+            Text("a".repeat(23) + " " + "b".repeat(23), color = Palette.Ink, fontSize = 12.sp)
+        }
+    }
+
+    @Test fun probeH2iv() = dump("probeH2iv", 1f) {
+        Box(Modifier.width(150.dp)) {
+            Text("a".repeat(20) + " " + "b".repeat(20), color = Palette.Ink, fontSize = 12.sp)
+        }
+    }
+
     @Test fun probeH3Plain() = dump("probeH3Plain", 1f) {
         Box(Modifier.fillMaxWidth()) {
             Box(Modifier.clickable { }.semantics { contentDescription = "card" }) {
@@ -187,6 +205,18 @@ class Diag237Test {
                 Box(
                     Modifier.height(20.dp).clickable { }
                         .semantics { contentDescription = "the same rather long label for two different controls" },
+                ) {}
+            }
+        }
+    }
+
+    @Test fun probeL1three() = dump("probeL1three", 1f) {
+        val label = "the same rather long label for three different controls"
+        Box(Modifier.fillMaxWidth().height(200.dp)) {
+            repeat(3) {
+                Box(
+                    Modifier.align(Alignment.TopStart).width(100.dp).height(60.dp)
+                        .clickable { }.semantics { contentDescription = label },
                 ) {}
             }
         }
