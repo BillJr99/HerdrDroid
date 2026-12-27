@@ -64,7 +64,6 @@ private fun museQuestion(rows: List<String>, end: Int): Prompt? {
 
     class Row(val at: Int, val key: String, val focus: Boolean, var label: String, var note: String, val column: Int)
     val found = mutableListOf<Row>()
-    var typing = false
     var drawnNote: String? = null
     val width = rows.filter(MUSE_BOX_RULE::matches).maxOfOrNull { it.length } ?: rows.maxOf { it.length }
     for (i in first..last) {
@@ -79,7 +78,6 @@ private fun museQuestion(rows: List<String>, end: Int): Prompt? {
             }
             over == null -> return null
             MUSE_ASK_NOTE.matchEntire(rows[i]) != null -> {
-                typing = true
                 drawnNote = MUSE_ASK_NOTE.matchEntire(rows[i])!!.groupValues[1].trim().ifEmpty { null }
             }
             // In a narrow pane a description stands under its label. The label itself goes on there only when its next word
@@ -94,9 +92,10 @@ private fun museQuestion(rows: List<String>, end: Int): Prompt? {
     }
     val focus = found.singleOrNull { it.focus }
     val top = if (textEnd < textAt) first else textAt
-    // An open note takes what is typed, and a list cut at the top hides options: the rows and the keys answer those.
+    // A list cut at the top hides options: the rows and the keys answer those. An open note keeps the
+    // options and the highlight, so a read-back can check the note stands with the picked one (2.3.8).
     val noteAllowed = hint.contains("Tab for an optional note")
-    if (typing || focus == null || found.first().key != "1" || question.isEmpty() || found.size < 2)
+    if (focus == null || found.first().key != "1" || question.isEmpty() || found.size < 2)
         return Prompt(question.ifEmpty { "Muse asks a question." }, emptyList(), region = rows.subList(top, end + 1), museAsk = true,
             noteWithChoice = noteAllowed, noteText = drawnNote, noteMax = (width - 8).coerceAtLeast(20))
     val place = step?.takeIf { it.groupValues[2] != "1" }?.let { QBlock(QKind.TEXT, "Question ${it.groupValues[1]} of ${it.groupValues[2]}") }

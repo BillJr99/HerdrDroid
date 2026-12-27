@@ -973,8 +973,10 @@ internal fun extractClaudeAskPreview(rows: List<String>): ClaudeAskPreview {
         if (startsNote) {
             noteIndices += i
             inNotes = true
+            previewLines += tail
         } else if (inNotes && tail.isNotEmpty() && rows[i].length > col && rows[i].take(col).isBlank()) {
             noteIndices += i
+            previewLines += tail
         } else if (rows[i].isNotBlank()) {
             inNotes = false
         }

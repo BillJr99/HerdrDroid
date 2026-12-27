@@ -114,6 +114,12 @@ class AnswerNote238Test {
         val claude = card("claude", claudeOpen)
         assertTrue("claude hint", claude.noteWithChoice)
         assertTrue("claude choices", claude.choices.size >= 2)
+        val focused = card("claude", claudeFocused())
+        assertTrue(
+            "focused codex=${focused.codexQuestion} claude=${focused.claudeAsk} muse=${focused.museAsk} " +
+                "sel=${focused.selected} keys=${focused.choices.map { it.keys}} note=${focused.noteText}",
+            !focused.codexQuestion && focused.claudeAsk && focused.selected == "2",
+        )
     }
 
     @Test fun codexTypesTheNoteOntoThePickedOptionAndSubmits() {
