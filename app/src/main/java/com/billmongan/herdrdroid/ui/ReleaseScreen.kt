@@ -111,7 +111,7 @@ private fun ReleaseRowView(row: ReleaseRow, onOpen: (String, String) -> Unit) {
             modifier = Modifier.padding(horizontal = 16.dp).testTag(
                 if (row.needsYou) "release-needs-you-" + row.cardId else "release-meta-" + row.cardId))
         row.blocker?.let {
-            Text("Waits for $it", color = Palette.Muted, fontSize = 12.sp, maxLines = 2,
+            Text("Waits for $it", color = Palette.Muted, fontSize = 12.sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 16.dp).testTag("release-blocker-" + row.cardId))
         }
