@@ -16,7 +16,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -61,11 +60,22 @@ class QuestionCardRender2215UiTest {
 
     private var shownNow: Prompt? = null
 
+    /** A card measures itself first and then shows or drops its line: a frame later than the first idle moment. */
+    private fun settle() {
+        repeat(2) { rule.waitForIdle(); rule.mainClock.advanceTimeByFrame() }
+        rule.waitForIdle()
+    }
+
     private fun openCutBodies() {
         for (tag in listOf("card-body-more", "card-code-more")) {
             val shut = rule.onAllNodes(hasTestTag(tag) and !hasAnyDescendant(hasText("Show less")), useUnmergedTree = true)
             // Opening one body can bring another line into the card, so look again until none is shut.
-            repeat(8) { if (shut.fetchSemanticsNodes().isNotEmpty()) shut[0].performSemanticsAction(SemanticsActions.OnClick) }
+            for (round in 1..8) {
+                settle()
+                val node = shut.fetchSemanticsNodes().firstOrNull() ?: break
+                rule.runOnIdle { node.config[SemanticsActions.OnClick].action!!() }
+            }
+            settle()
             val left = shut.fetchSemanticsNodes()
             assertTrue("$tag stays shut: ${left.size} on ${shownNow?.question?.take(80)}", left.isEmpty())
         }
