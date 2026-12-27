@@ -52,6 +52,17 @@ class Security237ReproTest {
                     repeat(checked) { text = text.replaceFirst("[ ]", "[x]") }
                     return text
                 }
+                var cardRef: TickCard? = null
+                fun armLockOnTick2() {
+                    afterGuardedVisibleRead = {
+                        if (!lockedOnce && cardRef?.display?.sending?.size == 2) {
+                            lockedOnce = true
+                            vm.refreshAppLock(needsUnlock = true)
+                        } else if (!lockedOnce) {
+                            armLockOnTick2()
+                        }
+                    }
+                }
                 afterKeys = { keys ->
                     when {
                         keys == "enter" -> review
@@ -59,33 +70,25 @@ class Security237ReproTest {
                         else -> {
                             if (keys.startsWith("down")) focus += keys.split(" ").size
                             else checked++
-                            // Skip tick 1's stillAsked read and verification read, then lock during tick 2's pre-send read.
-                            if (!lockedOnce && keys == "space") {
-                                lockedOnce = true
-                                var skip = 2
-                                fun arm() {
-                                    afterGuardedVisibleRead = {
-                                        if (skip-- > 0) arm() else vm.refreshAppLock(needsUnlock = true)
-                                    }
-                                }
-                                arm()
-                            }
                             redraw()
                         }
                     }
                 }
+                armLockOnTick2()
                 val rows = p.choices.take(2) + p.choices.filter { p.isTickSubmit(it) }
                 for (row in rows) vm.giveCardAnswer("p1", vm.pane("p1"), p, AnswerAct.Pick(row), row.label)
                 val card = vm.tickCards.values.single()
-                // Wait until the first tick completes and the app is locked.
+                cardRef = card
+                // Wait until tick 1 finishes and tick 2's pre-send read triggers app lock.
                 drainWithTime { vm.locked }
-                assertTrue("app should be locked after first tick", vm.locked)
+                assertTrue("app should be locked while tick 2 and Submit are queued", vm.locked)
+                assertEquals(2, card.display.sending.size)
                 assertEquals(listOf("space"), sent)
                 // Unlock the app; queued ticks and Submit tapped before lock must NOT fire automatically.
                 vm.opened()
                 drainWithTime { card.display.sending.isEmpty() }
                 assertEquals(
-                    "H1: queued ticks and Submit fired after unlock across an app lock",
+                    "H1: queued ticks and Submit fired after unlock across an app lock (note=${card.display.note})",
                     listOf("space"),
                     sent,
                 )
