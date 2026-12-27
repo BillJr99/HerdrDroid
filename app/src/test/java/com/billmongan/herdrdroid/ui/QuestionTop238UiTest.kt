@@ -28,6 +28,7 @@ import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.QuestionSource
+import com.billmongan.herdrdroid.transcript.OneRow
 import com.billmongan.herdrdroid.transcript.TextItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,7 +70,7 @@ class QuestionTop238UiTest {
     }
 
     private fun sampleRows() = (1..12).map { i ->
-        OneRow(TextItem("msg-$i", "Earlier conversation message number $i with enough text to fill the viewport."), showLabel = i == 1)
+        OneRow(TextItem("msg-$i", "Earlier conversation message number $i with enough text to fill the viewport."), i == 1)
     }
 
     private fun checkChatOpensAtQuestionTop(prompt: Prompt, scale: Float, tag: String) {
@@ -87,7 +88,7 @@ class QuestionTop238UiTest {
                         more = false,
                         size = 15f,
                         family = FontFamily.Default,
-                        actions = ChatActions(onCopy = {}, onRetry = {}, onShare = {}, onOpenFile = {}, onTap = {}, onLongPress = {}),
+                        actions = ChatActions(onQuote = {}),
                         footer = {
                             Column {
                                 PromptQuestion(prompt, "Claude")
@@ -210,7 +211,7 @@ class QuestionTop238UiTest {
                         more = false,
                         size = 15f,
                         family = FontFamily.Default,
-                        actions = ChatActions(onCopy = {}, onRetry = {}, onShare = {}, onOpenFile = {}, onTap = {}, onLongPress = {}),
+                        actions = ChatActions(onQuote = {}),
                         footer = {
                             Column {
                                 PromptQuestion(active, "Claude")
