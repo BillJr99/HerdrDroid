@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.herdr.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -34,9 +35,10 @@ private fun Prompt.sameStep(other: Prompt): Boolean {
 
 internal fun AppViewModel.tickDisplay(server: String?, paneId: String, prompt: Prompt): TickDisplay? {
     if (server == null || !prompt.queuesTicks()) return null
-    val card = tickCards[server to paneId]
-    return if (card != null && card.matches(prompt)) card.display
-        else TickDisplay(prompt.tickState().ticks, emptySet(), null, null)
+    val card = tickCards[server to paneId]?.takeIf { it.matches(prompt) }
+    val display = card?.display
+    return if (card?.active == true) display
+        else TickDisplay(prompt.tickState().ticks, emptySet(), null, display?.note)
 }
 
 internal fun AppViewModel.queueTick(a: HeldAnswer): Boolean {
@@ -72,6 +74,7 @@ internal class TickCard(
     private val visit = vm.current?.id
     private var verified = first.prompt
     private var changed = false
+    private var removal: Job? = null
     private val queue = TickQueue<HeldAnswer>(verified.tickState(), SystemClock::elapsedRealtime, ::publish, ::send)
     var display by mutableStateOf(TickDisplay(queue.read.ticks, emptySet(), null, null))
         private set
@@ -84,7 +87,12 @@ internal class TickCard(
         vm.heldTarget(first)?.let(::sameTarget) == true &&
         (call == null || vm.runningCall(first.server, first.pane.id, menu = first.prompt.claudeAsk) == call)
 
-    fun stop() { changed = true; queue.stop() }
+    fun stop() {
+        changed = true
+        removal?.cancel()
+        queue.stop()
+        if (active && vm.tickCards[key] === this) vm.tickCards.remove(key)
+    }
     fun closed() { if (!queue.submitting) stop() }
 
     private fun publish() {
@@ -95,13 +103,13 @@ internal class TickCard(
         }
         display = TickDisplay(queue.wanted.ticks, queue.pending.mapTo(mutableSetOf()) { it.key },
             queue.pending.firstOrNull { it.submit && !queue.submitting }?.key, problem)
-        if (problem != null) {
+        if (problem != null && !vm.paneOnScreen(first.server, first.pane.id) && !vm.listOnScreen) {
             vm.flash(problem)
-            first.feedback(problem)
         }
     }
 
     fun add(edit: TickEdit<HeldAnswer>) {
+        removal?.cancel()
         queue.add(edit)
         vm.viewModelScope.launch {
             try {
@@ -111,7 +119,13 @@ internal class TickCard(
             } catch (_: Exception) {
                 queue.stop()
             }
-            if (vm.tickCards[key] === this@TickCard && queue.pending.isEmpty() && active) vm.tickCards.remove(key)
+            if (vm.tickCards[key] === this@TickCard && queue.pending.isEmpty() && active) {
+                removal?.cancel()
+                removal = vm.viewModelScope.launch {
+                    vm.tickIdlePause(3_000L)
+                    if (vm.tickCards[key] === this@TickCard) vm.tickCards.remove(key)
+                }
+            }
         }
     }
 
@@ -142,7 +156,10 @@ internal class TickCard(
             write().also { if (it) publish() }
         }
         if (!result.committed && !result.delivered) return null
-        if (result.said?.let { !it.startsWith("Sent ") } == true) return null
+        if (result.said?.let { !it.startsWith("Sent ") } == true) {
+            if (!edit.toggle && edit.text == null) vm.record(a, Arrival.UNCONFIRMED)
+            return null
+        }
         if (!edit.toggle && (edit.text == null || !live.multi)) {
             vm.record(a, Arrival.ARRIVED)
             return expected
@@ -163,31 +180,4 @@ internal class TickCard(
         }
         return last
     }
-}
-
-/** An arrow can be lost too. Read its destination before spending another key. */
-internal suspend fun AppViewModel.moveQueuedChoice(
-    target: AppViewModel.CardTarget, shown: Prompt, choice: Choice, moves: List<String>,
-    guard: CardGuard?, viewport: (String) -> Unit,
-): CardGuard? {
-    var checked = guard ?: return null
-    var before = shown
-    for (move in moves) {
-        val rows = before.answerRows()
-        val from = rows.indexOfFirst { it.keys == before.selected }
-        if (from < 0) return null
-        val next = rows.getOrNull(from + when (move) {
-            "down", "right" -> 1
-            "up", "left" -> -1
-            else -> return null
-        }) ?: return null
-        sendCheckedCardInput(target.client, target.server, target.pane.id, before,
-            CardInput.Keys(listOf(move)), checked, target.connection, remembered = false)
-        val (live, proof) = target.freshAnswerGuarded(target.client, shown, onViewport = viewport,
-            fits = { old, p -> p.selected == next.keys && (if (old.hasNativeClaudeChatAnswer())
-                claudeChatAnswerFits(old, p) else cardAnswerStillFits(old, p)) }) ?: return null
-        checked = proof ?: return null
-        before = live
-    }
-    return checked.takeIf { before.selected == choice.keys }
 }

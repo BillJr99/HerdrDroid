@@ -2708,7 +2708,7 @@ internal fun PromptCard(
     val guard = rememberPressGuard(identity, LocalKeptGuard.current)
     var showKeys by rememberSaveable { mutableStateOf(false) }
     val ownKey = onKey
-    @Suppress("NAME_SHADOWING") val sending = ticks == null && (sending || held?.answer?.phase == AnswerPhase.SENDING)
+    @Suppress("NAME_SHADOWING") val sending = (ticks == null && sending) || held?.answer?.phase == AnswerPhase.SENDING
     // 2.2.20: only a tap that began on this very card, standing still, does anything ([PressGuard]).
     @Suppress("NAME_SHADOWING") val onChoice = { c: Choice -> if (guard.allows()) onChoice(c) }
     @Suppress("NAME_SHADOWING") val onKey = { k: String -> if (guard.allows()) onKey(k) }

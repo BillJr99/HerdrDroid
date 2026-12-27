@@ -7482,6 +7482,7 @@ class AppViewModel internal constructor(
 
     /** 2.2.20: the last question read in each pane ([CardCache]) and the answers on their way to one ([HeldAnswer]); memory only. */
     internal val cardCache = CardCache()
+    internal var tickIdlePause: suspend (Long) -> Unit = { delay(it) }
     internal val tickCards = androidx.compose.runtime.mutableStateMapOf<Pair<String, String>, TickCard>()
     internal val heldAnswers = androidx.compose.runtime.mutableStateMapOf<Pair<String, String>, HeldAnswer>()
     /** A held answer's wait, on a background clock as [submitReceiptPause]. */
@@ -9682,11 +9683,8 @@ class AppViewModel internal constructor(
                         report(withChange(CURRENT_CARD_NOTE, "The command is different now."))
                         return@answerOnce
                     }
-                } else if (answerAttempt.get()?.beforeAnswer != null && keys != null && keys.size > 1) {
-                    moveQueuedChoice(target, fresh, choice, keys.dropLast(1), guard) { priorViewport = it }
-                        ?: return@answerOnce
-                } else if (!fresh.movesThenConfirms || keys == null || keys.size < 2) null
-                else target.moveToChoice(h, fresh, choice, keys.dropLast(1), checkNotNull(guard), { priorViewport = it })
+                } else if (keys == null || keys.size < 2 || !fresh.movesThenConfirms && answerAttempt.get()?.beforeAnswer == null) null
+                else target.moveToChoice(h, fresh, choice, keys.dropLast(1), guard ?: return@answerOnce, { priorViewport = it })
                     ?: run {
                         reread(ROW_NOT_FOCUSED_NOTE)
                         return@answerOnce

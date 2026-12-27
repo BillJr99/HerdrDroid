@@ -49,7 +49,8 @@ internal class TickQueue<A>(
 
     fun stop() {
         if (edits.isEmpty()) return
-        failure = edits.toList()
+        failure = edits.filterNot { it === writing && !it.toggle && it.text == null }
+            .takeIf { it.isNotEmpty() }
         edits.clear()
         changed()
     }

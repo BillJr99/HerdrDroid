@@ -226,15 +226,24 @@ class LoneCheckbox236Test {
     }
 
     @Test fun confirmedTickSurvivesASlowPollAndTheNextTap() = fixture(0) {
+        val pauses = mutableListOf<kotlinx.coroutines.CompletableDeferred<Unit>>()
+        vm.tickIdlePause = { ms ->
+            assertEquals(3_000L, ms)
+            kotlinx.coroutines.CompletableDeferred<Unit>().also { pauses.add(it) }.await()
+        }
         afterKeys = { raw(1) }
         queueFirst()
         val first = vm.tickCards.values.single()
-        drainWithTime { first.display.sending.isEmpty() }
+        drainWithTime { pauses.size == 1 }
         assertEquals(true, vm.tickDisplay(vm.current?.id, "p1", card(0))?.wanted?.get("1"))
         afterKeys = { raw(0) }
         queueFirst()
         assertSame(first, vm.tickCards.values.single())
-        drainWithTime { first.display.sending.isEmpty() }
+        drainWithTime { pauses.size == 2 }
+        pauses.first().complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertSame(first, vm.tickCards.values.single())
+        pauses.last().complete(Unit)
         assertNull(first.display.note)
         assertEquals(listOf("space", "space"), sent)
         drainWithTime { vm.tickCards.isEmpty() }
