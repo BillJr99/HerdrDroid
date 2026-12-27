@@ -110,9 +110,14 @@ internal fun AppViewModel.contextPartsFailed(serverId: String, agent: String, cw
 /** Reads the breakdown for one pane on tap, again on every tap. While it runs an old answer may show. */
 internal fun AppViewModel.openContextParts(serverId: String, agent: String, cwd: String, session: String? = null) {
     val key = "$serverId|$agent|$cwd"
-    if (contextParts.loading) return
-    val h = clientFor(serverId) ?: return
-    contextParts.loading = true
+    if (key in contextParts.loading) return
+    val h = clientFor(serverId)
+    if (h == null) {
+        // No connection: say so at once, never leave the sheet on "Reading the log…".
+        contextParts.failed = contextParts.failed + (key to true)
+        return
+    }
+    contextParts.loading = contextParts.loading + key
     contextParts.failed = contextParts.failed - key
     viewModelScope.launch {
         try {
@@ -125,7 +130,7 @@ internal fun AppViewModel.openContextParts(serverId: String, agent: String, cwd:
         } catch (_: Exception) {
             contextParts.failed = contextParts.failed + (key to true)
         } finally {
-            contextParts.loading = false
+            contextParts.loading = contextParts.loading - key
         }
     }
 }

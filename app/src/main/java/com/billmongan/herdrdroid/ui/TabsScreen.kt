@@ -325,7 +325,7 @@ fun TabsScreen(vm: AppViewModel) {
                     if (useOpen) when {
                         shouldShowPartsSheet(true, vm.contextParts.parts[useKey]) ->
                             ContextPartsSheet(vm.contextParts.parts[useKey]!!) { useOpen = false }
-                        vm.contextParts.loading -> AlertDialog(
+                        useKey in vm.contextParts.loading -> AlertDialog(
                             onDismissRequest = { useOpen = false },
                             confirmButton = { TextButton(onClick = { useOpen = false }) { Text("Close") } },
                             text = { Text("Reading the log…") },
