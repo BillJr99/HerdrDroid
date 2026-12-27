@@ -4555,8 +4555,9 @@ fun detectUnnumberedMenu(text: String): Prompt? {
     // 2.2.19 (Claude Code 2.1.352): with the input box empty ("❯" alone between its rules), the last marked row is
     // the transcript's echo of your sent message, wrapped onto a second row ("❯ Call the tool again ... Do nothing"
     // over "  else."). An unframed marked row above an input box is that echo, never a menu.
-    val emptyBox = Regex("""^\s*[❯›>]\s*$""")
-    if (!framed(at) && (at + 1 until raw.size).any { j -> emptyBox.matches(raw[j]) && inputBox(j) }) return null
+    // Claude also draws a suggested reply after a nonbreaking space in the input box.
+    val composer = Regex("""^\s*[❯›>](?:\s*|\u00a0.*)$""")
+    if (!framed(at) && (at + 1 until raw.size).any { j -> composer.matches(raw[j]) && inputBox(j) }) return null
     val m = marker.find(raw[at])!!
     val col = raw[at].length - m.groupValues[3].length
     fun row(l: String): String? {

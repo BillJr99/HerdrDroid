@@ -33,6 +33,8 @@ class LoneCheckbox236Test {
         assertTrue(claudeSubmitReceipt(card(6), raw(7)))
         assertFalse(claudeSubmitReceipt(card(1), raw(7)))
         assertNull(detectPrompt(raw(7), false, "claude"))
+        assertNull(detectUnnumberedMenu(stripAnsi(raw(7))))
+        assertNull(parse(raw(7)))
     }
 
     @Test fun singleChoiceAndTabbedCardsKeepTheirActions() {
