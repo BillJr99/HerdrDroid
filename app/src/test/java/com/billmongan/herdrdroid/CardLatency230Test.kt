@@ -237,7 +237,7 @@ class CardLatency230Test {
             val sentMs = if (lastSendAt == 0L) -1L else (lastSendAt - start) / 1_000_000
             // What the user waited for ends at the keys; what follows is the card's own settle.
             val sentMark = if (lastSendAt == 0L) -1 else sendIndex
-<longcat_arg_value><longcat_arg_value>            tapKinds = if (sentMark < 0) emptyMap() else kindsBetween(mark, sentMark)
+            tapKinds = if (sentMark < 0) emptyMap() else kindsBetween(mark, sentMark)
             tripsToSend = if (sentMark < 0) -1 else sentMark - mark
             moveThenConfirms = card.movesThenConfirms &&
                 com.billmongan.herdrdroid.herdr.menuKeys(card, choice)?.size?.let { it > 1 } == true
@@ -338,7 +338,7 @@ class CardLatency230Test {
         /** How many commands the server had served when that last key went: where the wait ended. */
         var sendIndex = -1
             private set
-<longcat_arg_value>        /** The kind counts of every command served, for a window between two marks. */
+        /** The kind counts of every command served, for a window between two marks. */
         fun kindsBetween(from: Int, to: Int): Map<String, Int> =
             commands.subList(from, to).groupingBy { it }.eachCount()
         /** Commands served from the tap's start to its last send: what the user waited for. */
