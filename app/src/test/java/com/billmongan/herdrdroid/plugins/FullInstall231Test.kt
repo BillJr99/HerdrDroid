@@ -130,9 +130,7 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
     @Test fun cancellingAnUpdateLeavesTheLoopRunning() = on {
         val p = AppPlugin.LOOP
         install(p).ok()
-        at(p, "herdr-plugin.toml").appendText("
-# mine
-")
+        at(p, "herdr-plugin.toml").appendText("\n# mine\n")
         val row = File(home, "loop-state/loops/p1.json").apply { parentFile!!.mkdirs(); writeText("{}") }
         assertTrue(install(p, had = PluginState.Installed("1.0.0", true)) is PluginInstallResult.Asks)
         assertTrue(row.exists())
@@ -152,9 +150,7 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
     @Test fun failedShutdownKeepsTheLinkAndFiles() = on {
         val p = AppPlugin.LOOP
         install(p).ok()
-        at(p, "loop.py").appendText("
-# edited
-")
+        at(p, "loop.py").appendText("\n# edited\n")
         File(home, "loop-state").writeText("not a folder")
         val before = tree()
         val error = switchPlugin(p, PluginAct.REMOVE, herdr, connection)
