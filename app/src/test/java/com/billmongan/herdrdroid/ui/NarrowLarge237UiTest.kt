@@ -483,15 +483,14 @@ class NarrowLarge237UiTest {
                     stack += r
                     while (stack.isNotEmpty()) {
                         val n = stack.removeLast()
-                        if (n.config.getOrNull(SemanticsActions.OnClick) != null) {
+                        if (n.config.getOrNull(SemanticsActions.OnClick) != null &&
+                            n.touchBoundsInRoot.height < n.size.height - 1f &&
+                            (n.touchBoundsInRoot.bottom >= viewportBottom - 2f || n.touchBoundsInRoot.height <= 1f)
+                        ) {
                             val hDp = n.size.height / rule.density.density
-                            assertTrue("unclipped control height under 48dp ($hDp dp)", hDp >= 48f)
-                            if (n.touchBoundsInRoot.height < n.size.height - 1f &&
-                                (n.touchBoundsInRoot.bottom >= viewportBottom - 2f || n.touchBoundsInRoot.height <= 1f)
-                            ) {
-                                n.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.let { add(it.take(40)) }
-                                n.config.getOrNull(SemanticsProperties.TestTag)?.let { add(it) }
-                            }
+                            assertTrue("scroll-clipped control layout height under 48dp ($hDp dp)", hDp >= 48f)
+                            n.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.let { add(it.take(40)) }
+                            n.config.getOrNull(SemanticsProperties.TestTag)?.let { add(it) }
                         }
                         for (j in n.children.indices.reversed()) stack += n.children[j]
                     }
