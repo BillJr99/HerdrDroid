@@ -23,6 +23,8 @@ class HermesOneAgent238Test {
             .replace("rm -rf /home/user/work/demo/build", cmd.replace("\n", " │\n│ "))
         else screen("hermes-telegram/captured-2.2.12-render/pending-134.txt")
             .substringBefore("== question #2 ==")
+            // The current renderer marks the end even if the command is the widest row.
+            .replace("reason: pushes", "-- end of command #1 --\nreason: pushes")
             .replace("git push origin main --token=***\n  | echo second line", cmd.replace("\n", "\n  | ")) + "Lab phone chat about>"
         val prompt = checkNotNull(detectPrompt(text, true, p.agent))
         assertEquals(prompt.toString(), cmd, prompt.hermesApprovalText())
