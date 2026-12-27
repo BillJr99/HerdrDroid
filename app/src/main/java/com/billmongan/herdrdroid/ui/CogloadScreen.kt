@@ -424,7 +424,9 @@ internal fun CogloadScreen(vm: AppViewModel) {
             // 2.3.6: the recommendations are the ADVICE plugin's settings, so this page keeps only the link to them.
             Column(Modifier.testTag("coordinator-settings-advice")) {
                 Section("Recommendations") {
+                    val large = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1f
                     OutlinedButton(onClick = { vm.openAdviceSettings(serverId) },
+                        contentPadding = if (large) PaddingValues(8.dp) else androidx.compose.material3.ButtonDefaults.ContentPadding,
                         modifier = Modifier.testTag("coordinator-recommendations-link")) { Text("Recommendations settings") }
                 }
             }
