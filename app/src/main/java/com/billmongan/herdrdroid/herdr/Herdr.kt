@@ -15,6 +15,7 @@ import com.billmongan.herdrdroid.transcript.TranscriptRead
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -27,6 +28,19 @@ internal const val NO_CHANNEL = -3
 
 /** Single-quotes a value for the remote shell. */
 fun shq(s: String): String = "'" + s.replace("'", "'\"'\"'") + "'"
+
+/**
+ * A remote call that fell back to [default] on any failure except cancellation (races-36d7d7ef38):
+ * cancellation is never a normal result, so it still propagates.
+ */
+internal suspend fun <T> cancelPropagating(block: suspend () -> T, default: suspend () -> T): T =
+    try {
+        block()
+    } catch (c: CancellationException) {
+        throw c
+    } catch (_: Exception) {
+        default()
+    }
 
 /**
  * A program path from the server settings as one shell word (1.3.0, from a code review: it went
@@ -316,7 +330,7 @@ class Herdr internal constructor(
             list.filter { it.agent.equals("omp", true) && it.status == Status.NEEDS_YOU } +
             updateReadable(list)
         val tails = if (askable.isEmpty()) emptyMap() else {
-            runCatching { previews(askable.map { it.id }, CLAUDE_STATUS_READ_LINES) }.getOrDefault(emptyMap())
+            cancelPropagating({ previews(askable.map { it.id }, CLAUDE_STATUS_READ_LINES) }, { emptyMap() })
         }
         val marked = if (askable.isEmpty()) list else try {
             val check: () -> List<Pane> = {
@@ -854,7 +868,7 @@ class Herdr internal constructor(
      * --version at once under one 10-second cap (1.4.1, from a code review: one at a time on the
      * connection's lock, pane reads waited up to a minute).
      */
-    suspend fun agentVersions(): Map<String, String> = runCatching { AgentVersions.parse(ssh.execNow(AgentVersions.script(), timeoutSeconds = 10).out) }.getOrDefault(emptyMap())
+    suspend fun agentVersions(): Map<String, String> = cancelPropagating({ AgentVersions.parse(ssh.execNow(AgentVersions.script(), timeoutSeconds = 10).out) }, { emptyMap() })
 
     /** The last few lines of every pane, fetched in one round trip. */
     suspend fun previews(ids: List<String>, lines: Int = 12): Map<String, Peek> {
@@ -5427,6 +5441,9 @@ private val OPENCODE_QUESTION_EDIT_FOOTER = Regex("""enter\s+submit\s+esc\s+clos
 private const val OPENCODE_CUSTOM = "Type your own answer"
 internal const val OPENCODE_FORM_CUSTOM = "opencode:form-custom"
 
+/** The key the highlighted form row answers with: its digit, or the custom-answer key when it is that row. */
+internal fun opencodeFormSelectedKey(options: List<Choice>, focusedIndex: Int): String = options[focusedIndex].keys
+
 /**
  * The rows of an OpenCode question frame with the pane's inset taken off (2.1.2): OpenCode 2.3.2
  * draws its dialogs two columns in from the pane edge ("  ┃  …"), v1.19.6 at the edge. [footer]
@@ -5572,7 +5589,8 @@ private fun openCodeTabbedQuestion(frame: OpenCodeFrame, styled: String, action:
         focuses += prominence(index, listOf("$digit."))?.single() ?: return null
     }
     if (!custom || options.size < 2) return null
-    val focused = focuses.indices.singleOrNull { focuses[it] }?.let { (it + 1).toString() } ?: return null
+    // security-c9995f3f25 @5417: a custom row's key is not its digit; it is OPENCODE_FORM_CUSTOM.
+    val focused = focuses.indices.singleOrNull { focuses[it] }?.let { opencodeFormSelectedKey(options, it) } ?: return null
     return Prompt(question, options, selected = focused, multi = action == "toggle",
         parts = QuestionParts(tabs, listOf(QBlock(QKind.HEADING, question))),
         openCodeForm = true, openCodeQuestionFrame = identity)
@@ -7615,16 +7633,26 @@ suspend fun detectBackend(ssh: HerdrSsh, herdrPath: String): Detected =
     kotlinx.coroutines.withContext(com.billmongan.herdrdroid.diag.ReadLabel("probe")) { detectBackendRead(ssh, herdrPath) }
 
 private suspend fun detectBackendRead(ssh: HerdrSsh, herdrPath: String): Detected {
+    val script = backendProbeScript(herdrPath)
+    val out = ssh.exec(script).out.lines().firstOrNull { it.startsWith("@@detect") } ?: return Detected(true, false, false, false, null)
+    return parseDetect(out)
+}
+
+/**
+ * races-ae32c12e37: the probe must not match itself. `pgrep -f` sees this script's own command line, so a
+ * stale socket could report core present. The script therefore never holds the whole word: the pattern has a
+ * bracket and the path a pair of quotes. (Not `-x`: the server's process may have another name.)
+ */
+internal fun backendProbeScript(herdrPath: String): String {
     val h = programPath(herdrPath.trim().ifBlank { "herdr" })
     val script = """
 h=${'$'}(command -v $h 2>/dev/null || command -v herdr 2>/dev/null || { [ -x "${'$'}HOME/.local/bin/herdr" ] && echo "${'$'}HOME/.local/bin/herdr"; })
 c=${'$'}(command -v hc 2>/dev/null || { [ -x "${'$'}HOME/.local/bin/hc" ] && echo "${'$'}HOME/.local/bin/hc"; })
 tr=0; [ -n "${'$'}h" ] && "${'$'}h" status server 2>/dev/null | grep -q "status: running" && tr=1
-cr=0; [ -S "${'$'}HOME/.local/state/herdr-core/default/default.sock" ] && pgrep -u "${'$'}(id -u)" -f herdr-core >/dev/null 2>&1 && cr=1
+cr=0; [ -S "${'$'}HOME/.local/state/herdr-""core/default/default.sock" ] && pgrep -u "${'$'}(id -u)" -f '[h]erdr-core' >/dev/null 2>&1 && cr=1
 echo "@@detect ${'$'}{h:+1} ${'$'}tr ${'$'}{c:+1} ${'$'}cr ${'$'}c"
 """.trimIndent()
-    val out = ssh.exec(script).out.lines().firstOrNull { it.startsWith("@@detect") } ?: return Detected(true, false, false, false, null)
-    return parseDetect(out)
+    return script
 }
 
 fun parseDetect(line: String): Detected {

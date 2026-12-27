@@ -470,8 +470,14 @@ object PaneControls {
             if (read == target) return Step.Done(read)
             if (presses > 0 && read == start) return Step.Stop(read, "${labelOf(target)} isn't in this session's cycle")
             if (unsafe(read) && !spec.crossesApproveAll) return back("it stopped on ${labelOf(read)}, which approves every tool, so it went back")
-            if (presses >= spec.maxPresses) return if (spec.returnByKey) back("${labelOf(target)} wasn't reached")
+            if (presses >= spec.maxPresses) {
+                // security-23af964f12 @434: a Claude spec may cross its approve-all mode, but if the
+                // bound is spent while stopped on it, go back to the start rather than leave the pane
+                // on a mode the user did not pick.
+                if (unsafe(read)) return back("${labelOf(target)} wasn't reached; it stopped on ${labelOf(read)}, which approves every tool, so it went back")
+                return if (spec.returnByKey) back("${labelOf(target)} wasn't reached")
                 else Step.Stop(read, "${labelOf(target)} wasn't reached; it stopped on ${labelOf(read)}")
+            }
             return press()
         }
 

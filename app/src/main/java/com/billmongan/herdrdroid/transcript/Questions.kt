@@ -624,7 +624,12 @@ object QuestionLog {
         // 2.2.13 (codex review 7e0d3ba9): an exact match first, for every call; then a partial one only when it
         // is unambiguous both ways: the call's single candidate, and a record no other call could take. Otherwise
         // the record stays apart, so an answer is never carried to a different call.
-        val calls = items.mapNotNull { item -> (item as? ToolItem)?.let(::fromTool)?.let { item.key to it } }
+        // speed-bcdf1f8e00: only a question tool can parse into a question; every other call is
+        // skipped by name instead of being handed to fromTool on each invocation.
+        val calls = items.mapNotNull { item ->
+            (item as? ToolItem)?.takeIf { it.name == "AskUserQuestion" || it.name == "question" }
+                ?.let(::fromTool)?.let { item.key to it }
+        }
         val paired = HashMap<String, QuestionItem>()
         val exact = calls.associate { (key, asked) -> key to questions.filter { exactQuestion(asked, it) } }
         val exactCounts = exact.values.flatten().groupingBy { it }.eachCount()
