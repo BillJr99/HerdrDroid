@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -60,6 +62,7 @@ class QuestionCardRender2215UiTest {
     }
 
     private var shownNow: Prompt? = null
+    private val stuck = mutableListOf<String>()
 
     /** A card measures itself first and then shows or drops its line: a frame later than the first idle moment. */
     private fun settle() {
@@ -94,10 +97,22 @@ class QuestionCardRender2215UiTest {
                 val opened = runCatching {
                     rule.waitUntil(5_000) { Snapshot.sendApplyNotifications(); rule.waitForIdle(); cutNow() < cutBefore }
                 }.isSuccess
-                assertTrue("one tap must open $tag on ${shownNow?.question?.take(80)}: $before boxes, " +
-                    nodes(tag).zip(nodes("$tag-content")).joinToString { (b, all) -> "${b.size.height} of ${all.size.height}" }, opened)
+                if (!opened) {
+                    fun sizes() = nodes(tag).zip(nodes("$tag-content")).joinToString { (b, all) -> "${b.size.height}/${all.size.height}" }
+                    fun says() = nodes(more).joinToString { n -> (n.config.getOrNull(SemanticsProperties.Text) ?: n.children.mapNotNull { it.config.getOrNull(SemanticsProperties.Text) }).toString() }
+                    val now = "${sizes()} ${says()}"
+                    rule.mainClock.advanceTimeBy(1_000); rule.waitForIdle()
+                    val later = "${sizes()} ${says()}"
+                    rule.runOnUiThread { rule.activity.window.decorView.requestLayout() }; rule.waitForIdle()
+                    val laidOut = "${sizes()} ${says()}"
+                    val again = nodes(more).first()
+                    rule.runOnIdle { again.config[SemanticsActions.OnClick].action!!() }
+                    settle()
+                    stuck += "$tag round $round clock ${rule.mainClock.currentTime} on ${shownNow?.question?.take(50)?.replace('\n', ' ')}: $before boxes; after the tap $now; a second later $later; laid out again $laidOut; second tap ${sizes()} ${says()}"
+                    return
+                }
             }
-            assertTrue("$tag stays cut on ${shownNow?.question?.take(80)}", cut() == null)
+            if (cut() != null) stuck += "$tag stays cut on ${shownNow?.question?.take(80)}"
         }
     }
 
@@ -128,12 +143,9 @@ class QuestionCardRender2215UiTest {
                 // The agents' own typed-answer rows are drawn as the card's answer field, not as an option button.
                 card.choices.filterNot { isTypedAnswerChoice(it.label) || it.label.trim() in OWN_ROWS }.forEach { add("option" to probe(it.label)) }
             }
-            // A cut question or command draws its hidden rows outside its box, where no scrolling reaches them and
-            // performScrollTo never ends. Open it first, as a reader does.
+            // A cut question or command hides rows in its box. One tap must open it, as a reader does.
             shownNow = card
-            val start = System.nanoTime()
             openCutBodies()
-            val open = System.nanoTime()
             for ((what, needle) in needles) {
                 if (needle.isEmpty()) continue
                 val nodes = rule.onAllNodesWithText(needle, substring = true, useUnmergedTree = true)
@@ -141,12 +153,10 @@ class QuestionCardRender2215UiTest {
                     if (problems.isEmpty()) System.err.println("UITREE $id\n" + rule.onRoot(useUnmergedTree = true).printToString(maxDepth = 60))
                     problems += "$id: $what \"$needle\" not drawn"; continue
                 }
-                runCatching { rule.onAllNodesWithText(needle, substring = true, useUnmergedTree = true)[0].performScrollTo() }
             }
-            val end = System.nanoTime()
-            if (end - start > 1_000_000_000L) System.err.println("SLOWCARD $id open ${(open - start) / 1_000_000} ms, scroll ${(end - open) / 1_000_000} ms")
             drawn++
         }
+        assertTrue("${stuck.size} stuck of $drawn:\n" + stuck.joinToString("\n"), stuck.isEmpty())
         if (problems.isNotEmpty()) fail(problems.size.toString() + " problem(s) in $drawn cards:\n" + problems.joinToString("\n"))
     }
 
