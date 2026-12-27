@@ -730,7 +730,7 @@ captures/hd230-pi/wide-20	REVIEW	pi asks for an answer; part of its prompt is of
 captures/hd230-pi/wide-3	CARD	Run this shell command? (needs the user:	Yes | No
 captures/hd230-pi/wide-80	REVIEW	pi asks for an answer; part of its prompt is off screen
 captures/hd230-claude-draft/empty-box-ansi	NONE			not a question: a running turn with an empty input box
-captures/hd236-claude-dupes/ask-last	CARD	Cema 669: gece t nazupas bodahod ranaz ranetucap va t muguma	Cak, 4.4 co cegeca (Recommended) | Ze | rem tefac mef zat | Type something else	
+captures/hd236-claude-dupes/ask-last	CARD	Cema 669: gece t nazupas bodahod ranaz ranetucap va t muguma	Cak, 4.4 co cegeca (Recommended) | Ze, rem tefac mef zat | Type something else	
 captures/lone236/multi-0	CARD	Row 12: the seed list names four beds, but only two have bee	[ ] Tomatoes by the south wall | [ ] Beans | [ ] Pumpkins near the gate | [ ] None | [ ] Type something	
 captures/lone236/multi-1-space	CARD	Row 12: the seed list names four beds, but only two have bee	[✔] Tomatoes by the south wall | [ ] Beans | [ ] Pumpkins near the gate | [ ] None | [ ] Type something	
 captures/lone236/multi-2-digit3	CARD	Row 12: the seed list names four beds, but only two have bee	[✔] Tomatoes by the south wall | [ ] Beans | [✔] Pumpkins near the gate | [ ] None | [ ] Type something	
