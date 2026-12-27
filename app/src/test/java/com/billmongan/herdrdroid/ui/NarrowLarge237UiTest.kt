@@ -391,7 +391,7 @@ class NarrowLarge237UiTest {
             rows += listOf(cases[i].label, if (got.isEmpty()) "OK" else "FAULT", got.joinToString(" | ")).joinToString("\t")
         }
         write("narrow-large-237-cards.tsv", rows)
-        checkKnown("cards", found)
+        checkKnown("card", found)
         assertTrue("every case drawn", rows.size - 1 == cases.size)
     }
 
@@ -447,7 +447,7 @@ class NarrowLarge237UiTest {
                 rows += listOf(cases[i].label, if (got.isEmpty()) "OK" else "FAULT", got.joinToString(" | ")).joinToString("\t")
             }
             write("narrow-large-237-screens.tsv", rows)
-            checkKnown("screens", found)
+            checkKnown("screen", found)
             assertTrue("every case drawn", rows.size - 1 == cases.size)
         } finally {
             rule.runOnUiThread { rig.close() }
