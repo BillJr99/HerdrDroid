@@ -3,7 +3,6 @@ package com.billmongan.herdrdroid.ui
 import android.app.Application
 import android.app.KeyguardManager
 import android.content.Context
-import android.os.Looper
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -25,6 +24,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -32,10 +33,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.file.Files
 import java.security.Key
 import java.security.KeyStoreSpi
+import java.security.MessageDigest
 import java.security.Provider
 import java.security.Security
 import java.security.cert.Certificate
@@ -44,7 +49,7 @@ import java.util.Date
 import java.util.Enumeration
 import javax.crypto.spec.SecretKeySpec
 
-/** 2.3.7: the Loop plugin's page, against the fake plugin program. */
+/** 2.3.7: the Loop plugin's page, against the shipped plugins/loop/loop.py run by python3 in a temp folder. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w320dp-h1600dp")
 class LoopSettings237UiTest {
@@ -52,6 +57,13 @@ class LoopSettings237UiTest {
     @get:Rule val rule = createComposeRule()
 
     private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val repo = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
+
+    /** What the real loop program got on stdin, by command. */
+    private val requests = mutableListOf<Pair<String, JSONObject>>()
+    private lateinit var dir: File
+    private lateinit var home: File
+    private lateinit var state: File
 
     class FakeKeys : KeyStoreSpi() {
         override fun engineLoad(stream: InputStream?, password: CharArray?) = Unit
@@ -86,28 +98,89 @@ class LoopSettings237UiTest {
         Vaults.thereForTest = true
         shadowOf(app.getSystemService(KeyguardManager::class.java)).setIsDeviceSecure(true)
         app.getSharedPreferences("loop", Context.MODE_PRIVATE).edit().clear().commit()
+        dir = Files.createTempDirectory("loop-page").toFile()
+        home = File(dir, "home").apply { mkdirs() }
+        state = File(home, ".local/state/herdr/plugins/${AppPlugin.LOOP.id}").apply { mkdirs() }
+        requests.clear()
     }
 
     @After fun close() {
         Security.removeProvider("AndroidKeyStore")
         Vaults.thereForTest = null
         shadowOf(app.getSystemService(KeyguardManager::class.java)).setIsDeviceSecure(false)
+        dir.deleteRecursively()
+    }
+
+    /** The shipped program, run as the server would run it, in the temp folder. */
+    private fun startRealProgram(root: File, fakeHerdr: File, command: String, input: ByteArray): Int {
+        val pb = ProcessBuilder("bash", "-c", command.replace("/fixture/herdr", fakeHerdr.absolutePath))
+        pb.environment().apply {
+            put("HOME", home.absolutePath)
+            put("HERDR_BIN_PATH", fakeHerdr.absolutePath)
+            put("HERDR_PLUGIN_STATE_DIR", state.absolutePath)
+            put("PATH", dir.absolutePath + ":" + getOrDefault("PATH", "/usr/bin:/bin"))
+            put("LANG", "C.UTF-8")
+        }
+        pb.redirectErrorStream(true)
+        val p = pb.start()
+        p.outputStream.use { it.write(input) }
+        val out = p.inputStream.bufferedReader().readText()
+        val code = p.waitFor()
+        if (code != 0) println("loop program exit $code: $out")
+        return code
+    }
+
+    private fun runShell(command: String, input: ByteArray): Int {
+        val pb = ProcessBuilder("bash", "-c", command)
+        pb.environment().put("HOME", home.absolutePath)
+        pb.redirectErrorStream(true)
+        val p = pb.start()
+        p.outputStream.use { it.write(input) }
+        val code = p.waitFor()
+        if (code != 0) println("shell exit $code: ${p.inputStream.bufferedReader().readText()}")
+        return code
     }
 
     private fun rig(test: AskRig.() -> Unit) {
         val rig = AskRig()
         rig.a.plugins.listWorks = true
         rig.a.plugins.links += AppPlugin.LOOP.links.map { it.name }
-        rig.a.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/" + AppPlugin.LOOP.home)
-        rig.a.plugins.script = { command, body -> when (command) {
-            "list" -> JSONObject().put("ok", true).put("loops", JSONArray().put(JSONObject()
-                .put("pane", "w1:p1").put("agent", "claude").put("interval", 5).put("rounds", 3)
-                .put("rounds_done", 1).put("next_round", System.currentTimeMillis() / 1000 + 300)
-                .put("last", JSONObject().put("reason", "sent"))))
-            "start" -> JSONObject().put("ok", true).put("loop", JSONObject().put("pane", body.optString("pane")))
-            "stop" -> JSONObject().put("ok", true).put("stopped", body.optString("pane"))
-            else -> JSONObject().put("ok", false).put("error", JSONObject().put("code", "bad").put("message", "Not in the fake."))
-        } }
+        val root = File(dir, "root").apply { mkdirs() }
+        File(repo, "plugins/loop/loop.py").copyTo(File(root, "loop.py"), overwrite = true)
+        File(repo, "plugins/loop/private_panes.py").copyTo(File(root, "private_panes.py"), overwrite = true)
+        val fakeHerdr = File(dir, "herdr")
+        fakeHerdr.writeText(
+            """#!/bin/sh
+if [ "${'$'}1" = "api" ]; then
+cat <<'JSON'
+{"result":{"snapshot":{"tabs":[{"tab_id":"tab","label":"claude"}],"panes":[{"pane_id":"p1","label":"claude"}],"agents":[{"pane_id":"p1","tab_id":"tab","agent":"claude","agent_status":"idle","terminal_id":"t1","agent_session":{"value":"s1"}}]}}}
+JSON
+elif [ "${'$'}1" = "pane" ]; then
+cat <<'TEXT'
+● Reading the sample file.
+
+────────
+❯ 
+────────
+  claude-3.7 · 3 background tasks
+TEXT
+fi
+""".trimIndent(),
+        )
+        fakeHerdr.setExecutable(true)
+        rig.a.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.0.0", true, root.absolutePath)
+        rig.a.plugins.real = { command, input ->
+            when {
+                command.contains("loop.py") -> {
+                    val body = runCatching { JSONObject(String(input)) }.getOrNull()
+                    if (body != null) requests += command.substringAfterLast(' ') to body
+                    com.billmongan.herdrdroid.ssh.ExecResult(startRealProgram(root, fakeHerdr, command, input), "", "")
+                }
+                command.startsWith("install -d -m 700 ") ->
+                    com.billmongan.herdrdroid.ssh.ExecResult(runShell(command, input), "", "")
+                else -> null
+            }
+        }
         try { rig.test() } finally { rule.runOnUiThread { rig.close() } }
     }
 
@@ -117,19 +190,33 @@ class LoopSettings237UiTest {
         }
     }
 
-    @Test fun thePageListsALoopAndStopsIt() = rig {
-        rule.showPluginPages(this, plugin = AppPlugin.LOOP)
-        settled()
-        val state = rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) }
-        assertTrue("LOOP state: $state", state is PluginState.Installed)
-        rule.waitForIdle()
-        rule.onNodeWithTag("loop-row-${a.server.id}-w1:p1").assertExists()
-        rule.onNodeWithText("1 of 3 rounds").assertExists()
-        rule.onNodeWithTag("loop-stop-${a.server.id}-w1:p1").performClick()
-        rule.waitUntil(10_000) { a.plugins.ran.any { "loop.py" in it && it.endsWith(" stop") } }
+    private fun AskRig.rowFile(pane: String = "p1") = File(state, "loops/$pane.json")
+
+    private fun AskRig.writeRow() {
+        val now = System.currentTimeMillis() / 1000
+        rowFile().parentFile!!.mkdirs()
+        rowFile().writeText(JSONObject()
+            .put("id", "row-1").put("pane", "p1").put("agent", "claude").put("interval", 5).put("rounds", 3)
+            .put("rounds_done", 1).put("next_round", now + 300).put("last", JSONObject().put("reason", "sent"))
+            .toString())
     }
 
-    @Test fun startingALoopSendsThePromptAndTheToken() = rig {
+    @Test fun thePageListsALoopAndStopsIt() = rig {
+        writeRow()
+        rule.showPluginPages(this, plugin = AppPlugin.LOOP)
+        settled()
+        assertTrue("the real list answered", rule.runOnIdle { vm.loop.loops(a.server.id).any { it.id == "row-1" } })
+        rule.waitForIdle()
+        rule.onNodeWithTag("loop-row-${a.server.id}-p1").assertExists()
+        rule.onNodeWithText("1 of 3 rounds").assertExists()
+        rule.onNodeWithTag("loop-stop-${a.server.id}-p1").performClick()
+        rule.waitUntil(10_000) { !rowFile().exists() }
+        val stop = requests.lastOrNull { it.first == "stop" }?.second
+        assertEquals("the stop named the loop", "row-1", stop?.optString("id"))
+        assertEquals("p1", stop?.optString("pane"))
+    }
+
+    @Test fun startingALoopSendsThePromptAndTheVerifier() = rig {
         rule.showPluginPages(this, plugin = AppPlugin.LOOP)
         settled()
         val state = rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) }
@@ -140,17 +227,25 @@ class LoopSettings237UiTest {
         rule.onNodeWithTag("loop-prompt-${a.server.id}").performTextInput("Status?")
         rule.onNodeWithTag("loop-rounds-${a.server.id}").performTextInput("3")
         rule.onNodeWithTag("loop-summary-go-${a.server.id}").performClick()
-        rule.onNodeWithTag("loop-summary-${a.server.id}").assertExists()
         rule.onNodeWithTag("loop-start-go-${a.server.id}").performClick()
-        rule.waitUntil(10_000) { a.plugins.ran.any { "loop.py" in it && it.endsWith(" start") } }
-        val token = a.plugins.uploaded.keys.firstOrNull { it.endsWith("/token") }
-        assertTrue("the token file was written: ${a.plugins.uploaded.keys}", token != null)
-        assertTrue("the token is 64 hex characters", (a.plugins.uploaded[token]?.size ?: 0) == 64)
+        rule.waitUntil(10_000) { rowFile().exists() }
+        val start = requests.firstOrNull { it.first == "start" }?.second
+        assertNotNull("the real program got the start", start)
+        val token = start!!.optString("token")
+        assertTrue("64 lowercase hex characters", Regex("[0-9a-f]{64}").matches(token))
+        assertEquals("Status?", start.optString("prompt"))
+        assertEquals("p1", start.optString("pane"))
+        assertEquals(3, start.optInt("rounds"))
+        val verifier = File(state, "token").readText()
+        assertEquals("the file holds only the SHA-256 of the token",
+            MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.US_ASCII))
+                .joinToString("") { "%02x".format(it) }, verifier)
+        assertFalse("the token never travels in an argument", requests.any { it.second.optString("token") !in it.first })
+        val perms = Files.getPosixFilePermissions(File(state, "token").toPath())
+        assertEquals("owner only", setOf(java.nio.file.attribute.PosixFilePermission.OWNER_READ, java.nio.file.attribute.PosixFilePermission.OWNER_WRITE), perms)
     }
 
     @Test fun aRefusalShowsThePluginsOwnWords() = rig {
-        a.plugins.script = { command, _ -> JSONObject().put("ok", false)
-            .put("error", JSONObject().put("code", "stop").put("message", "Set rounds or a stop phrase.")) }
         rule.showPluginPages(this, plugin = AppPlugin.LOOP)
         settled()
         val state = rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) }
@@ -158,13 +253,13 @@ class LoopSettings237UiTest {
         rule.waitForIdle()
         rule.onNodeWithTag("loop-pane-${a.server.id}").performClick()
         rule.onNodeWithTag("loop-pane-${a.server.id}-p1").performClick()
-        rule.onNodeWithTag("loop-prompt-${a.server.id}").performTextInput("Status?")
+        rule.onNodeWithTag("loop-prompt-${a.server.id}").performTextInput("!rm -rf")
         rule.onNodeWithTag("loop-rounds-${a.server.id}").performTextInput("3")
         rule.onNodeWithTag("loop-summary-go-${a.server.id}").performClick()
         rule.onNodeWithTag("loop-start-go-${a.server.id}").performClick()
         rule.waitUntil(10_000) { rule.runOnIdle { vm.loop.problem(a.server.id) != null } }
         rule.onNodeWithTag("loop-error-${a.server.id}").assertExists()
-        assertEquals("Set rounds or a stop phrase.", vm.loop.problem(a.server.id))
+        assertEquals("A command, a shell prompt and a memory prompt are not loop prompts.", vm.loop.problem(a.server.id))
     }
 
     companion object {

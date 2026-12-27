@@ -44,6 +44,7 @@ internal fun loopReason(reason: String?): String = when (reason) {
     "question" -> "A question or approval was open"
     "draft" -> "The box held a draft"
     "private" -> "The pane is private"
+    "private list unreadable" -> "The private pane list could not be read"
     "private unreadable" -> "The private pane list could not be read"
     "agent changed" -> "The agent in the pane changed"
     "no box" -> "The box could not be read"
@@ -62,8 +63,15 @@ internal fun LoopSettings(vm: AppViewModel, servers: List<Server>) {
     servers.forEach { s -> key(s.id) {
         val loops = vm.loop.loops(s.id)
         LaunchedEffect(s.id, vm.serverLive(s.id)) { vm.loop.refresh(s.id) }
-        if (loops.isEmpty()) SettingNote("No loop is running.", "loop-empty-${s.id}")
+        if (loops.isEmpty()) SettingNote(
+            if (vm.loop.problem(s.id) == null) "No loop is running." else "Couldn't read the loops.",
+            "loop-empty-${s.id}",
+        )
         loops.forEach { row -> LoopRowView(vm, s, row) }
+        if (vm.loop.problem(s.id) != null) TextButton(
+            onClick = { vm.loop.refresh(s.id, true) },
+            modifier = Modifier.heightIn(min = 48.dp).testTag("loop-refresh-${s.id}"),
+        ) { Text("Try reading them again") }
         StartLoop(vm, s)
         vm.loop.problem(s.id)?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("loop-error-${s.id}")) }
     } }
@@ -81,7 +89,7 @@ private fun LoopRowView(vm: AppViewModel, server: Server, row: LoopRow) {
         row.phrase?.let { Text("Stops on: $it", color = Palette.Muted, fontSize = 13.sp) }
         Text(loopReason(row.lastReason), color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("loop-last-${server.id}-${row.pane}"))
         TextButton(
-            onClick = { vm.loop.stop(server.id, row.pane) },
+            onClick = { vm.loop.stop(server.id, row.pane, row.id) },
             modifier = Modifier.heightIn(min = 48.dp).testTag("loop-stop-${server.id}-${row.pane}")
                 .semantics { contentDescription = "Stop the loop on ${row.pane}" },
         ) { Text("Stop") }
@@ -96,50 +104,67 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
     var rounds by remember { mutableStateOf("") }
     var phrase by remember { mutableStateOf("") }
     var summary by remember { mutableStateOf(false) }
+    var replace by remember { mutableStateOf(false) }
     val choices = eligiblePanes(vm, server).map { it.id to sessionName(it) }
+    val chosen = choices.firstOrNull { it.first == pane }
+    val existing = vm.loop.loops(server.id).firstOrNull { it.pane == pane }
+    val mins = minutes.toIntOrNull() ?: 0
+    val count = rounds.toIntOrNull()
+    val roundsBad = rounds.isNotBlank() && (count == null || count < 1)
+    val roundsOk = count != null && count >= 1
+    /** Any edit drops the old confirmation, so a changed pane, prompt or rule never starts unchecked. */
+    fun edit(block: () -> Unit) { summary = false; block() }
     Column(Modifier.fillMaxWidth().testTag("loop-start-${server.id}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Start a loop", color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text("Start a loop on ${server.label}", color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         ChoiceMenu(
-            if (pane.isBlank()) "Choose a pane" else choices.firstOrNull { it.first == pane }?.second ?: "Choose a pane",
+            chosen?.second ?: "Choose a pane",
             "Choose a pane", "loop-pane-${server.id}", choices,
-        ) { pane = it }
+        ) { edit { pane = it; replace = false } }
         OutlinedTextField(
-            prompt, { prompt = it }, label = { Text("Prompt") }, modifier = Modifier.fillMaxWidth().testTag("loop-prompt-${server.id}"),
+            prompt, { edit { prompt = it } }, label = { Text("Prompt") }, modifier = Modifier.fillMaxWidth().testTag("loop-prompt-${server.id}"),
         )
         OutlinedTextField(
-            minutes, { minutes = it.filter(Char::isDigit) }, label = { Text("Minutes between rounds (5 or more)") },
+            minutes, { v -> edit { minutes = v.filter(Char::isDigit) } }, label = { Text("Minutes between rounds (5 or more)") },
             singleLine = true, modifier = Modifier.fillMaxWidth().testTag("loop-minutes-${server.id}"),
         )
         OutlinedTextField(
-            rounds, { rounds = it.filter(Char::isDigit) }, label = { Text("Rounds (empty for a phrase alone)") },
-            singleLine = true, modifier = Modifier.fillMaxWidth().testTag("loop-rounds-${server.id}"),
+            rounds, { v -> edit { rounds = v.filter(Char::isDigit) } }, label = { Text("Rounds (a positive whole number)") },
+            singleLine = true, isError = roundsBad, modifier = Modifier.fillMaxWidth().testTag("loop-rounds-${server.id}"),
         )
         OutlinedTextField(
-            phrase, { phrase = it }, label = { Text("Stop phrase (optional)") },
+            phrase, { v -> edit { phrase = v } }, label = { Text("Stop phrase (optional)") },
             modifier = Modifier.fillMaxWidth().testTag("loop-phrase-${server.id}"),
         )
-        SettingNote("Ask the agent to write the stop phrase on its own line.")
-        val mins = minutes.toIntOrNull() ?: 0
-        val count = rounds.toIntOrNull()
+        SettingNote(
+            if (rounds.isBlank() && phrase.isBlank()) "Set rounds or a stop phrase. A phrase alone runs at most 50 rounds."
+            else "Ask the agent to write the stop phrase on its own line."
+        )
+        if (roundsBad) Text("Rounds is a positive whole number.", color = Palette.OrangeInk, fontSize = 13.sp)
+        if (existing != null) TextButton(
+            onClick = { replace = !replace; summary = false },
+            modifier = Modifier.heightIn(min = 48.dp).testTag("loop-replace-${server.id}")
+                .semantics { contentDescription = "Replace the loop on ${existing.pane}" },
+        ) { Text(if (replace) "Replace its loop, said above." else "Replace the loop on ${existing.pane}") }
+        val canStart = pane.isNotBlank() && prompt.isNotBlank() && mins >= 5 && !roundsBad &&
+            (roundsOk || phrase.isNotBlank()) && (existing == null || replace)
         if (summary) {
-            val chosen = choices.firstOrNull { it.first == pane }?.second ?: pane
             Text(
-                "A loop on $chosen: every ${mins.coerceAtLeast(5)} minutes, " +
-                    (count?.let { "$it rounds" } ?: "until the phrase appears") + ".",
+                "A loop on ${chosen?.second ?: pane} on ${server.label}: every ${mins.coerceAtLeast(5)} minutes, " +
+                    (count?.let { "$it rounds" } ?: "until the phrase \"$phrase\" appears, at most 50 rounds") + ".",
                 color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("loop-summary-${server.id}"),
             )
             Button(
                 onClick = {
                     summary = false
-                    vm.loop.start(server.id, pane, prompt, mins.coerceAtLeast(5), count, phrase.takeIf { it.isNotBlank() }, replace = false)
+                    vm.loop.start(server.id, pane, prompt, mins.coerceAtLeast(5), count, phrase.takeIf { it.isNotBlank() }, replace)
                 },
-                enabled = pane.isNotBlank() && prompt.isNotBlank() && mins >= 5 && (count != null || phrase.isNotBlank()),
+                enabled = canStart,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("loop-start-go-${server.id}"),
-            ) { Text("Start") }
+            ) { Text(if (existing != null) "Replace" else "Start") }
         } else {
             Button(
                 onClick = { summary = true },
-                enabled = pane.isNotBlank() && prompt.isNotBlank() && mins >= 5 && (count != null || phrase.isNotBlank()),
+                enabled = canStart,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("loop-summary-go-${server.id}"),
             ) { Text("Summary") }
         }

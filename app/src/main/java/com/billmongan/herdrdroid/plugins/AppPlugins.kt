@@ -536,6 +536,15 @@ private suspend fun install(
     val was = if (plugin.host == PluginHost.HERMES) null
         else herdr.pluginInfo(plugin.id, connection) ?: return failed("Looking at the server", "$NO_LIST Nothing was changed.")
     val bridge = if (plugin.host == PluginHost.HERMES) herdr.readPlugins(connection, emptyMap())[plugin] else null
+    // A running loop worker would keep typing while its files are replaced. Stop it first and be sure it stopped.
+    if (plugin == AppPlugin.LOOP && update && was?.installed == true) {
+        val stopRoot = was.root ?: return failed("Stopping loops", "The loop plugin's folder could not be read. Nothing was changed.")
+        val stopped = try {
+            herdr.callPlugin(stopRoot, "loop.py", "shutdown", JSONObject(), connection, plugin.label)
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (stopped?.opt("ok") != true || stopped.opt("running") != false)
+            return failed("Stopping loops", "The loop worker did not stop. Nothing was changed.")
+    }
     if (bridge is PluginState.Unknown) return failed("Looking at the server", bridge.why)
     val wasOn = (bridge as? PluginState.Installed)?.enabled == true
     val keepOff = update && (if (was != null) was.installed && !was.enabled else bridge is PluginState.Installed && !wasOn)
@@ -689,6 +698,13 @@ internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herd
         val reply = herdr.callPlugin(root, "advice.py", "stop", JSONObject().put("source", if (act == PluginAct.DISABLE) "switch" else "remove"), connection, "recommendations", 150)
         if (reply.optJSONObject("error")?.optString("code") == "changed") return PLUGIN_CHANGED
         if (reply.opt("ok") != true || reply.opt("running") != false) return "Could not confirm that the recommendation service stopped."
+    }
+    if ((act == PluginAct.REMOVE || act == PluginAct.DISABLE) && plugin == AppPlugin.LOOP) {
+        val stopRoot = info?.root ?: return "Could not find the loop plugin to stop it."
+        val stopped = try {
+            herdr.callPlugin(stopRoot, "loop.py", "shutdown", JSONObject(), connection, plugin.label)
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (stopped?.opt("ok") != true || stopped.opt("running") != false) return "The loop worker did not stop. Nothing was changed."
     }
     if (act == PluginAct.REMOVE && plugin == AppPlugin.HERMES_TELEGRAM) try {
         info?.root?.let { herdr.callPlugin(it, "hermes_telegram.py", "close", JSONObject(), connection, plugin.label) }
