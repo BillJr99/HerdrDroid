@@ -10,6 +10,8 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -31,6 +33,29 @@ class AttachmentSave232UiTest {
 
     @Test fun pendingDownloadSurvivesRecreation() = save(recreate = true)
     @Test fun providerWritesRunOffTheUiThread() = save(recreate = false)
+
+    @Test fun largeDownloadPicksADocumentWithoutLoadingPreviewBytes() {
+        val picker = DocumentPicker()
+        val destination = Uri.parse("content://attachment-test/large")
+        var saved: Pair<String, Uri>? = null
+        val path = "/folder/large.bin"
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
+        restoration.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                com.billmongan.herdrdroid.ui.ProvideAttachments(
+                    load = { error("A remote download must not ask for a byte array") },
+                    destination = { file -> { uri -> saved = file to uri } },
+                ) {
+                    com.billmongan.herdrdroid.ui.FileCard(com.billmongan.herdrdroid.transcript.ImageItem(
+                        "large", path = path, name = "large.bin", mime = "application/octet-stream", kb = 204800))
+                }
+            }
+        }
+        rule.onNodeWithText("Download").performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        rule.runOnIdle { picker.complete(destination) }
+        rule.runOnIdle { org.junit.Assert.assertEquals(path to destination, saved) }
+    }
 
     private fun save(recreate: Boolean) {
         val destination = Uri.parse("content://attachment-test/save")

@@ -167,6 +167,30 @@ class WriteInSpend231Test {
 
     // ---- Enter went, or may have ----
 
+    @Test fun aDifferentWriteInQuestionKeepsTheDraftWithoutSending() = on(claude) { card ->
+        val draft = AppViewModel.ChatAnswerDraft(vm.cardTarget("p1"), card, claude.row(card), "Green")
+        vm.setChatAnswerDraft("fixture", "p1", draft)
+        val other = card.copy(question = "Which folder should I use?")
+        assertTrue(vm.giveTypedAnswer("fixture", vm.pane("p1"), other, draft))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(sent.isEmpty())
+        val kept = checkNotNull(vm.chatAnswerDraft("fixture", "p1"))
+        assertEquals(other, kept.prompt)
+        assertEquals("Green", kept.text)
+    }
+
+    @Test fun onlyUntouchedWordsMayGoBackToTheSameMenu() = on(claude) { card ->
+        val pane = checkNotNull(vm.pane("p1")).copy(sessionId = "one")
+        fun retry(text: String, attempt: AnswerAttempt, prompt: Prompt = card) =
+            HeldAnswer("fixture", pane, prompt, AnswerAct.Typed(claude.row(card), text), text).retryTyped(attempt)
+        val t = AnswerAttempt().apply { live = card }
+        assertTrue(retry("Green", t))
+        assertFalse(retry("123456", t))
+        assertFalse(retry("Green", t, card.copy(question = "Which other one?")))
+        t.wrote = true
+        assertFalse(retry("Green", t))
+    }
+
     @Test fun anEnterWithoutAnAcknowledgementSpendsTheAnswerOfEveryAgent() {
         each(all) { c -> assertEquals(c.name, CARD_MAY_HAVE_SENT, spends(c, At.NO_ACK).said) }
     }

@@ -35,6 +35,10 @@ object AnswerLog {
         return SECRET_SPACED.containsMatchIn(low) || SECRET_JOINED.containsMatchIn(low.filterNot(Char::isWhitespace))
     }
 
+    internal fun plainAnswer(question: String, text: String) =
+        !asksForSecret(question) && !asksForSecret(text) && !CODE.containsMatchIn(text) &&
+            !SecretDrop.isSecretPath(text) && !RelaySecretScan.found(text) && redactCommandText(text) == text
+
     private fun clean(text: String) = CODE.replace(redactCommandText(text), "‹code›").trim().take(MAX_TEXT)
 
     /** What to keep of one answer, or null for a password or code prompt. [prompt]: everything the question says. */

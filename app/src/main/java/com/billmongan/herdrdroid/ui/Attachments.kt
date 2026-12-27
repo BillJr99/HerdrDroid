@@ -71,6 +71,7 @@ typealias AttachmentLoader = suspend (ImageItem) -> Result<ByteArray>
 /** What the chat needs to show and keep attachments: fetching, saving and sharing. */
 class AttachmentHost(
     val load: AttachmentLoader,
+    val download: ((String, String) -> Unit)?,
     val save: (ByteArray, String, String) -> Unit,
     val share: (ByteArray, String, String, Boolean) -> Unit,
 )
@@ -82,7 +83,7 @@ val LocalChatZoom = androidx.compose.runtime.compositionLocalOf { 1f }
 
 // Keep the payload across rotation without putting large attachments in the saved state bundle.
 internal class AttachmentDownload : androidx.lifecycle.ViewModel() {
-    var pending: Pair<String, ByteArray>? = null
+    var pending: Pair<String, (Uri) -> Unit>? = null
 }
 
 /**
@@ -90,24 +91,31 @@ internal class AttachmentDownload : androidx.lifecycle.ViewModel() {
  * file goes wherever you choose) and Share/Open (through a FileProvider copy in the app's cache).
  */
 @Composable
-fun ProvideAttachments(load: AttachmentLoader, content: @Composable () -> Unit) {
+fun ProvideAttachments(load: AttachmentLoader, destination: ((String) -> (Uri) -> Unit)? = null, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val download = androidx.lifecycle.viewmodel.compose.viewModel<AttachmentDownload>()
     val owner = androidx.compose.runtime.saveable.rememberSaveable { java.util.UUID.randomUUID().toString() }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri: Uri? ->
-        val bytes = download.pending?.takeIf { it.first == owner }?.second ?: return@rememberLauncherForActivityResult
+        val save = download.pending?.takeIf { it.first == owner }?.second ?: return@rememberLauncherForActivityResult
         download.pending = null
-        if (uri != null) {
-            val resolver = context.applicationContext.contentResolver
-            download.viewModelScope.launch(Dispatchers.IO) {
-                runCatching { resolver.openOutputStream(uri)?.use { it.write(bytes) } }
-            }
-        }
+        if (uri != null) save(uri)
     }
-    val host = remember(load) {
+    val host = remember(load, destination) {
         AttachmentHost(
             load = load,
-            save = { bytes, name, _ -> download.pending = owner to bytes; saver.launch(name) },
+            download = destination?.let { pick ->
+                { path, name -> download.pending = owner to pick(path); saver.launch(name) }
+            },
+            save = { bytes, name, _ ->
+                val resolver = context.applicationContext.contentResolver
+                download.pending = owner to { uri: Uri ->
+                    download.viewModelScope.launch(Dispatchers.IO) {
+                        runCatching { resolver.openOutputStream(uri)?.use { it.write(bytes) } }
+                    }
+                    Unit
+                }
+                saver.launch(name)
+            },
             share = { bytes, name, mime, open -> shareBytes(context, bytes, name, mime, open) },
         )
     }
@@ -147,7 +155,7 @@ private fun decode(bytes: ByteArray, maxSide: Int): Bitmap? {
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
 }
 
-private fun sizeText(bytes: Int): String = when {
+private fun sizeText(bytes: Long): String = when {
     bytes >= 1024 * 1024 -> "%.1f MB".format(bytes / 1048576.0)
     bytes >= 1024 -> "${bytes / 1024} KB"
     else -> "$bytes bytes"
@@ -178,6 +186,7 @@ fun AttachmentView(item: ImageItem) {
             }
             .onFailure { problem = it.message ?: "The image couldn't be fetched." }
     }
+    if (problem != null && item.path != null) { FileCard(item); return }
     Box(
         Modifier.fillMaxWidth().padding(start = if (item.user) 48.dp else 0.dp),
         contentAlignment = if (item.user) Alignment.CenterEnd else Alignment.CenterStart,
@@ -229,13 +238,13 @@ fun FileCard(item: ImageItem) {
     val scope = rememberCoroutineScope()
     var busy by remember(item.key) { mutableStateOf(false) }
     var problem by remember(item.key) { mutableStateOf<String?>(null) }
-    var size by remember(item.key) { mutableStateOf(if (item.kb > 0) item.kb * 1024 else 0) }
+    var size by remember(item.key) { mutableStateOf(if (item.kb > 0) item.kb * 1024L else 0L) }
     fun run(action: (ByteArray) -> Unit) {
         if (busy) return
         busy = true
         problem = null
         scope.launch {
-            host.load(item).onSuccess { b -> size = b.size; action(b) }.onFailure { problem = it.message }
+            host.load(item).onSuccess { b -> size = b.size.toLong(); action(b) }.onFailure { problem = it.message }
             busy = false
         }
     }
@@ -253,7 +262,10 @@ fun FileCard(item: ImageItem) {
                     if (busy) CircularProgressIndicator(strokeWidth = 2.dp, color = Palette.Blue, modifier = Modifier.padding(start = 8.dp).size(16.dp))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    ActionPill("Download") { run { host.save(it, fileName(item), item.mime) } }
+                    ActionPill("Download") {
+                        if (item.path != null && host.download != null) host.download.invoke(item.path, fileName(item))
+                        else run { host.save(it, fileName(item), item.mime) }
+                    }
                     ActionPill("Share") { run { host.share(it, fileName(item), item.mime, false) } }
                     ActionPill("Open") { run { host.share(it, fileName(item), item.mime, true) } }
                 }

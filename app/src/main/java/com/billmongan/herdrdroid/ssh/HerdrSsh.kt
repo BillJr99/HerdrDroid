@@ -1149,6 +1149,31 @@ class HerdrSsh(
         }
     }
 
+    /** One pinned file channel. Closing it on cancellation gives the receiver EOF for cleanup. */
+    internal suspend fun <T> transfer(command: String, expected: Any,
+                                      move: suspend (java.io.InputStream, java.io.OutputStream) -> T): T =
+        withContext(Dispatchers.IO) {
+            val c = lock.withLock { connectionFor(expected) }
+            beginCommand(c)
+            try {
+                val place = take(c)
+                try {
+                    ensureActive()
+                    val cmd = checkNotNull(place.session).exec(command)
+                    place.started(cmd)
+                    val watch = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        try { kotlinx.coroutines.awaitCancellation() } finally { place.endNow(kill = false) }
+                    }
+                    try {
+                        val result = move(cmd.inputStream, cmd.outputStream)
+                        cmd.join(10, TimeUnit.SECONDS)
+                        check(cmd.exitStatus == 0) { "The computer didn't confirm the transfer." }
+                        result
+                    } finally { watch.cancel() }
+                } finally { leave(c, place) }
+            } finally { endCommand(c) }
+        }
+
     /** Sends stdin on an independent, already authenticated channel. A Board long poll must
      * not block pane reads and transcript work queued on the bulk channel. [optional]: a read that can
      * wait for a background slot even during a send. [gives]: a long wait that ends

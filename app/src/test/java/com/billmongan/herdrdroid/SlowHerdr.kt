@@ -130,7 +130,21 @@ internal class SlowHerdr(private val rttMs: Long, count: Int = 10) : AutoCloseab
 
         private fun answer(): Int {
             // Python reads the whole script before it runs. Closing the channel with it still on its way ends the SSH connection.
-            if ("sys.stdin" in command || ".herdrdroid/inbox" in command) input.readBytes()
+            if (" attach " in command && "NamedTemporaryFile" in command) {
+                say("ready\n")
+                val frames = java.io.DataInputStream(input)
+                val hash = java.security.MessageDigest.getInstance("SHA-256")
+                var size = 0L
+                while (true) {
+                    val n = frames.readInt()
+                    if (n == 0) break
+                    require(n in 1..65536)
+                    hash.update(ByteArray(n).also { frames.readFully(it) })
+                    size += n
+                }
+                check(frames.readLong() == size)
+                check(hash.digest().contentEquals(ByteArray(32).also { frames.readFully(it) }))
+            } else if ("sys.stdin" in command || ".herdrdroid/inbox" in command) input.readBytes()
             extraAnswer?.invoke(command)?.let { (code, text) ->
                 if (text.isNotEmpty()) say(text)
                 return code

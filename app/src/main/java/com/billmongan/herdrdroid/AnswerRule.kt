@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.herdr.AnswerLog
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.canonicalAgent
@@ -101,3 +102,46 @@ internal class AnswerCheck(private val q: TextQuestion, private val pick: TextQu
 
 /** With [highRisk], for the words of an answer: "Publishes it", "Yes, delete the old ones". */
 private val LATE_RISK = Regex("""\b(?:delet|remov|publish|releas|deploy|merg|pay|paid|buy|purchas|overwrit|wip|eras|reset|send|destroy|destruct|drop|format|purg|revok)\w*""", RegexOption.IGNORE_CASE)
+
+/** One typed answer, including a wait in the send queue. Only a refusal before writing can use [fresh]. */
+internal class TypedProseCheck(private val w: ProseWait, private val text: String, private val present: () -> Boolean,
+    private val fresh: suspend () -> String, private val log: suspend () -> List<Item>?) {
+    private val agent = canonicalAgent(w.pane.agent.orEmpty())
+    private var retried = false
+
+    fun still(screen: String): Boolean {
+        val shown = sanitizeLivePaneText(screen)
+        return detectPrompt(shown, blocked = false, agent = w.pane.agent) == null &&
+            TextQuestion.onScreen(shown, agent)?.let(w.question::sameAsk) == true
+    }
+
+    private suspend fun check(pane: Pane, screen: String): Pair<String?, String> {
+        val shown = sanitizeLivePaneText(screen)
+        if (!present() || !pane.sameCardOccupant(w.pane)) return null to ProseQuestions.CHANGED
+        if (pane.status == Status.NEEDS_YOU || detectPrompt(shown, blocked = false, agent = pane.agent) != null)
+            return null to ProseQuestions.DIALOG
+        val drawn = TextQuestion.onScreen(shown, agent)
+        val here = drawn != null && w.question.sameAsk(drawn)
+        if (!here && (drawn?.waits == true || TextQuestion.answeredOnScreen(shown, agent, w.question)))
+            return null to ProseQuestions.CHANGED
+        if (w.mustShow && !here) return null to ProseQuestions.HIDDEN
+        val pinned = w.mark.substringAfter('/').isNotEmpty()
+        if (!here || pinned) {
+            val items = log() ?: return null to ProseQuestions.CHANGED
+            val open = TextQuestion.openInLog(items, pane.atPrompt, agent)
+            if (!present() || open == null || !w.question.sameAsk(open.question) ||
+                pinned && w.mark != ProseQuestions.markOf(w.question, open.item) ||
+                TextQuestion.inLog(items, agent)?.let { it.waits && !w.question.sameAsk(it) } == true)
+                return null to ProseQuestions.CHANGED
+        }
+        return (if (retried || here && pane.atPrompt) text else TextQuestion.named(w.question, text)) to ""
+    }
+
+    suspend fun over(pane: Pane, screen: String): Pair<String?, String> {
+        val result = check(pane, screen)
+        if (result.second != ProseQuestions.CHANGED || retried || !present() || !pane.sameCardOccupant(w.pane) ||
+            pane.sessionId.isNullOrBlank() || agent.isNullOrBlank() || !AnswerLog.plainAnswer(w.question.message, text)) return result
+        retried = true
+        return check(pane, fresh())
+    }
+}

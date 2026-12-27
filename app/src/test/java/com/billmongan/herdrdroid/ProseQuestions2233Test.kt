@@ -586,6 +586,58 @@ class ProseQuestions2233Test {
         }
     }
 
+    @Test fun theListChecksAgainOnlyOnceAndOnlyBeforeWriting() = runBlocking {
+        val p = pane(status = Status.WORKING).copy(sessionId = "first")
+        val ask = checkNotNull(TextQuestion.of(question))
+        val w = ProseWait(server.id, server.label, p, ask, ProseQuestions.markOf(ask, "one"), 0)
+        val same = screen("claude", question, 80)
+        val different = screen("claude", "Should I water the peas?", 80)
+        val items = listOf(TextItem("one", question, ends = true), TextItem("later", "Checking the weather."))
+        var reads = 0
+        val check = TypedProseCheck(w, "After lunch", { true }, { reads++; same }, { items })
+        assertEquals("After lunch", check.over(p, different).first)
+        assertEquals("After lunch", check.over(p, same).first)
+        assertNull(check.over(p, different).first)
+        assertEquals(1, reads)
+        val gone = TypedProseCheck(w, "After lunch", { true }, { same }, { items + UserItem("u", "Done") })
+        assertNull(gone.over(p, same).first)
+        assertNull(gone.over(p.copy(sessionId = "next"), same).first)
+    }
+
+    @Test fun aConfirmedReplySurvivesRestartOnlyForThatMessageAndSession() {
+        val original = pane().copy(sessionId = "first")
+        val ask = checkNotNull(TextQuestion.of(question))
+        away(listOf(original)) { vm, _, _ -> vm.prose.received(server.id, original, ask, "one") }
+        away(listOf(original)) { vm, _, _ ->
+            vm.prose.note(server.id, original, ask, "one")
+            assertTrue(vm.prose.open().isEmpty())
+            vm.prose.note(server.id, original, ask, "two")
+            assertEquals(1, vm.prose.open().size)
+        }
+        val other = original.copy(sessionId = "second")
+        away(listOf(other)) { vm, _, _ ->
+            vm.prose.note(server.id, other, ask, "one")
+            assertEquals(1, vm.prose.open().size)
+        }
+    }
+
+    @Test fun aNewQuestionKeepsTheWordsWithoutSendingThem() {
+        val p = pane().copy(sessionId = "first")
+        away(listOf(p)) { vm, _, _ ->
+            val next = checkNotNull(TextQuestion.of("Should I water the peas?"))
+            vm.prose.note(server.id, p, checkNotNull(TextQuestion.of(question)), "one")
+            vm.prose.deliver = { _, _, _ ->
+                vm.prose.note(server.id, p, next, "two")
+                ProseQuestions.CHANGED
+            }
+            vm.prose.answer(vm.prose.open().single(), "After lunch")
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            val current = vm.prose.open().single()
+            assertEquals(next, current.question)
+            assertEquals("After lunch", current.draft)
+        }
+    }
+
     @Test fun dismissingClearsThatMessageOnlyAndAlsoAfterARestart() {
         fun ask(vm: AppViewModel, text: String) = runBlocking { vm.prose.read(server.id, pane(), screen("claude", text, 80)) }
         away(listOf(pane())) { vm, _, _ ->

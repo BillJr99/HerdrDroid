@@ -411,6 +411,67 @@ class TextQuestionChat2219UiTest {
             assertEquals(setOf("fixture|p1"), f.vm.composerDrafts.keys.toSet())
         }
 
+    @Test fun aWorkingPaneCanStillAskTheSameQuestionUnderNewOutput() {
+        val original = TextItem("question", ask, ends = true)
+        chat("● $ask\n\n$box", Status.WORKING, listOf(original)) { f ->
+            f.recordPrompts = true
+            var reads = 0
+            val took = mutableListOf<Boolean>()
+            rule.runOnUiThread {
+                f.status(Status.WORKING, sessionId = "same-session")
+                f.vm.replyToTextQuestion(checkNotNull(f.vm.pane("p1")), checkNotNull(TextQuestion.of(ask)),
+                    "after the review", log = true, refresh = {
+                        reads++
+                        f.vm.set("transcriptItems", listOf(original, TextItem("progress", "Checking the build.")))
+                        true
+                    }) { took += it }
+            }
+            f.drainWithTime { took.isNotEmpty() }
+            assertEquals(listOf(true), took)
+            assertEquals(2, reads)
+            f.drainWithTime { f.sent.isNotEmpty() || f.vm.pendingSends.any { it.waiting } }
+            if (f.sent.isEmpty()) {
+                rule.runOnUiThread { f.status(Status.IDLE, sessionId = "same-session") }
+                f.drainWithTime { f.sent.isNotEmpty() }
+            }
+            assertTrue(f.sent.single().endsWith("after the review"))
+            assertEquals("", f.vm.composerDraft("p1"))
+        }
+    }
+
+    @Test fun aSecondLookNeverSendsToAnotherSessionOrQuestion() {
+        val original = TextItem("question", ask, ends = true)
+        chat("● $ask\n\n$box", Status.WORKING, listOf(original)) { f ->
+            f.recordPrompts = true
+            for (change in listOf("session", "question", "lock", "lost", "answered", "code")) {
+                var reads = 0
+                val text = if (change == "code") "123456" else "after lunch"
+                val took = mutableListOf<Boolean>()
+                rule.runOnUiThread {
+                    f.vm.setComposerDraft("p1", "")
+                    f.vm.set("transcriptItems", listOf(original))
+                    f.status(Status.WORKING, sessionId = "first")
+                    f.vm.replyToTextQuestion(checkNotNull(f.vm.pane("p1")), checkNotNull(TextQuestion.of(ask)), text, log = true, refresh = {
+                        reads++
+                        f.vm.set("transcriptItems", listOf(original, TextItem("progress", "Checking the build.")))
+                        if (reads == 2) when (change) {
+                            "session" -> f.status(Status.WORKING, sessionId = "other")
+                            "lock" -> f.vm.forgetTyped()
+                            "question" -> f.vm.set("transcriptItems", listOf(TextItem("question", "Should I drop the branch?", ends = true)))
+                            "answered" -> f.vm.set("transcriptItems", listOf(original, UserItem("u", "no")))
+                        }
+                        change != "lost" || reads == 1
+                    }) { took += it }
+                }
+                f.drainWithTime { took.isNotEmpty() }
+                assertEquals(change, listOf(false), took)
+                assertEquals(change, if (change == "code") 1 else 2, reads)
+                assertTrue(change, f.sent.isEmpty())
+                if (change != "code") assertEquals(change, text, f.vm.composerDraft("p1"))
+            }
+        }
+    }
+
     @Test fun aQuestionAnsweredAtTheComputerTakesNoSecondReply() =
         staleReply { f -> f.vm.set("transcriptItems", listOf(TextItem("t", ask), UserItem("u", "no"))) }
 

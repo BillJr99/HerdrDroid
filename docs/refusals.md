@@ -13,6 +13,12 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 
 | Message | Class | Reason |
 |---|---|---|
+| `There isn't enough free space on the computer.` | B-soft | Make room on the destination volume and retry the transfer. |
+| `The file size or checksum changed. Try again.` | B-soft | The copy failed verification. Retry from the original file. |
+| `A file with that name is already there.` | A-guard | A new upload cannot overwrite an existing file. Pick another name or folder. |
+| `The file transfer stopped. Try again.` | B-soft | The connection ended before confirmation. Retry after reconnecting. |
+| `That isn't a regular file.` | A-guard | Only regular files can be downloaded. |
+| `Another file is being transferred.` | B-soft | Finish or cancel the current transfer first. |
 | `Not answered` | B-soft | Not a refusal: Claude Code's own label for a step left unanswered on its review screen (2.2.19). The app reads it there and shows it in the chat history under that step; nothing is held or dropped, and Submit answers still goes. |
 | `Not answered.` | B-open | Hermes gateway answer that did not land. Owned by hd2215-hermes-approval (approve button did nothing). |
 | `Not cleared: a command or suggestion list shows in {}'s input box. Nothing was typed. Close it at the computer first.` | A-guard | Guard 3: Backspace with a command or suggestion list open acts on the list, not the draft. The draft card keeps Show terminal. |

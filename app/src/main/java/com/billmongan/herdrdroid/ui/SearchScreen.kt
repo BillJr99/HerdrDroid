@@ -166,7 +166,7 @@ private fun HitView(vm: AppViewModel, hit: SearchHit, onBack: () -> Unit) {
         when {
             problem != null -> Text(problem!!, color = Palette.OrangeInk, modifier = Modifier.padding(16.dp))
             list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.Blue) }
-            else -> ProvideAttachments(vm::attachmentBytes) {
+            else -> ProvideAttachments(vm::attachmentBytes, vm.transfers::destination) {
                 TranscriptChat(
                     rows = list.rows, working = false, workingLabel = "", agentName = name,
                     itemTimes = list.times,

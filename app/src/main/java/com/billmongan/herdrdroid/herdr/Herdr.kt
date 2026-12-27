@@ -1722,8 +1722,8 @@ class Herdr internal constructor(
         return java.util.Base64.getMimeDecoder().decode(o.getString("data"))
     }
 
-    /** A file on the computer, up to [maxBytes]; "~/" paths are taken from the home folder. */
-    suspend fun fetchFile(path: String, maxBytes: Long = 50L * 1024 * 1024): ByteArray {
+    /** Bounded bytes for preview and sharing. Save as uses [FileTransfer] instead. */
+    suspend fun fetchPreview(path: String, maxBytes: Long = 50L * 1024 * 1024): ByteArray {
         val p = if (path.startsWith("~/")) "\"\$HOME\"/" + shq(path.removePrefix("~/")) else shq(path)
         // The type too (1.3.0, from a code review): /dev/zero, /dev/urandom or a pipe has size 0 and
         // would be read forever, so only a regular file is fetched, and never more than [maxBytes].
@@ -1735,7 +1735,7 @@ class Herdr internal constructor(
             (f.getOrNull(0)?.toLongOrNull(16) ?: -1L) to (f.getOrNull(1)?.toLongOrNull() ?: 0L)
         }
         if (mode < 0 || (mode and 0xF000L) != 0x8000L) throw HerdrError("That isn't a regular file, so it isn't fetched.", 0)
-        if (size > maxBytes) throw HerdrError("That file is ${size / (1024 * 1024)} MB, over the ${maxBytes / (1024 * 1024)} MB limit.", 0)
+        if (size > maxBytes) throw HerdrError("That file is too large to preview. Choose Download to save it.", 0)
         val (exit, bytes) = ssh.execBytes("head -c ${maxBytes} -- $p", maxBytes = (maxBytes + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
         if (exit != 0) throw HerdrError("That file couldn't be read.", exit)
         return bytes
@@ -2000,18 +2000,6 @@ class Herdr internal constructor(
     /** The shell form of a path, with "~" taken from the home folder. */
     internal fun shellPath(path: String) =
         if (path == "~") "\"\$HOME\"" else if (path.startsWith("~/")) "\"\$HOME\"/" + shq(path.removePrefix("~/")) else shq(path)
-
-    /** Copies a file from the phone into [dir] (never over an existing file) and returns its path. */
-    suspend fun uploadTo(dir: String, name: String, bytes: ByteArray): String {
-        val safe = safeName(name) ?: throw HerdrError("That name can't be used for a file.", 0)
-        val target = shellPath(dir.trimEnd('/') + "/" + safe)
-        val r = ssh.execInput(
-            "set -C; [ -e $target ] && { echo 'A file with that name is already there.' >&2; exit 3; }; cat > $target && printf %s $target",
-            bytes, timeoutSeconds = 120,
-        )
-        if (r.exit != 0) throw HerdrError(r.err.trim().lines().lastOrNull { it.isNotBlank() } ?: "The upload failed (exit ${r.exit}).", r.exit)
-        return r.out.trim()
-    }
 
     /** Makes a folder inside [dir]. */
     suspend fun makeFolder(dir: String, name: String) {
