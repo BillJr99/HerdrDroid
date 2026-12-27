@@ -795,7 +795,7 @@ internal fun buildClaudeAskPrompt(
     // the right-hand preview ("Notes: ...").
     val noteDrawn = preview?.lines().orEmpty()
         .firstOrNull { it.trimStart().startsWith("Notes:") }
-        ?.substringAfter("Notes:").trim()?.takeIf { it.isNotEmpty() && !it.startsWith("press n") }
+        ?.substringAfter("Notes:")?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("press n") }
     return Prompt(
         title,
         choices,

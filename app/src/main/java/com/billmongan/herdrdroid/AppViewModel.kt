@@ -10162,8 +10162,8 @@ class AppViewModel internal constructor(
             send(CardInput.Keys(listOf(noteKey)))
             send(CardInput.Text(text, enter = false))
             // 3. Read back that the note stands with that very option before anything is submitted.
-            val seen = t.readUntil(h, prompt, fits = { _, _ -> true }) { p ->
-                p.selected == choice.keys && p.noteText?.trim() == text
+            val seen = t.readUntil(h, prompt, fits = { _, _ -> true }) { r ->
+                r.first.selected == choice.keys && r.first.noteText?.trim() == text
             }
             if (seen == null) {
                 refusal = "Nothing sent. The note did not stand with \"${choice.label}\". Check the pane."

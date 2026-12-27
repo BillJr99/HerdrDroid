@@ -78,8 +78,10 @@ private fun museQuestion(rows: List<String>, end: Int): Prompt? {
                     if (gap == null) Int.MAX_VALUE else rows[i].length - m.groupValues[3].length + gap.range.last + 1)
             }
             over == null -> return null
-            MUSE_ASK_NOTE.matchEntire(rows[i])?.let { typing = true; drawnNote = it.groupValues[1].trim().ifEmpty { null } }
-            MUSE_ASK_NOTE.matches(rows[i]) -> typing = true
+            MUSE_ASK_NOTE.matchEntire(rows[i]) != null -> {
+                typing = true
+                drawnNote = MUSE_ASK_NOTE.matchEntire(rows[i])!!.groupValues[1].trim().ifEmpty { null }
+            }
             // In a narrow pane a description stands under its label. The label itself goes on there only when its next word
             // had no room left. Not told by colour: the read before an answer has none, and must give the same card.
             over.column == Int.MAX_VALUE && over.note.isEmpty() && !MUSE_OWN_ROW.matches(over.label) && rows[i - 1].length + 1 + rows[i].trim().substringBefore(' ').length >= width ->
