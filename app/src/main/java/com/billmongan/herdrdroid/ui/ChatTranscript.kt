@@ -385,9 +385,13 @@ fun TranscriptChat(
             // Item 10 (2.3.2): remember the row on screen before the jump, unless already at the bottom.
             // If its row is gone when Back is tapped, the chip stays off.
             if (!atBottom) backKey = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index in 1..rows.size }?.key
+            // 2.3.8 (hd238-question-top): release the previous card's scroll anchor so CardPlace.hold() does
+            // not pull a newly arriving or newly completed question's top lines back above the viewport.
+            place.owner?.let(place::release)
             val tallCard = state.scrollToTail(total - 1, hasCard = true)
             // Re-check once the new card finishes laying out so a tall card stays at its first line.
             androidx.compose.runtime.withFrameNanos { }
+            place.owner?.let(place::release)
             val stillTall = state.scrollToTail(total - 1, hasCard = true)
             stick = !(tallCard || stillTall)
             unseen = 0
