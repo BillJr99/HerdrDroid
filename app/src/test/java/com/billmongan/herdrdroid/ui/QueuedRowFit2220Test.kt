@@ -66,7 +66,7 @@ class QueuedRowFit2220Test {
             val needs = text.multiParagraph.minIntrinsicWidth
             assertTrue("$name is cut: needs $needs, got $got", needs <= got + 1f)
             val at = button.getUnclippedBoundsInRoot()
-            assertTrue("$name fits the phone: $at", at.width <= row.width)
+            assertTrue("$name fits the phone: $at", at.right - at.left <= row.right - row.left)
         }
     }
 
