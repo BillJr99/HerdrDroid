@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -150,12 +151,15 @@ class CrashReportOfferUiTest {
             rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()
             rule.runOnIdle { assertEquals(text, clip()) }
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
-            // F1: a crash row's review carries every action a problem report's does. Its own buttons carry the
-            // report's title, so they do not collide with the row's behind the dialog.
+            // F1: a crash row's review carries every action a problem report's does. The row stays in the tree
+            // behind the dialog, so each shared action reads twice: once on the row, once on the review.
             rule.onNodeWithText("Send to coordinator").assertExists()
-            rule.onNodeWithContentDescription("Share report: thread main: IllegalStateException").assertExists()
-            rule.onNodeWithContentDescription("Save… report: thread main: IllegalStateException").assertExists()
-            rule.onNodeWithContentDescription("Delete report: thread main: IllegalStateException").assertExists()
+            for (what in listOf("Share", "Save…", "Delete")) {
+                val described = rule.onAllNodesWithContentDescription(
+                    "$what report: thread main: IllegalStateException", useUnmergedTree = true,
+                ).fetchSemanticsNodes()
+                assertEquals("$what on the row and on its review", 2, described.size)
+            }
             rule.onNodeWithText("Done").performClick()
             assertEquals(1, CrashReport.pending(app).size)
             rule.onNodeWithContentDescription("Delete report: thread main: IllegalStateException").performClick()
