@@ -531,6 +531,7 @@ class AppViewModel internal constructor(
         prefs.migrateSmallPackets(it, System.currentTimeMillis())
     })
         private set
+    internal var answerVisit = 0L
     var current by mutableStateOf<Server?>(null)
         internal set
 
@@ -15150,7 +15151,7 @@ class AppViewModel internal constructor(
      * 2.2.19: an unsent text goes back to the message box of [paneId] on [sid], under what is there. Text that was
      * taken from that box for this same send ([draftsInFlight]) is that text, not more of it.
      */
-    private fun putBackInDraft(sid: String, paneId: String, text: String) {
+    internal fun putBackInDraft(sid: String, paneId: String, text: String) {
         val key = draftKey(sid, paneId)
         val taken = draftsInFlight[key]
         val wire = draftsInFlightWire[key] ?: taken

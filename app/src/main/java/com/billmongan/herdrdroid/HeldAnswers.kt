@@ -458,7 +458,7 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
     a.end(false)
     // Typed words are never lost: they go to the pane's answer box when the box they were typed in may be gone.
     // 2.3.1: not once their Enter went or may have gone, or the box would offer them for a second send.
-    (a.act as? AnswerAct.Typed)?.takeIf { !spent && !othersPane && (a.fromQuestions && a.waited || why == ANSWER_MARKED || paneGone) && chatAnswerDraft(a.server, a.pane.id) == null }?.let {
+    (a.act as? AnswerAct.Typed)?.takeIf { !spent && !othersPane && (a.fromQuestions && a.waited || why == CURRENT_CARD_NOTE || why == ANSWER_MARKED || paneGone) && chatAnswerDraft(a.server, a.pane.id) == null }?.let {
         setChatAnswerDraft(a.server, a.pane.id, AppViewModel.ChatAnswerDraft(null, a.prompt, it.choice, it.text))
     }
     a.feedback(withChange(why, a.changed))
@@ -482,6 +482,17 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
 }
 
 /** A target bound to the answer's own server and pane, whatever screen is open; null while nothing can be sent there. */
+/** A changed check before any text. The next attempt must prove the question again at the write. */
+internal fun HeldAnswer.retryTyped(t: AnswerAttempt): Boolean {
+    val typed = act as? AnswerAct.Typed ?: return false
+    if (t.wrote || t.committed || t.delivered || t.changedRequest || mayHaveGone || closed || crossedLock ||
+        pane.sessionId.isNullOrBlank() || pane.agent.isNullOrBlank() || !isMenu(prompt) ||
+        !com.billmongan.herdrdroid.herdr.AnswerLog.plainAnswer(prompt.question, typed.text)) return false
+    val now = t.live ?: return false
+    if (!isMenu(now) || partlyRead(prompt) || partlyRead(now) || prompt.question != now.question) return false
+    return cardAnswerStillFits(prompt, now) || follow(now)
+}
+
 internal fun AppViewModel.heldTarget(a: HeldAnswer): AppViewModel.CardTarget? {
     if (locked || !serverLive(a.server)) return null
     val client = clientFor(a.server) ?: return null
@@ -505,11 +516,15 @@ internal suspend fun AppViewModel.carryToWrite(
     }
     val began = android.os.SystemClock.elapsedRealtime()
     fun waited() = android.os.SystemClock.elapsedRealtime() - began
+    val visit = answerVisit
+    var rereading = false
+    fun sameVisit() = visit == answerVisit && !locked && !a.crossedLock
     val stops = AnswerStops()
     var seen = 0L
     var first = true
     var link: Any? = null
     while (true) {
+        if (rereading && !sameVisit()) return stopWith(CURRENT_CARD_NOTE)
         if (stillQueued?.invoke() == false) return stopWith(CURRENT_CARD_NOTE)
         if (waited() > HOLD_MS) return stopWith(ANSWER_WAITED_TOO_LONG)
         // The tap itself goes at once; later tries only with the app in front, where its checks can run.
@@ -525,11 +540,20 @@ internal suspend fun AppViewModel.carryToWrite(
             if (!target.pane.sameCardOccupant(a.pane)) return stopWith(OCCUPANT_REFUSAL)
             if (!answerInFlight(a.server, a.pane.id)) {
                 a.phase = AnswerPhase.SENDING
-                val t = attempt(a, target, stillQueued, beforeAnswer)
+                val t = attempt(a, target, stillQueued, if (!rereading) beforeAnswer else {
+                    { sameVisit() && beforeAnswer?.invoke() != false }
+                })
                 if (t.committed || t.delivered) return t
                 if (!t.wrote) onRefused()
                 // With nothing said the question changed; a new card that already points to the same answer says so itself.
                 val why = t.said ?: CURRENT_CARD_NOTE
+                if (rereading) return stopWith(why)
+                if (why == CURRENT_CARD_NOTE && a.act is AnswerAct.Typed) {
+                    if (!sameVisit() || !a.retryTyped(t)) return stopWith(why)
+                    rereading = true
+                    a.strict = true
+                    continue
+                }
                 if (why == CURRENT_CARD_NOTE || why == QUESTION_UNVERIFIED_NOTE && t.live?.let(::partlyRead) == true) {
                     // Only a part of it is on the screen: read it whole, as its card is read.
                     val live = t.live?.let { if (!t.wrote && partlyRead(it)) wholeCard(a.server, a.pane.id) ?: it else it }

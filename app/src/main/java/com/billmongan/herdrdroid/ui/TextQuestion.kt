@@ -41,6 +41,8 @@ import com.billmongan.herdrdroid.ProseQuestions
 import com.billmongan.herdrdroid.atPrompt
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.BangCommands
+import com.billmongan.herdrdroid.sameCardOccupant
+import com.billmongan.herdrdroid.herdr.AnswerLog
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Reflow
@@ -81,6 +83,10 @@ internal data class TextQuestion(val message: String, val question: String, val 
     val recommended: String? = null,
     /** 2.3.5: read from a screen whose first row is in the middle of its paragraph, so there may be more in front of it. */
     val clipped: Boolean = false) {
+    fun sameAsk(now: TextQuestion): Boolean = !clipped && !now.clipped && !now.forAgent &&
+        questions.size == now.questions.size && questions.zip(now.questions).all { (a, b) -> sameWords(a, b) } &&
+        sameChoices(this, now)
+
     /** [full]: the label with the rows that go on under it in the message. */
     data class Choice(val label: String, val send: String, val full: String = label)
 
@@ -625,7 +631,7 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
             }) {
                 sending = false
                 // 2.3.5: a tap that sent nothing leaves the card, which has what is asked now.
-                if (it || pick == null) repliedTo = q.message
+                if (it) repliedTo = q.message
                 else if (repliedTo == q.message) repliedTo = null
                 // The list's row and the waiting mark go with the card, and come back with it.
                 if (it) vm.prose.answered(server, paneId) else if (pick != null) vm.prose.unanswered(server, paneId)
@@ -700,14 +706,29 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
         }
         return
     }
-    fun open(): Boolean = here() && when {
-        log -> TextQuestion.inLog(transcriptItems, agent)?.message == q.message
-        else -> TextQuestion.onScreen(paneText, agent)?.let { it.questions == q.questions && it.choices == q.choices } == true
+    val visit = answerVisit
+    val chat = paneVisit
+    val item = if (log) transcriptItems.lastOrNull { it is TextItem }?.key else null
+    fun present() = here() && visit == answerVisit && chat == paneVisit && pane(pane.id)?.sameCardOccupant(pane) == true
+    var retried = false
+    fun open(): Boolean {
+        if (!present()) return false
+        if (!log) return TextQuestion.onScreen(paneText, agent)?.let(q::sameAsk) == true
+        if (!retried) return transcriptItems.lastOrNull { it is TextItem }?.key == item &&
+            TextQuestion.inLog(transcriptItems, agent)?.message == q.message
+        val current = TextQuestion.openInLog(transcriptItems, pane(pane.id)?.atPrompt == true, agent)
+        return current != null && current.item == item && q.sameAsk(current.question)
     }
     viewModelScope.launch {
         val bound = AppViewModel.BoundSend(pane, text, admitted = ::open, refusedNote = TEXT_QUESTION_CHANGED)
-        val asked = refresh() && bound.admit()
-        if (asked) sendMessage(pane, text, bound = bound)
+        var asked = refresh() && open()
+        // No send has started. A later progress message can leave an earlier question open.
+        if (!asked && present() && !pane.sessionId.isNullOrBlank() && !agent.isNullOrBlank() &&
+            AnswerLog.plainAnswer(q.message, text)) {
+            retried = true
+            asked = refresh() && open()
+        }
+        if (asked) sendMessage(pane, text, bound = bound, delivered = { prose.received(server.orEmpty(), pane, q, item) })
         else {
             bound.state.denied = true
             refuseBound(bound, server)
@@ -763,8 +784,8 @@ private fun AnswerTitle() {
 
 /** The questions, their buttons and boxes: one code for the chat's card and the Waiting on you list's. [onPick]: a tap on one of its answers; [onSend]: words typed here. */
 @Composable
-private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> Unit, onPick: (TextQuestion.Choice) -> Unit, advice: QuestionAdvice?) {
-    var text by rememberSaveable(TextQuestion.key(q.question)) { mutableStateOf("") }
+private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> Unit, onPick: (TextQuestion.Choice) -> Unit, advice: QuestionAdvice?, draft: String = "") {
+    var text by rememberSaveable(TextQuestion.key(q.question)) { mutableStateOf(draft) }
     // Several questions have an answer each, sent as one reply.
     val several = q.questions.size > 1
     var answers by rememberSaveable(TextQuestion.key(q.questions.joinToString(""))) { mutableStateOf(List(q.questions.size) { "" }.toTypedArray()) }
@@ -838,7 +859,7 @@ internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen
             val advice = LocalQuestionAdvice.current?.prose(w.question)
             // 2.3.5: "Should I proceed?" says nothing without the words before it.
             TextQuestion.aboutOf(w.question)?.let { Text(it, color = Palette.Ink, fontSize = 13.5.sp, maxLines = 6, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.testTag("prose-about")) }
-            androidx.compose.runtime.key(TextQuestion.key(w.question.question)) { ProseAnswer(w.question, false, onSend, onPick, advice) }
+            androidx.compose.runtime.key(TextQuestion.key(w.question.question)) { ProseAnswer(w.question, false, onSend, onPick, advice, w.draft) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onOpen, modifier = Modifier.testTag("prose-open")) { Text("Open chat") }
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("prose-dismiss")) { Text("Dismiss") }

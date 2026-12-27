@@ -167,6 +167,18 @@ class WriteInSpend231Test {
 
     // ---- Enter went, or may have ----
 
+    @Test fun onlyUntouchedWordsMayGoBackToTheSameMenu() = on(claude) { card ->
+        val pane = checkNotNull(vm.pane("p1")).copy(sessionId = "one")
+        fun retry(text: String, attempt: AnswerAttempt, prompt: Prompt = card) =
+            HeldAnswer("fixture", pane, prompt, AnswerAct.Typed(claude.row(card), text), text).retryTyped(attempt)
+        val t = AnswerAttempt().apply { live = card }
+        assertTrue(retry("Green", t))
+        assertFalse(retry("123456", t))
+        assertFalse(retry("Green", t, card.copy(question = "Which other one?")))
+        t.wrote = true
+        assertFalse(retry("Green", t))
+    }
+
     @Test fun anEnterWithoutAnAcknowledgementSpendsTheAnswerOfEveryAgent() {
         each(all) { c -> assertEquals(c.name, CARD_MAY_HAVE_SENT, spends(c, At.NO_ACK).said) }
     }
