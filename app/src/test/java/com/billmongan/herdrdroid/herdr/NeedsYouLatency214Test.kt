@@ -106,6 +106,9 @@ class NeedsYouLatency214Test {
         // A failed screen wait sleeps out the round; the herdr processes go when the round ends.
         assertTrue(script, "|| sleep 30" in script)
         assertTrue(script, "pkill -P" in script)
+        // Nothing outlives the phone: the watchdog reads the command's stdin and stops every child.
+        assertTrue(script, "exec 3<&0" in script)
+        assertTrue(script, "cat <&3" in script)
     }
 
     @Test fun aPaneAlreadyShownAsNeedingYouOrHerdrBlockedIsNotWatched() = runBlocking {
@@ -285,6 +288,47 @@ class NeedsYouLatency214Test {
         val (waits, refreshes) = loop(f, clock, 60_000)
         assertTrue("$waits waits", waits <= 6)
         assertEquals(0, refreshes)
+    }
+
+    // ---- one pass per pane (2.3.6, point 12) -----------------------------------------------------
+
+    /** How many rounds started a wait for [id]; the fake records one wait command per round. */
+    private fun passesFor(f: Fake, id: String): Int =
+        f.commands.count { f.kind(it) == "wait" && "agent wait '$id'" in it }
+
+    /** The foreground loop for [spanMs] on a fake clock, with [onScreen] watched twice as often. */
+    private suspend fun pacedLoop(f: Fake, clock: Clock, spanMs: Long, onScreen: Set<String> = emptySet()) {
+        val push = StatusPush { clock.t }
+        var list = f.client.panes()
+        f.commands.clear()
+        val end = clock.t + spanMs
+        while (clock.t < end) {
+            val r = push.round(f.client, list, NeedsYouCadence.PUSH_WAIT_MS, onScreen) {
+                clock.t += 150; f.client.panes().also { list = it }
+            }
+            clock.t += r.delayMs
+        }
+    }
+
+    @Test fun thePaneOnScreenIsWaitedAboutEverySecond() = runBlocking {
+        val clock = Clock()
+        val f = Fake(clock)
+        f.status["c1"] = "working"
+        f.waitOut = "@@chg c1\n"
+        f.waitCostMs = 50
+        pacedLoop(f, clock, 5_000, setOf("c1"))
+        assertTrue("passes for the open pane in 5 s: ${passesFor(f, "c1")}", passesFor(f, "c1") in 5..6)
+    }
+
+    @Test fun aPaneOffScreenKeepsItsTwoSecondGapWhenTheOpenPaneIsWaitedEverySecond() = runBlocking {
+        val clock = Clock()
+        val f = Fake(clock)
+        f.status["c1"] = "working"; f.status["x1"] = "idle"
+        f.waitOut = "@@chg x1\n"
+        f.waitCostMs = 50
+        pacedLoop(f, clock, 5_000, setOf("c1"))
+        assertTrue("passes for the open pane: ${passesFor(f, "c1")}", passesFor(f, "c1") in 5..6)
+        assertTrue("passes for the pane off screen: ${passesFor(f, "x1")}", passesFor(f, "x1") in 2..3)
     }
 
     // ---- the fake ---------------------------------------------------------------------------------
