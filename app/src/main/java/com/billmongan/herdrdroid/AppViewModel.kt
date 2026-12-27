@@ -10155,13 +10155,13 @@ class AppViewModel internal constructor(
                 proof = moved.second ?: run { refusal = FREE_TEXT_NO_CHECK; return@answerCardInput false }
             }
             // 2. The dialog's own note affordance, then the words without Enter.
-            answerNoteDebug = "live codex=${live.codexQuestion} claude=${live.claudeAsk} muse=${live.museAsk} sel=${live.selected}"
             val noteKey = when {
                 live.codexQuestion -> "tab"
                 live.museAsk != null -> "tab"
                 live.claudeAsk -> "n"
                 else -> null
             }
+            answerNoteDebug = "live codex=${live.codexQuestion} claude=${live.claudeAsk} muse=${live.museAsk} sel=${live.selected} noteKey=$noteKey nav=$nav moveAll=$moveAll"
             if (noteKey == null) { refusal = "Nothing sent. This dialog takes no note."; return@answerCardInput false }
             send(CardInput.Keys(listOf(noteKey)))
             // The note editor redraws the frame; take a fresh guarded read before typing, or the
