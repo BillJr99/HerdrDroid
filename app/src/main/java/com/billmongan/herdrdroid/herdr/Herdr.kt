@@ -5431,6 +5431,9 @@ private val OPENCODE_QUESTION_CHECKBOX = Regex("""^\[[ ✓]\]\s+""")
 /** OpenCode 2.3.2's question form, in edit mode on its own answer row: "enter submit  esc close". */
 private val OPENCODE_QUESTION_EDIT_FOOTER = Regex("""enter\s+submit\s+esc\s+close""")
 private const val OPENCODE_CUSTOM = "Type your own answer"
+
+/** The key the highlighted form row answers with: its digit, or the custom-answer key when it is that row. */
+internal fun opencodeFormSelectedKey(options: List<Choice>, focusedIndex: Int): String = options[focusedIndex].keys
 private const val OPENCODE_FORM_CUSTOM = "opencode:form-custom"
 
 /**
@@ -5575,7 +5578,8 @@ private fun openCodeTabbedQuestion(frame: OpenCodeFrame, styled: String, action:
         focuses += prominence(index, listOf("$digit."))?.single() ?: return null
     }
     if (!custom || options.size < 2) return null
-    val focused = focuses.indices.singleOrNull { focuses[it] }?.let { (it + 1).toString() } ?: return null
+    // security-c9995f3f25 @5417: a custom row's key is not its digit; it is OPENCODE_FORM_CUSTOM.
+    val focused = focuses.indices.singleOrNull { focuses[it] }?.let { opencodeFormSelectedKey(options, it) } ?: return null
     return Prompt(question, options, selected = focused, multi = action == "toggle",
         parts = QuestionParts(tabs, listOf(QBlock(QKind.HEADING, question))),
         openCodeForm = true, openCodeQuestionFrame = identity)
