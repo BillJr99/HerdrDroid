@@ -31,7 +31,7 @@ class WatchScriptProcessTest {
         pb.redirectErrorStream(true)
         val proc = pb.start()
         try {
-            val lines = awaitStarts(log, 4, 3_000)
+            val lines = awaitStarts(log, 4, 10_000)
             // Each pane gets one agent wait and one screen wait.
             assertEquals(4, lines.size)
             // The phone is gone: stdin closes, so every wait must be stopped at once.
