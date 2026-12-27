@@ -89,6 +89,8 @@ def matches(want, store, provider, model, folder):
 
 
 def read(req, home, now=None):
+    if str(req.get("action") or "") == "parts":
+        return read_parts(req, home)
     # The phone's clock can differ from this computer's.
     shift = int((time.time() * 1000 if now is None else now) - req["now"])
     windows = req.get("windows") or []
@@ -174,6 +176,147 @@ def read(req, home, now=None):
             "windows": {i: [list(k) + v for k, v in rows.items()] for i, rows in totals.items()},
             "series": [list(k) + v for k, v in reversed(kept)], "cut": len(points) > MAX_SERIES,
             "providers": [list(k) + v for k, v in state.items()]}
+
+
+def read_parts(req, home, now=None):
+    """Tap-only context breakdown from OpenCode's own database (hd238 B).
+
+    There is no repo fixture for an OpenCode compaction marker yet, so the whole session is
+    counted and `why` says the compaction point is unknown rather than inventing one.
+    """
+    cwd = str(req.get("cwd") or "")
+    deadline = time.monotonic() + 3.0
+    budget = 60 * 1024 * 1024
+    parts = {"user": 0, "agent": 0, "pics": 0, "files": {}, "tools": {}}
+    total = None
+    cut = False
+    used = 0
+    best = None
+    for store, path in databases(home):
+        try:
+            c = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(path), uri=True, timeout=3)
+        except sqlite3.Error:
+            continue
+        try:
+            for table in SESSION_TABLES:
+                have = columns(c, table)
+                if not {"id", "directory"} <= have:
+                    continue
+                order = "time_updated" if "time_updated" in have else "rowid"
+                row = c.execute("select id from %s where directory = ? order by %s desc limit 1" % (table, order), (cwd,)).fetchone()
+                if row:
+                    best = (c, row[0])
+                    break
+        except sqlite3.Error:
+            continue
+        if best:
+            break
+    if not best:
+        return {"ok": True, "agent": "opencode", "total": None, "parts": [], "cut": False,
+                "why": "no OpenCode session for this folder"}
+    c, sid = best
+    try:
+        rows = c.execute("select id, type, seq, data, time_created from session_message where session_id = ? order by seq", (sid,)).fetchall()
+    except sqlite3.Error:
+        rows = []
+    parts_rows = {}
+    try:
+        for mid, data in c.execute("select message_id, data from session_part where session_id = ?", (sid,)):
+            try:
+                parts_rows.setdefault(mid, []).append(json.loads(data))
+            except Exception:
+                pass
+    except sqlite3.Error:
+        pass
+    try:
+        blobs = {}
+        for mid, size in c.execute(
+                "select r.message_id, b.bytes from blob_ref r join blob b on b.hash = r.hash where r.session_id = ?", (sid,)):
+            blobs[mid] = blobs.get(mid, 0) + int(size or 0)
+            parts["pics"] += 1
+    except sqlite3.Error:
+        blobs = {}
+    pending = {}
+
+    def add_result(name, path, out):
+        chars = len(out or "")
+        if not chars:
+            return
+        key = str(name or "tool").lower().replace("-", "_")
+        if key in ("read", "read_file", "readfile", "view", "cat"):
+            label = path or name or "file"
+            parts["files"][label] = parts["files"].get(label, 0) + chars
+        else:
+            label = str(name or "tool")
+            parts["tools"][label] = parts["tools"].get(label, 0) + chars
+
+    def walk(blocks, role=None):
+        nonlocal total
+        for b in blocks:
+            if not isinstance(b, dict):
+                continue
+            t = b.get("type")
+            if t == "text" and isinstance(b.get("text"), str):
+                if role == "assistant":
+                    parts["agent"] += len(b["text"])
+                else:
+                    parts["user"] += len(b["text"])
+            elif t == "reasoning":
+                pass
+            elif t == "tool":
+                st = b.get("state") or {}
+                name = b.get("name") or "tool"
+                out = st.get("content") if st.get("content") is not None else st.get("error")
+                if isinstance(out, list):
+                    out = " ".join(x.get("text", "") for x in out if isinstance(x, dict))
+                args = st.get("input")
+                path = args.get("file_path") or args.get("path") or args.get("filename") if isinstance(args, dict) else None
+                if st.get("status") in ("completed", "error") or out:
+                    add_result(name, path, out if isinstance(out, str) else "")
+            elif "image" in str(t).lower():
+                parts["pics"] += 1
+
+    for mid, typ, seq, data, created in rows:
+        used += len(data or "")
+        if used > budget or time.monotonic() >= deadline:
+            cut = True
+            break
+        try:
+            d = json.loads(data)
+        except Exception:
+            continue
+        if not isinstance(d, dict):
+            continue
+        if typ == "user":
+            parts["user"] += len(d.get("text") or "")
+            for f in d.get("files") or []:
+                if isinstance(f, dict) and (f.get("path") or f.get("filename")):
+                    parts["pics"] += 1
+        elif typ == "assistant":
+            nums = d.get("tokens") if isinstance(d.get("tokens"), dict) else {}
+            if nums:
+                cache = nums.get("cache") if isinstance(nums.get("cache"), dict) else {}
+                total = (nums.get("input") or 0) + (cache.get("read") or 0) + (cache.get("write") or 0)
+            walk((d.get("content") or []) + (parts_rows.get(mid) or []), role="assistant")
+        if blobs.get(mid):
+            used += blobs[mid]
+    try:
+        c.close()
+    except Exception:
+        pass
+    groups = []
+    for label, chars in sorted(parts["files"].items(), key=lambda kv: (-kv[1], kv[0]))[:10]:
+        groups.append({"label": label, "chars": chars})
+    for label, chars in sorted(parts["tools"].items(), key=lambda kv: (-kv[1], kv[0]))[:5]:
+        groups.append({"label": label, "chars": chars})
+    if parts["user"]:
+        groups.append({"label": "Your messages", "chars": parts["user"]})
+    if parts["agent"]:
+        groups.append({"label": "Agent's messages", "chars": parts["agent"]})
+    if parts["pics"]:
+        groups.append({"label": "Pictures", "count": parts["pics"]})
+    return {"ok": True, "agent": "opencode", "total": total, "parts": groups, "cut": cut,
+            "why": "compaction point unknown for OpenCode; whole session counted" if not cut else "cut at 60 MB or 3s"}
 
 
 def main():

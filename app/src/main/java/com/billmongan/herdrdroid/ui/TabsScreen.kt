@@ -291,6 +291,7 @@ fun TabsScreen(vm: AppViewModel) {
                 waits = { it.status == Status.NEEDS_YOU || it.id in commandPending || it.id in drafts })
             val card: @Composable (Pane) -> Unit = { p ->
                 var menu by remember { mutableStateOf(false) }
+                var useOpen by remember { mutableStateOf(false) }
                 val pinned = Pins.isPinned(pins, here, p)
                 Box {
                     PaneCard(
@@ -299,6 +300,10 @@ fun TabsScreen(vm: AppViewModel) {
                         showQuotas = vm.showQuotas,
                         paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p, vm.modelLine(p.id), vm.quotaOffline(here)),
                         agentUse = p.agent?.let { vm.agentUseSummary(here, it, p.cwd) },
+                        onUseTap = p.agent?.let { a -> {
+                            vm.openContextParts(here, a, p.cwd)
+                            useOpen = true
+                        } },
                         checking = false, warningCount = vm.warningFor(p),
                         underneath = vm.workCounts[p.id] ?: 0,
                         git = vm.gitInfo[p.cwd], draft = p.id in drafts,
@@ -315,6 +320,13 @@ fun TabsScreen(vm: AppViewModel) {
                                 vm.current?.let { vm.togglePin(it, p) }
                             })
                     }
+                    val useKey = "$here|${p.agent.orEmpty()}|${p.cwd}"
+                    contextParts.value[useKey]?.let { ContextPartsSheet(it) { useOpen = false } }
+                    if (useOpen && contextParts.value[useKey] == null) AlertDialog(
+                        onDismissRequest = { useOpen = false },
+                        confirmButton = { TextButton(onClick = { useOpen = false }) { Text("Close") } },
+                        text = { Text("Reading the log…") },
+                    )
                 }
             }
             items(arranged.pinned, key = { it.id }) { card(it) }
@@ -415,6 +427,7 @@ internal fun PaneCard(
     onClose: (() -> Unit)? = null,
     paneQuota: com.billmongan.herdrdroid.herdr.PaneQuotaReading? = null,
     agentUse: com.billmongan.herdrdroid.herdr.AgentUseSummary? = null,
+    onUseTap: (() -> Unit)? = null,
     draft: Boolean = false,
     chatDraft: Boolean = false,
     blocked: Boolean = false,
@@ -472,7 +485,7 @@ internal fun PaneCard(
                 quota?.takeIf { it.own }?.let { QuotaChips(it, Modifier.padding(top = 2.dp)) }
                 if (showQuotas && p.agent != null) {
                     AgentQuota(paneQuota, quota, model, p.quotaHold, p.agent, withServer = false)
-                    agentUse?.let { AgentUseLine(it) }
+                    agentUse?.let { AgentUseLine(it, onTap = onUseTap) }
                 } else if (showQuotas) paneQuota?.let { PaneQuotaText(it, withServer = false) }
             }
         }

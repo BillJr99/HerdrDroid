@@ -18,6 +18,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.herdr.AgentUseSummary
+import com.billmongan.herdrdroid.herdr.ContextPart
+import com.billmongan.herdrdroid.herdr.ContextParts
 import com.billmongan.herdrdroid.herdr.KindDollars
 import com.billmongan.herdrdroid.herdr.UseDollars
 import org.junit.Assert.assertTrue
@@ -74,5 +76,45 @@ class AgentUseViewsTest {
     @Test fun an_unread_agent_shows_nothing() {
         rule.setContent { AgentUseLine(AgentUseSummary(0, 0, null, counting = false, read = false)) }
         rule.onNodeWithText("Tokens today", substring = true).assertDoesNotExist()
+    }
+
+    /** hd238 B: an agent whose log has no numbers says exactly that, never a figure. */
+    @Test fun an_agent_without_numbers_says_so() {
+        rule.setContent { ContextPartsSheet(ContextParts("junie", null, emptyList())) {} }
+        rule.onNodeWithText(ContextParts.NO_NUMBERS).assertIsDisplayed()
+    }
+
+    /** hd238 B: numbers from the log, characters as a share and an estimated token figure, plus the rest. */
+    @Test fun the_sheet_shows_shares_estimates_and_the_rest() {
+        val parts = ContextParts(
+            "claude", 100L, listOf(
+                ContextPart("/work/a.kt", 80),
+                ContextPart("Your messages", 40),
+                ContextPart("Pictures", 0, count = 2),
+            ),
+        )
+        rule.setContent { ContextPartsSheet(parts) {} }
+        rule.onNodeWithText("Last request: 100 tokens").assertIsDisplayed()
+        rule.onNodeWithText("80 characters · about 20 tokens estimated · 66%", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Instructions, tools and the rest", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("about 70 tokens estimated", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("2 pictures").assertIsDisplayed()
+    }
+
+    /** hd238 B: the sheet still reads at the largest font in a narrow pane. */
+    @Test fun the_sheet_fits_a_big_font_in_a_narrow_pane() {
+        val parts = ContextParts(
+            "codex", 4_000L, listOf(
+                ContextPart("/work/" + "deep/".repeat(20) + "file.kt", 900),
+                ContextPart("Agent's messages", 300),
+            ), cut = true,
+        )
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                Box(Modifier.width(300.dp)) { ContextPartsSheet(parts) {} }
+            }
+        }
+        rule.onNodeWithText("Last request: 4000 tokens").assertIsDisplayed()
+        rule.onNodeWithText("Stopped at 60 MB or 3 s; older lines were not counted.", substring = true).assertIsDisplayed()
     }
 }

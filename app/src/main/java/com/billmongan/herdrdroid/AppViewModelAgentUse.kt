@@ -5,12 +5,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.herdr.AgentUse
 import com.billmongan.herdrdroid.herdr.AgentUseSummary
+import com.billmongan.herdrdroid.herdr.ContextParts
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.UseSettings
 import com.billmongan.herdrdroid.herdr.readAgentUse
+import com.billmongan.herdrdroid.herdr.readContextParts
 import com.billmongan.herdrdroid.herdr.summarizeAgentUse
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /** The agent token totals are read from logs that can be large, so not with every round. */
 internal const val AGENT_USE_EVERY_MS = 5 * 60_000L
@@ -91,3 +94,28 @@ internal fun AppViewModel.agentUseEntries(): List<AgentUseEntry> =
         }
     }.filter { it.summary.read }
         .sortedBy { it.agent }
+
+/** hd238 B: the tap-only breakdown, by server, agent and folder. Never polled. */
+internal val contextParts = mutableStateOf<Map<String, ContextParts>>(emptyMap())
+internal var contextPartsLoading by mutableStateOf(false)
+
+internal fun contextPartsAt(serverId: String, agent: String, cwd: String): ContextParts? = contextParts.value["$serverId|$agent|$cwd"]
+
+/** Reads the breakdown for one pane on tap. A second tap while it runs does nothing. */
+internal fun AppViewModel.openContextParts(serverId: String, agent: String, cwd: String) {
+    val key = "$serverId|$agent|$cwd"
+    if (contextPartsLoading || contextParts.value[key] != null) return
+    val h = herdr ?: return
+    contextPartsLoading = true
+    viewModelScope.launch {
+        try {
+            val program = if (agent == "opencode") openCodeUseProgram else agentUseProgram
+            h.readContextParts(program, agent, cwd)?.let { parts -> contextParts.value = contextParts.value + (key to parts) }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+        } finally {
+            contextPartsLoading = false
+        }
+    }
+}

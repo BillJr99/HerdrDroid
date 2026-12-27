@@ -17,13 +17,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
@@ -33,6 +39,9 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.UsageAccount
 import com.billmongan.herdrdroid.agentUseEntries
+import com.billmongan.herdrdroid.contextParts
+import com.billmongan.herdrdroid.contextPartsAt
+import com.billmongan.herdrdroid.openContextParts
 import com.billmongan.herdrdroid.providerUsageSections
 import com.billmongan.herdrdroid.refreshProviderUsage
 import com.billmongan.herdrdroid.herdr.Pane
@@ -49,6 +58,7 @@ import com.billmongan.herdrdroid.herdr.windowStart
  */
 @Composable
 fun UsageScreen(vm: AppViewModel) {
+    var partsKey by remember { mutableStateOf<String?>(null) }
     val all = vm.usageAccounts()
     // The screen's own round: read when it opens, then every minute, and on a pull.
     LaunchedEffect(vm.servers.any { vm.serverLive(it.id) }) {
@@ -143,11 +153,22 @@ fun UsageScreen(vm: AppViewModel) {
                             color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                         Text(vm.servers.firstOrNull { it.id == entry.serverId }?.label ?: entry.serverId, color = Palette.Muted, fontSize = 12.sp)
                         if (entry.cwd.isNotBlank()) Text(entry.cwd, color = Palette.Muted, fontSize = 12.sp)
-                        AgentUseLine(entry.summary)
+                        AgentUseLine(entry.summary, onTap = {
+                            vm.openContextParts(entry.serverId, entry.agent, entry.cwd)
+                            partsKey = "${entry.serverId}|${entry.agent}|${entry.cwd}"
+                        })
                     }
                 }
             }
             items(unread, key = { "unread-${it.agent}" }) { UnreadAgentCard(it) }
+        }
+        val open = partsKey?.let { contextParts.value[it] }
+        if (partsKey != null && open != null) ContextPartsSheet(open) { partsKey = null }
+        if (partsKey != null && open == null) AlertDialog(
+            onDismissRequest = { partsKey = null },
+            confirmButton = { TextButton(onClick = { partsKey = null }) { Text("Close") } },
+            text = { Text("Reading the log…") },
+        )
             if (providers.isNotEmpty()) {
                 item { Spacer(Modifier.height(12.dp)) }
                 item { Text("Providers", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink) }
