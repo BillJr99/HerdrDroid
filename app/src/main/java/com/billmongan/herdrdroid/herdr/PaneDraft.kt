@@ -368,8 +368,9 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     return@repeat
                 }
                 // IDLE on purpose: this asks only what Enter would pick. Whether the agent may be sent to is checked next.
-                // security-1bba3a100b: the block's own reason goes out; a paste label is not a command list.
-                draftSendBlock(draft, Status.IDLE, name)?.let { return stop(Outcome.NOT_SENDABLE, it) }
+                if (draftSendBlock(draft, Status.IDLE, name) != null) {
+                    return stop(Outcome.NOT_SENDABLE, "Not sent: Enter would pick a command or list entry in $name, so finish it at the computer.")
+                }
                 if (status != Status.IDLE && status != Status.DONE) {
                     halt(Outcome.NOT_SENDABLE, "$name is busy", soft = true)
                     return@repeat
@@ -695,9 +696,6 @@ internal fun draftSendBlock(draft: ComposerDraft, status: Status?, agent: String
     val last = text.split(Regex("""\s+""")).lastOrNull().orEmpty()
     val path = own != null && "/.herdrdroid/" in last
     return when {
-        // security-1bba3a100b: a paste label stands in for bytes no screen row shows. Entering it would send
-        // what nobody read, so the draft is refused until the user looks at the computer.
-        hasPasteLabel(text) -> "Not sent: the box holds a paste whose full text the screen does not show, so read it at the computer first."
         // 2.3.6: these say why a tap waits, not why the button is grey; the card keeps Send tappable and the app takes
         // the tap at once, then waits out what passes by itself.
         draft.partial -> "Sending waits: the box holds more rows than the screen shows, so the app reads it again. You can also send it at the computer."
