@@ -276,6 +276,7 @@ class Advice234Test {
         for ((side, mode) in listOf(a to AdviceMode.ALWAYS, b to AdviceMode.IDLE)) {
             vm.changeCoordinatorAdvice(side.server.id, mode)
             side.lead.status = "idle"
+            side.lead.title = ""
             side.lead.frame = "❯ "
             question(side, menu)
         }

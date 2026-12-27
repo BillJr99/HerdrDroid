@@ -53,7 +53,7 @@ internal class KeptAdvice(private val vm: AppViewModel) {
     }
 
     suspend fun questions(lead: String, open: List<AdviceQuestion>, found: Map<AdviceQuestion, QuestionAdvice>) =
-        update(open.associate { q -> q.keptKey(lead) to found[q]?.let {
+        update(open.filterNot { it.shortened }.associate { q -> q.keptKey(lead) to found[q]?.let {
             JSONObject().put("answers", JSONArray(it.answers)).put("reason", it.reason).toString()
         } })
 

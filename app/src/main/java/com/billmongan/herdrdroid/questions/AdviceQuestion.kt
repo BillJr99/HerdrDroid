@@ -13,6 +13,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QKind
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
+import com.billmongan.herdrdroid.herdr.isOmpCut
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.loggedAskOf
 import com.billmongan.herdrdroid.herdr.ompFromLog
@@ -38,6 +39,7 @@ internal data class AdviceQuestion(
     val options: List<String>, val context: String, val serverId: String = "",
     private val card: Prompt? = null, private val prose: TextQuestion? = null, val alreadyMarked: Boolean = false,
 ) {
+    val shortened get() = isOmpCut(card) && card?.ompFromLog != true
     val isProse get() = prose != null
 
     fun matches(serverId: String, paneId: String, prompt: Prompt) =

@@ -89,7 +89,7 @@ class AdviceChatMatch237Test {
         val asked = ask(card(cut("2m")))
         val other = adviceForPrompt(server, pane.copy(terminalId = "term2"), card(cut("2m"))).single()
         assertNotEquals(asked.id, other.id)
-        val got = readQuestionHints(adviceFile(asked), listOf(other), "lead", emptyMap(), mutableSetOf())
+        val got = readQuestionHints(adviceFile(asked), listOf(other), "lead")
         assertTrue("a new terminal must not take the old answer", got.isEmpty())
     }
 
@@ -114,7 +114,7 @@ class AdviceChatMatch237Test {
         val bad = mutableListOf<String>()
         variants.forEach { (name, q) ->
             val aliases = mapOf("coordinator/${asked.id}" to (asked to q))
-            val got = readQuestionHints(adviceFile(asked), listOf(q), "lead", aliases, mutableSetOf())
+            val got = readQuestionHints(adviceFile(asked), listOf(q), "lead", aliases)
             if (!got.containsKey(q)) bad += "$name (asked=${asked.id.take(10)} chat=${q.id.take(10)})"
         }
         assertTrue("the answer must reach the chat's question: " + bad.joinToString("; "), bad.isEmpty())
@@ -132,8 +132,16 @@ class AdviceChatMatch237Test {
     @Test fun oneFileDoesNotHideTheNextOnTheSecondPoll() {
         val first = ask(card(cut("2m")))
         val next = first.copy(id = "another")
-        val files = adviceFile(first) + "\n" + adviceFile(next)
+        val files = listOf(first, first, next).joinToString("\n", transform = ::adviceFile)
         repeat(2) { assertEquals(setOf(first, next), readQuestionHints(files, listOf(first, next), "lead").keys) }
+    }
+
+    @Test fun aServerFileWithOnlyTheVisibleWordsCannotIdentifyAShortCommand() {
+        val q = ask(card(cut("2m")))
+        val id = "P-" + q.digest.take(16)
+        val row = JSONObject().put("v", 2).put("id", id).put("digest", q.digest).put("pane", q.pane.id)
+            .put("question", q.question).put("answer", "Approve").put("reason", "Looks fine").put("by", "lead")
+        assertTrue(readQuestionHints("coordinator/$id $row", listOf(q), "lead").isEmpty())
     }
 
     internal fun shortenedBox(seconds: String) = cut(seconds)
