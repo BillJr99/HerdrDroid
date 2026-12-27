@@ -843,7 +843,7 @@ An install also turns on **Tell agents how you answer** for that server, for the
 
 Each server shows its installed version when available. Tap **More** for the version in this app. When a plugin is on some of your servers but not on others, a line says so, with the servers named; a server that is not connected is never counted as missing. The warning can be dismissed, and comes back when the set of servers with the plugin changes.
 
-After you remove a plugin, the server's row offers **Remove leftovers**. It lists the files and folders the plugin left on the server. Nothing is deleted until you confirm. The app leaves a link alone and tells you. Afterwards it checks what is left.
+After you remove a plugin, the server's row offers **Remove leftovers**. It lists the files and folders the plugin left on the server. Nothing is deleted until you confirm. The app leaves a link alone and tells you. Afterwards it checks what is left. For **Loop**, the app first stops the worker. If the server cannot confirm that it stopped, the app leaves all the files in place.
 
 Agent messaging between your servers is part of the app, in the **Built in** group below the plugins. The settings of the coordinator are on the **Coordinator** screen, and the plugin's **Settings** button opens it. It needs no plugin on a server and has no install button. **What this saves on the server** lists the manifest's leftover paths for that plugin.
 
@@ -956,7 +956,7 @@ The code tool is part of the [Approval code plugin](plugins/approval-code/README
 
 ### Approval queue
 
-An agent that needs your yes files a request in an approval queue and goes on with other work. The request is a card under **Waiting on you**. A server that has no queue can install the **Approval queue** plugin. A server's own queue stays. Once the Approval code plugin has a code set up, every answer needs a code, also in a terminal. The [plugin's README](plugins/approval-queue/README.md) says how an agent files a request, and what the queue does not stop.
+An agent that needs your yes files a request in an approval queue and goes on with other work. The request is a card under **Waiting on you**. If the same pane already asks you to approve that command, you see it once. A menu that mentions the command leaves the request visible. A server that has no queue can install the **Approval queue** plugin. A server's own queue stays. Once the Approval code plugin has a code set up, every answer needs a code, also in a terminal. The [plugin's README](plugins/approval-queue/README.md) says how an agent files a request, and what the queue does not stop.
 
 ### Telling agents how you answer
 
