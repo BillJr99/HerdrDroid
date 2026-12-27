@@ -2396,7 +2396,7 @@ data class Prompt(
     /** 2.2.12: Oh My Pi's tool approval box, read whole by [ompToolApproval]: its options go only as keys. */
     internal val ompApproval: Boolean = false,
     /** hd235: this omp approval's whole command was recovered from the pane's log, so no "part is hidden" note. */
-    internal val ompRecovered: Boolean = false,
+    internal val ompCallId: String? = null,
     /** 2.2.12: Oh My Pi's form Ask with one text field, as [OmpAsk.form] read it. */
     internal val ompForm: OmpAsk.FormState? = null,
     val claudeWriteIn: String? = null,

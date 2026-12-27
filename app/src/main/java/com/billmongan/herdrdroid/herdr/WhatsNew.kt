@@ -27,6 +27,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.6",
         listOf(
+            WhatsNewItem("Oh My Pi keeps the full command on the same approval card if the log is slow.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Each plugin has its own page for settings and server status.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("Choose which panes to keep private when asking the coordinator for recommendations.", WhatsNewTarget.ADVICE),
             WhatsNewItem("Each server remembers which plugins you turn on, even after an update.", WhatsNewTarget.PLUGINS),

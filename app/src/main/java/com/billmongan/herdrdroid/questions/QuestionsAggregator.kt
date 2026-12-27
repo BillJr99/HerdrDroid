@@ -1,5 +1,8 @@
 package com.billmongan.herdrdroid.questions
 
+import com.billmongan.herdrdroid.herdr.sameOmpBox
+import com.billmongan.herdrdroid.herdr.keepOmpCommand
+
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 
@@ -273,21 +276,22 @@ class QuestionsAggregator internal constructor(
             else -> {
                 val saved = restored.remove(key)
                 val wasRetired = retiredAfterEmpty.remove(key)
-                if (!wasRetired && saved != null && sameOccupant(saved.pane, old.source.pane) && sameQuestion(saved.prompt, read.prompt)) {
-                    lastPrompt[key] = read.prompt
+                val previous = if (old.state == EntryState.READY) old.prompt else lastPrompt[key]
+                val prompt = read.prompt.keepOmpCommand(previous ?: saved?.takeIf { sameOccupant(it.pane, old.source.pane) }?.prompt)
+                if (!wasRetired && saved != null && sameOccupant(saved.pane, old.source.pane) && sameQuestion(saved.prompt, prompt)) {
+                    lastPrompt[key] = prompt
                     old.copy(
-                        state = EntryState.READY, since = saved.since, prompt = read.prompt, target = read.target,
+                        state = EntryState.READY, since = saved.since, prompt = prompt, target = read.target,
                         readAt = now, generation = saved.generation,
                         note = old.note.takeUnless { old.state == EntryState.UNREAD },
                     )
                 } else {
-                    val previousPrompt = if (old.state == EntryState.READY) old.prompt else lastPrompt[key]
-                    lastPrompt[key] = read.prompt
-                    if (wasRetired || (previousPrompt != null && !sameQuestion(previousPrompt, read.prompt))) {
-                        QuestionEntry(old.source, EntryState.READY, since = now, prompt = read.prompt, target = read.target, readAt = now, generation = nextGen())
+                    lastPrompt[key] = prompt
+                    if (wasRetired || (previous != null && !sameQuestion(previous, prompt))) {
+                        QuestionEntry(old.source, EntryState.READY, since = now, prompt = prompt, target = read.target, readAt = now, generation = nextGen())
                     } else {
                         old.copy(
-                            state = EntryState.READY, prompt = read.prompt, target = read.target, readAt = now,
+                            state = EntryState.READY, prompt = prompt, target = read.target, readAt = now,
                             note = old.note.takeUnless { old.state == EntryState.UNREAD },
                         )
                     }
@@ -344,7 +348,7 @@ class QuestionsAggregator internal constructor(
 
         /** The same question: its words and its answers (the highlight may move). */
         fun sameQuestion(a: Prompt?, b: Prompt?): Boolean = a != null && b != null &&
-            a.approvalIdentity == b.approvalIdentity && a.parts?.command == b.parts?.command &&
+            if (a.ompApproval || b.ompApproval) sameOmpBox(a, b) else a.approvalIdentity == b.approvalIdentity && a.parts?.command == b.parts?.command &&
             a.question.filterNot(Char::isWhitespace) == b.question.filterNot(Char::isWhitespace) &&
             a.choices.map { it.label to it.keys } == b.choices.map { it.label to it.keys }
     }

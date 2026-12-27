@@ -92,4 +92,19 @@ class OmpWholeCommandHd235Test {
         assertFalse(cardAnswerStillFits(one, two))
         assertFalse(cardAnswerStillFits(one, approval("three", command.replace("row 40", "other"))))
     }
+
+    @Test fun theBoxConfirmsAcrossLogReadsButNotAcrossCalls() {
+        val gate = QuestionConfirm()
+        fun offer(p: Prompt) = gate.offer("p", QuestionRead(p, topped = true, complete = true))
+        val cut = approval(null)
+        val full = approval("one")
+        assertEquals(cut.question, full.reminderQuestion())
+        assertFalse(offer(cut))
+        assertTrue(offer(full))
+        assertTrue(offer(cut))
+        assertFalse(offer(approval("two")))
+        assertTrue(offer(approval("two")))
+        gate.forget("p")
+        assertFalse(offer(cut))
+    }
 }

@@ -970,6 +970,7 @@ internal fun AppViewModel.cardParseImpl(paneId: String, text: String): Prompt? {
 internal fun AppViewModel.questionCardForImpl(paneId: String, parsed: Prompt?, agent: String, screenText: String? = null): Prompt? {
     val key = "${current?.id}|$paneId"
     // A pane no read has reached yet (a screen set without one): as before 2.2.2.
+    if (parsed?.ompApproval == true && current?.id?.let { ompRedraw(it, paneId, parsed) } == true) return null
     val decision = cardDecisions[key]
     val confirmed = decision?.parsed
     val coherent = if (decision != null && confirmed != null && parsed != null && claudeChatAnswerFits(confirmed, parsed))

@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.herdr.reminderQuestion
+
 import com.billmongan.herdrdroid.wholeQuestionFor
 import com.billmongan.herdrdroid.scanTallClaudeAskForQuestion
 import androidx.activity.compose.BackHandler
@@ -295,7 +297,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
             when (w) {
                 is Waiting.Question -> w.entry.takeIf { it.state != EntryState.ANSWERED }?.let { e ->
                     val pane = e.source.pane
-                    RemindRow(e.source.serverId, pane.id, pane.tabName, e.source.serverLabel, e.prompt?.question.orEmpty(),
+                    RemindRow(e.source.serverId, pane.id, pane.tabName, e.source.serverLabel, e.prompt?.reminderQuestion().orEmpty(),
                         vm.paneOn(e.source.serverId, pane.id)?.status ?: pane.status,
                         com.billmongan.herdrdroid.herdr.RemindLater.closesByItself(
                             vm.cardCache.get(e.source.serverId, pane.id, pane)?.screen.orEmpty() + "\n" + e.prompt?.parts?.blocks.orEmpty().joinToString("\n") { it.text }))

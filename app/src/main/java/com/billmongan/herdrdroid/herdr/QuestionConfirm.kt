@@ -327,6 +327,7 @@ internal data class Verdict(val shows: CardShows, val gaveUp: Boolean = false)
 internal class QuestionConfirm {
     private class State {
         var lastId: Any? = null
+        var lastOmp: Prompt? = null
         var run = 0
         var family: Any? = null
         var confirmedId: Any? = null
@@ -346,22 +347,26 @@ internal class QuestionConfirm {
         if (!needsConfirmation(p)) { forget(key); return Verdict(CardShows.CARD) }
         val s = states.getOrPut(key) { State() }
         if (!read.refused && read.topped) {
-            val id = identityOf(p)
-            val family = familyOf(p)
+            val display = p.keepOmpCommand(s.lastOmp)
+            val sameBox = s.lastOmp?.let { sameOmpBox(it, display) } == true
+            s.lastOmp = display.takeIf { it.ompApproval }
+            val id = identityOf(display)
+            val family = familyOf(display)
             fun shown(gaveUp: Boolean = false): Verdict {
                 s.family = family; s.confirmedId = id; s.differing = 0; s.waiting = 0
                 return Verdict(CardShows.CARD, gaveUp)
             }
             // A confirmed dialog stays up through its own changes: the highlight, ticks, steps, and a
             // step with no footer of its own (Claude's review step) whose top is proven.
-            if (family == s.family) { s.lastId = id; return shown() }
-            s.run = if (s.lastId == id) s.run + 1 else 1
+            if (s.family != null && (if (p.ompApproval) sameBox else family == s.family)) { s.lastId = id; return shown() }
+            val repeated = if (p.ompApproval) sameBox else s.lastId == id
+            s.run = if (repeated) s.run + 1 else 1
             s.lastId = id
             if (s.run >= (if (read.complete) 2 else if (p.openCodeQuestionFrame != null) CUT_FORM_READS else FALLBACK_READS)) return shown()
             if (read.complete && ++s.differing >= GIVE_UP_READS) return shown(gaveUp = true)
             if (!read.complete) s.differing = 0
         } else {
-            s.lastId = null; s.run = 0; s.differing = 0
+            s.lastOmp = null; s.lastId = null; s.run = 0; s.differing = 0
         }
         s.family = null; s.confirmedId = null
         return Verdict(if (++s.waiting >= UNREAD_AFTER) CardShows.UNREAD else CardShows.READING)
@@ -395,9 +400,9 @@ internal fun shownCard(parsed: Prompt?, decision: CardDecision?, agent: String):
     if (parsed == null || !needsConfirmation(parsed)) return parsed
     // 2.2.18: the confirmed read and this one may differ only in rows that move by themselves (a timer ticked).
     val d = decision?.takeIf { it.parsed == parsed || it.parsed != null && it.parsed.selected == parsed.selected &&
-        withoutVolatileRows(it.parsed) == withoutVolatileRows(parsed) } ?: return readingQuestionCard(agent)
+        (sameOmpBox(it.parsed, parsed) || withoutVolatileRows(it.parsed) == withoutVolatileRows(parsed)) } ?: return readingQuestionCard(agent)
     return when (d.verdict.shows) {
-        CardShows.CARD -> parsed
+        CardShows.CARD -> parsed.keepOmpCommand(d.parsed)
         CardShows.UNREAD -> unreadQuestionCard(agent).copy(
             region = parsed.region?.takeIf { r -> r.any { it.isNotBlank() } && r != listOf(UNREAD_SCREEN) }
                 ?: listOf(UNREAD_SCREEN),
