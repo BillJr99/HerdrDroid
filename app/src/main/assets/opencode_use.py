@@ -206,60 +206,70 @@ def read_parts(req, home, now=None):
     if not session:
         return {"ok": True, "agent": "opencode", "total": None, "parts": [], "cut": False,
                 "why": "the pane's own session is unknown; nothing counted"}
-    found = None
-    for store, path in databases(home):
-        try:
-            c = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(path), uri=True, timeout=3)
-        except sqlite3.Error:
-            continue
-        try:
-            for table in SESSION_TABLES:
-                have = columns(c, table)
-                if not {"id", "directory"} <= have:
-                    continue
-                row = c.execute("select id from %s where directory = ? and id = ? limit 1" % table, (cwd, session)).fetchone()
-                if row:
-                    found = (c, row[0])
-                    break
-        except sqlite3.Error:
-            continue
-        if found:
-            break
-    if not found:
-        return {"ok": True, "agent": "opencode", "total": None, "parts": [], "cut": False,
-                "why": "no log for this session"}
-    c, sid = found
-    try:
-        rows = c.execute("select id, type, seq, data, time_created from session_message where session_id = ? order by seq desc", (sid,)).fetchall()
-    except sqlite3.Error:
-        rows = []
-    # The newest rows are what fill memory now. Keep them up to the budget, then walk oldest-first.
+    def expired():
+        return time.monotonic() >= deadline
+
     kept = []
-    for row in rows:
-        if used + len(row[3] or "") > budget:
+    parts_rows = {}
+    for store, path in databases(home):
+        if expired():
             cut = True
             break
-        used += len(row[3] or "")
-        kept.append(row)
-    kept.reverse()
-    parts_rows = {}
-    try:
-        for mid, data in c.execute("select message_id, data from session_part where session_id = ?", (sid,)):
-            try:
-                parts_rows.setdefault(mid, []).append(json.loads(data))
-            except Exception:
-                pass
-    except sqlite3.Error:
-        pass
-    try:
-        blobs = {}
-        for mid, size in c.execute(
-                "select r.message_id, b.bytes from blob_ref r join blob b on b.hash = r.hash where r.session_id = ?", (sid,)):
-            blobs[mid] = blobs.get(mid, 0) + int(size or 0)
-            parts["pics"] += 1
-    except sqlite3.Error:
-        blobs = {}
-    pending = {}
+        try:
+            c = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(path), uri=True,
+                                timeout=max(0, deadline - time.monotonic()))
+        except sqlite3.Error:
+            continue
+        try:
+            c.set_progress_handler(expired, 1000)
+            if not any({"id", "directory"} <= columns(c, table) and
+                       c.execute("select 1 from %s where directory = ? and id = ? limit 1" % table,
+                                 (cwd, session)).fetchone() for table in SESSION_TABLES):
+                continue
+            # Bound each value before it crosses into Python. Both tables share one byte budget.
+            for mid, typ, data in c.execute(
+                    "select id, type, substr(cast(data as blob),1,?) from session_message "
+                    "where session_id = ? order by seq desc", (budget + 1, session)):
+                used += len(data or b"")
+                if used > budget or expired():
+                    cut = True
+                    break
+                kept.append((mid, typ, data))
+            kept.reverse()
+            ids = {row[0] for row in kept}
+            for mid, data in c.execute(
+                    "select message_id, substr(cast(data as blob),1,?) from session_part where session_id = ?",
+                    (max(1, budget - used + 1), session)):
+                if expired():
+                    cut = True
+                    break
+                if mid not in ids:
+                    continue
+                used += len(data or b"")
+                if used > budget:
+                    cut = True
+                    break
+                try:
+                    parts_rows.setdefault(mid, []).append(json.loads(data))
+                except (ValueError, TypeError):
+                    pass
+            for mid, size in c.execute(
+                    "select r.message_id, b.bytes from blob_ref r join blob b on b.hash = r.hash where r.session_id = ?", (session,)):
+                if expired():
+                    cut = True
+                    break
+                if mid in ids:
+                    parts["pics"] += 1
+        except sqlite3.Error:
+            if not kept and not expired():
+                continue
+            cut = True
+        finally:
+            c.close()
+        break
+    else:
+        return {"ok": True, "agent": "opencode", "total": None, "parts": [], "cut": expired(),
+                "why": "no log for this session"}
 
     def add_result(name, path, out):
         chars = len(out or "")
@@ -270,7 +280,7 @@ def read_parts(req, home, now=None):
             label = redact_label(path or name or "file")
             parts["files"][label] = parts["files"].get(label, 0) + chars
         else:
-            label = str(name or "tool")
+            label = redact_label(str(name or "tool"))
             parts["tools"][label] = parts["tools"].get(label, 0) + chars
 
     def walk(blocks, role=None):
@@ -299,7 +309,7 @@ def read_parts(req, home, now=None):
             elif "image" in str(t).lower():
                 parts["pics"] += 1
 
-    for mid, typ, seq, data, created in kept:
+    for mid, typ, data in kept:
         if time.monotonic() >= deadline:
             cut = True
             break
@@ -317,12 +327,6 @@ def read_parts(req, home, now=None):
                 cache = nums.get("cache") if isinstance(nums.get("cache"), dict) else {}
                 total = (nums.get("input") or 0) + (cache.get("read") or 0) + (cache.get("write") or 0)
             walk((d.get("content") or []) + (parts_rows.get(mid) or []), role="assistant")
-        if blobs.get(mid):
-            used += blobs[mid]
-    try:
-        c.close()
-    except Exception:
-        pass
     groups = []
     for label, chars in sorted(parts["files"].items(), key=lambda kv: (-kv[1], kv[0]))[:10]:
         groups.append({"label": label, "chars": chars})
