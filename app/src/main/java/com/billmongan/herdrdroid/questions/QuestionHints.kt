@@ -151,7 +151,6 @@ internal class QuestionHints(private val vm: AppViewModel) {
         if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS) {
             val pane = vm.paneOn(server, paneId)
             val q = known[server].orEmpty().firstOrNull(matches) ?: pane?.let { asks(it).firstOrNull(matches) }
-            com.billmongan.herdrdroid.diag.DiagLog.log("pull", "note q=${q?.question?.take(24)}", server)
             if (q != null) vm.viewModelScope.launch { vm.pluginChecks.recommendations.pull(server, paneId, q.question) }
         }
         val lead = vm.adviceLead(server) ?: return NO_COORDINATOR

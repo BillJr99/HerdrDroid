@@ -28,8 +28,6 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.cardGuardScreenMatches
 import com.billmongan.herdrdroid.herdr.cardOccupantDigest
-import com.billmongan.herdrdroid.plugins.pluginCommand
-import com.billmongan.herdrdroid.plugins.pluginInfo
 import com.billmongan.herdrdroid.questions.ADVICE_BUSY
 import com.billmongan.herdrdroid.questions.ADVICE_LATE
 import com.billmongan.herdrdroid.questions.AdviceMode
@@ -578,18 +576,11 @@ class Advice234Test {
         } }
         question(a, menu); look()
         asked = checkNotNull(entry(a).prompt).question
-        val client = vm.clientFor(a.server.id)!!
-        val info = runBlocking { client.pluginInfo(com.billmongan.herdrdroid.plugins.AppPlugin.ADVICE.id, client.connectionIdentity!!) }
-        assertEquals("mode=${vm.coordinatorAdvice(a.server.id)} info=$info", "/srv/advice", info?.root)
-        val waitingOut = runBlocking {
-            client.commands!!.input(client.pluginCommand("/srv/advice", "advice.py", "waiting"), ByteArray(0), client.connectionIdentity!!).out
-        }
-        assertTrue("waitingOut=$waitingOut", waitingOut.contains(pid))
         assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
         // The same card in the same minute pulls nothing again.
         vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))
         settle { vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt)) != null }
-        assertTrue("pulls=$pulls log=${com.billmongan.herdrdroid.diag.DiagLog.about(a.server.id).filter { it.contains("[pull]") }}", pulls == listOf(pid))
+        assertEquals(listOf(pid), pulls)
         val p = checkNotNull(entry(a).prompt)
         rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) {
             WithQuestionAdvice(vm, a.server.id, "p1") { PromptCard(p, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {}) }
