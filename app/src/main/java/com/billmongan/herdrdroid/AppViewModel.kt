@@ -7916,9 +7916,13 @@ class AppViewModel internal constructor(
         sessions().filterNot { it.pane.isProbe }.mapNotNull {
             val waiting = it.status == Status.NEEDS_YOU
             val candidate = !waiting && it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS
-            if (!waiting && !candidate) null
+            // hd237-advice-in-place: the request for this very question is out, so a pane that started working
+            // around the typed notice stays listed until the answer comes back or the screen really drops it.
+            val pending = !waiting && !candidate &&
+                adviceRequestOut(it.server.id, it.pane.id, cardCache.get(it.server.id, it.pane.id, it.pane)?.prompt)
+            if (!waiting && !candidate && !pending) null
             else com.billmongan.herdrdroid.questions.QuestionSource(it.server.id, it.server.label, it.current, it.pane, candidate = candidate,
-                connection = if (serverLive(it.server.id)) clientFor(it.server.id)?.connectionIdentity else null)
+                connection = if (serverLive(it.server.id)) clientFor(it.server.id)?.connectionIdentity else null, advicePending = pending)
         }
 
     /**

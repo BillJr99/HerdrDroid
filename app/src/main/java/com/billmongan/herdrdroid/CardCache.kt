@@ -161,7 +161,10 @@ internal fun AppViewModel.instantCard(paneId: String): CachedCard? {
     fun askedSince() = shows != CardShows.CARD && now?.status == Status.NEEDS_YOU &&
         (cardCache.seenAt(server, paneId) ?: 0L) > (paneReader.openRead["$server|$paneId"] ?: 0L)
     val cached = cardCache.get(server, paneId, now) ?: return null
-    if (paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null && shows != CardShows.READING && !askedSince()) {
+    // hd237-advice-in-place: while this very question's recommendation is out, a screen that changed under the
+    // typed notice does not take the kept card away.
+    val advicePending = adviceRequestOut(server, paneId, cached.prompt)
+    if (!advicePending && paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null && shows != CardShows.READING && !askedSince()) {
         if (shows != CardShows.CARD || decision?.parsed?.let { cached.prompt.coversTail(it) } != true) return null
     }
     return if (now == null && serverLive(server)) null else cached.takeUnless {

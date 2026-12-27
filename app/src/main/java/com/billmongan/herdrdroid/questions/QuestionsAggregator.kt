@@ -258,9 +258,14 @@ class QuestionsAggregator internal constructor(
             // 2.3.6: a pane that stopped blocking cannot still be asking; a screen that keeps
             // changing is no reason to hold its old question. A candidate (an omp/pi/agy dialog while it works)
             // still waits for its second read.
+            // hd237-advice-in-place: the recommendation for this very question is still out and the pane only
+            // started working around the typed notice, so the card stays until a suggestion comes back or the
+            // screen really stops asking. Answered elsewhere, idle or closed still settles at once.
+            val holdsAdvice = source.advicePending && source.pane.status == Status.WORKING
             read.timedOut -> when {
-                old.state == EntryState.READY && source.pane.status != Status.NEEDS_YOU && !source.candidate ->
-                    old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
+                holdsAdvice && old.state == EntryState.READY -> old.copy(readAt = now)
+                old.state == EntryState.READY && source.pane.status != Status.NEEDS_YOU && !source.candidate &&
+                    !holdsAdvice -> old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
                 old.state == EntryState.READY -> old.copy(readAt = now)
                 else -> old.copy(state = EntryState.UNREAD, readAt = now, target = null, prompt = null, note = KEPT_CHANGING_NOTE)
             }
@@ -270,7 +275,7 @@ class QuestionsAggregator internal constructor(
                 val hadConfirmed = hadRestored || hadLast
                 if (old.state == EntryState.READY) {
                     retiredAfterEmpty.remove(key)
-                    old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
+                    if (holdsAdvice) old.copy(readAt = now) else old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
                 } else if (old.state == EntryState.READING && !old.source.candidate && !hadConfirmed && now - old.since < SETTLE_MS) {
                     // 2.2.33: an agent can say it waits for a moment and then work on. Only a wait that lasts is called unreadable.
                     old.copy(readAt = now)

@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import android.app.Application
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -9,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.ADVICE_FROM
 import com.billmongan.herdrdroid.questions.EntryState
+import com.billmongan.herdrdroid.questions.adviceForPrompt
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.UserItem
@@ -100,6 +102,10 @@ class AdviceInPlace237Test {
         look()
         val before = vm.questionsFeed.entries.single { it.source.pane.id == "p9" }
         assertEquals(EntryState.READY, before.state)
+        // The phone filed its request for exactly this question: the card must stay while the answer is out.
+        val asked = adviceForPrompt(a.server.id, a.panes().single { it.id == "p9" }, checkNotNull(before.prompt)).single()
+        val prefs = vm.getApplication<Application>().getSharedPreferences("question-advice", 0)
+        prefs.edit().putStringSet(a.server.id, setOf(asked.key)).putString("${a.server.id}:${asked.key}", "lead").apply()
         // The request goes into the very pane whose question it is about; herdr then says it works.
         a.lead.status = "working"
         a.lead.frame = "❯ [FROM:herdrdroid] $notice"
@@ -107,13 +113,16 @@ class AdviceInPlace237Test {
         val after = vm.questionsFeed.entries.filter { it.source.pane.id == "p9" }
         assertEquals("states after the request: ${after.map { it.state }}", 1, after.size)
         assertEquals(EntryState.READY, after.single().state)
-        // Its reply repeats the question word for word and it is blocked again: the same card.
+        assertEquals("same card", before.generation, after.single().generation)
+        // Its reply repeats the question word for word: the same card, now with the suggestion in place.
         a.lead.status = "blocked"
         a.lead.frame = cleanupMenu
-        look()
+        assertEquals(1, a.leadAnswers("Which cleanup", "Keep everything"))
+        later()
         val again = vm.questionsFeed.entries.single { it.source.pane.id == "p9" }
         assertEquals("same card", before.generation, again.generation)
         assertEquals(EntryState.READY, again.state)
+        assertEquals("Keep everything", vm.questionAdvice(a.server.id, "p9", checkNotNull(again.prompt))?.answer)
     }
 
     /** A1: the app's own request in the coordinator's pane leaves the plain-text question card in place. */
