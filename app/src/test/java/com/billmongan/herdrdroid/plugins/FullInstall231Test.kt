@@ -171,10 +171,9 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
 
     @Test fun leftoverRemovalStopsALiveLoopBeforeTheFirstDeletion() = on {
         val plugin = AppPlugin.LOOP
-        val script = at(plugin, "loop.py").apply {
-            parentFile!!.mkdirs()
-            writeBytes(files(plugin).getValue("loop.py"))
-        }
+        // The worker imports the plugin's other files, so the leftover folder holds all of them.
+        for ((name, bytes) in files(plugin)) at(plugin, name).apply { parentFile!!.mkdirs(); writeBytes(bytes) }
+        val script = at(plugin, "loop.py")
         loopState = File(home, ".local/state/herdr/plugins/${plugin.id}")
         withLoopWorker(script) { worker ->
             before = "# leftover " to { assertTrue(worker.waitFor(5, TimeUnit.SECONDS)) }
