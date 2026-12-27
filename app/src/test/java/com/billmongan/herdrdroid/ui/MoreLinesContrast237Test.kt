@@ -6,6 +6,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -42,6 +43,20 @@ class MoreLinesContrast237Test {
             Palette.dark = true; Palette.variant = dark; Palette.lightVariant = LightPalette.STANDARD
             assertSurfaces("dark ${dark.label}")
         }
+    }
+
+    @Test fun moreLinesStyleFollowsThePalette() {
+        Palette.dark = false; Palette.lightVariant = LightPalette.STANDARD; Palette.variant = DarkPalette.STANDARD
+        val light = MoreLinesStyle.color
+        assertEquals(Palette.Blue, light)
+        Palette.dark = true
+        val night = MoreLinesStyle.color
+        assertEquals(Palette.Blue, night)
+        assertNotEquals(light, night)
+        Palette.dark = false; Palette.lightVariant = LightPalette.SEPIA
+        val sepia = MoreLinesStyle.color
+        assertEquals(Palette.Blue, sepia)
+        assertNotEquals(light, sepia)
     }
 
     @Test fun moreLinesUsesTheLinkColorSemiBold() {
