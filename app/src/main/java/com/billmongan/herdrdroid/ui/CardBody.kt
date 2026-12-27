@@ -110,7 +110,7 @@ internal fun CutBody(
                 ),
             // Which end of a taller-than-the-cap body shows: a question its END next to the
             // answers, a command its START beside the button that runs it.
-            contentAlignment = if (fromEnd) Alignment.Bottom else Alignment.Top,
+            contentAlignment = if (fromEnd) Alignment.BottomStart else Alignment.TopStart,
         ) {
             Column(
                 Modifier
