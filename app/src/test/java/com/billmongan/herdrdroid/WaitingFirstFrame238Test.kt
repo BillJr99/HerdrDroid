@@ -20,6 +20,8 @@ import java.time.Duration
 
 @RunWith(AndroidJUnit4::class)
 class WaitingFirstFrame238Test {
+    @get:org.junit.Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
     @Test fun slowServerFirstFrame() {
         val rig = AskRig()
         try {
