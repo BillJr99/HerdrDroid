@@ -621,6 +621,12 @@ class AppPrefs(context: Context) {
         prefs.edit().apply { if (settings == null) remove("use_$serverId") else putString("use_$serverId", settings.toJson()) }.apply()
 
     fun forgetQuotas(serverId: String) = prefs.edit().remove("quota_$serverId").apply()
+
+    /** 2.3.6: last detected backend metadata for [serverId] (no secrets), to skip probes on reconnect. */
+    fun rememberedBackend(serverId: String): String? = optionalString("backend_$serverId")
+
+    fun saveRememberedBackend(serverId: String, json: String?) =
+        prefs.edit().apply { if (json == null) remove("backend_$serverId") else putString("backend_$serverId", json) }.apply()
 }
 
 /**
