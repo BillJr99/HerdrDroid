@@ -31,8 +31,11 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -106,6 +109,8 @@ private class RecRig(val agent: String, frame: String, secondFrame: String = fra
     lateinit var fleet: Fleet
 
     init {
+        // This test's clock runs far ahead of real time, so the pauses between two looks are short here.
+        vm.heldAnswerPause = { withContext(Dispatchers.Default) { delay(20) } }
         field("herdr").set(vm, a.client)
         state("current", a.server)
         state("servers", listOf(a.server, b.server))

@@ -30,7 +30,8 @@ class RenderAll2232Test {
     /** The options the agent drew: the app's own "Submit all answers" and "Cancel the questions" rows are left out. */
     private fun labels(p: Prompt?) = p?.choices.orEmpty().filter { it.keys != "esc" && it.keys != OmpAsk.SUBMIT }
         // Hermes's "Other (type your answer)" is "Other" on the card its own parser makes.
-        .map { letters(ticks(it.label).removeSuffix(" (type your answer)")) }
+        // Claude's "Type something else" is "Type something" on the card of a whole checkbox question.
+        .map { letters(ticks(it.label).removeSuffix(" (type your answer)").replace("Type something else", "Type something")) }
 
     private suspend fun card(raw: String, agent: String, blocked: Boolean, history: String?) =
         runCatching { QuestionCaptures.pipelineCard(raw, agent, blocked, null, null) { history } }.getOrNull()

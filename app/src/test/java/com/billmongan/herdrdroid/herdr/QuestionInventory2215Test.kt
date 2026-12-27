@@ -35,7 +35,7 @@ class QuestionInventory2215Test {
             seen += c.id
             val card = QuestionCaptures.card(c)
             val want = expected[c.id]
-            if (want == null) { problems += "${c.id}: no row in inventory-2215/expected.tsv (got ${QuestionCaptures.verdict(card)})"; continue }
+            if (want == null) { problems += "${c.id}: no row in inventory-2215/expected.tsv (got ${QuestionCaptures.verdict(card)} | ${card?.question.orEmpty().replace('\n', ' ').take(60)} | ${labelsOf(card)})"; continue }
             val verdict = QuestionCaptures.verdict(card)
             if (verdict != want.verdict) problems += "${c.id}: verdict $verdict, expected ${want.verdict}"
             val question = card?.question.orEmpty().replace('\n', ' ').replace('\t', ' ')

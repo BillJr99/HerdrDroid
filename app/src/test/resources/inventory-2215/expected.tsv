@@ -186,8 +186,8 @@ captures/omp-19.3-other/09-typed	CARD	Which animal do you prefer?	Cat | Dog | Fo
 captures/omp-19.3-other/10-after-enter	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/omp-19.3-other/SOURCE	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 claudecorpus/live/live-20261128-175503-ec0d402d55	CARD	Bash command · from the general-purpose agent Rework forced	Yes | No	
-claudecorpus/neg-invalid-tool/t1-134	CARD	⎿  · Which color should the status badge use? (Blue (Recomme	Read q1-nodesc-2opt.json in this folder, then call the AskUserQuestion tool once with exac | every field including preview). No other text or tools.	
-claudecorpus/neg-invalid-tool/t1-60	CARD	(Recommended) / Green / Orange)	Read q1-nodesc-2opt.json in this folder, then call the | AskUserQuestion tool once with exactly that JSON as its | input (verbatim, every field including preview). No | other text or tools.	
+claudecorpus/neg-invalid-tool/t1-134	NONE			not a live question: the call was refused as invalid and Claude is back at its message box; the old card was made from the user's own words
+claudecorpus/neg-invalid-tool/t1-60	NONE			not a live question: the call was refused as invalid and Claude is back at its message box; the old card was made from the user's own words
 claudecorpus/neg-invalid-tool/t1-60x21	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 claudecorpus/perm-bash/t1-134	CARD	Bash command Create empty file probe-marker.txt touch probe-	Yes | No	
 claudecorpus/perm-bash/t1-60	CARD	Bash command Create empty file probe-marker.txt touch probe-	Yes | No	

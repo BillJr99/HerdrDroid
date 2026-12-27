@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 internal class ServerLinks(
     private val scope: CoroutineScope,
     private val parkDelayMs: (Server) -> Long = { DEFAULT_PARK_MS },
+    private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
     private val entries = mutableMapOf<String, Entry>()
 
@@ -51,7 +52,7 @@ internal class ServerLinks(
             if (--entry.users != 0 || !current) return
             if (!park) retire(entry)
             else {
-                entry.parkedAt = android.os.SystemClock.elapsedRealtime()
+                entry.parkedAt = clock()
                 parkFor(entry, parkDelayMs(entry.server))
             }
         }
@@ -66,7 +67,7 @@ internal class ServerLinks(
     }
 
     fun shortenParked() {
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = clock()
         for (entry in entries.values.toList()) {
             if (entry.users == 0) parkFor(entry, DEFAULT_PARK_MS - (now - entry.parkedAt))
         }
