@@ -9,7 +9,7 @@ import types
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCRIPT = os.path.join(HERE, "..", "..", "app", "src", "main", "assets", "transcript.py")
+SCRIPT = os.path.join(HERE, "..", "app", "src", "main", "assets", "transcript.py")
 
 
 def load(home):
