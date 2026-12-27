@@ -1,0 +1,15 @@
+Create file
+────────────────────────────────────────────────────────────────────────────────
+
+Reason: sample policy text
+/home/sample/work/notes/sample.json  +1
+  1  +  {"a": 1, "b":
+        "wrapped row"}
+
+Allow creation of this file?
+> 1. Yes, allow creation
+  2. Yes, and always allow non-workspace access
+  3. No, deny creation
+
+  ↑/↓ Navigate · f full diff
+esc to cancel                               Orchestrator · Gemini 4 Neon · high
