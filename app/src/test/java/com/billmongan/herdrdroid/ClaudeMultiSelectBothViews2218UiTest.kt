@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.ui.AgentScreen
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -65,17 +66,24 @@ class ClaudeMultiSelectBothViews2218UiTest {
 
     @Test fun chatViewCheckboxToggleSendsArrowsAndSpace() {
         val before = fixture("captures/hd2218/claude-ask/multiselect-nav-tab2-checked4-134.ansi")
-        val toggled = before
+        val focused = before
             .replace("  ❯ 4. [x] Option D", "    4. [x] Option D")
-            .replace("    2. [x] Option B", "  ❯ 2. [ ] Option B")
+            .replace("    2. [x] Option B", "  ❯ 2. [x] Option B")
+        val toggled = focused.replace("  ❯ 2. [x] Option B", "  ❯ 2. [ ] Option B")
         val f = SuccessiveCardAnswerTest.Fixture("claude", before)
         try {
             mount(f)
-            f.afterSend = toggled
+            f.afterKeys = { keys -> when (keys) {
+                "up up" -> focused
+                "space" -> toggled
+                else -> null
+            } }
             rule.runOnIdle { f.reconnected() }
             rule.onNode(hasText("Option B", substring = true) and hasClickAction()).performClick()
-            f.drainWithTime { !f.vm.answerInFlight("p1") }
-            assertEquals("notice=${f.vm.notice}", listOf("up up space"), f.sent)
+            val card = f.vm.tickCards.values.single()
+            f.drainWithTime { card.display.sending.isEmpty() }
+            assertEquals("notice=${f.vm.notice}", listOf("up up", "space"), f.sent)
+            assertNull(card.display.note)
         } finally {
             rule.runOnUiThread { f.vm.clearForTest() }
         }
