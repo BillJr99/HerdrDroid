@@ -11,9 +11,12 @@ import com.billmongan.herdrdroid.herdr.OmpAsk
 import com.billmongan.herdrdroid.herdr.OmpAskWhole
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.QKind
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
+import com.billmongan.herdrdroid.herdr.isOmpCut
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.loggedAskOf
+import com.billmongan.herdrdroid.herdr.ompFromLog
 import com.billmongan.herdrdroid.herdr.redactCommandText
 import com.billmongan.herdrdroid.herdr.sameOccupant
 import com.billmongan.herdrdroid.herdr.sha256Hex
@@ -36,10 +39,36 @@ internal data class AdviceQuestion(
     val options: List<String>, val context: String, val serverId: String = "",
     private val card: Prompt? = null, private val prose: TextQuestion? = null, val alreadyMarked: Boolean = false,
 ) {
+    val shortened get() = isOmpCut(card) && card?.ompFromLog != true
     val isProse get() = prose != null
 
     fun matches(serverId: String, paneId: String, prompt: Prompt) =
         this.serverId == serverId && pane.id == paneId && card != null && (card == prompt.copy(selected = null) || sameCard(card, prompt))
+
+    /** The same card as [other], for an answer asked on one reading and a later one of the same open prompt. */
+    internal fun fits(other: AdviceQuestion): Boolean {
+        val a = card ?: return false
+        val b = other.card ?: return false
+        return serverId == other.serverId && pane.id == other.pane.id && sameFit(a, b)
+    }
+
+    /** For tests: whether this question's card fits [prompt] under the same rule. */
+    internal fun fitsPromptCard(prompt: Prompt): Boolean = card?.let { sameFit(it, prompt) } ?: false
+
+    private fun sameFit(a: Prompt, b: Prompt): Boolean {
+        if (a.ompFromLog && b.ompFromLog) {
+            return a.ompCallId == b.ompCallId && a.choices.map { it.label } == b.choices.map { it.label }
+        }
+        if (a.choices.map { it.label } != b.choices.map { it.label } || a.currentStep() != b.currentStep()) return false
+        if (a.ompFromLog || b.ompFromLog) {
+            val whole = if (a.ompFromLog) a else b
+            val cut = if (a.ompFromLog) b else a
+            if (partlyRead(cut) && visibleCommand(cut).isBlank()) return false
+            val cutText = cardNorm(visibleCommand(cut)).trimEnd('…')
+            return cutText.isNotBlank() && cardNorm(visibleCommand(whole)).startsWith(cutText)
+        }
+        return a == b.copy(selected = null) || sameCard(a, b)
+    }
 
     /** 2.3.4: the chat and the list read the pane on their own, so the same question can differ in what stands around it. */
     private fun sameCard(a: Prompt, b: Prompt) = !partlyRead(a) && !partlyRead(b) &&
@@ -57,6 +86,15 @@ internal fun Pane.canShareAdvice(target: Pane, privatePane: Boolean?, includeOwn
         listOfNotNull(agent, tabLabel, serverTabLabel).none { it.substringBefore('-').equals("hermes", true) }
 
 // A message can join a prompt directly to the next sentence or to the digits it requests.
+/** The command text a card shows, whole or cut: its command block, or the question when the box only shows rows. */
+internal fun visibleCommand(p: Prompt): String {
+    val shown = p.shownParts().blocks.filter { it.kind == QKind.COMMAND }.joinToString("\n") { it.text }
+    return shown.ifBlank { p.question.removePrefix("Command:").trim() }
+}
+
+/** The box's decoration only: whitespace, horizontal rules and scroll marks. Signs and letters stay. */
+internal fun cardNorm(s: String) = s.filterNot { it.isWhitespace() || it in '\u2500'..'\u257F' || it in "█│" }.trim()
+
 private const val promptEnd = """(?:\b|(?=(?-i:[A-Z0-9])))"""
 private val sensitive = Regex(
     """(?i)\b(?:password|passwd|passphrase|passcode|pin|totp|otp|2fa|mfa|authenticator|credentials?|api[_ -]?key|private[_ -]?key|redacted)$promptEnd""" +
