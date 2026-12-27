@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -45,15 +46,35 @@ class Diag237Test {
     private fun dollars(total: Double) =
         UseDollars(total, KindDollars(0.0, 0.0, 0.0, 0.0), estimated = true, known = true, missing = false, unpriced = emptyList())
 
-    private fun dump(label: String, content: @Composable () -> Unit) {
+    private fun broken(r: TextLayoutResult, text: String): List<Pair<String, Float>> {
+        val out = mutableListOf<Pair<String, Float>>()
+        for (line in 0 until r.lineCount - 1) {
+            val end = r.getLineEnd(line, true)
+            val next = r.getLineStart(line + 1)
+            if (end in 1 until text.length && next < text.length &&
+                !text[end - 1].isWhitespace() && !text[next].isWhitespace()
+            ) {
+                var start = end - 1
+                while (start > 0 && !text[start - 1].isWhitespace()) start--
+                var stop = next
+                while (stop < text.length && !text[stop].isWhitespace()) stop++
+                var w = 0f
+                for (i in start until stop) w += r.getBoundingBox(i).width
+                out += text.substring(start, stop) to w
+            }
+        }
+        return out
+    }
+
+    private fun dump(label: String, fontScale: Float, content: @Composable () -> Unit) {
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 HerdrTheme(dark = false) { Box(Modifier.width(320.dp).fillMaxHeight().testTag("phone")) { content() } }
             }
         }
         val root = rule.onRoot(useUnmergedTree = true).fetchSemanticsNode()
-        val lines = mutableListOf<String>()
-        fun walk(n: androidx.compose.ui.semantics.SemanticsNode, depth: Int) {
+        val parts = mutableListOf<String>()
+        fun walk(n: SemanticsNode) {
             val get = n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
             if (get != null) {
                 val out = mutableListOf<TextLayoutResult>(); get(out)
@@ -61,19 +82,18 @@ class Diag237Test {
                     val text = r.layoutInput.text.text
                     if (text.isNotBlank()) {
                         val parentW = n.parent?.size?.width?.toFloat()
-                        lines += "  d=$depth w=${n.size.width} parentW=$parentW lines=${r.lineCount} minIntr=${r.multiParagraph.minIntrinsicWidth} " +
-                            "paraW=${r.size.width} text=\"${text.take(40)}\""
-                        for (i in 0 until r.lineCount) {
-                            lines += "    line $i start=${r.getLineStart(i)} end=${r.getLineEnd(i, true)} left=${r.getLineLeft(i)} right=${r.getLineRight(i)}"
-                        }
+                        parts += "node\"${text.take(28)}\" box=${n.size.width} parentW=$parentW lines=${r.lineCount} " +
+                            "minIntr=${r.multiParagraph.minIntrinsicWidth} paraW=${r.size.width} " +
+                            "broken=${broken(r, text).joinToString(",") { "${it.first}:${it.second.toInt()" }}
                     }
                 }
             }
-            n.children.forEach { walk(it, depth + 1) }
+            n.children.forEach { walk(it) }
         }
-        walk(root, 0)
+        walk(root)
         val faults = NarrowLargeFit237.check(root, label, rule.density.density)
-        fail("DIAG $label\n${lines.joinToString("\n")}\nFAULTS:\n${faults.joinToString("\n")}")
+        fail("DIAG $label :: " + parts.joinToString(" || ") + " :: FAULTS " +
+            faults.joinToString(" || ") { "${it.rule}:${it.detail.take(90)}" })
     }
 
     @Composable
@@ -86,19 +106,16 @@ class Diag237Test {
         }
     }
 
-    @Test fun oldRow() = dump("oldRow") {
-        OldRow(AgentUseSummary(1_234_567_890, 9_876_543_210, dollars(12_345.67), counting = false, read = true))
+    private fun summary() = AgentUseSummary(1_234_567_890, 9_876_543_210, dollars(12_345.67), counting = false, read = true)
+
+    @Test fun oldRow2() = dump("oldRow2", 2f) { OldRow(summary()) }
+    @Test fun oldRow13() = dump("oldRow13", 1.3f) { OldRow(summary()) }
+
+    @Test fun narrowLongWord() = dump("narrowLongWord", 2f) {
+        Box(Modifier.width(60.dp)) { Text("aaaaaa ${"b".repeat(54)}", color = Palette.Ink, fontSize = 12.sp) }
     }
 
-    @Test fun newRow() = dump("newRow") {
-        AgentUseLine(AgentUseSummary(1_234_567_890, 9_876_543_210, dollars(12_345.67), counting = false, read = true))
-    }
-
-    @Test fun narrowText() = dump("narrowText") {
-        Box(Modifier.width(30.dp)) { Text("overwhelmingly", color = Palette.Ink, fontSize = 12.sp) }
-    }
-
-    @Test fun longAndShortWords() = dump("longAndShortWords") {
-        Box(Modifier.width(60.dp)) { Text("abc supercalifragilisticexpialidocious", color = Palette.Ink, fontSize = 12.sp) }
+    @Test fun narrowShortWord() = dump("narrowShortWord", 2f) {
+        Box(Modifier.width(60.dp)) { Text("aaaaaaaa ${"b".repeat(6)}", color = Palette.Ink, fontSize = 12.sp) }
     }
 }
