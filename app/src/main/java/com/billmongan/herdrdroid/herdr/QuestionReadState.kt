@@ -47,7 +47,7 @@ internal class QuestionReads(private val now: () -> Long = System::currentTimeMi
      * not call the agent working.
      */
     fun onRead(key: String, screen: String, agent: String?, card: Prompt?, confirmed: Boolean,
-        waits: Boolean, logged: Boolean = false, whole: Boolean = wholeDialog(screen, agent),
+        waits: Boolean, logged: Boolean = false, whole: Boolean? = null,
         mayWait: Boolean = false): QuestionState {
         if (confirmed && answersItself(card)) { forget(key); return QuestionState.READ }
         // 2.3.0: a screen that keeps changing under a blocked pane (another Grok session at work) still fails in time.
@@ -56,7 +56,11 @@ internal class QuestionReads(private val now: () -> Long = System::currentTimeMi
         // An agent at work draws "esc to cancel" in its own working row: such a hint alone proves no question, so it
         // can't have failed either. A dialog's own marks do.
         if (!waits && !logged && card == null && !(sign && (mayWait || hasRealDialogSignal(screen, agent))) && !showsOpenMenu(screen, agent)) { forget(key); return QuestionState.NONE }
-        val rows = questionRows(screen)
+        // speed-f4b3903ab1: one stripped line list serves both the whole-dialog check and the
+        // comparison rows, instead of two full stripAnsi().lines() passes over the scrollback.
+        val plain = stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }
+        val wholeDialog = whole ?: wholeDialogRows(plain, agent)
+        val rows = questionRowsOf(plain)
         val seen = panes[key]
         when {
             seen == null -> panes[key] = Seen(rows)
@@ -67,9 +71,9 @@ internal class QuestionReads(private val now: () -> Long = System::currentTimeMi
             else -> panes[key] = Seen(rows, seen.reads)
         }
         val s = panes.getValue(key)
-        if (++s.reads >= if (sign || whole) SIGN_CAP else CAP) { s.failed = true; s.gaveUp = true }
+        if (++s.reads >= if (sign || wholeDialog) SIGN_CAP else CAP) { s.failed = true; s.gaveUp = true }
         val need = when {
-            whole -> WHOLE_READS
+            wholeDialog -> WHOLE_READS
             sign -> SIGN_READS
             !logged && paneBoxEmpty(screen, agent) -> STALE_READS
             else -> STATUS_READS
@@ -105,8 +109,11 @@ internal class QuestionReads(private val now: () -> Long = System::currentTimeMi
 
         /** The rows at the bottom of [screen], without what moves by itself or with the highlight. */
         internal fun questionRows(screen: String): List<String> =
-            stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }.takeLast(ROWS)
-                .map { volatileFreeRow(it).replace(MOVES, "").replace(Regex("""\d+"""), "#").replace(Regex("""\s+"""), " ").trim() }
+            questionRowsOf(stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() })
+
+        /** [questionRows] from rows already stripped (speed-f4b3903ab1). */
+        internal fun questionRowsOf(rows: List<String>): List<String> = rows.takeLast(ROWS)
+            .map { volatileFreeRow(it).replace(MOVES, "").replace(Regex("""\d+"""), "#").replace(Regex("""\s+"""), " ").trim() }
 
         private val EDGE = Regex("""^[─━═╌╭┌┏]""")
 
@@ -123,9 +130,12 @@ internal class QuestionReads(private val now: () -> Long = System::currentTimeMi
          * Whether the dialog's own key hints are drawn near the bottom: a dialog draws them last. Not Copilot's, which
          * draws the box for a typed answer under them, and not Muse's review, whose hints stand over its rows (2.2.32).
          */
-        internal fun wholeDialog(screen: String, agent: String?): Boolean {
+        internal fun wholeDialog(screen: String, agent: String?): Boolean =
+            wholeDialogRows(stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }, agent)
+
+        /** [wholeDialog] from rows already stripped, for a caller that reads them once (speed-f4b3903ab1). */
+        internal fun wholeDialogRows(rows: List<String>, agent: String?): Boolean {
             if (agent.equals("copilot", true)) return false
-            val rows = stripAnsi(screen).replace("\r", "").lines().filter { it.isNotBlank() }
             if (rows.takeLast(FOOTER_ROWS + 1).any { MUSE_REVIEW in it }) return false
             // Muse's hints wrap in a narrow pane and end with the way out.
             val tail = rows.takeLast(FOOTER_ROWS + 4)
