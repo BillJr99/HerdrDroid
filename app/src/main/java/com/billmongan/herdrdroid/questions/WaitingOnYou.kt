@@ -330,11 +330,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val suggested = if (list == null || !withHints || vm.locked) null else
             try { client.askHints(connection, list.items) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         if (vm.pluginChecks.off(serverId, AppPlugin.APPROVAL_QUEUE)) return
-        if (suggested?.values?.any { it.coordinator } == true && !vm.locked && vm.coordinatorAdviceEnabled(serverId) &&
-            // Once for each connection: the list never waits for it again. Sending checks privacy anew.
-            vm.pluginChecks.recommendations.probe(serverId) == null) {
-            vm.pluginChecks.recommendations.readPrivacy(serverId, client, connection)
-        }
+        // The list never waits for this. Until it is known, and after a read that failed, no coordinator hint shows.
+        if (suggested?.values?.any { it.coordinator } == true && !vm.locked && vm.coordinatorAdviceEnabled(serverId))
+            vm.pluginChecks.recommendations.refreshPrivacy(serverId, client, connection)
         // A decision went out meanwhile: this list may still have its row.
         if (asOf != (decisions[serverId] ?: 0)) return poke()
         val live = vm.serverLive(serverId) && vm.clientFor(serverId)?.connectionIdentity === connection

@@ -64,20 +64,11 @@ internal fun distinctWaitingRows(rows: List<Waiting>, gatewayServer: String?): L
             else -> null
         }
     }
-    val hermesDeduped = if (copies.size < 2) rows else {
-        val dropped = copies.mapTo(HashSet()) { it.index }
-        distinctWaits(copies).forEach { dropped.remove(it.index) }
-        rows.filterIndexed { index, _ -> index !in dropped }
-    }
-    val liveCards = hermesDeduped.mapNotNull { row ->
-        (row as? Waiting.Question)?.entry?.takeIf { it.state != EntryState.ANSWERED }?.let { e ->
-            e.prompt?.let { p -> ShownCard(e.source.serverId, e.source.pane, p) }
-        }
-    }
-    if (liveCards.isEmpty()) return hermesDeduped
-    return hermesDeduped.filterNot { row ->
-        row is Waiting.Approval && liveCards.any { row.row.shownAs(it) }
-    }
+    // An approval request that a dialog asks too went already: WaitingOnYou.listed also checks whose it is.
+    if (copies.size < 2) return rows
+    val dropped = copies.mapTo(HashSet()) { it.index }
+    distinctWaits(copies).forEach { dropped.remove(it.index) }
+    return rows.filterIndexed { index, _ -> index !in dropped }
 }
 
 /** The gateway snapshot's prompts whose server and prompt id no card already covers. */

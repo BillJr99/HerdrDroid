@@ -48,6 +48,8 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     private val checks = mutableStateMapOf<String, Check>()
     private val jobs = mutableStateMapOf<String, Job>()
     private val privacy = mutableStateMapOf<String, Pair<Any, TmpProbeResult?>>()
+    private val privacyAt = mutableMapOf<String, Long>()
+    private val privacyJobs = mutableMapOf<String, Job>()
 
     fun probe(server: String) = privacy[server]?.takeIf {
         it.first === vm.clientFor(server)?.connectionIdentity
@@ -58,7 +60,15 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         if (client.connectionIdentity !== connection) return null
         privacy[server] = connection to result
+        privacyAt[server] = SystemClock.elapsedRealtime()
         return result
+    }
+
+    /** Reads the private panes in the background when the last read is older than thirty seconds: another phone can change them. */
+    fun refreshPrivacy(server: String, client: Herdr, connection: Any) {
+        val recent = SystemClock.elapsedRealtime() - (privacyAt[server] ?: Long.MIN_VALUE / 2) < 30_000
+        if (privacyJobs[server]?.isActive == true || probe(server) != null && recent) return
+        privacyJobs[server] = vm.viewModelScope.launch { readPrivacy(server, client, connection) }
     }
 
     private val configured = mutableMapOf<String, Long>()
@@ -75,6 +85,8 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         val check = status(server) ?: return false
         return server !in errors && (check.info == null || supportsPermissions(check.info))
     }
+    /** The installed plugin was read and is older than recommendations on approvals. */
+    fun outdated(server: String) = status(server)?.info?.let { !supportsPermissions(it) } == true
     fun running(server: String) = status(server)?.info?.opt("running") == true
     fun busy(server: String) = jobs[server]?.isActive == true
     fun problem(server: String): String? = errors[server] ?: status(server)?.info?.takeIf {

@@ -233,6 +233,16 @@ internal fun AppViewModel.hasAdviceQuestions(server: String): Boolean = !locked 
     )
 
 /** A confirmed card can stay open in chat while the list is hidden. Never take text from the raw terminal. */
+/** Which open request [prompt] is, or blank when the app can't tell. */
+internal fun AppViewModel.occurrenceOf(server: String, paneId: String, prompt: Prompt, entry: QuestionEntry?): String {
+    // The feed preserves both values across redraws. Its counter alone restarts with the app.
+    if (asksPermission(prompt) && entry != null && entry.generation > 0) return "feed:${entry.since}:${entry.generation}"
+    if (server != current?.id) return ""
+    return questionsFor(paneId).lastOrNull()?.takeIf {
+        it.state == QState.OPEN && QuestionLog.sameCard(it.sig, QuestionLog.signature(prompt))
+    }?.key.orEmpty()
+}
+
 internal fun AppViewModel.adviceQuestions(
     server: String, target: Pane, probe: TmpProbeResult? = tmpProbeFor(server),
 ): List<AdviceQuestion> {
@@ -253,13 +263,7 @@ internal fun AppViewModel.adviceQuestions(
             val prompt = entry?.prompt ?: cached?.prompt ?: continue
             val pane = entry?.source?.pane ?: cached?.pane ?: continue
             if (!allowed(pane) || recentAnswerAge(server, pane.id) { it == prompt || com.billmongan.herdrdroid.herdr.sameOmpBox(it, prompt) } != null) continue
-            val open = if (server == current?.id) questionsFor(pane.id).lastOrNull()?.takeIf {
-                it.state == QState.OPEN && QuestionLog.sameCard(it.sig, QuestionLog.signature(prompt))
-            } else null
-            // The feed preserves both values across redraws. Its counter alone restarts with the app.
-            val occurrence = if (asksPermission(prompt) && entry != null && entry.generation > 0)
-                "feed:${entry.since}:${entry.generation}" else open?.key.orEmpty()
-            addAll(adviceForPrompt(server, pane, prompt, cardItems(server, pane.id).orEmpty(), occurrence))
+            addAll(adviceForPrompt(server, pane, prompt, cardItems(server, pane.id).orEmpty(), occurrenceOf(server, pane.id, prompt, entry)))
         }
         for (wait in prose.open()) {
             if (wait.serverId == server && allowed(wait.pane)) addAll(adviceForProse(server, wait.pane, wait.question, wait.mark))

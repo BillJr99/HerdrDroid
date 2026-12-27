@@ -55,6 +55,7 @@ import com.billmongan.herdrdroid.ui.QuestionsScreen
 import com.billmongan.herdrdroid.ui.WithQuestionAdvice
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,6 +79,8 @@ internal class AdviceSide(id: String) : AskSide(id) {
     /** Whether the coordinator's file is there. */
     var named = true
     var settings = JSONObject()
+    /** The names this computer keeps private; another phone can change them. */
+    var privateNames = listOf("hermes")
     val prompts = mutableListOf<String>()
     val keys = mutableListOf<String>()
     /** So many times the computer has no free channel for an answer: it never runs. */
@@ -107,7 +110,7 @@ internal class AdviceSide(id: String) : AskSide(id) {
 {"result":{"tabs":[${rows.joinToString(",") { """{"tab_id":"${it.tab}","label":"${it.label}"}""" }}]}}""")
 
     override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult = when {
-        command.endsWith(" - privacy") -> ok("""{"ok":true,"agents":[],"tmp":[],"private":["hermes"]}""")
+        command.endsWith(" - privacy") -> ok(JSONObject().put("ok", true).put("agents", JSONArray()).put("tmp", JSONArray()).put("private", JSONArray(privateNames)).toString())
         "coordinator.json" in command -> ok(if (named) """{"version":1,"coordinator":"${coordinator.label}","pane_id":"${coordinator.id}","settings":$settings}""" else "null")
         "__workcounts__" in command -> ok("""{"ok":true,"busy":{"p1":0,"p9":0}}""")
         log != null && "transcript.py" in command -> { logReads++; log?.invoke()?.let(::ok) ?: ExecResult(1, "", "the log can't be read") }
@@ -412,6 +415,19 @@ class Advice234Test {
         rule.waitForIdle()
         for (tag in listOf("question-advice", "ask-advice")) rule.onNodeWithTag(tag).assertTextContains(NO_COORDINATOR)
         rule.onAllNodesWithTag("recommended-soon").assertCountEquals(0)
+    }
+
+    @Test fun aPaneMadePrivateOnAnotherPhoneLosesTheCoordinatorsHint() = adviceRig {
+        a.ask("Q-1"); look(); later()
+        a.leadAnswers("Q-1", "no"); later(); later()
+        fun shown() = vm.waiting.hintOf(vm.waiting.open().single { it.item.id == "Q-1" })?.coordinator == true
+        assertTrue("public", shown())
+        a.privateNames = listOf("hermes", "worker")
+        later(31); later()
+        assertFalse("private now, on the same connection", shown())
+        a.privateNames = listOf("hermes")
+        later(31); later()
+        assertTrue("public again", shown())
     }
 
     /** The request goes as it is listed: a hidden part stays hidden, and the coordinator is told so. */

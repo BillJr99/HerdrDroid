@@ -196,7 +196,8 @@ internal class QuestionHints(private val vm: AppViewModel) {
         if (!private && ask.isNotEmpty() && ask.all { it.permission }) {
             // Never asked, so never "on its way".
             if (ask.none { it.boundPermission }) return ADVICE_LEFT_OUT
-            if (!vm.pluginChecks.recommendations.permissions(server)) return ADVICE_PLUGIN
+            if (!vm.pluginChecks.recommendations.permissions(server))
+                return if (vm.pluginChecks.recommendations.outdated(server)) ADVICE_PLUGIN else ADVICE_CHECKING
         }
         return if (pane.canShareAdvice(lead, private, includeOwn = true) && ask.isNotEmpty()) ADVICE_SOON
         else leftOutLine(private)
@@ -477,13 +478,15 @@ internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it may hold a
 internal const val ADVICE_PRIVATE = "Not sent to the coordinator: the pane is private."
 internal const val ADVICE_UNREADABLE = "Not sent to the coordinator: no readable question is in view."
 internal const val ADVICE_PLUGIN = "Recommendations on approvals need the newer plugin on this server. Update it under Plugins."
+internal const val ADVICE_CHECKING = "Checking the recommendations plugin on this server."
+internal const val ADVICE_READING = "No recommendation yet: the app is still reading this request."
 /** The true reason a card is left out. */
 internal fun leftOutLine(isPrivate: Boolean): String = if (isPrivate) ADVICE_PRIVATE else ADVICE_LEFT_OUT
 
 /** Which of several reasons one line gives: first what stops all of them. */
 internal val adviceNotes = listOf(NO_COORDINATOR, ADVICE_PAUSED, ADVICE_OFFLINE, ADVICE_QUIET, ADVICE_QUOTA,
     ADVICE_LATE, ADVICE_WAITING, ADVICE_BUSY, ADVICE_SOON, ADVICE_OWN, ADVICE_LEFT_OUT, ADVICE_PRIVATE,
-    ADVICE_UNREADABLE, ADVICE_PLUGIN, NONE_SET, ADVICE_OFF)
+    ADVICE_UNREADABLE, ADVICE_PLUGIN, ADVICE_CHECKING, ADVICE_READING, NONE_SET, ADVICE_OFF)
 
 /** [note] as a card shows it. */
 internal fun onCard(note: String?): String? = note?.takeUnless { it == NONE_SET }
@@ -520,7 +523,11 @@ internal fun AppViewModel.adviceHold(server: String): String? {
 
 internal fun AppViewModel.questionNote(serverId: String, paneId: String, prompt: Prompt): String? =
     if (prompt.hermesClarify || prompt.hermesTelegram || questionAdvice(serverId, paneId, prompt) != null) null
-    else waiting.batch.questionHints.note(serverId, paneId, { adviceForPrompt(serverId, it, prompt, instance = "shown") }) { it.matches(serverId, paneId, prompt) }
+    else waiting.batch.questionHints.note(serverId, paneId, { adviceForPrompt(serverId, it, prompt, instance = "shown") }) { it.matches(serverId, paneId, prompt) }?.let { line ->
+        // Without its own occurrence a permission is never sent, so it is not on its way.
+        if (line == ADVICE_SOON && asksPermission(prompt) && prompt.ompCallId.isNullOrBlank() && occurrenceOf(serverId, paneId, prompt,
+                visibleQuestions().firstOrNull { it.source.serverId == serverId && it.source.pane.id == paneId }).isBlank()) ADVICE_READING else line
+    }
 
 internal fun AppViewModel.questionNote(serverId: String, paneId: String, question: TextQuestion): String? =
     waiting.batch.questionHints.note(serverId, paneId, { adviceForProse(serverId, it, question) }) { it.matches(serverId, paneId, question) }
