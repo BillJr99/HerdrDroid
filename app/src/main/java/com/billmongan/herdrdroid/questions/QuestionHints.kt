@@ -96,15 +96,22 @@ internal fun questionNotice(target: Pane, open: List<AdviceQuestion>, sent: Set<
     return if (keys.isEmpty()) null else AdviceBatch(target, keys, notice.toString())
 }
 
-internal fun readQuestionHints(out: String, open: List<AdviceQuestion>, by: String): Map<AdviceQuestion, QuestionAdvice> {
+internal fun readQuestionHints(
+    out: String, open: List<AdviceQuestion>, by: String,
+    earlier: List<AdviceQuestion> = emptyList(), continuous: (AdviceQuestion) -> Boolean = { true },
+): Map<AdviceQuestion, QuestionAdvice> {
     val expected = open.associateBy { "coordinator/" + it.id }
+    // A question read again under a different identity (cut vs whole, an instance that changed): its answer still fits
+    // when it stayed open and the visible card is the same.
+    val old = earlier.associateBy { "coordinator/" + it.id }
     return buildMap {
         for (line in out.lineSequence()) {
             val file = line.substringBefore(' ')
             val o = runCatching { JSONObject(line.substringAfter(' ')) }.getOrNull() ?: continue
             if (o.opt("by") != by) continue
             val q = when (o.opt("v")) {
-                1 -> expected[file]?.takeIf { o.opt("id") == it.id && o.opt("digest") == it.digest }
+                1 -> expected[file]?.takeIf { o.opt("id") == it.id && o.opt("digest") == it.digest && continuous(it) }
+                    ?: old[file]?.let { asked -> open.firstOrNull { asked.fits(it) && continuous(it) } }
                 2 -> serverQuestion(o, file, open)
                 else -> null
             } ?: continue
@@ -140,6 +147,8 @@ internal class QuestionHints(private val vm: AppViewModel) {
     /** When each open key first said "on its way", so the promise cannot outlive the moment it describes. */
     /** Per server, like [known]: one pass must never drop another server's minute. */
     private val seen = mutableStateMapOf<String, Map<String, Long>>()
+    /** Keys of the questions that were open in the previous round, so advice cannot survive a prompt that closed and reopened. */
+    private val present = mutableMapOf<String, Set<String>>()
 
     /** The one line for a question with no advice: why there is none yet. [asks]: what of it could go to the coordinator. */
     fun note(server: String, paneId: String, asks: (Pane) -> List<AdviceQuestion>, matches: (AdviceQuestion) -> Boolean): String? {
@@ -227,6 +236,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
             if (enabled(server)) forgetClosed(server, emptySet()) else missing.remove(server)
             clocks.remove(server)
             lateClocks.remove(server)
+            present.remove(server)
             known.remove(server)
             late.remove(server)
             replies.remove(server)
@@ -271,7 +281,9 @@ internal class QuestionHints(private val vm: AppViewModel) {
                         val command = hintsCommand(group.map { it.id })
                         val r = client.commands?.immediate(command, 5L, connection) ?: client.ssh.execNow(command, 5L, connection)
                         if (!current() || r.exit != 0) return@launch
-                        for ((q, reply) in readQuestionHints(r.out, group, author)) {
+                        for ((q, reply) in readQuestionHints(r.out, group, author, known[server].orEmpty()) {
+                            it.key in present[server].orEmpty()
+                        }) {
                             if (q !in found) found[q] = if (author != lead.coordinatorTab) reply.copy(reason = "$author recommends this. ${reply.reason}") else reply
                         }
                     }
@@ -288,7 +300,9 @@ internal class QuestionHints(private val vm: AppViewModel) {
                                     priority && service.asked(server, q.sourceKey, author))
                             }
                             if (rows.isEmpty()) continue
-                            for ((q, reply) in readQuestionHints(r.out, rows, author)) {
+                            for ((q, reply) in readQuestionHints(r.out, rows, author, known[server].orEmpty()) {
+                                it.key in present[server].orEmpty()
+                            }) {
                                 found[q] = if (author == lead.coordinatorTab) reply else reply.copy(reason = "$author recommends this. ${reply.reason}")
                             }
                         }
@@ -303,6 +317,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     seen[server] = seen[server].orEmpty().filterKeys { it in open }.toMutableMap()
                         .apply { open.forEach { (key, _) -> putIfAbsent(key, noticedAt) } }
                     known[server] = questions
+                    present[server] = questions.map { it.key }.toSet()
                     probes[server] = probe
                     val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(questions.filter { it !in found }, sent, SystemClock.elapsedRealtime()) { it.key }
                     late[server] = overdue

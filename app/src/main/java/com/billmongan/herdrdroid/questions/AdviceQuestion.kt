@@ -11,6 +11,7 @@ import com.billmongan.herdrdroid.herdr.OmpAsk
 import com.billmongan.herdrdroid.herdr.OmpAskWhole
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.QKind
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.loggedAskOf
@@ -38,8 +39,45 @@ internal data class AdviceQuestion(
 ) {
     val isProse get() = prose != null
 
-    fun matches(serverId: String, paneId: String, prompt: Prompt) =
-        this.serverId == serverId && pane.id == paneId && card != null && (card == prompt.copy(selected = null) || sameCard(card, prompt))
+    fun matches(serverId: String, paneId: String, prompt: Prompt) = fitsPrompt(serverId, paneId, prompt)
+
+    /** The same card as [other], for an answer asked on one reading and a later one: same call when both know it, else the same visible card. */
+    internal fun fits(other: AdviceQuestion): Boolean {
+        val a = card ?: return false
+        val b = other.card ?: return false
+        return serverId == other.serverId && pane.id == other.pane.id &&
+            key(pane.terminalId, other.pane.terminalId) && key(pane.namedSession, other.pane.namedSession) && sameFit(a, b)
+    }
+
+    private fun fitsPrompt(serverId: String, paneId: String, prompt: Prompt): Boolean {
+        if (this.serverId != serverId || pane.id != paneId || card == null) return false
+        return sameFit(card!!, prompt)
+    }
+
+    /** With the omp call on both sides, that call and the options. One side whole: the whole command must begin with the cut's visible text, and the visible card must agree. */
+    private fun sameFit(a: Prompt, b: Prompt): Boolean {
+        val left = a.choices.map { it.label }
+        val right = b.choices.map { it.label }
+        if (a.ompFromLog && b.ompFromLog) return a.ompCallId == b.ompCallId && left == right
+        if (left != right || a.currentStep() != b.currentStep()) return false
+        if (a.ompFromLog || b.ompFromLog) {
+            val whole = if (a.ompFromLog) a else b
+            val cut = if (a.ompFromLog) b else a
+            val cutText = norm(visibleCommand(cut)).removeSuffix("…")
+            return cutText.isBlank() || norm(visibleCommand(whole)).startsWith(cutText)
+        }
+        return a == b.copy(selected = null) || sameCard(a, b)
+    }
+
+    private fun visibleCommand(p: Prompt): String {
+        val shown = p.shownParts().blocks.filter { it.kind == QKind.COMMAND }.joinToString("\n") { it.text }
+        return shown.ifBlank { p.question.removePrefix("Command:").trim() }
+    }
+
+    /** A field that fills in later must not make the same prompt look like a new one; two real values must agree. */
+    private fun key(a: String?, b: String?) = a.orEmpty() == b.orEmpty() || a.isNullOrBlank() || b.isNullOrBlank()
+
+    private fun norm(s: String) = s.replace(Regex("\\s+"), "")
 
     /** 2.3.4: the chat and the list read the pane on their own, so the same question can differ in what stands around it. */
     private fun sameCard(a: Prompt, b: Prompt) = !partlyRead(a) && !partlyRead(b) &&
@@ -78,7 +116,7 @@ private fun candidate(
     context: String, card: Prompt? = null, prose: TextQuestion? = null,
 ): AdviceQuestion {
     val digest = hashFields(listOf(question) + options)
-    val id = hashFields(listOf(server, pane.id, pane.tabId, pane.namedSession.orEmpty(), pane.terminalId.orEmpty(),
+    val id = hashFields(listOf(server, pane.id, pane.tabId, pane.namedSession.orEmpty(), "",
         instance, step.toString(), digest)).take(32)
     return AdviceQuestion(id, digest, pane, question, options, context.takeLast(640).trim(), server, card?.copy(selected = null), prose,
         alreadyMarked = card?.let { ownRecommendation(it) != null } == true)
@@ -133,7 +171,9 @@ internal fun adviceForPrompt(
         // Some agents word every permission alike, so the whole request is part of the question, and of its digest: advice on
         // one command never fits the next.
         val asked = permissionText(p)?.takeUnless { partlyRead(p) || unsafe(it) } ?: return emptyList()
-        return listOf(candidate(server, pane, "permission:${p.ompCallId ?: instance}", 0, "${p.question}\n$asked",
+        // The call id when herdr has it, else a constant: the list and Chat then give the same question
+        // instead of an instance that differs between their reads.
+        return listOf(candidate(server, pane, p.ompCallId ?: "permission", 0, "${p.question}\n$asked",
             shownChoices(p.choices, p.copilotAsk).map { it.label }.filterNot(::isTypedAnswerChoice), context, card = p))
     }
     val tool = turn.filterIsInstance<ToolItem>()

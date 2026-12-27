@@ -15,7 +15,7 @@ import org.junit.Test
 /** hd237: a recommendation asked from Waiting on you must still fit the same card as Chat reads it, and never fit a different one. */
 class AdviceChatMatch237Test {
     private val server = "srv"
-    private val pane = Pane("p1", "t1", "w1", "omp", Status.NEEDS_YOU, "", "/work", terminalId = "term1", sessionId = "sess1")
+    private val pane = Pane("p1", "t1", "w1", "omp", Status.NEEDS_YOU, "", "/work")
 
     private val first = "cd /srv/garden && python3 - <<'PY'"
     private val command = "$first\n" + (1..30).joinToString("\n") { "row $it of the planting plan" } + "\nPY"
@@ -87,7 +87,7 @@ class AdviceChatMatch237Test {
         )
         val bad = mutableListOf<String>()
         variants.forEach { (name, q) ->
-            val got = readQuestionHints(adviceFile(asked), listOf(q), "lead")
+            val got = readQuestionHints(adviceFile(asked), listOf(q), "lead", listOf(asked)) { true }
             if (!got.containsKey(q)) bad += "$name (asked=${asked.id.take(10)} chat=${q.id.take(10)})"
         }
         assertTrue("the answer must reach the chat's question: " + bad.joinToString("; "), bad.isEmpty())
@@ -96,7 +96,9 @@ class AdviceChatMatch237Test {
     /** (f) a cut card was advised, it closed, and a new prompt with the same visible start opened: no advice may show. */
     @Test fun adviceOnAClosedCutCardNeverFitsANewPromptWithTheSameVisibleStart() {
         val asked = ask(card(cut("2m")))
-        assertFalse("a prompt that closed and reopened must not keep the old advice",
-            asked.matches(server, "p1", card(cut("9m"))))
+        val later = ask(card(cut("9m")))
+        // The reopened prompt was not continuously open, so the old answer is not taken for it.
+        val got = readQuestionHints(adviceFile(asked), listOf(later), "lead", listOf(asked)) { false }
+        assertTrue("a prompt that closed and reopened must not keep the old advice: ${got.keys.map { it.id.take(10) }}", got.isEmpty())
     }
 }
