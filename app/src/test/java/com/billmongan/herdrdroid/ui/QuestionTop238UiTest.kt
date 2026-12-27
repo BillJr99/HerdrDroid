@@ -3,26 +3,35 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
@@ -43,9 +52,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * 2.3.8 (hd238-question-top): proves why the first lines of a tall Claude AskUserQuestion were hidden
- * and verifies that parsing, CardBody, chat opening, and Waiting on you always show the question from
- * its first word across font scales 1.0, 1.3, and 2.0.
+ * 2.3.8 (hd238-question-top): tall questions open at their end (answers in view), never cut off
+ * question text with a cap or "Show the whole question", scroll smoothly up to line 1 via real
+ * swipes, stay at line 1 across redraws and new chat rows, and swipe back to pick an answer.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -57,7 +66,7 @@ class QuestionTop238UiTest {
     private fun maskedAnsi(): String =
         checkNotNull(javaClass.getResource("/screens/claude/hd238-question-top/question-top-masked.ansi")).readText()
 
-    /** Builds the ~687-char 8-row AskUserQuestion (with 113/104/71-char descriptions) from the masked capture. */
+    /** Builds the ~687-char 8-row AskUserQuestion from the masked capture. */
     private fun longQuestionAnsi(): String {
         val base = maskedAnsi()
         val extraGutter = listOf(
@@ -71,20 +80,123 @@ class QuestionTop238UiTest {
         return base.replace(target, "$extraGutter\n$target")
     }
 
+    private fun question3000Prompt(): Prompt {
+        val text = generateSequence(1) { it + 1 }
+            .map { "Part $it describes the exact deployment checks needed before release." }
+            .runningReduce { a, b -> "$a $b" }
+            .first { it.length >= 3000 } + " Which option should run?"
+        val note = "This option " + "runs the verification path cleanly. ".repeat(6).trim()
+        return Prompt(
+            text,
+            listOf(
+                Choice("River", "1", false, description = note),
+                Choice("Hill", "2", false, description = note),
+                Choice("Submit", "3", false),
+            ),
+            selected = "1",
+        )
+    }
+
+    private data class Case(
+        val name: String,
+        val prompt: Prompt,
+        val firstWords: String,
+        val lastButtonLabel: String,
+        val pickLabel: String,
+        val pickKey: String,
+    )
+
+    private fun maskedCase() = Case(
+        "masked",
+        detectPrompt(maskedAnsi(), true, "claude", "2.1.354")!!,
+        firstWords = "Lo'rs itam 55%",
+        lastButtonLabel = "Type something else",
+        pickLabel = "Sitam etcon sec tetu",
+        pickKey = "3",
+    )
+
+    private fun long687Case() = Case(
+        "687",
+        detectPrompt(longQuestionAnsi(), true, "claude", "2.1.354")!!,
+        firstWords = "First lead line alpha",
+        lastButtonLabel = "Type something else",
+        pickLabel = "Sitam etcon sec tetu",
+        pickKey = "3",
+    )
+
+    private fun long3000Case() = Case(
+        "3000",
+        question3000Prompt(),
+        firstWords = "Part 1 describes",
+        lastButtonLabel = "Submit",
+        pickLabel = "Hill",
+        pickKey = "2",
+    )
+
     private fun sampleRows() = (1..12).map { i ->
         OneRow(TextItem("msg-$i", "Earlier conversation message number $i with enough text to fill the viewport."))
     }
 
-    private fun checkChatOpensAtQuestionTop(prompt: Prompt, scale: Float, tag: String) {
+    private fun headlineNode(c: Case) =
+        rule.onNode(hasTestTag("card-headline") and hasText(c.firstWords, substring = true), useUnmergedTree = true)
+
+    private fun swipeDownUntilHeadlineInView(scrollerTag: String, viewportTag: String, c: Case) {
+        var lastTop = Float.NaN
+        var stuck = 0
+        repeat(45) {
+            val viewport = rule.onNodeWithTag(viewportTag).getUnclippedBoundsInRoot()
+            val headline = headlineNode(c).getUnclippedBoundsInRoot()
+            if (headline.top >= viewport.top - 1.dp && headline.top < viewport.bottom) return
+            val topVal = headline.top.value
+            if (!lastTop.isNaN() && kotlin.math.abs(topVal - lastTop) < 0.5f) {
+                if (++stuck >= 2) return
+            } else {
+                stuck = 0
+            }
+            lastTop = topVal
+            rule.onNodeWithTag(scrollerTag).performTouchInput {
+                swipeDown(startY = height * 0.25f, endY = height * 0.78f, durationMillis = 220)
+            }
+            rule.waitForIdle()
+        }
+    }
+
+    private fun swipeUpUntilButtonInView(scrollerTag: String, viewportTag: String, label: String) {
+        var lastBottom = Float.NaN
+        var stuck = 0
+        repeat(45) {
+            val viewport = rule.onNodeWithTag(viewportTag).getUnclippedBoundsInRoot()
+            val btn = rule.onNode(hasText(label, substring = true) and hasClickAction()).getUnclippedBoundsInRoot()
+            if (btn.top >= viewport.top - 1.dp && btn.bottom <= viewport.bottom + 1.dp) return
+            val bottomVal = btn.bottom.value
+            if (!lastBottom.isNaN() && kotlin.math.abs(bottomVal - lastBottom) < 0.5f) {
+                if (++stuck >= 2) return
+            } else {
+                stuck = 0
+            }
+            lastBottom = bottomVal
+            rule.onNodeWithTag(scrollerTag).performTouchInput {
+                swipeUp(startY = height * 0.78f, endY = height * 0.22f, durationMillis = 220)
+            }
+            rule.waitForIdle()
+        }
+    }
+
+    private fun checkChat(c: Case, scale: Float) {
+        val tag = "chat-${c.name}-$scale"
+        var rows by mutableStateOf(sampleRows())
+        var working by mutableStateOf(false)
+        var active by mutableStateOf(c.prompt)
+        val picked = mutableListOf<String>()
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
-                Box(Modifier.fillMaxSize().height(500.dp).testTag("chat-viewport")) {
+                Box(Modifier.fillMaxSize().testTag("chat-viewport")) {
                     val state = rememberLazyListState()
                     val follow = remember { ChatFollow() }
                     TranscriptChat(
-                        rows = sampleRows(),
-                        working = false,
-                        workingLabel = "",
+                        rows = rows,
+                        working = working,
+                        workingLabel = if (working) "Thinking" else "",
                         agentName = "Claude",
                         pending = emptyList(),
                         more = false,
@@ -93,11 +205,11 @@ class QuestionTop238UiTest {
                         actions = ChatActions(onQuote = {}),
                         footer = {
                             Column {
-                                PromptQuestion(prompt, "Claude")
-                                PromptCard(prompt, agent = "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
+                                PromptQuestion(active, "Claude")
+                                PromptCard(active, agent = "Claude", onChoice = { picked += it.keys }, onKey = {}, onTypeAnswer = {})
                             }
                         },
-                        footerKey = chatFooterKey(prompt),
+                        footerKey = chatFooterKey(active),
                         state = state,
                         follow = follow,
                         modifier = Modifier.fillMaxSize(),
@@ -106,17 +218,161 @@ class QuestionTop238UiTest {
             }
         }
         rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(600)
+        rule.waitForIdle()
+
+        // a. Opens at the end with the last answer button in view.
         val viewport = rule.onNodeWithTag("chat-viewport").getUnclippedBoundsInRoot()
-        val body = rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot()
-        val headline = rule.onNodeWithTag("card-headline", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val lastBtn = rule.onNode(hasText(c.lastButtonLabel, substring = true) and hasClickAction())
+        lastBtn.assertIsDisplayed()
+        val lastBounds = lastBtn.getUnclippedBoundsInRoot()
         assertTrue(
-            "$tag: headline top (${headline.top}) must not be clipped above card-body top (${body.top})",
+            "$tag (a): last button (${lastBounds.top}..${lastBounds.bottom}) must be in viewport (${viewport.top}..${viewport.bottom})",
+            lastBounds.bottom <= viewport.bottom + 2.dp && lastBounds.top >= viewport.top - 1.dp,
+        )
+
+        // b. Swipe down until the first line: no cut, first line fully displayed inside viewport.
+        swipeDownUntilHeadlineInView("chat-viewport", "chat-viewport", c)
+        rule.mainClock.advanceTimeBy(600)
+        rule.waitForIdle()
+        val body = rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot()
+        val headline = headlineNode(c).getUnclippedBoundsInRoot()
+        assertTrue(
+            "$tag (b): question prose must not show card-body-more cut button",
+            rule.onAllNodesWithTag("card-body-more").fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "$tag (b): headline top (${headline.top}) must not be clipped above card-body top (${body.top})",
             headline.top >= body.top - 1.dp,
         )
         assertTrue(
-            "$tag: first line of question (${headline.top}) must be visible inside chat viewport (${viewport.top}..${viewport.bottom})",
+            "$tag (b): first line (${headline.top}) must be inside viewport (${viewport.top}..${viewport.bottom})",
             headline.top >= viewport.top - 1.dp && headline.top < viewport.bottom,
         )
+        headlineNode(c).assertIsDisplayed()
+
+        // c. Redraw the card and append a chat row: first line stays in view, no pull-back.
+        rule.runOnIdle {
+            rows = rows + OneRow(TextItem("msg-after", "Agent wrote another status line while reading the top."))
+            working = true
+            active = active.copy(choices = active.choices.toList())
+        }
+        rule.mainClock.advanceTimeBy(600)
+        rule.waitForIdle()
+        val headlineAfter = headlineNode(c).getUnclippedBoundsInRoot()
+        assertTrue(
+            "$tag (c): first line (${headlineAfter.top}) must stay inside viewport (${viewport.top}..${viewport.bottom}) after redraw + new row",
+            headlineAfter.top >= viewport.top - 1.dp && headlineAfter.top < viewport.bottom,
+        )
+        headlineNode(c).assertIsDisplayed()
+
+        // d. Swipe back down: answers reachable and tapping picks the right one.
+        swipeUpUntilButtonInView("chat-viewport", "chat-viewport", c.pickLabel)
+        rule.mainClock.advanceTimeBy(600)
+        rule.waitForIdle()
+        val pickBtn = rule.onNode(hasText(c.pickLabel, substring = true) and hasClickAction())
+        pickBtn.assertIsDisplayed()
+        pickBtn.performClick()
+        rule.waitForIdle()
+        assertEquals("$tag (d): tapping ${c.pickLabel} must pick key ${c.pickKey}", listOf(c.pickKey), picked)
+    }
+
+    private fun checkWaiting(c: Case, scale: Float) {
+        val tag = "waiting-${c.name}-$scale"
+        val source1 = QuestionSource(
+            "s1", "Server", current = true,
+            pane = Pane("p1", "t1", "w1", "claude", Status.NEEDS_YOU, "Claude", "/work", tabLabel = "claude", terminalId = "t1"),
+        )
+        val source2 = QuestionSource(
+            "s1", "Server", current = true,
+            pane = Pane("p2", "t2", "w1", "claude", Status.NEEDS_YOU, "Claude 2", "/work", tabLabel = "claude-2", terminalId = "t2"),
+        )
+        var entries by mutableStateOf(listOf(QuestionEntry(source1, EntryState.READY, 9_900_000L, prompt = c.prompt, target = Any())))
+        var now by mutableLongStateOf(10_000_000L)
+        val picked = mutableListOf<String>()
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                Box(Modifier.fillMaxSize().testTag("waiting-viewport")) {
+                    QuestionsList(
+                        entries = entries,
+                        now = now,
+                        sending = { false },
+                        scanningTallAsk = { false },
+                        onScanTallAsk = {},
+                        onOpen = {},
+                        onPress = { _, _ -> },
+                        onChoice = { _, _, choice -> picked += choice.keys },
+                        onKey = { _, _, _ -> },
+                        onType = { _, _, _ -> },
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(600)
+        rule.waitForIdle()
+
+        // a. Opens at the end with the last answer button in view.
+        val viewport = rule.onNodeWithTag("waiting-viewport").getUnclippedBoundsInRoot()
+        val lastBtn = rule.onNode(hasText(c.lastButtonLabel, substring = true) and hasClickAction())
+        lastBtn.assertIsDisplayed()
+        val lastBounds = lastBtn.getUnclippedBoundsInRoot()
+        assertTrue(
+            "$tag (a): last button (${lastBounds.top}..${lastBounds.bottom}) must be in viewport (${viewport.top}..${viewport.bottom})",
+            lastBounds.bottom <= viewport.bottom + 2.dp && lastBounds.top >= viewport.top - 1.dp,
+        )
+
+        // b. Swipe down until the first line: no cut, first line fully displayed inside viewport.
+        swipeDownUntilHeadlineInView("questions-list", "waiting-viewport", c)
+        rule.mainClock.advanceTimeBy(600)
+        rule.waitForIdle()
+        val body = rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot()
+        val headline = headlineNode(c).getUnclippedBoundsInRoot()
+        assertTrue(
+            "$tag (b): question prose must not show card-body-more cut button",
+            rule.onAllNodesWithTag("card-body-more").fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "$tag (b): headline top (${headline.top}) must not be clipped above card-body top (${body.top})",
+            headline.top >= body.top - 1.dp,
+        )
+        assertTrue(
+            "$tag (b): first line (${headline.top}) must be inside viewport (${viewport.top}..${viewport.bottom})",
+            headline.top >= viewport.top - 1.dp && headline.top < viewport.bottom,
+        )
+        headlineNode(c).assertIsDisplayed()
+
+        // c. Redraw the card and append another waiting entry: first line stays in view, no pull-back.
+        rule.runOnIdle {
+            now += 15_000L
+            val redrawn = entries.first().let { e ->
+                e.copy(readAt = e.readAt + 1_000L, prompt = e.prompt?.copy(choices = e.prompt!!.choices.toList()))
+            }
+            val extra = QuestionEntry(
+                source2, EntryState.READY, now - 1_000L,
+                prompt = Prompt("Second waiting question?", listOf(Choice("Okay", "1", false)), selected = "1"),
+                target = Any(),
+            )
+            entries = listOf(redrawn, extra)
+        }
+        rule.mainClock.advanceTimeBy(600)
+        rule.waitForIdle()
+        val headlineAfter = headlineNode(c).getUnclippedBoundsInRoot()
+        assertTrue(
+            "$tag (c): first line (${headlineAfter.top}) must stay inside viewport (${viewport.top}..${viewport.bottom}) after redraw",
+            headlineAfter.top >= viewport.top - 1.dp && headlineAfter.top < viewport.bottom,
+        )
+        headlineNode(c).assertIsDisplayed()
+
+        // d. Swipe back down: answers reachable and tapping picks the right one.
+        swipeUpUntilButtonInView("questions-list", "waiting-viewport", c.pickLabel)
+        rule.mainClock.advanceTimeBy(600)
+        rule.waitForIdle()
+        val pickBtn = rule.onNode(hasText(c.pickLabel, substring = true) and hasClickAction())
+        pickBtn.assertIsDisplayed()
+        pickBtn.performClick()
+        rule.waitForIdle()
+        assertEquals("$tag (d): tapping ${c.pickLabel} must pick key ${c.pickKey}", listOf(c.pickKey), picked)
     }
 
     @Test fun parserKeepsEveryQuestionRowOnBothCapturesAndReplacesPartialWithComplete() {
@@ -134,11 +390,9 @@ class QuestionTop238UiTest {
         assertTrue("687-char capture keeps original rows too: ${p2.question}", "Lo'rs itam 55%" in p2.question)
         assertEquals(4, p2.choices.size)
 
-        // Half-drawn screen (top of dialog cut off, only last 2 gutter rows + options) followed by complete screen.
         val lines = longQuestionAnsi().lines()
         val partialScreen = lines.dropWhile { "nsect etur lore." !in it }.joinToString("\n")
         val partial = detectPrompt(partialScreen, true, "claude", "2.1.354")
-        // Once the complete screen arrives, detectPrompt produces the full prompt with row 1 intact.
         val complete = detectPrompt(longQuestionAnsi(), true, "claude", "2.1.354")!!
         assertTrue("complete prompt replaces partial and starts at row 1", complete.question.startsWith("First lead line alpha"))
         if (partial != null) {
@@ -146,142 +400,23 @@ class QuestionTop238UiTest {
         }
     }
 
-    @Test fun chatOpensAtQuestionTopForMaskedCaptureFont1() =
-        checkChatOpensAtQuestionTop(detectPrompt(maskedAnsi(), true, "claude", "2.1.354")!!, 1.0f, "masked-1.0")
+    @Test fun chatMaskedFont10() = checkChat(maskedCase(), 1.0f)
+    @Test fun chatMaskedFont13() = checkChat(maskedCase(), 1.3f)
+    @Test fun chatMaskedFont20() = checkChat(maskedCase(), 2.0f)
+    @Test fun chat687Font10() = checkChat(long687Case(), 1.0f)
+    @Test fun chat687Font13() = checkChat(long687Case(), 1.3f)
+    @Test fun chat687Font20() = checkChat(long687Case(), 2.0f)
+    @Test fun chat3000Font10() = checkChat(long3000Case(), 1.0f)
+    @Test fun chat3000Font13() = checkChat(long3000Case(), 1.3f)
+    @Test fun chat3000Font20() = checkChat(long3000Case(), 2.0f)
 
-    @Test fun chatOpensAtQuestionTopForMaskedCaptureFont13() =
-        checkChatOpensAtQuestionTop(detectPrompt(maskedAnsi(), true, "claude", "2.1.354")!!, 1.3f, "masked-1.3")
-
-    @Test fun chatOpensAtQuestionTopForLongQuestionFont1() =
-        checkChatOpensAtQuestionTop(detectPrompt(longQuestionAnsi(), true, "claude", "2.1.354")!!, 1.0f, "long-1.0")
-
-    @Test fun chatOpensAtQuestionTopForLongQuestionFont2() =
-        checkChatOpensAtQuestionTop(detectPrompt(longQuestionAnsi(), true, "claude", "2.1.354")!!, 2.0f, "long-2.0")
-
-    @Test fun waitingOnYouOpensAtFirstLineOfTallQuestion() {
-        val p = detectPrompt(longQuestionAnsi(), true, "claude", "2.1.354")!!
-        rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
-                Box(Modifier.fillMaxSize().height(500.dp).testTag("waiting-viewport")) {
-                    QuestionsList(
-                        entries = listOf(
-                            QuestionEntry(
-                                QuestionSource(
-                                    "s1", "Server", current = true,
-                                    pane = Pane("p1", "t1", "w1", "claude", Status.NEEDS_YOU, "Claude", "/work", tabLabel = "claude", terminalId = "t1"),
-                                ),
-                                EntryState.READY, 9_900_000L, prompt = p, target = Any(),
-                            ),
-                        ),
-                        now = 10_000_000L,
-                        sending = { false },
-                        scanningTallAsk = { false },
-                        onScanTallAsk = {},
-                        onOpen = {},
-                        onPress = { _, _ -> },
-                        onChoice = { _, _, _ -> },
-                        onKey = { _, _, _ -> },
-                        onType = { _, _, _ -> },
-                    )
-                }
-            }
-        }
-        rule.waitForIdle()
-        val viewport = rule.onNodeWithTag("waiting-viewport").getUnclippedBoundsInRoot()
-        val body = rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot()
-        val headline = rule.onNodeWithTag("card-headline", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue("waiting: headline top (${headline.top}) >= card-body top (${body.top})", headline.top >= body.top - 1.dp)
-        assertTrue("waiting: first line (${headline.top}) visible inside viewport (${viewport.top}..${viewport.bottom})",
-            headline.top >= viewport.top - 1.dp && headline.top < viewport.bottom)
-    }
-
-    @Test fun question1ThenQuestion2ShowsSecondFromItsFirstLine() {
-        val q1 = detectPrompt(maskedAnsi(), true, "claude", "2.1.354")!!
-        val q2 = detectPrompt(longQuestionAnsi(), true, "claude", "2.1.354")!!
-        var active by mutableStateOf(q1)
-        rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
-                Box(Modifier.fillMaxSize().height(500.dp).testTag("chat-viewport")) {
-                    val state = rememberLazyListState()
-                    val follow = remember { ChatFollow() }
-                    TranscriptChat(
-                        rows = sampleRows(),
-                        working = false,
-                        workingLabel = "",
-                        agentName = "Claude",
-                        pending = emptyList(),
-                        more = false,
-                        size = 15f,
-                        family = FontFamily.Default,
-                        actions = ChatActions(onQuote = {}),
-                        footer = {
-                            Column {
-                                PromptQuestion(active, "Claude")
-                                PromptCard(active, agent = "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
-                            }
-                        },
-                        footerKey = chatFooterKey(active),
-                        state = state,
-                        follow = follow,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-        }
-        rule.waitForIdle()
-        rule.runOnIdle { active = q2 }
-        rule.waitForIdle()
-        val viewport = rule.onNodeWithTag("chat-viewport").getUnclippedBoundsInRoot()
-        val headline = rule.onNodeWithTag("card-headline", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue("Q2 first line (${headline.top}) visible inside chat viewport (${viewport.top}..${viewport.bottom})",
-            headline.top >= viewport.top - 1.dp && headline.top < viewport.bottom)
-    }
-
-    @Test fun partialReadReplacedByCompleteShowsFirstLine() {
-        val complete = detectPrompt(longQuestionAnsi(), true, "claude", "2.1.354")!!
-        val partial = complete.copy(
-            question = complete.question.substringAfter("Lo'rs itam "),
-            parts = complete.parts?.copy(
-                blocks = complete.parts!!.blocks.map { it.copy(text = it.text.substringAfter("Lo'rs itam ")) },
-            ),
-            topOffScreen = true,
-        )
-        var active by mutableStateOf(partial)
-        rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
-                Box(Modifier.fillMaxSize().height(500.dp).testTag("chat-viewport")) {
-                    val state = rememberLazyListState()
-                    val follow = remember { ChatFollow() }
-                    TranscriptChat(
-                        rows = sampleRows(),
-                        working = false,
-                        workingLabel = "",
-                        agentName = "Claude",
-                        pending = emptyList(),
-                        more = false,
-                        size = 15f,
-                        family = FontFamily.Default,
-                        actions = ChatActions(onQuote = {}),
-                        footer = {
-                            Column {
-                                PromptQuestion(active, "Claude")
-                                PromptCard(active, agent = "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
-                            }
-                        },
-                        footerKey = chatFooterKey(active),
-                        state = state,
-                        follow = follow,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-        }
-        rule.waitForIdle()
-        rule.runOnIdle { active = complete }
-        rule.waitForIdle()
-        val viewport = rule.onNodeWithTag("chat-viewport").getUnclippedBoundsInRoot()
-        val headline = rule.onNodeWithTag("card-headline", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue("Complete question first line (${headline.top}) visible inside chat viewport (${viewport.top}..${viewport.bottom})",
-            headline.top >= viewport.top - 1.dp && headline.top < viewport.bottom)
-    }
+    @Test fun waitingMaskedFont10() = checkWaiting(maskedCase(), 1.0f)
+    @Test fun waitingMaskedFont13() = checkWaiting(maskedCase(), 1.3f)
+    @Test fun waitingMaskedFont20() = checkWaiting(maskedCase(), 2.0f)
+    @Test fun waiting687Font10() = checkWaiting(long687Case(), 1.0f)
+    @Test fun waiting687Font13() = checkWaiting(long687Case(), 1.3f)
+    @Test fun waiting687Font20() = checkWaiting(long687Case(), 2.0f)
+    @Test fun waiting3000Font10() = checkWaiting(long3000Case(), 1.0f)
+    @Test fun waiting3000Font13() = checkWaiting(long3000Case(), 1.3f)
+    @Test fun waiting3000Font20() = checkWaiting(long3000Case(), 2.0f)
 }

@@ -91,8 +91,8 @@ class ChatScroll236Test {
     private fun checkEnd() {
         val preview = rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot()
         val text = rule.onNodeWithTag("card-headline").getUnclippedBoundsInRoot()
-        assertEquals("the first line is visible at the top", preview.top, text.top)
-        assertTrue("the cut text continues past the bottom", text.bottom > preview.bottom)
+        assertTrue("the first line is above the preview", text.top < preview.top)
+        assertEquals("the final line is visible", preview.bottom, text.bottom)
         rule.onNodeWithTag("card-headline").assertTextContains(QuestionText.prose(longQuestion))
     }
 

@@ -586,13 +586,7 @@ internal fun QuestionsList(
     // pulls the list down; the place restore below brings it back instead.
     val openedAlone = remember { (rows.singleOrNull() as? Waiting.Question)?.key }
     val alone = (rows.singleOrNull() as? Waiting.Question)?.takeIf { it.key == openedAlone }?.entry?.prompt?.let(::chatFooterKey)
-    // 2.3.8 (hd238-question-top): a lone question opens at its first line when taller than the viewport,
-    // so the start of the question is never scrolled above the screen; shorter cards still land at the bottom.
-    LaunchedEffect(alone) {
-        if (alone != null && place.key == null && !listState.isScrollInProgress) {
-            listState.scrollToTail(slots.lastIndex, hasCard = true)
-        }
-    }
+    LaunchedEffect(alone) { if (alone != null && place.key == null && !listState.isScrollInProgress) listState.scrollToItem(slots.lastIndex, TO_ITS_END) }
     KeepWaitingPlace(place, listState, slots.map { it.key })
     // The first card in view keeps its place. PressGuard checks the question again on lift.
     HeldInPlace(cards) { LazyColumn(Modifier.fillMaxSize().cardView(cards).watchAdvicePress(cards).testTag("questions-list"), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
