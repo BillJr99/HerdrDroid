@@ -433,11 +433,20 @@ internal suspend fun confirmByReads(first: String, firstPrompt: Prompt, agent: S
     var p: Prompt? = firstPrompt
     var n = 0
     while (true) {
+        if (text.isBlank()) {
+            // races-ba3f7bbfcf: a blank read is skipped. Feeding it to decide as a null read
+            // forgot the run, so alternating good and blank reads restarted the count while the
+            // budget still ran out and the alert card was lost.
+            if (n++ >= maxReads) return null
+            text = read() ?: return null
+            p = detectPrompt(text, true, agent, version)
+            continue
+        }
         val verdict = gate.decide("alert", p?.let { questionRead(text, it, agent, version, true) })
         if (verdict.shows == CardShows.CARD && p != null) return p to text
         if (verdict.shows == CardShows.UNREAD || n++ >= maxReads) return null
         text = read() ?: return null
-        p = if (text.isBlank()) null else detectPrompt(text, true, agent, version)
+        p = detectPrompt(text, true, agent, version)
     }
 }
 
