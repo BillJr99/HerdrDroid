@@ -5,9 +5,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -37,7 +39,7 @@ class CutProbe236Test {
     private fun counts(tag: String): String {
         fun n(t: String) = rule.onAllNodesWithText(t, substring = true, useUnmergedTree = true).fetchSemanticsNodes().size
         val body = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
-        val sizes = body.joinToString { "${it.size.width}x${it.size.height} at ${it.positionInWindow}" }
+        val sizes = body.joinToString { node -> "${node.size.width}x${node.size.height}" }
         val axis = body.firstOrNull()?.config?.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
         return "line1=${n("question line 1")} line60=${n("question line 60")} body=$sizes axis=$axis"
     }
