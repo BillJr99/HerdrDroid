@@ -677,8 +677,8 @@ internal suspend fun scanTallClaudeAsk(
         )?.let { return it }
 
         if (!anyScrolled && !hasTabRow(currentRaw)) {
-            // races-e928feb96a: no key moved the view, so there is no proof it was restored.
-            return finished(null, restoredOk = false, outcome = "no-scroll")
+            // Focus can move without scrolling. restoreDown verified the original frame and focus.
+            return finished(null, restoredOk = actualUps > 0, outcome = "no-scroll")
         }
         val ordered = dedupeAdjacentFrames(upperFrames.dropLast(1) + downFrames + listOf(initialRaw))
         val stitched = stitchClaudeAskFramesStyled(ordered, initialFocus, currentRaw)
