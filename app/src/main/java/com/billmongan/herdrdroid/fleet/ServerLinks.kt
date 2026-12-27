@@ -24,6 +24,7 @@ internal class ServerLinks(
         var client: Herdr? = null
         var users = 0
         var parked: Job? = null
+        var parkedAt = 0L
         fun matches(s: Server) = with(server) {
             id == s.id && host == s.host && port == s.port && user == s.user && fingerprint == s.fingerprint &&
                 useKey == s.useKey && keyKind == s.keyKind && keyCipher == s.keyCipher && keyPassCipher == s.keyPassCipher &&
@@ -49,10 +50,25 @@ internal class ServerLinks(
             released = true
             if (--entry.users != 0 || !current) return
             if (!park) retire(entry)
-            else entry.parked = scope.launch {
-                delay(parkDelayMs(entry.server))
-                if (entry.users == 0 && current) retire(entry)
+            else {
+                entry.parkedAt = android.os.SystemClock.elapsedRealtime()
+                parkFor(entry, parkDelayMs(entry.server))
             }
+        }
+    }
+
+    private fun parkFor(entry: Entry, remaining: Long) {
+        entry.parked?.cancel()
+        entry.parked = scope.launch {
+            delay(remaining)
+            if (entry.users == 0 && entries[entry.server.id] === entry) retire(entry)
+        }
+    }
+
+    fun shortenParked() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        for (entry in entries.values.toList()) {
+            if (entry.users == 0) parkFor(entry, DEFAULT_PARK_MS - (now - entry.parkedAt))
         }
     }
 

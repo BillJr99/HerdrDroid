@@ -1317,12 +1317,13 @@ class AppViewModel internal constructor(
                 val reused = kept != null && runCatching { kotlinx.coroutines.withTimeout(6_000) { kept.check() } }.isSuccess
                 if (!isActive || run != connectRun || !opening.current) return@launch
                 val h: Herdr
+                var guessed = false
                 if (reused) {
                     DiagLog.log("connect", "reusing the shared server connection")
                     h = checkNotNull(kept)
                     activeBackend = h.backend
                 } else {
-                    h = connectClient(s, server, password, remember, run, t0) { stage = it } ?: return@launch
+                    h = connectClient(s, server, password, remember, run, t0, { guessed = true }) { stage = it } ?: return@launch
                 }
                 if (!isActive || run != connectRun) return@launch
                 connectNote = null
@@ -1366,8 +1367,6 @@ class AppViewModel internal constructor(
                 quotas = prefs.quotas(saved.id).withNewest(serverQuotas[saved.id].orEmpty(), System.currentTimeMillis())
                 lastQuotaTry.clear()
                 unlockedThisSession += saved.id
-                // Each agent's version on this computer, once per server session (1.4.0, cached in 2.3.6).
-                refreshAgentVersionsIfNeeded(saved, h)
                 lastStatus.clear()
                 transcriptPane = null
                 val want = PendingPane.on(saved.id, signInPane, pendingOpen)
@@ -1375,28 +1374,27 @@ class AppViewModel internal constructor(
                 if (early != null) {
                     pendingOpen = null
                     if (signInPane?.serverId == saved.id) signInPane = null
+                    switchCache.inventory = kotlinx.coroutines.CompletableDeferred()
                     openPane(early, "after connecting")
                     launchBackgroundInventory(saved, h, run, voice, openAgent, early)
-                    prefetchChats()
-                    if (showQuotas) startQuotaChecks()
-                    startBudgetChecks()
-                    startWatching()
-                    pollHermes()
-                    resumeHeldSends(saved.id)
-                    retryLeftOpenUsage()
                 } else {
                     // From the drawer or at startup the agent opens directly, with no stop on the tab list.
                     if (!openAgent && screen != Screen.Cogload) screen = Screen.Tabs
                     readInventory(allowBackground = voice, deferQuota = true)
-                    prefetchChats()
-                    if (showQuotas) startQuotaChecks()
-                    startBudgetChecks()
-                    startWatching()
-                    pollHermes()
-                    // Sends held on this server while another was open go on waiting here (2.1.2).
-                    resumeHeldSends(saved.id)
-                    // A usage dialog the app left open here (the app was closed or killed) is closed first (2.1.4).
-                    retryLeftOpenUsage()
+                }
+                if (run != connectRun || herdr !== h) return@launch
+                refreshAgentVersionsIfNeeded(saved, h, reused)
+                if (guessed) verifyRunningBackend(saved, h, opening, run, openAgent, voice)
+                prefetchChats()
+                if (showQuotas) startQuotaChecks()
+                startBudgetChecks()
+                startWatching()
+                pollHermes()
+                // Sends held on this server while another was open go on waiting here (2.1.2).
+                resumeHeldSends(saved.id)
+                // A usage dialog the app left open here (the app was closed or killed) is closed first (2.1.4).
+                retryLeftOpenUsage()
+                if (early == null) {
                     val wantNow = PendingPane.on(saved.id, signInPane, pendingOpen)
                     pendingOpen = null
                     if (signInPane?.serverId == saved.id) signInPane = null
@@ -1800,6 +1798,7 @@ class AppViewModel internal constructor(
     }
 
     private fun park() {
+        switchCache.finishInventory()
         openLink?.release()
         openLink = null
         ssh = null
@@ -1807,6 +1806,7 @@ class AppViewModel internal constructor(
     }
 
     private fun closeSession() {
+        switchCache.finishInventory()
         current?.id?.let(::stashServerState)
         carriedAnswer = null
         smallPacketFallback.disarm()
@@ -1978,6 +1978,7 @@ class AppViewModel internal constructor(
             updateAgentMessagingSession()
             clearPanePrefetch()
             paneReader.forget()
+            switchCache.inventory?.complete(null)
             serverLinks.retireParked()
             // 2.3.2: the scroll places survive the lock, so unlocking stays where each chat was left.
             // The question cache and the pane reader above still go: the scroll index is not the question text.
@@ -2008,7 +2009,7 @@ class AppViewModel internal constructor(
         // Other servers reached over a WebSocket are let go too (watchable() now leaves them out).
         fleet?.watch(watchable())
         keptAway()
-        if (locked || !watching) serverLinks.retireParked()
+        if (locked) serverLinks.retireParked() else if (!watching) serverLinks.shortenParked()
         // Close a WebSocket connection right away: holding it open would keep that server awake.
         if (current?.overWebSocket == true) {
             stopHermesPromptWatch()
@@ -2442,6 +2443,7 @@ class AppViewModel internal constructor(
     suspend fun refreshPanes(allowBackground: Boolean = false) = readInventory(allowBackground, deferQuota = false)
 
     internal suspend fun readInventory(allowBackground: Boolean, deferQuota: Boolean) {
+        val pending = switchCache.inventory
         val sequence = ++paneInventorySequence
         val client = herdr
         val readConnection = client?.connectionIdentity
@@ -2450,7 +2452,9 @@ class AppViewModel internal constructor(
         val begun = android.os.SystemClock.elapsedRealtime()
         val readServer = current?.id
         val quotaCommand = current?.paneQuotaCommand
-        quietly(allowBackground, LinkDiag.Stage.LIST_READ) { it.paneSnapshot(if (deferQuota) null else quotaCommand) }?.let { snapshot ->
+        val result = quietly(allowBackground, LinkDiag.Stage.LIST_READ) { it.paneSnapshot(if (deferQuota) null else quotaCommand) }
+        if (result == null) pending?.complete(null)
+        result?.let { snapshot ->
             val fresh0 = if (quotaCommand == current?.paneQuotaCommand && client?.connectionIdentity === readConnection)
                 snapshot.panes else snapshot.panes.map { it.copy(quotaReading = null) }
             // A list read on a connection that has since been replaced (a reconnect, another server)
@@ -2465,6 +2469,9 @@ class AppViewModel internal constructor(
             val seenServer = current?.id
             val complete = snapshot.complete && readConnection != null && client?.connectionIdentity === readConnection
             val fresh = publishForegroundInventory(seenServer, paneReader.newest(seenServer, fresh0, begun), complete)
+            if (pending != null && switchCache.inventory === pending) {
+                if (complete) switchCache.finishInventory(snapshot.panes) else pending.complete(null)
+            }
             if (complete && seenServer != null) coordinatorSync.refresh(seenServer)
             if (deferQuota && complete && client != null && seenServer != null && quotaCommand != null) {
                 // Queue behind opening the chat. Never restore an older inventory or its statuses.
@@ -4853,6 +4860,7 @@ class AppViewModel internal constructor(
     /** The chat's attach: the path goes into [paneId]'s message box when the file is there (see [attachedPath]). */
     fun attach(uri: Uri, paneId: String) {
         val serverId = current?.id ?: return
+        if (waitForInventory(pane(paneId)) { attach(uri, paneId) }) return
         attachFile(uri, { attach(uri, paneId) }) { path -> attachedPath = AttachedPath(serverId, paneId, path) }
     }
 
@@ -5702,6 +5710,12 @@ class AppViewModel internal constructor(
      */
     fun sendMessage(pane: Pane, text: String, force: Boolean = false, failed: ((String, Boolean) -> Unit)? = null,
                     bound: BoundSend? = null, onHold: (() -> Unit)? = null, delivered: () -> Unit = {}) {
+        val origin = current?.id
+        if (origin != null && waitForInventory(pane, { why ->
+            refuseBound(bound ?: BoundSend(pane, text), origin)
+            noteSendProblem(origin, pane.id, why)
+            failed?.invoke(why, false)
+        }) { sendMessage(pane, text, force, failed, bound, onHold, delivered) }) return
         // 2.2.8: a bound message whose pane has another occupant already is never sent (see [BoundSend]).
         if (bound != null && !bound.occupant.sameCardOccupant(pane)) { refuseBound(bound, current?.id); return }
         if (refuseUnconfirmedSend(pane.id, text)) {
@@ -6552,7 +6566,13 @@ class AppViewModel internal constructor(
                 // own server, with nothing reported on the other, and [resumeHeldSends] takes it up again
                 // when that server is open. It was never typed, so it is never shown as sent.
                 outcome.why == "the computer changed" -> log("kept held for when its server is open again")
-                // 2.2.8: a bound message whose pane has another occupant goes back to the message box.
+                val origin = current?.id
+        if (origin != null && waitForInventory(pane, { why ->
+            refuseBound(bound ?: BoundSend(pane, text), origin)
+            noteSendProblem(origin, pane.id, why)
+            failed?.invoke(why, false)
+        }) { sendMessage(pane, text, force, failed, bound, onHold, delivered) }) return
+        // 2.2.8: a bound message whose pane has another occupant goes back to the message box.
                 p.bound != null && outcome.why == "the pane changed" -> {
                     refuseBound(p.bound, server, p.id)
                 }
@@ -6940,6 +6960,7 @@ class AppViewModel internal constructor(
 
     /** Explicit terminal input, not an answer to a rendered card. */
     fun sendKeys(paneId: String, vararg keys: String) {
+        if (waitForInventory(pane(paneId)) { sendKeys(paneId, *keys) }) return
         // The user 2026-12-06: navigation and answer keys always reach the pane; only typed text is held while unconfirmed.
         if (refuseUnconfirmedSend(paneId, pureKey = true)) return
         act(paneId, "Couldn't send the key", input = true) { h ->
@@ -9112,6 +9133,7 @@ class AppViewModel internal constructor(
         val server = serverId ?: current?.id ?: run { return say("Not sent. No server is open.") }
         val client = clientFor(server)
         if (client == null || !serverLive(server)) { return say(ANSWER_NO_LINK) }
+        val checkInventory = if (client === herdr) inventoryCheck(pane(paneId)) else null
         fun same() = clientFor(server) === client && serverLive(server)
         val key = server to paneId
         // The same card's answer already on its way: a second tap is never a second send.
@@ -9131,6 +9153,7 @@ class AppViewModel internal constructor(
                 return@launch
             }
             try {
+                checkInventory?.invoke()?.let { return@launch say(it) }
                 if (!same()) return@launch say(ANSWER_LINK_CHANGED)
                 run(client)
             } catch (e: CancellationException) {
@@ -10858,12 +10881,16 @@ class AppViewModel internal constructor(
         val due = panes.isEmpty() || panes.any { p -> QuotaProfiles.key(p.agent)?.let { quotaDue(it, p.agent, ask, now) } == true }
         val fresh = if (!due || ask.soon && !ask.force) panes.takeIf { due }.orEmpty() else {
             val readConnection = client.connectionIdentity
+            val pending = switchCache.inventory
             val sequence = ++paneInventorySequence
             val snap = quietly { it.paneSnapshot() } ?: return
             if (herdr !== client || current?.id != serverId || client.connectionIdentity !== readConnection ||
                 sequence < appliedPaneInventorySequence) return
             appliedPaneInventorySequence = sequence
-            publishForegroundInventory(serverId, snap.panes, snap.complete)
+            publishForegroundInventory(serverId, snap.panes, snap.complete).also {
+                if (pending != null && pending === switchCache.inventory && snap.complete && readConnection != null)
+                    switchCache.finishInventory(snap.panes)
+            }
         }
         // Agents with no reading yet first, then the oldest readings.
         val byAgent = fresh.mapNotNull { p -> QuotaProfiles.key(p.agent)?.let { it to p } }.groupBy({ it.first }, { it.second })

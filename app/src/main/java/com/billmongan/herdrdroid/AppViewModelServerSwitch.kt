@@ -12,6 +12,9 @@ import com.billmongan.herdrdroid.herdr.detectBackend
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.ssh.LinkDown
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.PendingPane
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -30,6 +33,14 @@ internal class ServerSwitchCache {
         val backend: Backend,
         val hcPath: String?,
     )
+
+    var inventory: CompletableDeferred<List<Pane>?>? = null
+
+    fun finishInventory(panes: List<Pane>? = null) {
+        val pending = inventory ?: return
+        inventory = null
+        pending.complete(panes)
+    }
 
     val efforts = HashMap<String, Map<String, String>>()
     val contextUse = HashMap<String, Map<String, ContextReading>>()
@@ -78,14 +89,15 @@ internal fun AppViewModel.restoreServerState(serverId: String) {
     agentVersions = switchCache.agentVersions[serverId].orEmpty()
 }
 
-/** Fetches agent versions only when not already cached for [saved]. */
-internal fun AppViewModel.refreshAgentVersionsIfNeeded(saved: Server, h: Herdr) {
-    if (agentVersions.isNotEmpty()) return
+/** Keep the last versions visible while a new connection reads its own. */
+internal fun AppViewModel.refreshAgentVersionsIfNeeded(saved: Server, h: Herdr, reused: Boolean) {
+    if (reused && agentVersions.isNotEmpty()) return
+    val connection = h.connectionIdentity
     viewModelScope.launch {
         quietly { it.agentVersions() }?.let { v ->
-            if (herdr === h && current?.id == saved.id) {
+            if (herdr === h && current?.id == saved.id && h.connectionIdentity === connection) {
                 agentVersions = v
-                if (v.isNotEmpty()) switchCache.agentVersions[saved.id] = v
+                switchCache.agentVersions[saved.id] = v
             }
         }
     }
@@ -181,6 +193,7 @@ internal suspend fun AppViewModel.connectClient(
     remember: Boolean,
     run: Int,
     t0: Long,
+    onGuess: () -> Unit,
     onStage: (LinkDiag.Stage) -> Unit,
 ): Herdr? {
     val guessed = rememberedBackendFor(server)
@@ -196,6 +209,7 @@ internal suspend fun AppViewModel.connectClient(
             activeBackend = guessBackend
             LinkDiag.stage(run.toLong(), server.id, LinkDiag.Stage.PROBE, "ok", System.currentTimeMillis() - t0,
                 mapOf("backend" to guessBackend.name.lowercase(), "remembered" to true))
+            if (server.backend != "tui" && server.backend != "core") onGuess()
             return candidate
         } catch (c: CancellationException) {
             throw c
@@ -266,4 +280,55 @@ internal fun AppViewModel.launchBackgroundInventory(
             else screen = Screen.Tabs
         }
     }
+}
+
+/** A successful version check proves installation only. Check the running service off the chat path. */
+internal fun AppViewModel.verifyRunningBackend(server: Server, h: Herdr, lease: ServerLinks.Lease, run: Int, openAgent: Boolean, voice: Boolean) {
+    val connection = h.connectionIdentity
+    viewModelScope.launch {
+        val found = try {
+            detectBackend(h.transport, server.herdrPath)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return@launch
+        }
+        if (run != connectRun || locked || herdr !== h || h.connectionIdentity !== connection ||
+            !lease.current || lease.client !== h || current?.id != server.id) return@launch
+        if (found.tuiRunning == found.coreRunning || found.coreRunning == (h.backend == Backend.CORE)) return@launch
+        forgetBackend(server.id)
+        lease.client = null
+        pendingOpen = (screen as? Screen.Agent)?.let { PendingPane(server.id, it.paneId) }
+        connect(server, null, false, openAgent, voice)
+    }
+}
+
+/** Bind taps on kept panes to the first complete list from this same visit and transport. */
+internal fun AppViewModel.inventoryCheck(expected: Pane?): (suspend () -> String?)? {
+    val inventory = switchCache.inventory ?: return null
+    val h = herdr
+    val connection = h?.connectionIdentity
+    val run = connectRun
+    return {
+        val fresh = inventory.await()
+        when {
+            fresh == null || locked || run != connectRun || h == null || h !== herdr || connection == null ||
+                h.connectionIdentity !== connection || link != Link.CONNECTED ->
+                "Not sent. Couldn't verify the agent in this pane."
+            expected == null || fresh.singleOrNull { it.id == expected.id }?.sameCardOccupant(expected) != true ||
+                pane(expected.id)?.sameCardOccupant(expected) != true -> OCCUPANT_REFUSAL
+            else -> null
+        }
+    }
+}
+
+internal fun AppViewModel.waitForInventory(
+    expected: Pane?, denied: (String) -> Unit = ::flash, proceed: () -> Unit,
+): Boolean {
+    val check = inventoryCheck(expected) ?: return false
+    viewModelScope.launch {
+        val problem = check()
+        if (problem == null) proceed() else denied(problem)
+    }
+    return true
 }
