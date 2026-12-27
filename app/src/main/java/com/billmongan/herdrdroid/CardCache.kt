@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid
 
 import androidx.compose.runtime.mutableStateMapOf
+import com.billmongan.herdrdroid.questions.adviceRequestOut
 import com.billmongan.herdrdroid.herdr.CardShows
 import com.billmongan.herdrdroid.herdr.Occupant
 import com.billmongan.herdrdroid.herdr.Pane
@@ -40,6 +41,9 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
 
     /** When the pane's card was last read, however old that is. */
     fun seenAt(server: String, pane: String): Long? = cards[key(server, pane)]?.at
+
+    /** hd237-advice-in-place: the last card whatever the pane's status now, for the pending-request hold only. */
+    fun peek(server: String, pane: String): CachedCard? = cards[key(server, pane)]
 
     private fun CachedCard.fits(now: Pane) = now.sameCardOccupant(pane) &&
         (pane.status != Status.NEEDS_YOU || now.status == Status.NEEDS_YOU || now.status == Status.UNKNOWN)
@@ -84,7 +88,13 @@ private fun Prompt.coversTail(tail: Prompt): Boolean {
 /** A confirmed read of [pane] showed [prompt] (null for none). */
 internal fun AppViewModel.rememberCard(server: String, pane: Pane, prompt: Prompt?, screen: String,
     readAt: Long = android.os.SystemClock.elapsedRealtime()) {
-    if (prompt == null || !prompt.worthKeeping()) { cardCache.drop(server, pane.id); return }
+    if (prompt == null || !prompt.worthKeeping()) {
+        // hd237-advice-in-place: the typed request covers the dialog, so the read sees no question. The kept
+        // card stands while its recommendation is still out; anything else really closes it.
+        if (prompt == null && cardCache.peek(server, pane.id)?.let { adviceRequestOut(server, pane.id, it.prompt) } == true) return
+        cardCache.drop(server, pane.id)
+        return
+    }
     // The agent may not have redrawn yet: the card just answered is not a question to come back to.
     if (recentAnswerAge(server, pane.id) { sameAsk(it, prompt) } != null) return
     val full = if (prompt.topOffScreen) cardCache.get(server, pane.id, pane)?.takeIf { it.prompt.coversTail(prompt) } else null
@@ -126,7 +136,15 @@ internal fun AppViewModel.onPaneText(server: String, pane: Pane, occupant: Occup
     val blocked = pane.status == Status.NEEDS_YOU
     val screen = sanitizeLivePaneText(rows)
     val version = versionFor(server, pane.agent)
-    val prompt = detectPrompt(screen, blocked, pane.agent, version)?.forCard() ?: return questionClosed(server, pane, screen)
+    val detected = detectPrompt(screen, blocked, pane.agent, version)?.forCard()
+    if (detected == null) {
+        // hd237-advice-in-place: the typed request covers the dialog, so the read sees no question. The kept card
+        // stands while its recommendation is still out; anything else really closes it.
+        val kept = cardCache.peek(server, pane.id)?.takeIf { adviceRequestOut(server, pane.id, it.prompt) }
+        if (kept == null) questionClosed(server, pane, screen)
+        return
+    }
+    val prompt = detected
     val read = questionRead(screen, prompt, pane.agent, version, blocked)
     if (read.topped && read.complete && !read.refused && prompt.worthKeeping()) rememberCard(server, pane, prompt, screen, readAt)
 }
@@ -143,11 +161,22 @@ internal fun AppViewModel.instantCard(paneId: String): CachedCard? {
     // 2.2.33: the stream saw it asked after the last read of the open pane, which shows no card: it needn't wait for the next one.
     fun askedSince() = shows != CardShows.CARD && now?.status == Status.NEEDS_YOU &&
         (cardCache.seenAt(server, paneId) ?: 0L) > (paneReader.openRead["$server|$paneId"] ?: 0L)
-    val cached = cardCache.get(server, paneId, now) ?: return null
-    if (paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null && shows != CardShows.READING && !askedSince()) {
+    val cached = cardCache.get(server, paneId, now)
+        // hd237-advice-in-place: herdr stopped calling the pane blocked while the request was typed in; the kept
+        // card still stands while its recommendation is out.
+        ?: cardCache.peek(server, paneId)?.takeIf { adviceRequestOut(server, paneId, it.prompt) }
+        ?: return null
+    // hd237-advice-in-place: while this very question's recommendation is out, a screen that changed under the
+    // typed notice does not take the kept card away.
+    val advicePending = cached.prompt.let { adviceRequestOut(server, paneId, it) }
+    if (!advicePending && paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null && shows != CardShows.READING && !askedSince()) {
         if (shows != CardShows.CARD || decision?.parsed?.let { cached.prompt.coversTail(it) } != true) return null
     }
-    return if (now == null && serverLive(server)) null else cached.takeUnless {
+    if (now == null && serverLive(server)) return null
+    // hd237-advice-in-place: the read under the typed notice says the dialog ended, but the recommendation is
+    // still out, so the card stands until a suggestion comes back or the screen really stops asking.
+    if (advicePending) return cached
+    return cached.takeUnless {
         val last = questionsFor(paneId).lastOrNull()
         last?.state == com.billmongan.herdrdroid.transcript.QState.ANSWERED &&
             com.billmongan.herdrdroid.transcript.QuestionLog.coveredByCard(last, cached.prompt, last)
