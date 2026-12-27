@@ -19,6 +19,15 @@ import urllib.parse
 
 MAX_SERIES = 20000
 MAX_SECONDS = 15
+SECRET_LABEL = re.compile(
+    r"(?is)(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{12,}|xox[baprs]-[A-Za-z0-9-]{8,}|"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----"
+    r"|(?:token|secret|password|passwd|api[_-]?key|authorization|bearer)[ \t]*[:=]?[ \t]*[^\s,;\"']{4,})")
+
+
+def redact_label(s):
+    """A file name never leaves the computer with a secret-looking part (hd238 B)."""
+    return SECRET_LABEL.sub("•••", s) if isinstance(s, str) else s
 # The newest layout first. A database that was moved to a new layout can hold a reply in both: it counts once, by id.
 MESSAGE_TABLES = ("session_message", "message")
 SESSION_TABLES = ("session_v2", "session")
@@ -244,7 +253,7 @@ def read_parts(req, home, now=None):
             return
         key = str(name or "tool").lower().replace("-", "_")
         if key in ("read", "read_file", "readfile", "view", "cat"):
-            label = path or name or "file"
+            label = redact_label(path or name or "file")
             parts["files"][label] = parts["files"].get(label, 0) + chars
         else:
             label = str(name or "tool")

@@ -195,6 +195,19 @@ class OpenCodeParts(unittest.TestCase):
         self.assertEqual(len("here"), labels["Agent's messages"]["chars"])
         self.assertIn("compaction", out["why"])
 
+    def test_file_names_are_redacted(self):
+        c = self.db()
+        a = {"modelID": "m", "providerID": "p",
+             "content": [{"type": "tool", "name": "read",
+                          "state": {"status": "completed",
+                                       "input": {"file_path": "/work/token=sk-ant-abcdef123456.txt"},
+                                       "content": "x"}}]}
+        c.execute("insert into session_message values ('a1','s1','assistant',1,?,1)", (json.dumps(a),))
+        c.commit()
+        out = oc.read({"action": "parts", "cwd": "/home/dev/work"}, self.home)
+        labels = {p["label"] for p in out["parts"]}
+        self.assertFalse(any("sk-ant" in l for l in labels), labels)
+
 
 if __name__ == "__main__":
     unittest.main()
