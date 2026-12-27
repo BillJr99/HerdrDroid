@@ -188,7 +188,7 @@ class StopRules(Rig):
 
     def test_stop_after_phrase(self):
         self.screen("● Working\nAll finished\n\n────────\n❯ \n────────\n")
-        self.start(phrase="finished")
+        self.start(phrase="All finished")
         self.reset()
         self.assertEqual(1, self.once()["stopped"])
         self.assertEqual([], self.typed())
