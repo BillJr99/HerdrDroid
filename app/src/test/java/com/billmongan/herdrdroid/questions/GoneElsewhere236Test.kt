@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid.questions
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
@@ -10,12 +12,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** 2.3.6 (hd236-gone-elsewhere): a question answered elsewhere leaves Chat and Waiting on you at once. */
 @RunWith(AndroidJUnit4::class)
 class GoneElsewhere236Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     private var now = 1_000_000L
     private val confirm = GoneConfirm { now }
 
