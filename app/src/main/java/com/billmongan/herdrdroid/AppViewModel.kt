@@ -11295,7 +11295,7 @@ class AppViewModel internal constructor(
                     }
                 } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
                 // The wait itself says how long to pause: 2 s after a wake, 4 s after empty wakes (2.3.6, point 12).
-                delay(if (r == null) NeedsYouCadence.WAIT_RETRY_MS else r.delayMs)
+                delay(NeedsYouCadence.pauseFromRound(r, NeedsYouCadence.WAIT_RETRY_MS))
             }
         }
     }
@@ -11327,7 +11327,7 @@ class AppViewModel internal constructor(
                 if (r?.wake == null) {
                     delay(if (screenOn()) 3_000 else 12_000)
                     if (!foreground && herdr === h) runCatching { refreshPanes() }
-                } else delay(NeedsYouCadence.pauseAfter(true, r.elapsedMs, NeedsYouCadence.BACKGROUND_WAIT_MS))
+                } else delay(NeedsYouCadence.pauseFromRound(r, NeedsYouCadence.pauseAfter(true, r.elapsedMs, NeedsYouCadence.BACKGROUND_WAIT_MS)))
             }
         }
     }
