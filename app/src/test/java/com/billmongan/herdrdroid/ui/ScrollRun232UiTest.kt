@@ -20,7 +20,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -86,18 +87,20 @@ class ScrollRun232UiTest {
 
     /** 2.3.6: a command is cut with one line, shows its START beside Run, and the line opens all of it. */
     @Test fun theCommandIsCutWithOneLineThatOpensIt() {
-        rule.setContent { BangCommandCard(card(script), BangRun(BangState.READY), {}, {}, {}) }
+        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { BangCommandCard(card(script), BangRun(BangState.READY), {}, {}, {}) } }
         // The command box has no vertical scroll range of its own any more.
         val axis = rule.onNodeWithTag("bang-scroll").fetchSemanticsNode().config
             .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
         assertTrue("the command box has no vertical scroll range: $axis", axis == null)
         rule.onNodeWithTag("bang-more").assertIsDisplayed()
-        rule.onNodeWithText("echo step 1", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("echo step 60", substring = true).assertIsNotDisplayed()
+        val preview = rule.onNodeWithTag("bang-scroll").getUnclippedBoundsInRoot()
+        val content = rule.onNodeWithTag("bang-scroll-content").getUnclippedBoundsInRoot()
+        assertEquals(preview.top, content.top)
+        assertTrue(content.bottom > preview.bottom)
         rule.onNodeWithTag("bang-more").performClick()
         rule.waitForIdle()
         rule.onNodeWithText(script, substring = true).assertExists()
-        rule.onNodeWithText("Show less").assertIsDisplayed()
+        rule.onNodeWithText("Show less").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("bang-run").assertIsEnabled()
     }
 

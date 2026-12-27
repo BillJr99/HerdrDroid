@@ -2,8 +2,6 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,10 +24,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,13 +39,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.QuestionParts
-import kotlinx.coroutines.launch
 
-/**
- * 2.2.8 (the user: "make sure all the question text is visible and well formatted especially code"):
- * the most a question's body takes of the window's height before it scrolls inside the card, so a
- * long question never pushes its answers off the screen and nothing of it is folded away.
- */
+/** A folded question leaves room for its answers. */
 internal const val CARD_BODY_MAX_FRACTION = 0.6f
 
 @Composable
@@ -82,26 +73,17 @@ internal fun CutBody(
 ) {
     val opened = remember { CutOpen() }
     opened.shows(words)
-    var taller by remember { mutableStateOf(false) }
+    var height by remember { mutableStateOf(0) }
     val capPx = with(androidx.compose.ui.platform.LocalDensity.current) { cap.roundToPx() }
     Column(Modifier.fillMaxWidth()) {
-        // The box is the cap's height and the content lays out whole inside it, so a screen reader
-        // and a test reach all of the text. Which end shows is the Box's alignment; clipToBounds
-        // only stops the overflow from drawing over the answers.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .then(if (opened.open) Modifier.wrapContentHeight(unbounded = true) else Modifier.height(cap).clipToBounds()),
-            contentAlignment = if (fromEnd) Alignment.BottomStart else Alignment.TopStart,
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .onSizeChanged { size -> if (!opened.open) taller = size.height > capPx }
-                    .testTag(tag),
-            ) { content() }
-        }
-        if (taller) {
+        // Measure every line, then clip only the preview. Short cards keep their natural height.
+        Column(
+            Modifier.fillMaxWidth().testTag(tag)
+                .then(if (opened.open) Modifier else Modifier.heightIn(max = cap).clipToBounds())
+                .wrapContentHeight(if (fromEnd) Alignment.Bottom else Alignment.Top, unbounded = true)
+                .onSizeChanged { height = it.height },
+        ) { Box(Modifier.testTag("$tag-content")) { content() } }
+        if (height > capPx) {
             // The edge says something was cut; the line opens all of it.
             Box(Modifier.fillMaxWidth().height(2.dp).background(Palette.Line).testTag("$moreTag-edge"))
             TextButton(onClick = { opened.open = !opened.open }, modifier = Modifier.testTag(moreTag)) {
@@ -123,37 +105,6 @@ private class CutOpen {
     }
 }
 
-/** Whether the text is taller than its room; false too before it has been measured. */
-private val ScrollState.scrolls get() = maxValue in 1 until Int.MAX_VALUE
-
-/**
- * 2.2.33 (reported: "had a long question and the full text didn't render in the question card"; it was there, but
- * nothing said that it scrolls): under a text taller than its room, whether there is more, and a tap for the next part.
- * It stays at the end too, so that nothing below it moves.
- */
-@Composable
-private fun ScrollCue(scroll: ScrollState, onTap: () -> Unit) {
-    if (!scroll.scrolls) return
-    val scope = rememberCoroutineScope()
-    val more = scroll.canScrollForward
-    TextButton(onClick = { onTap(); scope.launch { if (more) scroll.animateScrollBy(scroll.viewportSize * 0.85f) else scroll.animateScrollTo(0) } },
-        modifier = Modifier.fillMaxWidth().testTag("card-body-more")) {
-        Text(if (more) "More of the question below ↓" else "End of the question. Back to its start ↑", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-/** What a card's body shows, and whether the user has scrolled it since that question came. */
-private class Opened {
-    var words = ""
-        private set
-    var byHand = false
-    /** Another question starts afresh; more of the same one does not. */
-    fun shows(now: String) {
-        if (now !in words && words !in now) byHand = false
-        words = now
-    }
-}
-
 /**
  * A question card's body (2.1.1): the question bold and first, paragraphs rewrapped, lists as
  * lists, and commands, paths and diffs in monospace blocks. "Show raw" puts back the parser's text
@@ -164,11 +115,10 @@ internal fun CardBody(parts: QuestionParts, screen: String?) {
     val blocks = remember(parts, screen) { CardFormat.format(parts, screen) }
     var raw by remember(parts) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // 2.2.8: the whole question, every line of it; a long one scrolls inside the card.
-        // 2.3.0: it opens at its end, next to the answers, and stays there as more of it is read, until he scrolls.
-        // 2.3.6: the whole question, every line of it, cut at the cap with one line that opens it
-        // (CutBody). A drag on it moves the chat; the card has no scroll box of its own.
-        CutBody(cap = cardBodyMax(), tag = "card-body", moreTag = "card-body-more", more = "Show the whole question", words = parts.blocks.joinToString("\n") { it.text }) {
+        // A command already has its own preview. A second cut would hide the expanded script.
+        val command = blocks.singleOrNull() as? CardBlock.Code
+        if (!raw && command != null) CardCode(command)
+        else CutBody(cap = cardBodyMax(), tag = "card-body", moreTag = "card-body-more", more = "Show the whole question", words = parts.blocks.joinToString("\n") { it.text }) {
             SelectionContainer {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (raw) parts.blocks.forEach { b ->
@@ -225,8 +175,8 @@ private fun diffKind(line: String): DiffKind {
 
 /**
  * A command, path or diff: monospace on the code background. 2.2.8 (the user: "make sure all the
- * question text is visible and well formatted especially code"): every line shows, none folded
- * away, and no line wraps: each keeps its indentation and the box scrolls sideways, a one-line
+ * question text is visible and well formatted especially code"): every line is available
+ * and no line wraps: each keeps its indentation and the box scrolls sideways, a one-line
  * command or path as well as a script.
  */
 @Composable
@@ -258,7 +208,7 @@ internal fun CardCode(b: CardBlock.Code) {
                 more = "Show the whole command", fromEnd = false, words = b.lines.joinToString("\n"),
             ) {
                 Text(text, fontFamily = Fonts.Mono, fontSize = 13.sp, lineHeight = 19.sp, color = Palette.Ink, softWrap = false,
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp))
+                    modifier = Modifier.fillMaxWidth().testTag("card-code-horizontal").horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp))
             }
         }
     }

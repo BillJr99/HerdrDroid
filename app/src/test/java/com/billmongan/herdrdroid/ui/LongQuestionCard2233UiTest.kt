@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -71,6 +72,11 @@ class LongQuestionCard2233UiTest {
         rule.waitForIdle()
         // 2.3.6: the cut shows the question's END next to the answers, the whole text stays composed
         // for a screen reader, and the card has no scroll box of its own.
+        val text = rule.onNodeWithTag("card-headline", useUnmergedTree = true)
+        text.assertTextContains(question(n))
+        val bounds = text.getUnclippedBoundsInRoot()
+        val preview = rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot()
+        assertEquals(preview.bottom, bounds.bottom)
         val end = question(n).takeLast(40)
         rule.onNodeWithTag("card-headline", useUnmergedTree = true).assertTextContains(end, substring = true)
         val axis = rule.onNodeWithTag("card-body").fetchSemanticsNode().config
@@ -78,12 +84,15 @@ class LongQuestionCard2233UiTest {
         assertTrue("the card body has no vertical scroll range: $axis", axis == null)
         if (inQuestions) rule.onNode(hasText("Submit", substring = true) and hasClickAction()).assertIsDisplayed()
         val cue = rule.onAllNodesWithTag("card-body-more").fetchSemanticsNodes().isNotEmpty()
-        if (n >= 1000) assertTrue("a long question says that it is cut", cue)
+        assertEquals("the cue appears exactly when text is cut", bounds.top < preview.top, cue)
         if (cue) {
-            rule.onNodeWithTag("card-body", useUnmergedTree = true).assertTextContains(question(n), substring = true)
+            text.assertTextContains(question(n))
             rule.onNodeWithTag("card-body-more").performScrollTo().performClick()
             rule.waitForIdle()
-            rule.onNodeWithText("Show less").assertIsDisplayed()
+            rule.onNodeWithText("Show less").performScrollTo().assertIsDisplayed()
+            assertEquals(text.getUnclippedBoundsInRoot().top, rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot().top)
+            rule.onNodeWithText("Show less").performClick()
+            rule.onNodeWithTag("card-body-more").performScrollTo().assertIsDisplayed()
         }
         for (label in listOf("River", "Hill", "Submit")) {
             val b = rule.onNode(hasText(label, substring = true) and hasClickAction())

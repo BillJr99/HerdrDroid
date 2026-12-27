@@ -13,7 +13,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertTextContains
@@ -78,23 +83,15 @@ class ChatScroll236Test {
     /** The card alone, on screen. */
     @Composable
     private fun Question(parts: QuestionParts) {
-        MaterialTheme { CardBody(parts, null) }
+        MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { CardBody(parts, null) } }
     }
 
-    /** Two cards, the second of them a different question. */
-    @Composable
-    private fun TwoCards(first: QuestionParts, second: QuestionParts) {
-        MaterialTheme {
-            LazyColumn(modifier = Modifier.testTag("chat-list")) {
-                item { CardBody(first, null) }
-                item { CardBody(second, null) }
-            }
-        }
-    }
-
-    private fun twoCards(first: QuestionParts, second: QuestionParts) {
-        rule.setContent { TwoCards(first, second) }
-        rule.waitForIdle()
+    private fun checkEnd() {
+        val preview = rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot()
+        val text = rule.onNodeWithTag("card-headline").getUnclippedBoundsInRoot()
+        assertTrue("the first line is above the preview", text.top < preview.top)
+        assertEquals("the final line is visible", preview.bottom, text.bottom)
+        rule.onNodeWithTag("card-headline").assertTextContains(QuestionText.prose(longQuestion))
     }
 
     /** A @Test body is not a composable context, so every setContent goes through these. */
@@ -123,14 +120,15 @@ class ChatScroll236Test {
     @Test
     fun aFlingOnTheCardScrollsTheChatAndTheCardHasNoScroller() {
         chat(questionParts())
+        val axis = rule.onNodeWithTag("card-body").fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+        assertTrue("the card body has no vertical scroll range: $axis", axis == null)
         val start = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
         rule.onNodeWithTag("card-body").performTouchInput { swipeUp() }
         rule.waitForIdle()
         val after = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
         assertTrue("a fling on the card moved the chat: $start -> $after", start != after)
-        val axis = rule.onNodeWithTag("card-body").fetchSemanticsNode().config
-            .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
-        assertTrue("the card body has no vertical scroll range: $axis", axis == null)
+
     }
 
     /** A tall question is cut at the cap, shows its end, and has one line to open it. */
@@ -138,14 +136,11 @@ class ChatScroll236Test {
     fun aLongQuestionIsCutAtTheEndAndHasOneLineToOpenIt() {
         question(questionParts())
         rule.onNodeWithTag("card-body-more").assertIsDisplayed()
-        rule.onNodeWithText("question line 60").assertIsDisplayed()
-        rule.onNodeWithText("question line 1").assertIsNotDisplayed()
-        // A screen reader gets the whole text: the cut box holds all of it.
-        rule.onNodeWithTag("card-body", useUnmergedTree = true).assertTextContains(longQuestion, substring = true)
+        checkEnd()
         rule.onNodeWithText("Show the whole question").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("question line 1").assertExists()
-        rule.onNodeWithText("Show less").assertIsDisplayed()
+        rule.onNodeWithTag("card-headline").assertTextContains(QuestionText.prose(longQuestion))
+        rule.onNodeWithText("Show less").performScrollTo().assertIsDisplayed()
     }
 
     /** Opening and closing holds the place: the chat does not move, and the same line is there. */
@@ -155,6 +150,7 @@ class ChatScroll236Test {
         val at = listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset
         rule.onNodeWithText("Show the whole question").performClick()
         rule.waitForIdle()
+        assertEquals(at, listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset)
         rule.onNodeWithText("Show less").performClick()
         rule.waitForIdle()
         assertEquals(at, listState!!.firstVisibleItemIndex to listState!!.firstVisibleItemScrollOffset)
@@ -165,12 +161,13 @@ class ChatScroll236Test {
     /** A new question starts shut, even when the one above it was left open. */
     @Test
     fun anotherQuestionStartsShut() {
-        twoCards(
-            questionParts(),
-            questionParts(text = (1..60).joinToString("\n") { "another line $it" }),
-        )
-        // The first card is shut and shows its line; the second, a new question, is shut too.
-        rule.onAllNodesWithText("Show the whole question").assertCountEquals(2)
+        val current = mutableStateOf(questionParts())
+        rule.setContent { Question(current.value) }
+        rule.onNodeWithText("Show the whole question").performClick()
+        rule.runOnIdle { current.value = questionParts(longQuestion + "\nMore") }
+        rule.onNodeWithText("Show less").assertExists()
+        rule.runOnIdle { current.value = questionParts("Another question? ".repeat(100)) }
+        rule.onNodeWithText("Show the whole question").assertIsDisplayed()
         rule.onAllNodesWithText("Show less").assertCountEquals(0)
     }
 
@@ -179,13 +176,15 @@ class ChatScroll236Test {
     fun aCommandShowsItsStartAndOpensWithItsOwnLine() {
         question(questionParts(text = script, kind = QKind.COMMAND))
         rule.onNodeWithTag("card-code-more").assertIsDisplayed()
-        rule.onNodeWithText("echo line1", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("echo line60", substring = true).assertIsNotDisplayed()
-        rule.onNodeWithTag("card-code-cut", useUnmergedTree = true).assertTextContains(script, substring = true)
+        val preview = rule.onNodeWithTag("card-code-cut").getUnclippedBoundsInRoot()
+        val content = rule.onNodeWithTag("card-code-cut-content").getUnclippedBoundsInRoot()
+        assertEquals(preview.top, content.top)
+        assertTrue(content.bottom > preview.bottom)
+        rule.onNodeWithText(script).assertExists()
         rule.onNodeWithTag("card-code-more").performClick()
         rule.waitForIdle()
         rule.onNodeWithText(script, substring = true).assertExists()
-        rule.onNodeWithText("Show less").assertIsDisplayed()
+        rule.onNodeWithText("Show less").performScrollTo().assertIsDisplayed()
     }
 
     /** The command's sideways scroll stays: a long row still reaches its end. */
@@ -193,12 +192,12 @@ class ChatScroll236Test {
     fun aLongCodeRowStillScrollsSideways() {
         val row = "echo " + "x".repeat(400)
         question(questionParts(text = row, kind = QKind.COMMAND))
-        val before = rule.onNodeWithTag("card-code").fetchSemanticsNode().config
+        val before = rule.onNodeWithTag("card-code-horizontal").fetchSemanticsNode().config
             .getOrNull(SemanticsProperties.HorizontalScrollAxisRange)
         assertTrue("the code box has a sideways scroll range", before != null && before.maxValue() > 0f)
-        rule.onNodeWithTag("card-code").performTouchInput { swipeLeft() }
+        rule.onNodeWithTag("card-code-horizontal").performTouchInput { swipeLeft() }
         rule.waitForIdle()
-        val after = rule.onNodeWithTag("card-code").fetchSemanticsNode().config
+        val after = rule.onNodeWithTag("card-code-horizontal").fetchSemanticsNode().config
             .getOrNull(SemanticsProperties.HorizontalScrollAxisRange)
         assertTrue("the sideways scroll moved: $before -> $after", after != null && after.value() > 0f)
     }
@@ -212,7 +211,7 @@ class ChatScroll236Test {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithText("question line 60").assertIsDisplayed()
+        checkEnd()
         rule.onNodeWithText("Show the whole question").assertIsDisplayed()
     }
 
@@ -240,12 +239,12 @@ class ChatScroll236Test {
     @Config(qualifiers = "w360dp-h320dp")
     fun withTheKeyboardUpTheCutStillShowsTheEnd() {
         question(questionParts())
-        rule.onNodeWithText("question line 60").assertIsDisplayed()
+        checkEnd()
         rule.onNodeWithTag("card-body").assertHeightIsAtLeast(1.dp)
         rule.onNodeWithTag("card-body-more").assertIsDisplayed()
         rule.onNodeWithTag("card-body-more").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("question line 1").assertExists()
+        rule.onNodeWithTag("card-headline").assertTextContains(QuestionText.prose(longQuestion))
     }
 
     companion object {
