@@ -178,4 +178,111 @@ class AgyFiveHourQuota238Test {
         val stale = screen + "\n❯ keep going\nWorking on tests...\n$rule\n❯\n$rule\n? for shortcuts   Gemini Neon · high\n"
         assertNull(detectPrompt(stale, false, "agy", null))
     }
+
+    @Test fun ordinaryQuestionUpgradeOptionsAreNotBlockedH1() {
+        val ask = Prompt(
+            "What should we do first?",
+            listOf(
+                Choice("Upgrade the library", "1", false),
+                Choice("Upgrade", "2", false),
+                Choice("Keep current version", "3", false),
+            ),
+            selected = "1",
+        )
+        assertNull(cardChoiceBlockedReason(ask, ask.choices[0]))
+        assertNull(cardChoiceBlockedReason(ask, ask.choices[1]))
+        assertNull(cardChoiceBlockedReason(ask, ask.choices[2]))
+
+        // On an actual limit notice, Upgrade and Add AI credits stay blocked while Switch model and Not now work.
+        val notice = detectPrompt(
+            limitMenuScreen("You've reached your Google AI Pro quota limit. Resets 10:55 AM.", "Gemini Neon · high"),
+            true, "agy", null,
+        )!!
+        assertNotNull(cardChoiceBlockedReason(notice, Choice("Upgrade", "1", false)))
+        assertNotNull(cardChoiceBlockedReason(notice, Choice("Add AI credits", "2", false)))
+        assertNull(cardChoiceBlockedReason(notice, notice.choices[0]))
+        assertNull(cardChoiceBlockedReason(notice, notice.choices[1]))
+    }
+
+    @Test fun staleOrQuotedLimitHeadlineDoesNotHideLaterWorkOrPermissionH2() {
+        // 1. Headline left in scrollback after Not now / Switch model, followed by working text -> null.
+        val afterDismiss = listOf(
+            "You've reached your Google AI Pro quota limit. Resets 10:55 AM.",
+            "Switched model to Claude Opus 5.5.",
+            "● Running tests...",
+            rule,
+            ">",
+            rule,
+            "? for shortcuts                                     Claude Opus 5.5 · medium",
+        ).joinToString("\n")
+        assertNull(detectPrompt(afterDismiss, false, "agy", null))
+        assertNull(detectPrompt(afterDismiss, true, "agy", null))
+        assertNull(usageLimitScreen(afterDismiss))
+
+        // 2. Headline in scrollback followed by a later permission dialog -> returns the permission prompt, not limit card.
+        val laterPermission = listOf(
+            "You've reached your Google AI Pro quota limit. Resets 10:55 AM.",
+            "Allow running git status?",
+            "❯ 1. Yes",
+            "  2. No",
+            rule,
+            "? for shortcuts                                     Claude Opus 5.5 · medium",
+        ).joinToString("\n")
+        val perm = detectPrompt(laterPermission, true, "agy", null)
+        assertNotNull(perm)
+        assertFalse("must be the later permission prompt, not the old limit notice", perm!!.limitNotice)
+        assertEquals(listOf("Yes", "No"), perm.choices.map { it.label })
+
+        // 3. Quoted headline in an assistant answer -> null.
+        val quoted = listOf(
+            "● The old capture showed \"You've reached your Google AI Pro quota limit. Resets 10:55 AM.\" before reset.",
+            rule,
+            "❯",
+            rule,
+            "? for shortcuts                                          Gemini Neon · high",
+        ).joinToString("\n")
+        assertNull(detectPrompt(quoted, false, "agy", null))
+        assertNull(usageLimitScreen(quoted))
+    }
+
+    @Test fun usageLimitScreenIgnoresFarApartWordsAndPrefixChoicesAreNotDrawnM1M2() {
+        // M1: "5-hour" and "usage limit reached" far apart on different lines or unrelated prose must not match.
+        val farApartLines = listOf(
+            "The 5-hour quota window resets at noon.",
+            "Checked build logs and tests.",
+            "Note in docs: usage limit reached messages are tested elsewhere.",
+            rule,
+            "❯",
+            rule,
+            "? for shortcuts                                          Gemini Neon · high",
+        ).joinToString("\n")
+        assertNull(usageLimitScreen(farApartLines))
+
+        val farApartSameLine = "● Discussed the 5-hour window behavior when a test mentions a usage limit reached string in fixtures."
+        assertNull(usageLimitScreen(farApartSameLine))
+
+        // Live 5-hour banner at bottom of screen still matches.
+        val live5hBanner = listOf(
+            rule,
+            "5-hour third-party usage limit reached. Please try again later. Resets in 2h57m58s.",
+            rule,
+            "? for shortcuts                                     Claude Opus 5.5 · medium",
+        ).joinToString("\n")
+        assertNotNull(usageLimitScreen(live5hBanner))
+
+        // M2: a row with extra words after "Switch model" is not accepted as a safe label (whole-label check shared).
+        val prefixed = listOf(
+            rule,
+            "You've reached your Google AI Pro quota limit. Resets 10:55 AM.",
+            "❯ 1. Upgrade",
+            "  2. Add AI credits",
+            "  3. Switch model and buy plan",
+            "  4. Not now",
+            rule,
+            "? for shortcuts                                          Gemini Neon · high",
+        ).joinToString("\n")
+        val p = detectPrompt(prefixed, true, "agy", null)!!
+        assertEquals(listOf("Not now"), p.choices.map { it.label })
+        assertTrue(p.choices.all { cardChoiceBlockedReason(p, it) == null })
+    }
 }
