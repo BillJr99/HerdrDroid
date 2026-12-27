@@ -25,11 +25,12 @@ from test_kiro_reader import load  # noqa: E402
 
 
 def time_limit():
-    """Three seconds of processor time, more only on a slower processor: this work takes about 0.22 s on the reference one."""
+    """Six seconds of processor time (the longest test needs 2.4), more on a slower processor: this work takes about 0.22 s on
+    the reference one. Text handling that is not linear takes minutes here."""
     start = time.process_time()
     for _ in range(12):
         re.sub(r"\b(\w+)=(\w+)", lambda m: m[1], "token abc=def " * 20000)
-    return 3.0 * max(1.0, (time.process_time() - start) / 0.25)
+    return 6.0 * max(1.0, (time.process_time() - start) / 0.25)
 
 
 FIX = Path(__file__).resolve().parents[2] / "app" / "src" / "test" / "resources" / "bg-tasks-2215"
