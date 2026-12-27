@@ -1,5 +1,3 @@
-card: options
+card: none
 blocked: false
-heading: Permission required
-options: Allow once | Always allow | Reject
-source: Sanitized OpenCode permission capture, read from the screen.
+source: OpenCode stale permission box above a live Build-mode composer, read from the screen.
