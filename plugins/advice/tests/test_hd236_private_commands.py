@@ -126,6 +126,19 @@ class AllowedFromTheFile(Base):
         self.write_setup(dict(agents={"lead": {}, "writer": {}}, never_open=["writer"]))
         self.assertFalse(self.a.allowed(self.pane("writer"), self.cfg, self.a.read(self.a.STARTUP)))
 
+    def test_a_private_server_blocks_every_pane(self):
+        """The app refuses such a server; the plugin must not send what the app would not."""
+        for flag in (True, "yes", 1, None):
+            self.write_setup(dict(private=flag, agents={"lead": {}, "writer": {}}))
+            setup = self.a.read(self.a.STARTUP)
+            self.assertFalse(self.a.allowed(self.pane("writer"), self.cfg, setup), flag)
+            self.assertFalse(self.a.allowed(self.pane("lead"), self.cfg, setup), flag)
+            out = self.a.execute("private-get", {})
+            self.assertFalse(out["ok"])
+            self.assertEqual("this server is private", out["error"])
+        self.write_setup(dict(private=False, agents={"lead": {}, "writer": {}}))
+        self.assertTrue(self.a.allowed(self.pane("writer"), self.cfg, self.a.read(self.a.STARTUP)))
+
     def test_a_marked_family_blocks_the_tabs(self):
         """Point 8: hermes covers hermes-telegram."""
         self.write_setup(dict(agents={"lead": {}, "hermes": {}}, never_open=["hermes"]))

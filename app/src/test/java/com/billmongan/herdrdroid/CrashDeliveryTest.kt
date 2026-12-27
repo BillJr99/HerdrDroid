@@ -54,8 +54,8 @@ class CrashDeliveryTest {
     }
 
     @Test fun onePastePreservesLinesAndMasksTheReportAgain() = runBlocking {
-        val msg = reportMessage("freeze", "app version: 2.3.5\npassword: example\n192.0.2.1\n/stop\nlast\n") { error("unexpected file") }
-        assertTrue(msg.startsWith("HerdrDroid 2.3.5 freeze report from the phone. Please look into it.\n"))
+        val msg = reportMessage("freeze", "app version: 1.9.8\npassword: example\n192.0.2.1\n/stop\nlast\n") { error("unexpected file") }
+        assertTrue(msg.startsWith("HerdrDroid 1.9.8 freeze report from the phone. Please look into it.\n"))
         assertFalse("example" in msg || "192.0.2.1" in msg)
         assertTrue(msg.endsWith("\n/stop\nlast\n"))
         assertTrue(LongText.plan(msg) is LongText.Plan.Single)

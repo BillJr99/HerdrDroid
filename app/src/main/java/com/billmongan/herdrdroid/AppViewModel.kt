@@ -10883,7 +10883,7 @@ class AppViewModel internal constructor(
                 sequence < appliedPaneInventorySequence) return
             appliedPaneInventorySequence = sequence
             publishForegroundInventory(serverId, snap.panes, snap.complete).also {
-                if (pending != null && pending === switchCache.inventory && snap.complete && readConnection != null)
+                if (pending != null && pending === switchCache.inventory && readConnection != null)
                     switchCache.finishInventory(snap.panes)
             }
         }
@@ -12793,7 +12793,9 @@ class AppViewModel internal constructor(
         }
         // Several rows are queued in one go, so the clock alone must not name them.
         queued = queued + QueuedPrompt(maxOf(System.nanoTime(), (queued.maxOfOrNull { it.id } ?: 0) + 1), serverId, paneId, text, now,
-            occupant = if (report != null) now else displayedPane?.takeIf { behindQuestion }, command = command, report = report)
+            // While a switched-to server's own list is awaited, the pane is a kept one: the row goes only to that agent.
+            occupant = if (report != null) now else if (onServer == null && switchCache.inventory != null) displayedPane ?: now
+                else displayedPane?.takeIf { behindQuestion }, command = command, report = report)
         saveQueue()
         return true
     }

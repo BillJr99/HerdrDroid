@@ -22,7 +22,7 @@ sha256 = "30ebe7ba3305a245ebfd4bb38d141e3f58921a6a9f57956fa161d1573af53fa9"
 
 [[files]]
 path = "private_panes.py"
-sha256 = "87b2d26e8c1df6315a211dc5b943928909790e0bf002cbaf30bd80160e08e005"
+sha256 = "f2d448364fca0fa4e0c0e1cffd350f04a8bf37dbf835460ccec4c3f944c1b793"
 
 [[files]]
 path = "herdr-plugin.toml"
@@ -30,7 +30,7 @@ sha256 = "0268051a72a92a3ee4951ee38c7eb38622792df9dd67c175fd9cf1f25d539c81"
 
 [[files]]
 path = "README.md"
-sha256 = "17e6b29ba86327addaed2160398db342d731e291fb58d7cdae039204351f4ec6"
+sha256 = "ce43b79fec7f0d778a61954b8c9fd5e929ad9d2b0be40f34643cdabfccdae9e8"
 
 [[settings]]
 key = "coordinator-advice"

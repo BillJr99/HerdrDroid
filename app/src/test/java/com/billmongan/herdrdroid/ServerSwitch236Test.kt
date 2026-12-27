@@ -170,7 +170,9 @@ class ServerSwitch236Test {
                     fun switchCommands(): List<String> {
                         val observed = trace.drop(cmdStart)
                         val session = observed.firstOrNull { it.second == "check" }?.first ?: return emptyList()
+                        // Two list pollers run beside the switch and may fall anywhere in it; they are not part of it.
                         return observed.filter { it.first === session }.map { it.second }
+                            .filterNot { it == "previews" || it.startsWith("sh -c 'for q in") }
                     }
                     val acceptStart = farB.accepts.get()
                     val t0 = System.nanoTime()
@@ -700,6 +702,21 @@ class ServerSwitch236Test {
                 farB.panes.replaceAll { if (it.id == "w1:p5") SlowHerdr.Pane("w1:p5", "t5", "idle", "● Output of pane 5", listOf("Pane 5")) else it }
                 vm.viewModelScope.launch { vm.refreshPanes() }
                 until("restored t5") { vm.pane("w1:p5")?.terminalId == "t5" }
+
+                // (b2) A message queued behind the wait, from Chat and from Terminal, goes only to the agent it was written for.
+                val (_, relQueued) = prepareBlockedSwitch(failInventory = false, swapOccupant = true)
+                vm.setComposerDraft("w1:p5", "")
+                assertTrue(vm.enqueue("w1:p5", "queued-chat", displayedPane = keptPane, displayedServer = serverB.id))
+                assertTrue(vm.enqueue("w1:p5", "queued-terminal"))
+                relQueued.countDown()
+                until("other occupant listed") { vm.panesComplete && vm.pane("w1:p5")?.terminalId == "t99" }
+                until("both rows back in the box") { vm.queuePass(); vm.queued.none { it.paneId == "w1:p5" } }
+                assertEquals("0 writes to the new occupant", 0, farB.commands.count(writeCmd))
+                assertTrue("queued-chat" in vm.composerDraft("w1:p5") && "queued-terminal" in vm.composerDraft("w1:p5"))
+                farB.extraAnswer = null
+                farB.panes.replaceAll { if (it.id == "w1:p5") SlowHerdr.Pane("w1:p5", "t5", "idle", "● Output of pane 5", listOf("Pane 5")) else it }
+                vm.viewModelScope.launch { vm.refreshPanes() }
+                until("t5 is back") { vm.pane("w1:p5")?.terminalId == "t5" }
 
                 // (c) Inventory fails -> 0 writes, text kept in box.
                 val (_, relC) = prepareBlockedSwitch(failInventory = true, swapOccupant = false)

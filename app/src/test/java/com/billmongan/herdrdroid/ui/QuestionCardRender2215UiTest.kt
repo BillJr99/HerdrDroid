@@ -59,11 +59,15 @@ class QuestionCardRender2215UiTest {
         return first.take(20).trim()
     }
 
+    private var shownNow: Prompt? = null
+
     private fun openCutBodies() {
         for (tag in listOf("card-body-more", "card-code-more")) {
             val shut = rule.onAllNodes(hasTestTag(tag) and !hasAnyDescendant(hasText("Show less")), useUnmergedTree = true)
-            repeat(shut.fetchSemanticsNodes().size) { shut[0].performSemanticsAction(SemanticsActions.OnClick) }
-            assertTrue("$tag stays shut", shut.fetchSemanticsNodes().isEmpty())
+            // Opening one body can bring another line into the card, so look again until none is shut.
+            repeat(8) { if (shut.fetchSemanticsNodes().isNotEmpty()) shut[0].performSemanticsAction(SemanticsActions.OnClick) }
+            val left = shut.fetchSemanticsNodes()
+            assertTrue("$tag stays shut: ${left.size} on ${shownNow?.question?.take(80)}", left.isEmpty())
         }
     }
 
@@ -103,6 +107,7 @@ class QuestionCardRender2215UiTest {
                 }
                 // A cut question or command draws its hidden rows outside its box, where no scrolling reaches them and
                 // performScrollTo never ends. Open it first, as a reader does.
+                shownNow = card
                 openCutBodies()
                 runCatching { rule.onAllNodesWithText(needle, substring = true, useUnmergedTree = true)[0].performScrollTo() }
             }

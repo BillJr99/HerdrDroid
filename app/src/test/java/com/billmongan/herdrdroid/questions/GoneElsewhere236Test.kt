@@ -5,6 +5,9 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.QBlock
+import com.billmongan.herdrdroid.herdr.QKind
+import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.isStaleBlockedStatus
 import com.billmongan.herdrdroid.herdr.markScreenNeedsYou
@@ -119,5 +122,14 @@ class GoneElsewhere236Test {
         val row = AskRow("s", "server", item("q1").copy(command = "npm test --all"), 0L)
         assertTrue(row.shownAs(ShownCard("s", omp(), card("npm test --all"))))
         assertFalse(row.shownAs(ShownCard("s", omp(), card("git push origin main"))))
+
+        val all = ShownCard("s", omp(), Prompt("Allow?", emptyList(), parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, "npm test --all")))))
+        assertTrue(endsCard(row, emptyList(), all))
+        // A shortened command is also the beginning of the one that still waits.
+        val start = row.copy(item = row.item.copy(command = "npm test", cut = true))
+        assertTrue(start.shownAs(all))
+        assertFalse(endsCard(start, emptyList(), all))
+        // The same command was asked again and is open.
+        assertFalse(endsCard(row, listOf(row.copy(item = row.item.copy(id = "q2"))), all))
     }
 }

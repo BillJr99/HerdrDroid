@@ -113,6 +113,13 @@ internal fun AskRow.shownAs(card: ShownCard): Boolean {
 }
 
 /**
+ * The request [row] ended and [card] is its card. A shortened command may be the beginning of another one, and a request
+ * still open may show the same words: then the card stays until the pane's own screen says that it went.
+ */
+internal fun endsCard(row: AskRow, open: List<AskRow>, card: ShownCard): Boolean =
+    !row.item.cut && row.shownAs(card) && open.none { it.shownAs(card) }
+
+/**
  * Whether [item] stays out of "Answer all as recommended" and takes its own tap on its card: only a plain action that
  * can be undone goes with the others. It gates nothing on the card itself, where one tap on Approve sends.
  */
@@ -343,7 +350,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val pane = chat.paneFor(row) ?: return
         val card = vm.cardCache.get(row.serverId, pane.id, pane) ?: return
         // The agent may have gone on and ask something else by now: only this request's own card goes.
-        if (!row.shownAs(ShownCard(row.serverId, pane, card.prompt))) return
+        if (!endsCard(row, fresh.orEmpty(), ShownCard(row.serverId, pane, card.prompt))) return
         vm.cardCache.drop(row.serverId, pane.id)
         vm.questionsFeed.poke()
     }

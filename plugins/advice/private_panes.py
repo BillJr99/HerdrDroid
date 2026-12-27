@@ -12,6 +12,7 @@ Rules, from the brief:
   hermes covers hermes-telegram).
 - A pane id mark covers only that tab; a name mark covers that name family.
 - The file is read on every call, so a change on the server takes effect without a restart.
+- "private": true keeps the whole server private, whatever the lists say.
 - A file that cannot be read is not "not set": callers send nothing at all, and name no pane either.
 """
 import fcntl
@@ -27,6 +28,8 @@ CONFIG_NAME = ".config/herdr/agent-startup.json"
 #: The pane setup file's own keys this module reads.
 PRIVATE_KEY = "never_open"
 PANE_IDS_KEY = "private_panes"
+#: The whole server is private: nothing on it is read for a recommendation or sent to a coordinator.
+SERVER_KEY = "private"
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,95}")
 LOCK_WAIT = 10
@@ -69,6 +72,9 @@ def read_private(path=None, home=None):
         raise Unreadable(str(e)[:200])
     if not isinstance(data, dict):
         raise Unreadable("the pane setup file is not an object")
+    # The app reads the same key the same way: anything but false keeps every pane of this server private.
+    if data.get(SERVER_KEY, False) is not False:
+        raise Unreadable("this server is private")
     names = data.get(PRIVATE_KEY, [])
     panes = data.get(PANE_IDS_KEY, [])
     if not _valid_names(names):

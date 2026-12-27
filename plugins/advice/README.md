@@ -55,6 +55,9 @@ a sender running if it takes longer than two minutes.
 
 ## Privacy and availability
 
+`"private": true` in the server's own pane setup file keeps the whole server private: the plugin
+reads no screen there and sends nothing.
+
 The private-pane list is one setting, per server, and it lives in the server's own pane
 setup file `~/.config/herdr/agent-startup.json`: the optional `never_open` list names
 agents this server keeps private, and the optional `private_panes` list names individual

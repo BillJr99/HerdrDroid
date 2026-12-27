@@ -38,7 +38,7 @@ internal suspend fun reportMessage(kind: String, text: String, save: suspend (St
     val masked = Redact.text(text).replace(Regex("""\b[\w.+-]+@[\w.-]+(?::\d+)?\b"""), "[server redacted]")
     // A crash file says "app version: 2.3.5"; a problem report says "App: HerdrDroid 2.3.5".
     val version = masked.lineSequence().mapNotNull { row ->
-        Regex("""(?:app version:|App: HerdrDroid )([A-Za-z0-9.+_-]{1,64})""").find(row)?.groupValues?.get(1)
+        Regex("""(?:app version: ?|App: HerdrDroid )([A-Za-z0-9.+_-]{1,64})""").find(row)?.groupValues?.get(1)
     }.firstOrNull() ?: BuildConfig.VERSION_NAME
     val intro = "HerdrDroid $version $kind report from the phone. Please look into it."
     val message = "$intro\n$masked"
