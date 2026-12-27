@@ -451,6 +451,14 @@ internal const val ADVICE_SOON = "Recommendation on its way"
 internal const val ADVICE_BUSY = "The coordinator is busy. It is asked when it is idle."
 internal const val ADVICE_OWN = "The coordinator is waiting on this itself and marked no recommendation."
 internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it is private, may hold a secret or is not all in view."
+/** 2.3.7 (hd237-advice-approvals, gap 5): the split reasons for a left-out card. */
+internal const val ADVICE_PRIVATE = "Not sent to the coordinator: the pane is private."
+internal const val ADVICE_UNREADABLE = "Not sent to the coordinator: no readable question is in view."
+/**
+ * The true reason a card is left out. Today every left-out card shows the one
+ * combined line; step 2 names private panes and unreadable screens apart.
+ */
+internal fun leftOutLine(isPrivate: Boolean, @Suppress("UNUSED_PARAMETER") readable: Boolean): String = ADVICE_LEFT_OUT
 
 /** Which of several reasons one line gives: first what stops all of them. */
 internal val adviceNotes = listOf(NO_COORDINATOR, ADVICE_PAUSED, ADVICE_OFFLINE, ADVICE_QUIET, ADVICE_QUOTA,
