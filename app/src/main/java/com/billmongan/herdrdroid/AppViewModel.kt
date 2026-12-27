@@ -10152,6 +10152,7 @@ class AppViewModel internal constructor(
                 proof = moved.second ?: run { refusal = FREE_TEXT_NO_CHECK; return@answerCardInput false }
             }
             // 2. The dialog's own note affordance, then the words without Enter.
+            check(false) { "answerNote live codex=${live.codexQuestion} claude=${live.claudeAsk} muse=${live.museAsk} sel=${live.selected} keys=${live.choices.map { it.keys }}" }
             val noteKey = when {
                 live.codexQuestion -> "tab"
                 live.museAsk != null -> "tab"
