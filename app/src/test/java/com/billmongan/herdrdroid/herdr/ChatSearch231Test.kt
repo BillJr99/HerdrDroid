@@ -46,6 +46,26 @@ class ChatSearch231Test {
         ChatSearch.parse("""{"ok":false,"why":"type at least 3 characters"}""")
     }
 
+    @Test fun theSecondPassAsksForPastSessionsAndReadsThem() {
+        val panes = listOf(Pane("w1:p1", "t", "w", "claude", Status.IDLE, "", "/w/a", sessionId = "s"))
+        val today = JSONObject(String(java.util.Base64.getDecoder().decode(ChatSearch.ask("lantern", panes)), Charsets.UTF_8))
+        assertNull("today's request is unchanged", today.opt("past"))
+        val past = JSONObject(String(java.util.Base64.getDecoder().decode(ChatSearch.ask("lantern", panes, past = true)), Charsets.UTF_8))
+        assertEquals(true, past.getBoolean("past"))
+        assertEquals("lantern", past.getString("q"))
+        val r = ChatSearch.parse("""{"ok":true,"hits":[{"pane":"w1:p1","k":"p0-c0","ts":5000,"who":"user","before":"the ","match":"lantern","after":" lit","ref":"/home/u/.claude/projects/-w-a/old.jsonl","title":"Old lantern chat","when":1767323045}],"past":{"searched":2,"total":5,"stopped":2,"cut":"time","agy":false}}""")
+        val hit = r.hits.single()
+        val s = hit.session!!
+        assertEquals("/home/u/.claude/projects/-w-a/old.jsonl", s.ref)
+        assertEquals("Old lantern chat", s.title)
+        assertEquals(1767323045L, s.whenSec)
+        assertNull(s.db)
+        assertEquals(PastSearched(2, 5, 2, "time", false), r.past)
+        val old = ChatSearch.parse("""{"ok":true,"hits":[{"pane":"w1:p1","k":"c1","ts":5000,"who":"user","before":"","match":"lantern","after":""}]}""")
+        assertNull(old.hits.single().session)
+        assertNull(old.past)
+    }
+
     @Test fun theMarkIsLiteralAndWithoutRegardToCase() {
         assertEquals(2..4, ChatSearch.mark("a A.B c", "a.b"))
         assertEquals("The dark theme is in: theme.css under Appearance", ChatSearch.plain("The dark theme is in: `theme.css` under **Appearance** ```sh", "dark theme"))

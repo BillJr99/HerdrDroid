@@ -3997,11 +3997,15 @@ def fold(s):
 
 
 def find_page(st):
-    """One more read of a pane's log with the chat's own reader: (items, the cursor of the read before it or None, more)."""
+    """One more read of a session with the chat's own reader: (items, the cursor of the read before it or None, more, cursor, title)."""
     LIVE.clear()
     LIVE.update(st["live"])
     PIN.clear()
-    if st["cur"].get("file"):
+    if st.get("pin_sid") and st.get("db"):
+        PIN["pin_sid"], PIN["db"] = st["pin_sid"], st["db"]
+    elif st.get("pin"):
+        PIN["pin"] = st["pin"]
+    elif st["cur"].get("file"):
         PIN["pin"] = st["cur"]["file"]
     res = READERS[st["agent"]](st["cwd"], dict(st["cur"]))
     if res is None:
@@ -4011,7 +4015,7 @@ def find_page(st):
     older = None
     if more and path and isinstance(start, int) and 0 < start < st["cur"].get("earlier", start + 1):
         older = {"file": path, "earlier": start}
-    return res["items"], older, more
+    return res["items"], older, more, ncur, res.get("title")
 
 
 def find_chats(ask):
@@ -4021,6 +4025,8 @@ def find_chats(ask):
     q = fold(str(ask.get("q") or ""))
     if len(q) < FIND_MIN:
         return {"ok": False, "why": "type at least %d characters" % FIND_MIN}
+    if ask.get("past"):
+        return find_past_chats(ask)
     deadline = time.time() + ask.get("seconds", FIND_SECONDS)
     hits, more, unread, todo = [], [], [], []
     for p in ask.get("panes") or []:
@@ -4042,7 +4048,7 @@ def find_chats(ask):
                         st["live"] = {}
                     if not st["live"] and st["sid"]:
                         st["live"] = {"unwritten": st["sid"]}
-                items, older, st_more = find_page(st)
+                items, older, st_more, _ncur, _title = find_page(st)
             except Exception as e:
                 todo.remove(st)
                 if st["cur"]:
@@ -4083,6 +4089,172 @@ def find_chats(ask):
     PIN.clear()
     hits.sort(key=lambda h: h["ts"] or 0, reverse=True)
     return {"ok": True, "hits": hits[:FIND_MOST], "capped": len(hits) > FIND_MOST, "more": more, "unread": unread}
+
+
+# ---- The second pass: earlier sessions of the same agent in the same folder ------------------------
+
+PAST_SECONDS = 2.0          # reading budget, checked between parts so one part may finish
+PAST_MOST = 50              # past hits across the whole request
+PAST_BYTES = 200 * 1024 * 1024
+
+
+def session_key(cur):
+    """Identity of the session a reader is showing, from its cursor."""
+    if not isinstance(cur, dict):
+        return None
+    if cur.get("db") and cur.get("sid"):
+        return ("s", cur["db"], cur["sid"])
+    if cur.get("file"):
+        return ("f", cur["file"])
+    if cur.get("sid"):
+        return ("s", "", cur["sid"])  # Hermes keeps one database
+    return None
+
+
+def listed_key(s, agent):
+    """Identity of a session from list_sessions, in the same form as session_key."""
+    if s.get("db"):
+        return ("s", s["db"], s["ref"])
+    if agent == "hermes":
+        return ("s", "", s["ref"])
+    return ("f", s["ref"])
+
+
+def part_bytes(cur, ncur, items):
+    """How much one read took, for the 200 MB bound."""
+    if cur.get("earlier") and isinstance(ncur.get("start"), int):
+        return abs(cur["earlier"] - ncur["start"])
+    if ncur.get("file") == cur.get("file") and isinstance(ncur.get("off"), int):
+        return max(0, ncur["off"] - (cur.get("off") or 0))
+    return min(TAIL_BYTES, sum(len(str(i)) for i in items))
+
+
+def live_identities(panes):
+    """Sessions the requested panes are showing now (2.3.8): never listed as past sessions."""
+    out = set()
+    for p in panes:
+        agent, cwd = reader_kind(p.get("agent")), (p.get("cwd") or "").rstrip("/") or "/"
+        if agent not in READERS or not cwd:
+            continue
+        live = {}
+        try:
+            live = live_session(agent, cwd, p.get("id"), p.get("sid") or "") or {}
+        except Exception:
+            pass
+        try:
+            _items, _older, _more, cur, _title = find_page({"agent": agent, "cwd": cwd, "cur": {}, "live": live})
+        except Exception:
+            cur = {}
+        key = session_key(cur)
+        if key:
+            out.add((agent, cwd, key))
+        if live.get("db"):
+            out.add((agent, cwd, ("s", live["db"], live.get("sid") or live.get("ref"))))
+        elif live.get("ref"):
+            out.add((agent, cwd, ("f", live["ref"])))
+    LIVE.clear()
+    PIN.clear()
+    return out
+
+
+def find_past_chats(ask):
+    """Messages of the user and of each agent in the earlier sessions of the requested panes, newest first.
+    The same agent and folder only, each session once, live sessions of the request left out. Only reads."""
+    q = fold(str(ask.get("q") or ""))
+    if len(q) < FIND_MIN:
+        return {"ok": False, "why": "type at least %d characters" % FIND_MIN}
+    deadline = time.time() + float(ask.get("seconds", PAST_SECONDS))
+    max_bytes = ask.get("bytes", PAST_BYTES)
+    max_hits = ask.get("most", PAST_MOST)
+    pages = ask.get("pages", FIND_PAGES)
+    panes = ask.get("panes") or []
+    live = live_identities(panes)
+    pairs, seen_pairs = [], set()
+    pane_for = {}
+    for p in panes:
+        agent, cwd = reader_kind(p.get("agent")), (p.get("cwd") or "").rstrip("/") or "/"
+        if agent not in READERS or not cwd:
+            continue
+        k = (agent, cwd)
+        if k not in seen_pairs:
+            seen_pairs.add(k)
+            pairs.append(k)
+            pane_for[k] = p.get("id")
+    sessions, seen = [], set()
+    agy = False
+    for agent, cwd in pairs:
+        if agent == "agy":
+            agy = True
+            continue
+        try:
+            listed = list_sessions(agent, cwd)
+        except Exception:
+            continue
+        for s in listed:
+            key = listed_key(s, agent)
+            whole = (agent, cwd, key)
+            if key is None or whole in seen or whole in live:
+                continue
+            if not s.get("db") and agent != "hermes" and os.path.islink(s["ref"]):
+                continue  # one log linked under a second name; a linked folder is the user's own set-up and is read
+            seen.add(whole)
+            sessions.append((agent, cwd, s))
+    sessions.sort(key=lambda x: x[2].get("when") or 0, reverse=True)
+    hits, read_bytes, searched, stop = [], 0, 0, None
+    for idx, (agent, cwd, s) in enumerate(sessions):
+        if stop:
+            break
+        pin = {"pin_sid": s["ref"], "db": s["db"]} if s.get("db") else {"pin": s["ref"]}
+        st = dict({"agent": agent, "cwd": cwd, "cur": {}, "live": {}}, **pin)
+        per_session, did = 0, False
+        title = s.get("title")
+        for page in range(pages):
+            if time.time() >= deadline or read_bytes >= max_bytes or len(hits) >= max_hits:
+                stop = "time" if time.time() >= deadline else ("bytes" if read_bytes >= max_bytes else "hits")
+                break
+            try:
+                items, older, st_more, ncur, ptitle = find_page(st)
+            except Exception:
+                break  # a vanished file or broken session never fails the whole search
+            did = True
+            if isinstance(ptitle, str) and ptitle:
+                title = ptitle
+            read_bytes += part_bytes(st["cur"], ncur, items)
+            over = False
+            for it in reversed(items):
+                if it.get("t") not in ("user", "text") or not isinstance(it.get("text"), str):
+                    continue
+                text = redact_text(it["text"])
+                i = fold(text).find(q)
+                if i < 0:
+                    continue
+                if per_session >= FIND_PER_PANE:
+                    over = True
+                    break
+                per_session += 1
+                cut = lambda a, b: " ".join(text[a:b].split("\n")).encode("utf-8", "replace").decode("utf-8")
+                hits.append({"pane": pane_for[(agent, cwd)], "k": it["k"],
+                             "ts": it.get("ts"), "who": "user" if it["t"] == "user" else "agent",
+                             "before": cut(max(0, i - FIND_BEFORE), i), "match": cut(i, i + len(q)),
+                             "after": cut(i + len(q), i + len(q) + FIND_AFTER),
+                             "ref": s["ref"], "db": s.get("db"),
+                             "title": redact_text(title) if isinstance(title, str) else title,
+                             "agent": agent, "cwd": cwd, "when": s.get("when")})
+                if len(hits) >= max_hits:
+                    over = True
+                    stop = "hits"
+                    break
+            if over or not older or not st_more:
+                break
+            st["cur"] = older
+        if did:
+            searched += 1
+    LIVE.clear()
+    PIN.clear()
+    hits.sort(key=lambda h: h.get("ts") or (h.get("when") or 0) * 1000, reverse=True)
+    return {"ok": True, "hits": hits[:max_hits], "capped": len(hits) > max_hits, "more": [], "unread": [],
+            "past": {"searched": searched, "total": len(sessions), "stopped": searched if stop else 0,
+                     "cut": stop, "agy": agy}}
 
 
 def main():

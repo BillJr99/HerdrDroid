@@ -22,7 +22,7 @@ package com.billmongan.herdrdroid.herdr
 private val MUSE_ASK_HEAD = Regex("""^\s*\S\s+Request user input\b.*$""")
 private val MUSE_ASK_ROW = Regex("""^ {1,4}(⟩ | {2})(\d{1,2})\. (\S.*)$""")
 private val MUSE_ASK_STEP = Regex("""^\s*(\d{1,2}) of (\d{1,2})$""")
-private val MUSE_ASK_NOTE = Regex("""^\s*Note \(optional\):.*$""")
+private val MUSE_ASK_NOTE = Regex("""^\s*Note \(optional\):\s*(.*)$""")
 private val MUSE_SUBMIT_COUNT = Regex("""^(Submit answer) \(\d+ checked\)$""")
 private val MUSE_REVIEW_ROW = Regex("""^ {1,4}(⟩ | {2})(\S.*)$""")
 /** The rows Muse adds to every question: their labels are never longer than this. */
@@ -65,6 +65,7 @@ private fun museQuestion(rows: List<String>, end: Int): Prompt? {
     class Row(val at: Int, val key: String, val focus: Boolean, var label: String, var note: String, val column: Int)
     val found = mutableListOf<Row>()
     var typing = false
+    var drawnNote: String? = null
     val width = rows.filter(MUSE_BOX_RULE::matches).maxOfOrNull { it.length } ?: rows.maxOf { it.length }
     for (i in first..last) {
         val m = MUSE_ASK_ROW.matchEntire(rows[i])
@@ -77,7 +78,10 @@ private fun museQuestion(rows: List<String>, end: Int): Prompt? {
                     if (gap == null) Int.MAX_VALUE else rows[i].length - m.groupValues[3].length + gap.range.last + 1)
             }
             over == null -> return null
-            MUSE_ASK_NOTE.matches(rows[i]) -> typing = true
+            MUSE_ASK_NOTE.matchEntire(rows[i]) != null -> {
+                typing = true
+                drawnNote = MUSE_ASK_NOTE.matchEntire(rows[i])!!.groupValues[1].trim().ifEmpty { null }
+            }
             // In a narrow pane a description stands under its label. The label itself goes on there only when its next word
             // had no room left. Not told by colour: the read before an answer has none, and must give the same card.
             over.column == Int.MAX_VALUE && over.note.isEmpty() && !MUSE_OWN_ROW.matches(over.label) && rows[i - 1].length + 1 + rows[i].trim().substringBefore(' ').length >= width ->
@@ -90,13 +94,23 @@ private fun museQuestion(rows: List<String>, end: Int): Prompt? {
     }
     val focus = found.singleOrNull { it.focus }
     val top = if (textEnd < textAt) first else textAt
-    // An open note takes what is typed, and a list cut at the top hides options: the rows and the keys answer those.
+    // A list cut at the top hides options: the rows and the keys answer those. An open note keeps the
+    // highlight, so a read-back can check the note stands with the picked one (2.3.8); the card still
+    // shows no buttons while the note takes the keys.
+    val noteAllowed = hint.contains("Tab for an optional note")
     if (typing || focus == null || found.first().key != "1" || question.isEmpty() || found.size < 2)
-        return Prompt(question.ifEmpty { "Muse asks a question." }, emptyList(), region = rows.subList(top, end + 1), museAsk = true)
+        return Prompt(question.ifEmpty { "Muse asks a question." }, emptyList(), selected = if (typing) focus?.key else null,
+            region = rows.subList(top, end + 1), museAsk = true,
+            noteWithChoice = noteAllowed, noteText = drawnNote)
+            .also { it.noteMax = (width - 8).coerceAtLeast(20) }
     val place = step?.takeIf { it.groupValues[2] != "1" }?.let { QBlock(QKind.TEXT, "Question ${it.groupValues[1]} of ${it.groupValues[2]}") }
     return Prompt(question, choices, selected = focus.key, multi = choices.any { isCheckbox(it.label) }, museAsk = true,
+        noteWithChoice = noteAllowed, noteText = drawnNote,
         parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, question)) + listOfNotNull(place)))
-        .also { p -> p.dialogRows = DialogRows(rows.subList(top, last + 1).map(::cardRegionRow), found.map { it.at - top }) }
+        .also { p ->
+            p.noteMax = (width - 8).coerceAtLeast(20)
+            p.dialogRows = DialogRows(rows.subList(top, last + 1).map(::cardRegionRow), found.map { it.at - top })
+        }
 }
 
 private fun museReview(rows: List<String>, end: Int): Prompt? {

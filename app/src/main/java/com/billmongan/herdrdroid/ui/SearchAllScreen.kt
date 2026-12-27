@@ -49,8 +49,9 @@ import java.text.DateFormat
 import java.util.Date
 
 internal const val SEARCH_ALL_SCOPE =
-    "Searches what you and your agents said in each agent's current chat, on every server. This includes the open Hermes pane chat. Tool output, thinking and " +
-        "Hermes Telegram conversations are not searched. Open chat first, then newest first, at most 10 results for an agent and 100 for a server."
+    "Searches what you and your agents said in each agent's current chat and earlier sessions of the same agent in the same folder, on every server. " +
+        "This includes the open Hermes pane chat. Tool output, thinking and Hermes Telegram conversations are not searched. Open chat first, then newest first, " +
+        "at most 10 results for an agent and 100 for a server."
 
 /** 2.3.1, "Search chats": the current chat of every agent on every server. */
 @Composable
@@ -60,7 +61,9 @@ internal fun SearchAllScreen(vm: AppViewModel) {
     val asked = state.asked
     // In the servers' own order, so a server's line does not move when another answers.
     val servers = state.found.values.toList()
-    val rows = (state.local + servers.flatMap { it.rows }).distinctBy { "${it.serverId}|${it.paneId}|${it.hit.key}" }.sortedByDescending { it.hit.at ?: 0L }
+    val rows = (state.local + servers.flatMap { it.rows })
+        .distinctBy { "${it.serverId}|${it.paneId}|${it.hit.session?.ref ?: ""}|${it.hit.key}" }
+        .sortedWith(compareBy<SearchRow> { it.past }.thenByDescending { it.hit.at ?: 0L })
     val (hereRows, others) = rows.partition { state.openPane == (it.serverId to it.paneId) }
     fun search() { focus.clearFocus(); vm.searchAllChats() }
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().imePadding()) {
@@ -84,12 +87,12 @@ internal fun SearchAllScreen(vm: AppViewModel) {
             if (asked != null) {
                 if (hereRows.isNotEmpty()) {
                     item(key = "here") { SearchHeading("This chat") }
-                    items(hereRows, key = { "${it.serverId}|${it.paneId}|${it.hit.key}" }) { ResultCard(it, asked) { vm.openFound(it) } }
+                    items(hereRows, key = { "${it.serverId}|${it.paneId}|${it.hit.session?.ref ?: ""}|${it.hit.key}" }) { ResultCard(it, asked) { vm.openFound(it) } }
                 }
                 if (state.openPane != null) item(key = "others") { SearchHeading("Other chats") }
                 items(servers.size, key = { "server$it" }) { ServerLines(servers[it]) }
                 if (servers.all { it.done } && rows.isEmpty()) item(key = "none") { Text("Nothing found.", color = Palette.Ink) }
-                items(others, key = { "${it.serverId}|${it.paneId}|${it.hit.key}" }) { ResultCard(it, asked) { vm.openFound(it) } }
+                items(others, key = { "${it.serverId}|${it.paneId}|${it.hit.session?.ref ?: ""}|${it.hit.key}" }) { ResultCard(it, asked) { vm.openFound(it) } }
             }
             val here = vm.current?.label
             if (here != null) item(key = "past") {
@@ -109,7 +112,7 @@ private fun ServerLines(s: SearchedServer) {
     Column(Modifier.fillMaxWidth()) {
         val count = "${s.rows.size} found"
         val line = when {
-            !s.done -> "searching…"
+            !s.done -> if (s.pastRunning) "Searching earlier sessions" else "searching…"
             s.problem == null -> count
             s.fromPhone -> "${s.problem}. From this phone's copy: $count"
             else -> "${s.problem}. No copy on this phone to search."
@@ -119,6 +122,12 @@ private fun ServerLines(s: SearchedServer) {
             if (s.capped) add("Only the newest ${ChatSearch.MOST} are shown.")
             if (s.older.isNotEmpty()) add("More was left out (older messages or more matches): ${s.older.joinToString()}.")
             if (s.unread.isNotEmpty()) add("Not searched: ${s.unread.joinToString("; ")}.")
+            val p = s.past
+            if (p != null) {
+                if (p.stopped > 0 && p.total > p.stopped) add("Stopped after ${p.stopped} sessions. Older ones were not searched.")
+                if (p.cut == "hits") add("Only the newest ${ChatSearch.PAST_MOST} earlier-session hits are shown.")
+                if (p.agy) add("Earlier sessions of Antigravity can't be listed.")
+            }
         }
         notes.forEach { Text(it, color = Palette.Muted, fontSize = 12.5.sp) }
     }
@@ -132,7 +141,8 @@ private fun ResultCard(r: SearchRow, query: String, onOpen: () -> Unit) {
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             val at = r.hit.at?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)) } ?: "time not known"
-            Text("${r.agent} · ${r.server} · $at", color = Palette.Blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            val head = r.hit.session?.let { s -> "Earlier session" + s.title?.let { " · $it" }.orEmpty() } ?: r.agent
+            Text("$head · ${r.server} · $at", color = Palette.Blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Text(if (r.hit.fromYou) "You" + if (r.fromPhone) " · phone copy" else "" else "Agent" + if (r.fromPhone) " · phone copy" else "",
                 color = Palette.Muted, fontSize = 11.5.sp)
             val said = ChatSearch.plain(r.hit.snippet, query)

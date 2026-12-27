@@ -21,13 +21,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
@@ -37,6 +43,8 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.UsageAccount
 import com.billmongan.herdrdroid.agentUseEntries
+import com.billmongan.herdrdroid.contextPartsAt
+import com.billmongan.herdrdroid.openContextParts
 import com.billmongan.herdrdroid.providerUsageSections
 import com.billmongan.herdrdroid.refreshProviderUsage
 import com.billmongan.herdrdroid.herdr.UsageRequest
@@ -54,6 +62,8 @@ import com.billmongan.herdrdroid.herdr.windowStart
  */
 @Composable
 fun UsageScreen(vm: AppViewModel) {
+    var partsKey by remember { mutableStateOf<String?>(null) }
+    var partsTarget by remember { mutableStateOf<PartsTarget?>(null) }
     val all = vm.usageAccounts()
     // The screen's own round: read when it opens, then every minute, and on a pull.
     LaunchedEffect(vm.servers.any { vm.serverLive(it.id) }) {
@@ -155,7 +165,15 @@ fun UsageScreen(vm: AppViewModel) {
                             color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                         Text(vm.servers.firstOrNull { it.id == entry.serverId }?.label ?: entry.serverId, color = Palette.Muted, fontSize = 12.sp)
                         if (entry.cwd.isNotBlank()) Text(entry.cwd, color = Palette.Muted, fontSize = 12.sp)
-                        AgentUseLine(entry.summary)
+                        AgentUseLine(entry.summary, onTap = {
+                            val pane = vm.sessions().firstOrNull {
+                                it.server.id == entry.serverId && it.pane.agent == entry.agent && it.pane.cwd == entry.cwd
+                            }?.pane
+                            val session = pane?.namedSession ?: pane?.sessionLog
+                            vm.openContextParts(entry.serverId, entry.agent, entry.cwd, session)
+                            partsTarget = PartsTarget(entry.serverId, entry.agent, entry.cwd, session)
+                            partsKey = "${entry.serverId}|${entry.agent}|${entry.cwd}"
+                        })
                     }
                 }
             }
@@ -208,8 +226,30 @@ fun UsageScreen(vm: AppViewModel) {
             item { Spacer(Modifier.height(24.dp)) }
         }
         }
+        val open = partsKey?.let { vm.contextParts.parts[it] }
+        if (shouldShowPartsSheet(partsKey != null, open)) ContextPartsSheet(open!!) { partsKey = null; partsTarget = null }
+        if (partsKey != null && open == null && vm.contextParts.failed[partsKey] == true) {
+            val t = partsTarget
+            AlertDialog(
+                onDismissRequest = { partsKey = null; partsTarget = null },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (t != null) vm.openContextParts(t.serverId, t.agent, t.cwd, t.session)
+                    }) { Text("Try again") }
+                },
+                text = { Text("Could not read the log.") },
+            )
+        }
+        if (partsKey != null && open == null && vm.contextParts.failed[partsKey] != true) AlertDialog(
+            onDismissRequest = { partsKey = null; partsTarget = null },
+            confirmButton = { TextButton(onClick = { partsKey = null; partsTarget = null }) { Text("Close") } },
+            text = { Text("Reading the log…") },
+        )
     }
 }
+
+/** hd238 B: the tap that opened the sheet, kept so Try again reads the same pane's session. */
+private data class PartsTarget(val serverId: String, val agent: String, val cwd: String, val session: String?)
 
 private fun panesOn(vm: AppViewModel, serverId: String, agent: String) = run {
     val stored = vm.serverPanes[serverId].orEmpty()

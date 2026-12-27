@@ -2448,6 +2448,10 @@ data class Prompt(
     internal val claudeWriteInFocused: Boolean = false,
     /** Longest replacement the parser can read back on this screen width; 0 when unknown. */
     internal val claudeWriteInMax: Int = 0,
+    /** 2.3.8: the dialog draws its own note affordance beside a picked option (claude `n`, codex/muse `Tab`). */
+    internal val noteWithChoice: Boolean = false,
+    /** The note text this screen already shows; null while the field is closed. */
+    internal val noteText: String? = null,
     /** 2.2.15: Copilot's ask_user dialog ("↑/↓ select · enter accept · ctrl+d decline · esc cancel"), read by [copilotAskUser]. */
     internal val copilotAsk: Boolean = false,
     /**
@@ -2485,6 +2489,11 @@ data class Prompt(
     /** 2.2.33: an Oh My Pi Ask of which only the rows on the screen are known yet ([OmpAskWhole]). */
     internal val ompPart: Boolean get() = ompAsk?.part == true
 
+    /** 2.3.8: longest note the dialog can hold on this screen width; 0 when unknown. Not in Prompt
+     * equality or [copy]: it is a width, not the card's identity, and the same dialog read with and
+     * without styles is the same card. */
+    internal var noteMax: Int = 0
+
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = (topOffScreen || rebuiltTallDialog) && terminalReview
 
@@ -2500,10 +2509,11 @@ data class Prompt(
     /** 2.3.7: display-only words from the session log; not in Prompt equality, carried by [withSpanOf]. */
     internal var logDisplay: LogDisplayWords? = null
 
-    /** This card with [other]'s [dialogRows] and [logDisplay] (a [copy] of a parsed card made in a parser). */
+    /** This card with [other]'s [dialogRows], [logDisplay] and [noteMax] (a [copy] of a parsed card made in a parser). */
     internal fun withSpanOf(other: Prompt): Prompt = also {
         it.dialogRows = other.dialogRows
         it.logDisplay = other.logDisplay
+        it.noteMax = other.noteMax
     }
 
     /**
@@ -3965,84 +3975,6 @@ private val CMD_TRAILER = Regex("""^(Stage\s+\d+\s*/\s*\d+|Current argv:)""")
 private val WORKING_LINE = Regex("""\[stop]|⇣\s*[\d.]+k?""")
 /** An agent's input row ("│ ❯ ", "› ", "> "), not a numbered option row (1.4.9). */
 private val INPUT_ROW_UNDER = Regex("""^[\s\u00A0│┃|]*[>❯›»](?![\s\u00A0]*\d{1,2}[.)\s])""")
-/**
- * Buttons on one row, with a "⇆ select" or "←→ select" hint on that row or the next (1.4.9): OpenCode's
- * permission prompt ("Allow once   Always allow   Reject") and Vibe's folder trust ("Yes   No"). The
- * first button has the focus when the prompt opens (the focus is drawn only in colour), and left and
- * right move it; Esc answers a refusal.
- */
-fun detectButtonRow(text: String, numberedOk: Boolean = false): Prompt? {
-    val lines = text.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(14)
-    // 2.2.15: Vibe 3.2.1 says "←→ navigate  Enter select" and prints the settings path under it.
-    val hint = Regex("""(⇆|←→)\s*(select|navigate)""")
-    fun buttons(l: String): List<String> = l.trim().trim { it in "│┃|" }.substringBefore("⇆").substringBefore("←→")
-        .trim().split(Regex("""\s{3,}""")).map { it.trim() }.filter { it.isNotEmpty() }
-    // Vibe 3.2.1 numbers its buttons ("1. Trust folder    2. Don't trust"); at a small size its hint is scrolled off.
-    val numberedButton = Regex("""^(\d)\.\s+(\S.*)$""")
-    fun numbered(b: List<String>) = b.size >= 2 && b.withIndex().all { (i, x) -> numberedButton.find(x)?.groupValues?.get(1) == "${i + 1}" }
-    var at = lines.indexOfLast { hint.containsMatchIn(it) }
-    if (at < 0 || at < lines.size - 7) {
-        // Final review of 2.2.15 (agy finding 5): the hint-less numbered row is Vibe's dialog only ([numberedOk]);
-        // two numbered columns in any other agent's output are not buttons.
-        if (!numberedOk) return null
-        at = lines.indexOfLast { numbered(buttons(it)) }
-        if (at < 0 || at < lines.size - 4) return null
-    } else if (at < lines.size - 4 && lines.drop(at + 1).none { it.contains("Setting will be saved", true) }) return null
-    val here = buttons(lines[at])
-    // The buttons are on the hint's row or just above it; Vibe 3.2.1 draws an empty box row between them.
-    val (row, raw) = if (here.size >= 2) at to here else {
-        val r = (at - 1 downTo maxOf(0, at - 2)).firstOrNull { buttons(lines[it]).size >= 2 } ?: (at - 1)
-        r to (if (r >= 0) buttons(lines[r]) else emptyList())
-    }
-    val labels = if (numbered(raw)) raw.map { numberedButton.find(it)!!.groupValues[2].trim() } else raw
-    if (labels.size !in 2..5 || labels.any { it.length > 40 || !it.first().isLetter() }) return null
-    // Not when the agent went on under it (from Grok's review): an old prompt in the scrollback. Vibe 3.2.1's
-    // "Setting will be saved in:" and its path under the hint are part of the dialog.
-    if (agentWentOn(lines.drop(at + 1).filterNot {
-            it.contains("Setting will be saved in", true) || it.trim().trim { c -> c in "│┃| " }.endsWith("trusted_folders.toml")
-        })) return null
-    val clean = { l: String -> l.trim().trim { it in "│┃|△ " }.trim() }
-    val above = (row - 1 downTo maxOf(0, row - 10)).map { clean(lines[it]) }.filter { it.any(Char::isLetterOrDigit) }.reversed()
-    val question = above.lastOrNull { it.endsWith("?") } ?: above.firstOrNull { it.contains("required", true) || it.endsWith("?") } ?: above.firstOrNull() ?: "Choose"
-    val parts = questionParts(above.map { QLine(it) })
-    // 2.2.15 (live Vibe 3.2.1 trust dialog, captures/hd2215-cards/vibe/trust-after-esc): Esc answers the refusal only
-    // where the dialog names Esc; Vibe's trust dialog ignores it, so its refusal goes as arrows and Enter.
-    val namesEsc = lines.drop(maxOf(0, row - 10)).any { Regex("""(?i)\besc\b|⎋""").containsMatchIn(it) }
-    return Prompt(question, labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) }, "1", escRejects = namesEsc,
-        parts = parts.takeIf { above.isNotEmpty() }, horizontal = true)
-}
-
-/**
- * Options answered by a letter (1.4.9): Grok's folder trust ("y  Yes, proceed" / "n  No, quit") and its plan
- * review footer ("a:approve  │  s:request changes  │  c:comment  │  …  │  q:quit plan").
- */
-fun detectLetterMenu(text: String, blocked: Boolean): Prompt? {
-    val lines = text.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(14)
-    if (lines.isEmpty()) return null
-    val foot = lines.last()
-    // The plan review's own whole footer row (GROK_PLAN_FOOTER_ROW, the running filter's own rule):
-    // never prose that mentions its keys, and never a partial footer (Codex's per-commit review of 573e426).
-    if (GROK_PLAN_FOOTER_ROW.matches(foot)) {
-        val pairs = Regex("""\b([a-z]):([a-z][a-z ]*[a-z])""").findAll(foot).map { it.groupValues[1] to it.groupValues[2] }
-            .filter { (k, _) -> k in setOf("a", "s", "c", "q") }.toList()
-        if (pairs.size < 2) return null
-        // The plan review's key line is the last line of the screen; nothing of the agent's own comes after it.
-        val heading = lines.firstOrNull { it.trimStart().startsWith("#") }?.trim()?.trimStart('#')?.trim()
-        return Prompt(heading?.let { "Approve the plan: $it?" } ?: "Approve the plan?",
-            pairs.map { (k, l) -> Choice(l.replaceFirstChar { it.uppercase() }, k, false) }, letterKeys = true)
-    }
-    val row = Regex("""^\s*([a-z])\s{2,}(\S.{0,80})$""")
-    val rows = lines.withIndex().filter { row.matches(it.value) }
-    if (rows.size !in 2..6) return null
-    // One run, near the bottom, with the letters named in the hint under it ("Enter or y to trust · n or Esc to quit").
-    if (rows.zipWithNext().any { (a, b) -> b.index != a.index + 1 } || !letterMenuTail(lines.drop(rows.last().index + 1))) return null
-    val letters = rows.map { row.find(it.value)!!.groupValues[1] }
-    val hint = lines.drop(rows.last().index + 1).joinToString(" ")
-    if (!blocked && letters.none { Regex("""\b$it\b""").containsMatchIn(hint) }) return null
-    val question = lines.take(rows.first().index).lastOrNull { it.trim().endsWith("?") }?.trim() ?: "Choose"
-    return Prompt(question, rows.map { r -> row.find(r.value)!!.let { m -> Choice(m.groupValues[2].trim(), m.groupValues[1], false) } }, letterKeys = true)
-}
-
 /**
  * Whether the agent went on after a card (1.4.9): its activity line, its working line or its input row
  * among [below], the lines under the card's options and hint.
@@ -6745,8 +6677,10 @@ private fun detectPlainPrompt(
             // fall through as a generic actionable menu based on its numbered rows.
             if (newer != null) return detectPlainPrompt(rows.drop(newer).joinToString("\n"), false, agent, version)
             if (footer < 0 && !confirmation) return null
+            // 2.3.8: the notes box opens as a "› Add notes" selector row beside the options; it is not
+            // an option, so the first option is the first numbered row.
             val firstOpt = if (confirmation || head < 0) footer
-                else (head + 1 until footer).firstOrNull { CODEX_QUESTION_OPTION.matches(rows[it].trim()) } ?: footer
+                else (head + 1 until footer).firstOrNull { CODEX_QUESTION_NUMBERED.matches(rows[it].trim()) } ?: footer
             val question = when {
                 confirmation -> CODEX_UNANSWERED_TITLE
                 head < 0 -> "Codex has a question"
@@ -6768,10 +6702,17 @@ private fun detectPlainPrompt(
                 // 2.2.15 (the user: "It still doesn't render all questions"): on a narrow pane Codex puts each footer
                 // hint on its own row ("tab to add notes" over "enter to submit answer"); hint rows above the
                 // submit row end the options, they are not option text.
-                val optEnd = (firstOpt until footer).firstOrNull { at ->
+                val hintEnd = (firstOpt until footer).firstOrNull { at ->
                     (at until footer).all { rows[it].isBlank() || CODEX_QUESTION_HINT_ROW.matches(rows[it].trim()) } &&
                         rows[at].isNotBlank()
                 } ?: footer
+                // 2.3.8: the notes box opens after the options as a "› Add notes" selector row (the typed note
+                // replaces the placeholder), so it ends the options and is read as the note.
+                val noteRowIdx = (firstOpt until footer).firstOrNull { at ->
+                    val t = rows[at].trimStart()
+                    (t.startsWith("> ") || t.startsWith("› ")) && !CODEX_QUESTION_NUMBERED.matches(rows[at].trim())
+                }
+                val optEnd = listOfNotNull(noteRowIdx, hintEnd).min()
                 for (rIdx in firstOpt until optEnd) {
                     val line = rows[rIdx]
                     if (line.isBlank()) continue
@@ -6815,6 +6756,14 @@ private fun detectPlainPrompt(
                     val identity = java.security.MessageDigest.getInstance("SHA-256")
                         .digest(identityRows.joinToString("\n").toByteArray(Charsets.UTF_8))
                         .joinToString("") { "%02x".format(it) }
+                    // 2.3.8: Codex's own note affordance is the "tab to add notes" hint; once Tab is
+                    // pressed the same frame shows "› Add notes" (or the typed note) after the options.
+                    val noteHint = (footer..rows.lastIndex).any { rows[it]?.contains("to add notes") == true } ||
+                        noteRowIdx != null
+                    val drawnNote = noteRowIdx?.let { at ->
+                        rows[at].trim().removePrefix(">").removePrefix("›").trim().removePrefix("Add notes").trim().ifEmpty { null }
+                    }
+                    val noteMax = (rows.maxOf { it?.length ?: 0 } - 10).coerceAtLeast(20)
                     return Prompt(
                         question,
                         parsedOpts.map { (_, num, label) -> Choice(label, num.toString(), false) },
@@ -6822,8 +6771,11 @@ private fun detectPlainPrompt(
                         parts = builtParts,
                         codexQuestion = true,
                         shortcuts = false,
+                        noteWithChoice = noteHint,
+                        noteText = drawnNote,
                         approvalIdentity = identity,
                     ).also { p ->
+                        p.noteMax = noteMax
                         p.dialogRows = DialogRows(rows.subList(head, footer + 1).map(::cardRegionRow), parsedOpts.map { it.first - head })
                     }
                 }
