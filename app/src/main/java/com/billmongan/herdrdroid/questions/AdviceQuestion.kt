@@ -118,7 +118,9 @@ private fun candidate(
     val digest = hashFields(listOf(question) + options)
     val id = hashFields(listOf(server, pane.id, pane.tabId, pane.namedSession.orEmpty(), pane.terminalId.orEmpty(),
         instance, step.toString(), digest)).take(32)
-    return AdviceQuestion(id, digest, pane, question, options, context.takeLast(640).trim(), server, card?.copy(selected = null), prose,
+    return AdviceQuestion(id, digest, pane, question, options, context.takeLast(640).trim(), server,
+        // A copy has no rows of its own, and they tell whether the command was shortened.
+        card?.let { it.copy(selected = null).withSpanOf(it) }, prose,
         alreadyMarked = card?.let { ownRecommendation(it) != null } == true)
 }
 

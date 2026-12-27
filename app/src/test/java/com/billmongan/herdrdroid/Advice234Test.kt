@@ -130,7 +130,7 @@ internal class AdviceSide(id: String) : AskSide(id) {
             return last.copy(out = out)
         }
         return when {
-            "'agent' 'prompt'" in command -> { prompts += command.substringAfter("'${r.id}' '").removeSuffix("'").replace("'\\''", "'"); ok("") }
+            "'agent' 'prompt'" in command -> { prompts += command.substringAfter("'${r.id}' '").removeSuffix("'").replace("'\\''", "'").replace("'\"'\"'", "'"); ok("") }
             "'pane' 'get'" in command -> { onGet?.invoke(); ok("""{"result":{"pane":${json(r)}}}""") }
             "'pane' 'read'" in command -> ok(r.frame).also { onRead?.invoke() }
             "'pane' 'send-keys'" in command -> {
