@@ -71,11 +71,8 @@ internal suspend fun Herdr.readContextParts(program: ByteArray, agent: String, c
 /** hd238 B: the per-pane breakdown state, owned by the view model so it lives and clears with it. */
 internal class ContextPartsStore {
     var parts by mutableStateOf<Map<String, ContextParts>>(emptyMap())
-        private set
     var failed by mutableStateOf<Map<String, Boolean>>(emptyMap())
-        private set
     var loading by mutableStateOf(false)
-        private set
 
     fun clear() {
         parts = emptyMap()
