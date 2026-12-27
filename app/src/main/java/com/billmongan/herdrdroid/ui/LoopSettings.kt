@@ -108,6 +108,7 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
     val choices = eligiblePanes(vm, server).map { it.id to sessionName(it) }
     val chosen = choices.firstOrNull { it.first == pane }
     val existing = vm.loop.loops(server.id).firstOrNull { it.pane == pane }
+    LaunchedEffect(pane, existing?.id) { if (existing == null) summary = false }
     val mins = minutes.toIntOrNull() ?: 0
     val count = rounds.toIntOrNull()
     val roundsBad = rounds.isNotBlank() && (count == null || count < 1)
@@ -156,7 +157,7 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
             Button(
                 onClick = {
                     summary = false
-                    vm.loop.start(server.id, pane, prompt, mins.coerceAtLeast(5), count, phrase.takeIf { it.isNotBlank() }, replace)
+                    vm.loop.start(server.id, pane, prompt, mins.coerceAtLeast(5), count, phrase.takeIf { it.isNotBlank() }, replace, existing?.id)
                 },
                 enabled = canStart,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("loop-start-go-${server.id}"),

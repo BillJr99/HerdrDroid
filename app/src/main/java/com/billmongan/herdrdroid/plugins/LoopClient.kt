@@ -72,7 +72,8 @@ internal class LoopClient(private val vm: AppViewModel) {
         val encrypted = runCatching { PasswordVault.encrypt(token) }.getOrNull() ?: return null
         val verifier = sha256(token.toByteArray(Charsets.US_ASCII))
         val dir = "\$HOME/.local/state/herdr/plugins/${AppPlugin.LOOP.id}"
-        val shell = "install -d -m 700 $dir && cat > $dir/.token.tmp && chmod 600 $dir/.token.tmp && mv -f $dir/.token.tmp $dir/token"
+        val shell = "umask 077 && mkdir -p \"$dir\" && chmod 700 \"$dir\" && " +
+            "tmp=\$(mktemp \"$dir/.token.XXXXXX\") && cat > \"\$tmp\" && chmod 600 \"\$tmp\" && mv -f \"\$tmp\" \"$dir/token\""
         val result = client.commands?.input(shell, verifier.toByteArray(), connection)
             ?: client.transport.execInputNow(shell, verifier.toByteArray(), 10, connection)
         if (result.exit != 0) return null
@@ -147,14 +148,18 @@ internal class LoopClient(private val vm: AppViewModel) {
         }
     }
 
-    fun start(server: String, pane: String, prompt: String, interval: Int, rounds: Int?, phrase: String?, replace: Boolean) {
+    fun start(server: String, pane: String, prompt: String, interval: Int, rounds: Int?, phrase: String?, replace: Boolean,
+               replaceId: String? = null) {
         if (vm.locked || !vm.serverLive(server)) return
         if (busy(server)) return
         jobs[server] = vm.viewModelScope.launch {
             val body = JSONObject().put("pane", pane).put("prompt", prompt).put("interval", interval)
             rounds?.let { body.put("rounds", it) }
             phrase?.takeIf { it.isNotBlank() }?.let { body.put("phrase", it) }
-            if (replace) body.put("replace", true)
+            if (replace) {
+                body.put("replace", true)
+                replaceId?.let { body.put("id", it) }
+            }
             send(server, "start", body) { refresh(server, true) }
         }
     }

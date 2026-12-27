@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -261,6 +262,32 @@ fi
         rule.waitUntil(10_000) { rule.runOnIdle { vm.loop.problem(a.server.id) != null } }
         rule.onNodeWithTag("loop-error-${a.server.id}").assertExists()
         assertEquals("A command, a shell prompt and a memory prompt are not loop prompts.", vm.loop.problem(a.server.id))
+    }
+
+    @Test fun replacingALoopNamesTheLoopItReplaces() = rig {
+        rule.showPluginPages(this, plugin = AppPlugin.LOOP)
+        settled()
+        rule.waitForIdle()
+        rule.onNodeWithTag("loop-pane-${a.server.id}").performClick()
+        rule.onNodeWithTag("loop-pane-${a.server.id}-p1").performClick()
+        rule.onNodeWithTag("loop-prompt-${a.server.id}").performTextInput("Status?")
+        rule.onNodeWithTag("loop-rounds-${a.server.id}").performTextInput("3")
+        rule.onNodeWithTag("loop-summary-go-${a.server.id}").performClick()
+        rule.onNodeWithTag("loop-start-go-${a.server.id}").performClick()
+        rule.waitUntil(10_000) { rowFile().exists() }
+        val firstId = rule.runOnIdle { vm.loop.loops(a.server.id).first().id }
+        rule.waitUntil(10_000) { rule.runOnIdle { vm.loop.loops(a.server.id).isNotEmpty() } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("loop-replace-${a.server.id}").performClick()
+        rule.onNodeWithTag("loop-prompt-${a.server.id}").performTextClearance()
+        rule.onNodeWithTag("loop-prompt-${a.server.id}").performTextInput("Other?")
+        rule.onNodeWithTag("loop-summary-go-${a.server.id}").performClick()
+        rule.onNodeWithTag("loop-start-go-${a.server.id}").performClick()
+        rule.waitUntil(10_000) { requests.count { it.first == "start" } >= 2 }
+        val second = requests.last { it.first == "start" }.second
+        assertEquals(firstId, second.optString("id"))
+        assertTrue(second.optBoolean("replace"))
+        assertEquals("Other?", second.optString("prompt"))
     }
 
     companion object {

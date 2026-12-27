@@ -32,6 +32,8 @@ class FullInstall231Test {
 
     private inner class Computer : Herdr.Commands {
         val home: File = Files.createTempDirectory("full-install").toFile()
+        /** The loop program's state, beside the fixture home so the tree counts stay about the home. */
+        val stateDir = File(home.parentFile, home.name + "-loop-state")
         private val bin = File(home, "programs").apply { mkdirs() }
         override val connection: Any = Any()
         /** Runs before the next command with this mark. */
@@ -43,7 +45,7 @@ class FullInstall231Test {
         private fun sh(command: String, input: ByteArray): ExecResult {
             before?.let { (mark, act) -> if (mark in command) { before = null; act() } }
             val err = File(home, ".err")
-            val p = ProcessBuilder("sh", "-c", command).directory(home).redirectError(err).apply { environment().let { it["HOME"] = home.path; it["PATH"] = "$bin:" + it["PATH"] } }.start()
+            val p = ProcessBuilder("sh", "-c", command).directory(home).redirectError(err).apply { environment().let { it["HOME"] = home.path; it["PATH"] = "$bin:" + it["PATH"]; it["HERDR_PLUGIN_STATE_DIR"] = stateDir.path } }.start()
             p.outputStream.use { runCatching { it.write(input) } }
             val out = p.inputStream.bufferedReader().readText()
             check(p.waitFor(60, TimeUnit.SECONDS))
@@ -74,7 +76,7 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
             .associate { it.relativeTo(home).path to if (Files.isSymbolicLink(it.toPath())) "-> " + Files.readSymbolicLink(it.toPath()) else sha256(it.readBytes()) }
     }
 
-    private fun on(test: suspend Computer.() -> Unit) = Computer().run { try { runBlocking { test(this@run) } } finally { home.deleteRecursively() } }
+    private fun on(test: suspend Computer.() -> Unit) = Computer().run { try { runBlocking { test(this@run) } } finally { home.deleteRecursively(); stateDir.deleteRecursively() } }
     private fun PluginInstallResult.ok() = assertTrue("$this", this is PluginInstallResult.Success)
 
     @Test fun eachInstallsFromNothingTwiceTheSameAndRemovesItsFiles() {
@@ -128,6 +130,32 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
             } else assertNull(removal)
             assertTrue("${p.key}: a remove leaves an edited file and the backup", at(p, name).exists() && File(kept, name).exists())
         }
+    }
+
+    @Test fun aCancelledLoopUpdateLeavesItsWaitingLoopsAlone() = on {
+        val p = AppPlugin.LOOP
+        install(p).ok()
+        val loops = File(stateDir, "loops").apply { mkdirs() }
+        File(loops, "p1.json").writeText(JSONObject().put("id", "x").put("pane", "p1").toString())
+        at(p, p.program.first()).appendText("\n# mine\n")
+        val asks = install(p, had = PluginState.Installed("1.0.0", true)) as PluginInstallResult.Asks
+        assertTrue(asks.clashes.isNotEmpty())
+        assertTrue("no shutdown ran before the answer", File(loops, "p1.json").exists())
+        assertFalse(File(stateDir, "shutdown.json").exists())
+    }
+
+    @Test fun aLoopWorkerThatDoesNotStopClearsTheWaitingLoopsAndSaysSo() = on {
+        val p = AppPlugin.LOOP
+        install(p).ok()
+        val loops = File(stateDir, "loops").apply { mkdirs() }
+        File(loops, "p1.json").writeText(JSONObject().put("id", "x").put("pane", "p1").toString())
+        val lock = File(stateDir, "lock")
+        val holder = ProcessBuilder("python3", "-c", "import fcntl,time; f=open(r'${lock.absolutePath}','a'); fcntl.flock(f,fcntl.LOCK_EX); time.sleep(60)").start()
+        Thread.sleep(400)
+        val removal = switchPlugin(p, PluginAct.REMOVE, herdr, connection)
+        assertTrue("it says the waiting loops were cleared: $removal", removal != null && removal.contains("cleared"))
+        assertFalse(File(loops, "p1.json").exists())
+        holder.destroy()
     }
 
     @Test fun aLoopUpdateStopsItsWorkerFirst() = on {

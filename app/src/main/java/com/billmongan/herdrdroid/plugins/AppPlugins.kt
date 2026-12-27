@@ -536,16 +536,6 @@ private suspend fun install(
     val was = if (plugin.host == PluginHost.HERMES) null
         else herdr.pluginInfo(plugin.id, connection) ?: return failed("Looking at the server", "$NO_LIST Nothing was changed.")
     val bridge = if (plugin.host == PluginHost.HERMES) herdr.readPlugins(connection, emptyMap())[plugin] else null
-    // A running loop worker would keep typing while its files are replaced. Stop it first and be sure it stopped.
-    if (plugin == AppPlugin.LOOP && update && was?.installed == true) {
-        val stopRoot = was.root ?: return failed("Stopping loops", "The loop plugin's folder could not be read. Nothing was changed.")
-        val stopped = try {
-            herdr.callPlugin(stopRoot, "loop.py", "shutdown", JSONObject(), connection, plugin.label)
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-        if (stopped?.opt("ok") != true || stopped.opt("running") != false)
-            return failed("Stopping loops", (stopped?.optJSONObject("error")?.optString("message")
-                ?: "The loop worker did not stop.") + " Nothing was changed.")
-    }
     if (bridge is PluginState.Unknown) return failed("Looking at the server", bridge.why)
     val wasOn = (bridge as? PluginState.Installed)?.enabled == true
     val keepOff = update && (if (was != null) was.installed && !was.enabled else bridge is PluginState.Installed && !wasOn)
@@ -559,6 +549,20 @@ private suspend fun install(
     })
     val changed = had?.changed == true && had.own == null
     clashes.filter { it.id !in agreed && !(changed && it.file != null) }.let { if (it.isNotEmpty()) return PluginInstallResult.Asks(it) }
+    // The clashes are settled, so a cancel leaves every waiting loop alone. Now stop the worker that would
+    // keep typing while its files are replaced, and be sure it stopped before anything is written.
+    if (plugin == AppPlugin.LOOP && update && was?.installed == true) {
+        onProgress("Stopping the loop worker...")
+        val stopRoot = was.root ?: return failed("Stopping loops", "The loop plugin's folder could not be read. Nothing was changed.")
+        val stopped = try {
+            herdr.callPlugin(stopRoot, "loop.py", "shutdown", JSONObject(), connection, plugin.label)
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (stopped?.opt("ok") != true || stopped.opt("running") != false) {
+            val cleared = stopped?.optJSONObject("error")?.optString("code") == "busy"
+            val message = stopped?.optJSONObject("error")?.optString("message") ?: "The loop worker did not stop."
+            return failed("Stopping loops", message + if (cleared) " The waiting loops were cleared." else " Nothing was changed.")
+        }
+    }
     val sums = plugin.files.filter { !(keepReadme && it == "README.md") }.associateWith { sha256(files.getValue(it)) }.filter { (name, sum) -> saw[name] != sum }
     onProgress("Creating plugin folder on server...")
     val dir = plugin.shellFolder
@@ -705,9 +709,11 @@ internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herd
         val stopped = try {
             herdr.callPlugin(stopRoot, "loop.py", "shutdown", JSONObject(), connection, plugin.label)
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-        if (stopped?.opt("ok") != true || stopped.opt("running") != false)
-            return (stopped?.optJSONObject("error")?.optString("message") ?: "The loop worker did not stop.") +
-                " Nothing was changed."
+        if (stopped?.opt("ok") != true || stopped.opt("running") != false) {
+            val cleared = stopped?.optJSONObject("error")?.optString("code") == "busy"
+            val message = stopped?.optJSONObject("error")?.optString("message") ?: "The loop worker did not stop."
+            return message + if (cleared) " The waiting loops were cleared. Nothing else was changed." else " Nothing was changed."
+        }
     }
     if (act == PluginAct.REMOVE && plugin == AppPlugin.HERMES_TELEGRAM) try {
         info?.root?.let { herdr.callPlugin(it, "hermes_telegram.py", "close", JSONObject(), connection, plugin.label) }

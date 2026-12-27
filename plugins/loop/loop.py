@@ -598,8 +598,12 @@ def start(data):
     with state_lock():
         if shutdown_requested():
             raise Failure("stopped", "The loop worker has stopped. Start the plugin again.")
-        if read_loop(pane) is not None and data.get("replace") is not True:
-            raise Failure("exists", "That pane already has a loop.")
+        current = read_loop(pane)
+        if current is not None:
+            if data.get("replace") is not True:
+                raise Failure("exists", "That pane already has a loop.")
+            if data.get("id") is not None and current.get("id") != data["id"]:
+                raise Failure("changed", "That loop has ended or changed. Refresh the list.")
         try:
             snap = snapshot()
         except (OSError, ValueError, subprocess.SubprocessError):

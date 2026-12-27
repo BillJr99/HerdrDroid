@@ -437,6 +437,16 @@ class StartBox(Rig):
         again = self.start(replace=True, prompt="Other?")
         self.assertEqual("Other?", loop.read_loops()[0]["prompt"])
 
+    def test_a_stale_replace_id_is_refused(self):
+        self.screen()
+        first = self.start()
+        stale = first["loop"]["id"]
+        self.start(replace=True, prompt="Other?")
+        with self.assertRaises(loop.Failure) as bad:
+            self.start(replace=True, id=stale, prompt="Stale?")
+        self.assertEqual("changed", bad.exception.response["error"]["code"])
+        self.assertEqual("Other?", loop.read_loops()[0]["prompt"])
+
     def test_missing_identity_refused_at_start(self):
         self.screen()
         self.pane("idle", terminal="")
