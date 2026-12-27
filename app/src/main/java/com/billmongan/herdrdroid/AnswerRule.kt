@@ -37,7 +37,7 @@ internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String
     val drawn = TextQuestion.onScreen(shown, agent)
     val here = drawn != null && TextQuestion.asksStill(q, drawn, tapped = pick != null)
     val known = items != null && TextQuestion.has(items, q)
-    val open = items?.let { TextQuestion.openInLog(it, pane.atPrompt) }
+    val open = items?.let { TextQuestion.openInLog(it, pane.atPrompt, agent) }
     // A log that does not have the question that the screen ends with is behind it.
     if (!here && drawn?.waits == true || open != null && (known || !here || after) && !TextQuestion.asks(q, open.question, exact = false)) return null to ProseQuestions.CHANGED
     if (here && pick == null && pane.atPrompt) return text to ""

@@ -37,6 +37,39 @@ class OpenCodeDialog(unittest.TestCase):
     def pane(self, status="blocked", agent="opencode"):
         return dict(agent=agent, tab_id="t", pane_id="p", agent_status=status, revision=1)
 
+    def test_permission_owns_wrapped_command_below_notes(self):
+        frame = ("  ┃  △ Permission required\n  ┃\n  ┃  $ git log\n"
+                 "  ┃  --oneline\n  ┃  --stat\n  ┃\n"
+                 "  ┃   Allow once   Always allow   Reject       ctrl+f fullscreen  ⇆ select  enter confirm\n  ┃\n")
+        expected = self.a.question(self.pane(), frame)
+        self.assertEqual("Permission required git log --oneline --stat", expected["question"])
+        self.assertEqual(["Allow once", "Always allow", "Reject"], expected["options"])
+        for count in (3, 7):
+            notes = (f"     - Reviewed {count} samples with\n       several formats\n"
+                     "     - Read the report\n     - Updated the index\n\n"
+                     "  ┃  ⠦ git log …\n  ┃\n     press ctrl+b to move running work to the background\n")
+            self.assertEqual(expected, self.a.question(self.pane(), notes + frame))
+
+    def test_opencode_note_bullets_are_not_a_selector(self):
+        notes = "• Review notes\n- Read the index\n- Which samples changed?"
+        self.assertIsNone(self.a.question(self.pane("done"), notes))
+
+    def test_bullets_leave_a_wrapped_question_for_typing(self):
+        pane = self.pane("done")
+        permission = self.a.question(pane, DIALOG)
+        for lead in ("Which one do\nyou want?", "Review notes"):
+            text = "• " + lead + "\n- Alpha\n- Beta\n"
+            self.assertEqual(permission, self.a.question(pane, text + DIALOG))
+            found = self.a.question(pane, text)
+            self.assertEqual(found, self.a.question(pane, text[2:]))
+            self.assertEqual(found, self.a.question(pane, text.replace("- ", "• ")))
+            if lead.endswith("?"):
+                self.assertIsNotNone(found)
+                self.assertEqual("Which one do you want?", found["question"])
+                self.assertEqual([], found["options"])
+            else:
+                self.assertIsNone(found)
+
     def test_the_dialog_is_the_question_and_notes_are_not_options(self):
         found = self.a.question(self.pane(), NOTES + DIALOG)
         self.assertIsNotNone(found)

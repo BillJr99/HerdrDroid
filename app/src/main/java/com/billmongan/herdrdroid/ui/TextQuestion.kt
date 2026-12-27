@@ -49,6 +49,8 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.canonicalAgent
 import com.billmongan.herdrdroid.herdr.composerBoxStart
 import com.billmongan.herdrdroid.herdr.redactCommandText
+import com.billmongan.herdrdroid.herdr.detectOpenCodePermission
+import com.billmongan.herdrdroid.herdr.isOpenCode
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.herdr.withoutClaudeStatusNotices
 import com.billmongan.herdrdroid.herdr.withoutInputBox
@@ -131,7 +133,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
         private val ASKS_LIST = Regex("""\b(?:questions?|you|your|answers?|decide|decisions?|need|confirm)\b""", RegexOption.IGNORE_CASE)
 
         /** The question [message] ends with, or null: one in a quote or code, or one that more text answers, is not one. */
-        fun of(message: String): TextQuestion? {
+        fun of(message: String, agent: String? = null): TextQuestion? {
             val blocks = blocksOf(message).toMutableList()
             // 2.2.33: a short closing line may follow, in the question's own paragraph or under it.
             blocks.lastOrNull()?.takeIf { it.options == null && blocks.size > 1 && closes(sentencesOf(it.text)) }?.let { closing ->
@@ -142,6 +144,13 @@ internal data class TextQuestion(val message: String, val question: String, val 
             val last = blocks.lastOrNull() ?: return null
             if (last.options != null) {
                 val lead = blocks.getOrNull(blocks.size - 2)?.takeIf { it.options == null }
+                // OpenCode bullets are notes. Keep a direct question above them for a typed reply.
+                if (isOpenCode(agent) && last.options.any { it.send == it.label }) {
+                    val paragraph = lead?.text ?: return null
+                    if (AGENT_MAIL.containsMatchIn(paragraph)) return null
+                    val ask = sentencesOf(paragraph).lastOrNull() ?: return null
+                    return if (ask.said.endsWith("?")) TextQuestion(message, ask.text, emptyList()) else null
+                }
                 // 2.2.33: a numbered list of decisions, each a question, with or without words after it.
                 if (last.options.size in 2..9 && last.options.all { o -> sentencesOf(o.label).any { it.said.endsWith("?") } }) {
                     if (lead == null || AGENT_MAIL.containsMatchIn(lead.text) || !ASKS_LIST.containsMatchIn(lead.text)) return null
@@ -314,8 +323,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
         }
 
         /** The agent's newest message in its log, when nothing came after it (your reply, a tool call). */
-        fun inLog(items: List<Item>): TextQuestion? =
-            items.thisSession().dropLastWhile { it is NoteItem || it is ThinkItem }.let { messageAt(it, it.lastIndex) }.takeIf(String::isNotBlank)?.let(::of)
+        fun inLog(items: List<Item>, agent: String? = null): TextQuestion? =
+            items.thisSession().dropLastWhile { it is NoteItem || it is ThinkItem }.let { messageAt(it, it.lastIndex) }.takeIf(String::isNotBlank)?.let { of(it, agent) }
                 ?.copy(forAgent = agentsOnly(items))
 
         /** The whole message whose last text is at [end]: the texts right before it belong to it, up to one that ended a turn. */
@@ -341,14 +350,14 @@ internal data class TextQuestion(val message: String, val question: String, val 
          * 2.3.0: the newest question in the log that waits for you: asked at the end of a turn, after your last message.
          * Another agent's message, a notice or more work does not answer it. [over]: the agent is at its prompt.
          */
-        internal fun openInLog(items: List<Item>, over: Boolean): Open? {
+        internal fun openInLog(items: List<Item>, over: Boolean, agent: String? = null): Open? {
             if (agentsOnly(items)) return null
             val log = items.thisSession().let { it.drop(it.indexOfLast(::saidByYou) + 1) }.filterNot { it is NoteItem || it is ThinkItem }
             for (end in log.indices.reversed()) {
                 val text = log[end] as? TextItem ?: continue
                 val next = log.getOrNull(end + 1)
                 if (!(text.ends || next is UserItem || next == null && over)) continue
-                val q = of(messageAt(log, end)) ?: continue
+                val q = of(messageAt(log, end), agent) ?: continue
                 if (q.waits) return Open(q, text.key, moved = next != null || !over)
             }
             return null
@@ -356,6 +365,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
 
         /** The same from the screen, for an agent with no readable log. */
         fun onScreen(screen: String, agent: String?): TextQuestion? {
+            if (isOpenCode(agent) && detectOpenCodePermission(screen, stripAnsi(screen)) != null) return null
             val segs = Reflow.parse(endedMessage(screen, agent), agent == "agy", agent == "grok", agent, false).dropLastWhile { it is Seg.Footer }
             val own = segs.takeLastWhile { it is Seg.Para || it is Seg.Code || it is Seg.Gap }.filterNot { it is Seg.Para && it.detail } // quiet rows ("Worked for 7m")
             // From the newest message's own mark on.
@@ -372,7 +382,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
                     is Seg.Gap -> ""
                     else -> "\n```\n```\n"
                 }
-            }.trim().takeIf(String::isNotBlank)?.let(::of)?.let { q ->
+            }.trim().takeIf(String::isNotBlank)?.let { of(it, agent) }?.let { q ->
                 val typed = stripAnsi(withoutInputBox(screen, agent)).lines().filter { SAID_BY_YOU.containsMatchIn(it) }
                 val top = stripAnsi(withoutInputBox(screen, agent)).lineSequence().first().trim()
                 q.copy(forAgent = typed.isNotEmpty() && typed.all { MAIL_BY_YOU.containsMatchIn(it) },
@@ -525,7 +535,7 @@ internal const val TEXT_QUESTION_SETTLE_MS = 3_000L
 @Composable
 internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?, items: List<Item>?, screen: String, readScreen: suspend () -> Unit) {
     val agent = canonicalAgent(vm.pane(paneId)?.agent.orEmpty())
-    val logged = remember(items) { items?.let { TextQuestion.inLog(it) } }
+    val logged = remember(items, agent) { items?.let { TextQuestion.inLog(it, agent) } }
     val drawn = remember(items, screen, agent, status, logged) {
         when {
             items == null -> TextQuestion.onScreen(screen, agent)
@@ -645,7 +655,7 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
         return
     }
     fun open(): Boolean = here() && when {
-        log -> TextQuestion.inLog(transcriptItems)?.message == q.message
+        log -> TextQuestion.inLog(transcriptItems, agent)?.message == q.message
         else -> TextQuestion.onScreen(paneText, agent)?.let { it.questions == q.questions && it.choices == q.choices } == true
     }
     viewModelScope.launch {

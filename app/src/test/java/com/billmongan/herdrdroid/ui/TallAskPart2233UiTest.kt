@@ -46,7 +46,7 @@ class TallAskPart2233UiTest {
         rule.onNodeWithText("C3f \"Packet\"", substring = true).performClick()
         reading.value = false
         rule.waitForIdle()
-        rule.onNodeWithText("More choices below", substring = true).assertExists()
+        rule.onNodeWithText("Part of the question is not on screen.", substring = true).assertExists()
         rule.onNodeWithTag("card-type-answer").assertIsEnabled().performClick()
         assertEquals(listOf(OmpAsk.OTHER_UNREAD), typed)
         assertTrue("nothing else was tapped: $tapped", tapped.isEmpty())

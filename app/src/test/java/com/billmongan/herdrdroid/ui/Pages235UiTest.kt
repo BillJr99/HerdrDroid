@@ -121,6 +121,16 @@ class Pages235UiTest {
         }
     }
 
+    /** 2.3.6 row 32: at 360 dp with normal letters "Waiting on you" is one line, not two. */
+    @Test @Config(sdk = [34], qualifiers = "w360dp-h800dp") fun waitingOnYouIsOneLineAt360Dp() = rig {
+        screens()
+        show(Screen.Questions)
+        val got = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        val bar = rule.onAllNodes(androidx.compose.ui.test.hasText("Waiting on you") and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading), useUnmergedTree = true).fetchSemanticsNodes().first()
+        bar.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(got)
+        assertEquals("Waiting on you wraps at 360 dp", 1, got.single().lineCount)
+    }
+
     @Test fun eachEntryOfTheLeftMenuOpensItsScreenAndBackReturns() = rig {
         screens()
         val from = Screen.Agent(vm.panes.first().id)

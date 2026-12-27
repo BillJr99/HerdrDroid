@@ -192,6 +192,20 @@ class OmpAskTall2233Test {
 
     private val many = (1..14).map { "Option number $it with its own words" }
 
+    @Test fun twoMarksInTheTextAreNotAScrollbar() {
+        val sim = OmpTallSim(emptyList(), "Show the symbol?", listOf("Keep", "Skip"))
+        val frame = sim.frame().lines().mapIndexed { i, row ->
+            when (i) {
+                2 -> "│ Show the symbol █│"
+                3 -> "│ ❯ ◉ Keep this ││"
+                else -> row
+            }
+        }.joinToString("\n")
+        val box = checkNotNull(OmpAsk.box(frame))
+        assertFalse(box.scrolled)
+        assertEquals("Show the symbol █", box.rows.first())
+    }
+
     @Test fun aShortQuestionWithALongListIsReadWhole() {
         for (start in listOf(0, 6, 13, 14)) for (height in listOf(6, 9, 14)) {
             OmpAskWhole.clear()
