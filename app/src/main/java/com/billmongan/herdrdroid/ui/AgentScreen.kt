@@ -774,7 +774,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         GrokBackRow(vm, paneId, shownTarget)
         // 2.2.15: commands the agent asked you to run, each a card with Run (BangCommandCard);
         // above the cards below, so that a new one does not move their buttons (2.2.20).
-        CommandOutput(vm)
         PaneBangCards(vm, paneId, pane, questionOpen = prompt != null, bangPlaces)
         PaneAskCards(vm, paneId, pane, questionOpen = prompt != null)
         // 2.2.19: a question asked in the agent's message, with no dialog on the pane (its own composable, as below).
