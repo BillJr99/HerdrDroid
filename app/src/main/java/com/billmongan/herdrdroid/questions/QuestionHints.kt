@@ -130,7 +130,7 @@ internal fun readQuestionHints(
             val choices = if (o.opt("v") == 2) answers.mapNotNull(q::serverOption) else answers
             if (choices.distinct().size == answers.size) {
                 put(q, QuestionAdvice(choices, reason))
-                if (o.opt("v") == 1) consumed += o.opt("id")
+                if (o.opt("v") == 1) (o.opt("id") as? String)?.let { consumed.add(it) }
             }
         }
     }
