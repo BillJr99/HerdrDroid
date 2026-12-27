@@ -342,7 +342,7 @@ class Advice(unittest.TestCase):
     def test_waiting_when_no_request_fits(self):
         self.live_worker()
         self.screen("writer", "Ready.")
-        self.queue(row(command="x" * 8192), row(2, command="y" * 8192))
+        self.queue(row(summary="x" * 8192), row(2, summary="y" * 8192))
         self.step(0)
         self.assertEqual(2, self.a.info()["waiting"])
         out = self.a.execute("waiting", {})
@@ -356,8 +356,8 @@ class Advice(unittest.TestCase):
         self.live_worker()
         put(self.a.STARTUP, dict(agents={"lead": {}, "writer": {}}, never_open=["writer"]))
         self.screen("writer", "Ready.")
-        self.queue(row(pane="writer", agent="writer", tab="writer", command="x" * 8192),
-                   row(2, pane="other", agent="lead", tab="lead", command="y" * 8192))
+        self.queue(row(pane="writer", agent="writer", tab="writer", summary="x" * 8192),
+                   row(2, pane="other", agent="lead", tab="lead", summary="y" * 8192))
         self.step(0)
         out = self.a.execute("waiting", {})
         self.assertEqual(["R-2"], [item["id"] for item in out["items"]])

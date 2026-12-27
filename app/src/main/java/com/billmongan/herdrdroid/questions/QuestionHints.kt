@@ -83,13 +83,14 @@ internal fun questionNotice(target: Pane, open: List<AdviceQuestion>, sent: Set<
     )
     val keys = mutableSetOf<String>()
     for (q in open) {
+        if (q.permission && !q.boundPermission) continue
         val own = q.pane.id == target.id
         if (q.key in sent || q.key in keys || (own || q.pane.tabId == target.tabId) && !(own && q.isProse)) continue
         val line = JSONObject().put("id", q.id).put("digest", q.digest)
             .put("agent", q.pane.coordinatorTab.ifBlank { q.pane.agent.orEmpty() }).put("question", q.question)
             .put("options", JSONArray(q.options)).put("context", q.context)
-            .apply { if (own) put("source", "This is your own request") }.toString()
-        if (notice.length + line.length + 1 > 8192) continue
+            .apply { if (own) put("source", "This is your own request") }.toString().noticeData()
+        if (notice.length + line.length + 1 > NOTICE_MOST) continue
         notice.append('\n').append(line)
         keys.add(q.key)
     }
@@ -117,13 +118,14 @@ internal fun readQuestionHints(
                 2 -> serverQuestion(o, file, open)?.takeUnless { it.shortened }
                 else -> null
             } ?: continue
-            if (containsKey(q)) continue
+            if (containsKey(q) || q.permission && !q.boundPermission) continue
             val reason = o.opt("reason") as? String ?: continue
             val answers = when (val a = o.opt("answer")) {
                 is String -> listOf(a)
                 is JSONArray -> List(a.length()) { a.opt(it) as? String ?: "" }
                 else -> continue
             }
+            if (q.permission && answers.singleOrNull() !in q.options) continue
             if (answers.isEmpty() || answers.size != answers.distinct().size || reason.length > 200 ||
                 answers.any { it.length > 500 || o.opt("v") == 1 && answers.size > 1 && it !in q.options }) continue
             if ((answers + reason).any { it.isBlank() || it.any(Char::isISOControl) || BangCommands.hidden(it) }) continue
@@ -168,7 +170,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
         if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS) {
             val pane = vm.paneOn(server, paneId)
             val q = known[server].orEmpty().firstOrNull(matches) ?: pane?.let { asks(it).firstOrNull(matches) }
-            if (q != null) vm.viewModelScope.launch { vm.pluginChecks.recommendations.pull(server, paneId, q.question) }
+            if (q != null && !q.permission) vm.viewModelScope.launch { vm.pluginChecks.recommendations.pull(server, paneId, q.question) }
         }
         val lead = vm.adviceLead(server) ?: return NO_COORDINATOR
         if (paneId == lead.id && asks(lead).any { !it.isProse && matches(it) } &&
@@ -222,7 +224,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
     }
 
     private fun kept(q: AdviceQuestion, lead: String) =
-        if (q.shortened) null else vm.waiting.keptAdvice.question(q.keptKey(lead))
+        if (q.permission || q.shortened) null else vm.waiting.keptAdvice.question(q.keptKey(lead))
 
     private fun enabled(server: String) = (vm.agentMessagingForeground || vm.watching) && !vm.locked &&
         vm.coordinatorAdviceEnabled(server) && vm.serverLive(server)
@@ -258,7 +260,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
             val rec = previous.singleOrNull { r -> r.asked.all { continues(it, q) } } ?: OpenPrompt(q)
             previous.remove(rec)
             records += rec
-            val current = if (!q.shortened) q else {
+            val current = if (q.permission || !q.shortened) q else {
                 val id = rec.asked.firstOrNull { it.shortened && it.digest == q.digest }?.id
                     ?: java.util.UUID.randomUUID().toString().replace("-", "")
                 q.copy(id = id)
@@ -321,7 +323,10 @@ internal class QuestionHints(private val vm: AppViewModel) {
                 try {
                     val probe = client.tmpProbe(connection, vm.tmpScriptBytes(), privacyOnly = true)
                     if (!current()) return@launch
-                    fun open() = vm.adviceQuestions(server, lead, probe)
+                    val service = vm.pluginChecks.recommendations
+                    fun open() = vm.adviceQuestions(server, lead, probe).filter {
+                        !it.permission || it.boundPermission && service.permissions(server)
+                    }
                     fun AdviceQuestion.dialogOfLead() = pane.id == lead.id && !isProse
                     val raw = open().filterNot { it.dialogOfLead() && it.alreadyMarked }
                     val questions = reconcilePrompts(server, raw)
@@ -351,7 +356,6 @@ internal class QuestionHints(private val vm: AppViewModel) {
                             if (q !in found) found[q] = if (author != lead.coordinatorTab) reply.copy(reason = "$author recommends this. ${reply.reason}") else reply
                         }
                     }
-                    val service = vm.pluginChecks.recommendations
                     if (questions.isNotEmpty() && service.installed(server)) {
                         val r = client.commands?.immediate(serverHintsCommand, 5L, connection)
                             ?: client.ssh.execNow(serverHintsCommand, 5L, connection)
@@ -382,13 +386,13 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     probes[server] = probe
                     val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(questions.filter { it !in found }, sent, SystemClock.elapsedRealtime()) { it.key }
                     late[server] = overdue
-                    if (service.handles(server)) return@launch
+                    val local = ready.filter { it.permission || !service.handles(server) }
                     val skip = (sent - sent.toAskAgain(overdue)) + found.keys.map { it.key }
-                    val batch = alternate?.let { questionNotice(it, ready.filter { q -> q.dialogOfLead() }, skip) }
-                        ?: questionNotice(lead, ready, skip) ?: return@launch
+                    val batch = alternate?.let { questionNotice(it, local.filter { q -> q.dialogOfLead() }, skip) }
+                        ?: questionNotice(lead, local, skip) ?: return@launch
                     val target = batch.target
                     val requested = raw.filterIndexed { i, _ -> questions[i].key in batch.keys }.map { it.key }
-                    fun allowed() = current() && !service.handles(server) && !CogloadPrefs.quiet(vm.getApplication()) &&
+                    fun allowed() = current() && (!service.handles(server) || local.filter { it.key in batch.keys }.all { it.permission }) && !CogloadPrefs.quiet(vm.getApplication()) &&
                         !TypingHold.held(System.currentTimeMillis()) && vm.paneIsPrivate(server, target, probe) == false &&
                         (target.id == lead.id || backup(server, lead, probe)?.let { sameOccupant(it, target) } == true) &&
                         vm.coordinatorSync.files[server]?.target(panes())?.id == lead.id &&
@@ -422,6 +426,13 @@ internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, promp
     if (paneOn(serverId, paneId)?.let { paneIsPrivate(serverId, it) == true } == true) return null
     if (!locked && coordinatorAdviceEnabled(serverId) && adviceLead(serverId)?.id == paneId) {
         ownRecommendation(prompt)?.let { return it }
+    }
+    if (asksPermission(prompt)) {
+        val target = adviceLead(serverId) ?: return null
+        if (!pluginChecks.recommendations.permissions(serverId)) return null
+        val live = adviceQuestions(serverId, target).singleOrNull { it.boundPermission && it.matches(serverId, paneId, prompt) }
+            ?: return null
+        return waiting.batch.questionHints.lookup(serverId) { it.id == live.id && it.digest == live.digest }
     }
     return waiting.batch.questionHints.lookup(serverId) { it.matches(serverId, paneId, prompt) }
         ?: keptRecommendation(serverId, paneId) { pane -> adviceForPrompt(serverId, pane, prompt).singleOrNull { it.matches(serverId, paneId, prompt) } }

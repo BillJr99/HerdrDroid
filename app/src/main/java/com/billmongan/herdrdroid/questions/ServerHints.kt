@@ -40,7 +40,7 @@ internal fun serverQuestion(o: JSONObject, file: String, open: List<AdviceQuesti
     val question = o.opt("question") as? String ?: return null
     val id = "P-" + digest.take(16)
     if (!hash.matches(digest) || file != "coordinator/$id" || o.opt("id") != id) return null
-    return open.singleOrNull { it.pane.id == o.opt("pane") && it.question.foldSpaces() == question.foldSpaces() }
+    return open.singleOrNull { !it.permission && it.pane.id == o.opt("pane") && it.question.foldSpaces() == question.foldSpaces() }
 }
 
 /** A wrapped label can end at the right edge. Never guess between similar choices. */

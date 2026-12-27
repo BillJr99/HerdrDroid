@@ -37,8 +37,9 @@ import com.billmongan.herdrdroid.ui.TextQuestion
 internal data class AdviceQuestion(
     val id: String, val digest: String, val pane: Pane, val question: String,
     val options: List<String>, val context: String, val serverId: String = "",
-    private val card: Prompt? = null, private val prose: TextQuestion? = null, val alreadyMarked: Boolean = false,
+    private val card: Prompt? = null, private val prose: TextQuestion? = null, val alreadyMarked: Boolean = false, val boundPermission: Boolean = false,
 ) {
+    val permission get() = card?.let(::asksPermission) == true
     val shortened get() = isOmpCut(card) && card?.ompFromLog != true
     val isProse get() = prose != null
 
@@ -47,6 +48,7 @@ internal data class AdviceQuestion(
 
     /** The same card as [other], for an answer asked on one reading and a later one of the same open prompt. */
     internal fun fits(other: AdviceQuestion): Boolean {
+        if (permission || other.permission) return id == other.id && digest == other.digest
         val a = card ?: return false
         val b = other.card ?: return false
         return serverId == other.serverId && pane.id == other.pane.id && sameFit(a, b)
@@ -106,7 +108,8 @@ private val sensitive = Regex(
         """|\bcode\s*[:?]|\b\d{3}[- ]?\d{3}\b|•••|\*{3}|\[masked]|\[hidden]|\.herdrdroid/secrets/"""
 )
 
-private fun unsafe(text: String): Boolean = sensitive.containsMatchIn(text) || Redact.holdsSecret(text) ||
+private val secretFlag = Regex("""(?i)--(?:token|secret|authorization)(?:\s|=)""")
+internal fun unsafe(text: String): Boolean = secretFlag.containsMatchIn(text) || sensitive.containsMatchIn(text) || Redact.holdsSecret(text) ||
     redactCommandText(text) != text
 
 /** 2.3.4: what an agent wrote before its question is only left out when it may hold a secret. Its question can still be advised on. */
@@ -117,7 +120,7 @@ private fun hashFields(fields: List<String>) =
 
 private fun candidate(
     server: String, pane: Pane, instance: String, step: Int, question: String, options: List<String>,
-    context: String, card: Prompt? = null, prose: TextQuestion? = null,
+    context: String, card: Prompt? = null, prose: TextQuestion? = null, boundPermission: Boolean = false,
 ): AdviceQuestion {
     val digest = hashFields(listOf(question) + options)
     val id = hashFields(listOf(server, pane.id, pane.tabId, pane.namedSession.orEmpty(), pane.terminalId.orEmpty(),
@@ -125,7 +128,7 @@ private fun candidate(
     return AdviceQuestion(id, digest, pane, question, options, context.takeLast(640).trim(), server,
         // A copy has no rows of its own, and they tell whether the command was shortened.
         card?.let { it.copy(selected = null).withSpanOf(it) }, prose,
-        alreadyMarked = card?.let { ownRecommendation(it) != null } == true)
+        boundPermission = boundPermission, alreadyMarked = card?.let { ownRecommendation(it) != null } == true)
 }
 
 internal fun adviceForProse(server: String, pane: Pane, q: TextQuestion, mark: String = q.message): List<AdviceQuestion> {
@@ -167,7 +170,8 @@ internal const val MASKED_COMMAND = "the command is masked"
 
 /** The command text the coordinator may see: replaced when it is masked or holds a secret word. */
 internal fun shareableCommand(item: AskItem): AskItem =
-    if (item.masked || unsafe(item.command)) item.copy(command = MASKED_COMMAND, masked = true) else item
+    if (item.masked || unsafe(item.command)) item.copy(command = MASKED_COMMAND, masked = true, summary = "", reason = "", cwd = "")
+    else item.copy(summary = shareable(item.summary), reason = shareable(item.reason), cwd = shareable(item.cwd))
 
 internal fun adviceForPrompt(
     server: String, pane: Pane, p: Prompt, items: List<Item> = emptyList(), instance: String = "",
@@ -184,11 +188,16 @@ internal fun adviceForPrompt(
         if (unsafe(p.question) || p.choices.any { unsafe(it.label) || unsafe(it.description.orEmpty()) }) return emptyList()
         val raw = permissionText(p) ?: return emptyList()
         // Secret words never travel: the masked form says what happened instead of the text.
-        val asked = if (unsafe(raw)) MASKED_COMMAND else raw
+        val hidden = unsafe(raw) || unsafe(p.approvalIdentity.orEmpty()) || p.parts?.blocks?.any { unsafe(it.text) } == true
+        val asked = if (hidden) MASKED_COMMAND else raw
+        val occurrence = p.ompCallId?.takeIf { it.isNotBlank() } ?: instance
+        val bound = occurrence.isNotBlank() && !pane.agent.isNullOrBlank() &&
+            (!pane.terminalId.isNullOrBlank() || !pane.namedSession.isNullOrBlank()) &&
+            !hidden && !partlyRead(p) && (!isOmpCut(p) || p.ompFromLog) && !asked.contains('…') && !asked.contains("...")
         // A half-drawn command still asks, saying it is not complete; the coordinator recommends no on cut text.
         val incomplete = if (partlyRead(p)) " (the command is not complete on screen)" else ""
-        return listOf(candidate(server, pane, "permission:${p.ompCallId ?: instance}", 0, "${p.question}\n$asked$incomplete",
-            shownChoices(p.choices, p.copilotAsk).map { it.label }.filterNot(::isTypedAnswerChoice), context, card = p))
+        return listOf(candidate(server, pane, "permission:" + hashFields(listOf(pane.agent.orEmpty(), occurrence, p.approvalIdentity.orEmpty().takeUnless { hidden }.orEmpty())), 0, "${p.question}\n$asked$incomplete",
+            shownChoices(p.choices, p.copilotAsk).map { it.label }.filterNot(::isTypedAnswerChoice), "", card = p, boundPermission = bound))
     }
     if (unsafe(p.question) || unsafe(p.approvalIdentity.orEmpty()) ||
         p.parts?.blocks?.any { unsafe(it.text) } == true || p.choices.any { unsafe(it.label) || unsafe(it.description.orEmpty()) }) return emptyList()

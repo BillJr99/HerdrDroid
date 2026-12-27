@@ -50,6 +50,11 @@ internal class ServerAdvice(private val vm: AppViewModel) {
 
     private fun status(server: String) = checks[server]?.takeIf { it.connection === vm.clientFor(server)?.connectionIdentity }
     fun installed(server: String) = status(server)?.info != null
+    // Only 1.4 distinguishes a permission occurrence from a text-only question.
+    fun permissions(server: String): Boolean {
+        val check = status(server) ?: return false
+        return check.info == null && server !in errors || check.info?.optString("version") == "1.4.0"
+    }
     fun running(server: String) = status(server)?.info?.opt("running") == true
     fun busy(server: String) = jobs[server]?.isActive == true
     fun problem(server: String): String? = errors[server] ?: status(server)?.info?.takeIf {

@@ -216,7 +216,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val hint = hints[row.key] ?: keptAdvice.request(row)
         // What the agent itself suggests stays on its own server, so a private pane may show that.
         if (hint?.coordinator != true) return hint
-        if (chat.paneFor(row)?.let { vm.paneIsPrivate(row.serverId, it) == true } == true) return null
+        val lead = vm.adviceLead(row.serverId) ?: return null
+        if (!vm.pluginChecks.recommendations.permissions(row.serverId) || !vm.shareRequest(row, lead) ||
+            vm.paneIsPrivate(row.serverId, lead) != false) return null
+        if (hint.approve && (hidden(row) || row.item.cut || shareableCommand(row.item).masked ||
+                !row.item.approveCanBeMarked())) return null
         // Recommendations switched off: nothing of the coordinator's shows.
         if (!vm.coordinatorAdviceEnabled(row.serverId)) return null
         return if (fromCoordinator(row, hint)) hint else hint.copy(coordinator = false)

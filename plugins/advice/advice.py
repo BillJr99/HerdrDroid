@@ -16,7 +16,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -32,7 +32,7 @@ SENSITIVE = re.compile(
     r"\b(?:password|passwd|passphrase|passcode|pin|totp|otp|2fa|mfa|authenticator|credentials?|api[_ -]?key|private[_ -]?key|redacted)" + END +
     r"|\b(?:enter|type|send|provide|paste|give|need|your|the|digit|verification|login|security|approval|access|one[- ]time)\b[^.?\n]{0,32}\bcode" + END +
     r"|\bcode\s*[:?]|\b\d{3}[- ]?\d{3}\b|•••|\*{3}|\[masked]|\[hidden]|\.herdrdroid/secrets/"
-    r"|\b(?:bearer\s+|(?:secret|token|authorization)\s*[:=]|sk-|gh[pousr]_|github_pat_)|://[^/\s]+:[^/\s]+@", re.I)
+    r"|--(?:token|secret|authorization)(?:\s|=)|\b(?:bearer\s+|(?:secret|token|authorization)\s*[:=]|sk-|gh[pousr]_|github_pat_)|://[^/\s]+:[^/\s]+@", re.I)
 #: Every message this plugin sends to a pane names the sender, so a relay is never read as the user himself.
 FROM_TAG = "[FROM:herdrdroid] "
 ADVICE_FROM = (FROM_TAG + 'From the user\'s HerdrDroid app, by its setting "Ask the coordinator for a recommendation": '
@@ -149,6 +149,10 @@ def private_error():
         return PRIVATE_UNREADABLE
 
 
+def telegram(names):
+    return any(re.match(r"^hermes-telegram(?:-|$)", name, re.I) for name in names)
+
+
 def allowed(p, cfg, setup):
     """True when this pane may send to the coordinator.
 
@@ -157,6 +161,8 @@ def allowed(p, cfg, setup):
     as "nothing is private". No file at all is every pane public (points 2 and 13).
     """
     names = [p["agent"], p["tab"], p["label"]]
+    if telegram(names):
+        return False
     listed = private_lists()
     if listed is None:
         return False
@@ -480,21 +486,18 @@ def dialog(p, rows):
             return "Review your answers", ["Submit answers", "Cancel"], "", False
     if agent == "hermes":
         # The Dangerous Command box: title row, command row, then numbered options.
-        nums = [i for i, s in enumerate(lines) if NUMBER.match(s)]
-        if not nums:
+        if not blocked or telegram([p.get(k, "") for k in ("agent", "tab", "label")]):
             return None
-        first = nums[0]
-        top = next((i for i in reversed(range(first)) if FRAME.match(lines[i])), None)
+        top = last(lines, r"^╭─")
         if top is None:
             return None
+        first = next((i for i in range(top + 1, len(lines)) if NUMBER.match(lines[i])), None)
+        if first is None or not any(s.startswith("↑/↓ to select, Enter to confirm") for s in lines[first:]):
+            return None
         title = next((s for s in lines[top + 1:first] if s), "")
+        if not title.endswith("Dangerous Command"):
+            return None
         command = " ".join(s for s in lines[top + 1:first] if s and s != title)
-        ask_rows = []
-        for s in lines[:top]:
-            if s.startswith("❯"):
-                ask_rows = [s[1:].strip()]
-            elif ask_rows and s and not EDGE.match(s) and not FRAME.match(s):
-                ask_rows.append(s)
         picks = []
         for s in lines[first:]:
             if not s:
@@ -508,7 +511,7 @@ def dialog(p, rows):
         if SENSITIVE.search(command or ""):
             # The question echoes the command, so the title asks alone and masked.
             return title, picks, "the command is masked", True
-        return " ".join(ask_rows) or title, picks, command, True
+        return title, picks, command, True
     if agent == "agy" and "Your answer:" in lines and lines[-1].startswith("esc to cancel"):
         lines = lines[:last(lines, "^Your answer:$")]
     # Numbered menus and radio lists have one contiguous option area.
@@ -580,7 +583,7 @@ def dialog_open(p, text):
     return bool(text and len(text) <= 65536 and dialog(p, ANSI.sub("", text).rstrip().splitlines()))
 
 
-def question(p, text):
+def question(p, text, *, worker=False):
     if not text or len(text) > 65536:
         return None
     rows = ANSI.sub("", text).rstrip().splitlines()
@@ -594,6 +597,9 @@ def question(p, text):
             return None
         context = command
         if permission:
+            # Only the phone has the matching question log occurrence. Its v1 request owns this dialog.
+            if worker:
+                return None
             if SENSITIVE.search(command):
                 context = "the command is masked"
             elif not command:
@@ -601,6 +607,8 @@ def question(p, text):
             elif CUT.search(command):
                 context += " (the command is not complete on screen)"
         key = digest(json.dumps([p["pane_id"], ask, "" if not permission and command == PARTIAL_ASK else command, picks]))
+        if permission:
+            key = digest(json.dumps([key, p["agent"], p.get("terminal_id"), p.get("state_change_seq")]))
         if permission and ask in ("Permission required", "Approval required"):
             ask, context = ask + " " + context, ""
     else:
@@ -653,25 +661,35 @@ def request(row):
     if not all(isinstance(v, str) for v in fields.values()) or not fields["command"].strip():
         return None
     masked = row.get("masked", False) is not False
-    for k in ("reason", "summary"):
+    if any(SENSITIVE.search(fields[k]) for k in ("pane", "tab", "agent")):
+        return None
+    for k in ("reason", "summary", "cwd"):
         if SENSITIVE.search(fields[k]):
             fields[k] = ""
     cut = row.get("cut") is not False
     if masked or SENSITIVE.search(fields["command"] or ""):
         # A masked or secret-holding command never travels as text.
         fields["command"] = "the command is masked"
+        fields["summary"] = fields["reason"] = fields["cwd"] = ""
         masked = True
     elif len(fields["command"]) > 8192:
         # An overlong command sends its start with cut true instead of vanishing silently.
         fields["command"] = fields["command"][:8192]
         cut = True
-    return dict(fields, id=ident, digest=key, masked=masked, cut=cut)
+    item = dict(fields, id=ident, digest=key, masked=masked, cut=cut)
+    # Bound the escaped row before caching it so the reply checks see the same cut flag.
+    if not masked:
+        budget = 8192 - len(HEADER) - len(PRIORITY) - len(FENCE) - 1
+        while len(item["command"]) > 1 and len(notice_line(dict(item, note="This is your own request"))) > budget:
+            item["command"] = item["command"][:len(item["command"]) // 2]
+            item["cut"] = True
+    return item
 
 
 def public_request(row, panes, cfg, setup):
     source = panes.get(row["pane"])
     names = [row["agent"], row["tab"]]
-    if not source and not any(names):
+    if telegram(names + [row["pane"]]) or (not source and not any(names)):
         return False
     if source and not allowed(source, cfg, setup):
         return False
@@ -729,6 +747,11 @@ def script_text(row):
     return None
 
 
+def notice_line(row):
+    line = json.dumps(row, separators=(",", ":")).replace(chr(96), r"\u0060")
+    return re.sub(r"(?i)\[(?=from:)", r"\\u005b", line) + "\n"
+
+
 def notice(items, target, priority=False):
     body = FROM_TAG + ((PRIORITY + "\n") if priority else "") + HEADER[len(FROM_TAG):]
     selected = []
@@ -743,8 +766,7 @@ def notice(items, target, priority=False):
             if script:
                 row["script"] = script
         while True:
-            line = json.dumps(row, separators=(",", ":")).replace(chr(96), r"\u0060")
-            line = re.sub(r"(?i)\[(?=from:)", r"\\u005b", line) + "\n"
+            line = notice_line(row)
             if len(body) + len(line) + 3 <= 8192:
                 body += line
                 selected.append(item)
@@ -830,7 +852,8 @@ def answered(item, routes=None):
                    or not isinstance(obj.get("reason"), str) or not 0 < len(obj["reason"].strip()) <= 200):
         return False
     if "question" not in item:
-        return obj.get("v") == 1 and obj.get("answer") in ("yes", "no")
+        return obj.get("v") == 1 and (obj.get("answer") == "no" or
+                                      obj.get("answer") == "yes" and not item.get("masked") and not item.get("cut"))
     answer = obj.get("answer")
     picks = answer if isinstance(answer, list) else [answer]
     return (obj.get("v") == 2 and obj.get("pane") == item["pane"]
@@ -1006,7 +1029,7 @@ class Worker:
             if same and self.rows.get(pid) == fingerprint:
                 continue
             self.rows[pid] = fingerprint
-            q = question(p, text)
+            q = question(p, text, worker=True)
             if q:
                 self.questions[pid] = q
                 self.rechecks[pid] = [now + (4 if self.priority else 15)]
@@ -1084,12 +1107,17 @@ class Worker:
             if (private_lists() is None or cfg != read(STATE / "config", {})
                     or setup != read(Path(os.path.realpath(STARTUP))) or doc != read(COORD)):
                 return
-            if p not in advisors(panes, doc, read(HOLDS, {}), mode):
+            if not allowed(p, cfg, setup) or p not in advisors(panes, doc, read(HOLDS, {}), mode):
                 return
             # A recommendation can wait in a batch while the source opens another dialog.
             for item in batch:
-                if "question" in item:
+                if "question" not in item:
+                    if not public_request(item, panes, cfg, setup):
+                        return
+                else:
                     source = item["pane"]
+                    if not allowed(panes[source], cfg, setup):
+                        return
                     if question(panes[source], screen(self.herdr, source)) != item:
                         self.seen.pop(source, None)
                         self.rechecks.pop(source, None)
