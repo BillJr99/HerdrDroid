@@ -242,8 +242,18 @@ class StructuredQuestions237Test {
                     .fetchSemanticsNodes().isNotEmpty(),
             )
             assertTrue(
-                "Logged option must stay shown",
-                rule.onAllNodes(hasText("Blue (Recommended)", substring = true), useUnmergedTree = true)
+                "Logged option label must stay shown",
+                rule.onAllNodes(hasText("Blue", substring = true), useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty(),
+            )
+            assertTrue(
+                "Logged option note must stay shown",
+                rule.onAllNodes(hasText("Matches the existing theme.", substring = true), useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty(),
+            )
+            assertTrue(
+                "Logged second option must stay shown",
+                rule.onAllNodes(hasText("Green", substring = true), useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty(),
             )
         }
@@ -387,6 +397,11 @@ class StructuredQuestions237Test {
     @Test fun point7NoKeySentFromLogAloneRequiresFreshMatchingScreen() {
         val askJson = res("asklog/q1-basic.json")
         val matchingScreen = res("claudecorpus/q1-basic/t1-60.visible.txt")
+        val otherQuestionScreen = matchingScreen
+            .replace("Which color should the status badge use?", "Which region should host the cache?")
+            .replace("Blue (Recommended)", "East")
+            .replace("Green", "West")
+            .replace("Orange", "Central")
         val unrelatedScreen = "● Working on another task.\n\n❯ "
         withFixture("claude", unrelatedScreen) {
             status(Status.NEEDS_YOU)
@@ -396,16 +411,22 @@ class StructuredQuestions237Test {
             assertTrue(checkingCard.logChecking)
             sent.clear()
             answer(checkingCard, index = 0)
-            assertTrue("0 keys may be sent from log Checking card when live screen does not match: $sent", sent.isEmpty())
+            assertTrue("0 keys may be sent from log Checking card when live screen has no question: $sent", sent.isEmpty())
+
+            // A different live question on screen still blocks any key from the log Checking card.
+            frame = otherQuestionScreen
+            answer(checkingCard, index = 0)
+            assertTrue("0 keys may be sent from log Checking card when live screen shows another question: $sent", sent.isEmpty())
 
             // Once the live screen shows the matching question, a fresh read verifies it and sends the answer.
             frame = matchingScreen
+            afterSend = unrelatedScreen
             rule.runOnUiThread { vm.putState("paneReadProblem", null) }
             readSelectedPane()
             val liveCard = checkNotNull(vm.cardParse("p1", vm.paneText))
             assertFalse(liveCard.logChecking)
             answer(liveCard, index = 0)
-            assertTrue("live matching screen allows verified key send", sent.isNotEmpty())
+            assertEquals("live matching screen allows verified key send", listOf("enter"), sent)
         }
     }
 }
