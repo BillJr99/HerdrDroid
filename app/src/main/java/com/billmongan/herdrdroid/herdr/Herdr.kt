@@ -5425,7 +5425,7 @@ private val OPENCODE_QUESTION_CHECKBOX = Regex("""^\[[ ✓]\]\s+""")
 /** OpenCode 2.3.2's question form, in edit mode on its own answer row: "enter submit  esc close". */
 private val OPENCODE_QUESTION_EDIT_FOOTER = Regex("""enter\s+submit\s+esc\s+close""")
 private const val OPENCODE_CUSTOM = "Type your own answer"
-private const val OPENCODE_FORM_CUSTOM = "opencode:form-custom"
+internal const val OPENCODE_FORM_CUSTOM = "opencode:form-custom"
 
 /**
  * The rows of an OpenCode question frame with the pane's inset taken off (2.1.2): OpenCode 2.3.2

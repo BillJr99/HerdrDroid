@@ -319,6 +319,8 @@ In **Settings**, type `quiet` in **Find a setting**. Tap **Quiet hours** to open
 
 ### Questions
 
+- **Reading a question (2.3.7).** When the session record matches the open Codex or OpenCode question, Chat can show the full wording and option notes. While the screen is unreadable, a single question can appear with **Checking**. The app waits for a matching screen before sending an answer. A queued Codex question stays open until you reply.
+
 - **Changing several answers (2.3.7).** In Chat or **Waiting on you**, tap the boxes on a Claude, Oh My Pi, Muse or OpenCode question as quickly as you like. A check changes at once. An ellipsis beside a row means the app is still sending or checking that change. TalkBack says “sending.” Tap again before the key goes out to cancel the change. You can also withdraw **Submit** until the app sends the final key. In Muse, **Submit answer** waits for the checks. In OpenCode, let the checks finish before switching to the review tab. You can submit once the review shows an answer for every question. Changing tabs cancels any unsent changes.
   - The app checks each change on the agent’s screen before sending the next one. If it cannot confirm a change, it stops and lists the remaining steps. Check the screen before trying again. Closing the question or restarting the app discards pending taps.
   - A command approval still takes one tap. These checkboxes apply to questions.
@@ -646,6 +648,7 @@ are not imported.
   sideways to later columns, and up and down when a column is tall. Tap a box to open the card. A cycle is
   a dashed arrow.
 
+- **Release page (2.3.7).** Tap **Release** on the board to see one release. The top line counts the cards that are done, blocked and waiting for you. Each row shows a card with its state, its owner and the unfinished cards it waits for. **Needs you** marks a card that is waiting on you, and a card in work whose agent has an open question. Private agents never mark a card. Cards that need you come first, then blocked cards, cards in work, waiting cards and finished cards. Tap a row to open its card. To put a card in a release, start its title with the name in brackets, such as `[2.3.7]`. The page opens on the newest release, and you can choose another at the top. A build result shows only when the card holds one.
 - **Find a card.** **All** shows every available board, grouped by server. Choose a server
   to see its board alone. Filter by state to find open work or review completed cards.
   Each row shows the card's title, owner and state.
@@ -1649,11 +1652,13 @@ To keep a new test class safe:
 - **One waiting count everywhere.** **Waiting on you**, the left menu badge, the home-screen widget, the quick-settings tile and the waiting notification now agree across all connected servers; approval request headers open their chat, duplicate dialog/request pairs show once, and private panes show no recommendation.
 - **Tick several boxes in a row.** Claude, Oh My Pi, Muse and OpenCode cards show your choices as you tap. You can withdraw a pending submission while the app checks each change.
 - **OpenCode reviews can be sent.** On OpenCode's review page **Submit answers** now goes through once every question has an answer.
+- **Tick several boxes in a row.** Claude and Oh My Pi cards show your choices as you tap. You can withdraw a pending submission while the app checks each change.
+- **A release at a glance.** **Release** on the board shows the cards of one release, who has each, what it waits for and which ones need you.
 
 - **See who waits for you.** An agent with an open request in the approval queue, or with a question in its message, stands under **Needs you** in the left menu and in the agent list, also while it works on.
 - **The card stays put.** A question keeps its card, and your half-typed reply, while its agent is asked for a recommendation.
 - **Recommendations on the right card.** In Chat a recommendation shows on the card it was made for, also when the command was first shown shortened. A shortened command that is asked again gets a recommendation of its own.
-- **Whole answers on the card.** For Claude and Oh My Pi, a question card takes its words and notes from the agent's own record, so an answer cut short on the screen shows in full. An answer is still sent only when the screen shows the same question.
+- **Whole answers on the card.** For Claude, Oh My Pi, Codex and OpenCode, a question card takes its words and notes from the agent's own record, so an answer cut short on the screen shows in full. An answer is still sent only when the screen shows the same question.
 - **Plugin updates.** **Plugins** in the left menu shows how many plugins have an update, and the button names both versions, such as **Update from 1.0.0 to 1.2.1**.
 - **More lines stand out.** The rows that open more lines in Chat have the link color.
 - **Questions and steps for someone else.** "The question for Sam: ..." in an agent's message makes no card for you. A command in a step that belongs to another agent ("Next step is codex's: ...") makes no command card.
