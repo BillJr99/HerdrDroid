@@ -1,8 +1,11 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,10 +16,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,11 +96,19 @@ class Diag237Test {
                     }
                 }
             }
+            if (n.config.getOrNull(SemanticsActions.OnClick) != null) {
+                val b = n.boundsInRoot
+                val t = n.touchBoundsInRoot
+                val d = n.config.getOrNull(SemanticsProperties.ContentDescription)
+                parts.add("CLICK desc=" + d + " id=" + n.id + " box=" + b.left.toInt() + ".." + b.right.toInt() +
+                    " x" + b.top.toInt() + ".." + b.bottom.toInt() + " touch=" + t.left.toInt() + ".." + t.right.toInt() +
+                    " x" + t.top.toInt() + ".." + t.bottom.toInt())
+            }
             n.children.forEach { walk(it) }
         }
         walk(root)
         val faults = NarrowLargeFit237.check(root, label, rule.density.density)
-        val fl = faults.joinToString(";") { f -> f.rule + ":" + f.detail.take(60) }
+        val fl = faults.joinToString(";") { f -> f.rule + ":" + f.detail.take(70) }
         fail("DIAG " + label + " || " + parts.joinToString(" || ") + " || FAULTS " + fl)
     }
 
@@ -117,15 +132,63 @@ class Diag237Test {
         AgentUseSummary(count, 9_876_543_210, dollars(12_345.67), counting = false, read = true)
 
     @Test fun oldRow2() = dump("oldRow2", 2f) { OldRow(summary(1_234_567_890)) }
+
     @Test fun oldRow13() = dump("oldRow13", 1.3f) { OldRow(summary(1_234_567_890)) }
 
-    @Test fun oldRowHuge() = dump("oldRowHuge", 2f) { OldRow(summary(123_456_789_012_345)) }
-
-    @Test fun narrowLongWord() = dump("narrowLongWord", 2f) {
-        Box(Modifier.width(60.dp)) { Text("aaaaaa " + "b".repeat(54), color = Palette.Ink, fontSize = 12.sp) }
+    @Test fun probeEdge() = dump("probeEdge", 1f) {
+        Box(Modifier.fillMaxWidth().height(200.dp)) {
+            Box(
+                Modifier.align(Alignment.CenterEnd).width(10.dp).height(48.dp)
+                    .clickable { }.semantics { contentDescription = "edge" },
+            ) {}
+        }
     }
 
-    @Test fun narrowShortWord() = dump("narrowShortWord", 2f) {
-        Box(Modifier.width(60.dp)) { Text("aaaaaaaa " + "b".repeat(6), color = Palette.Ink, fontSize = 12.sp) }
+    @Test fun probeShort() = dump("probeShort", 1f) {
+        Box(Modifier.fillMaxWidth().height(200.dp)) {
+            Box(
+                Modifier.align(Alignment.CenterEnd).width(60.dp).height(20.dp)
+                    .clickable { }.semantics { contentDescription = "short" },
+            ) {}
+        }
+    }
+
+    @Test fun probeH2() = dump("probeH2", 1f) {
+        Box(Modifier.width(180.dp)) {
+            Text("B".repeat(70) + " " + "m".repeat(45), color = Palette.Ink, fontSize = 12.sp)
+        }
+    }
+
+    @Test fun probeH3Plain() = dump("probeH3Plain", 1f) {
+        Box(Modifier.fillMaxWidth()) {
+            Box(Modifier.clickable { }.semantics { contentDescription = "card" }) {
+                Text(
+                    "A very long line of text that cannot fit on one line and is clipped without any ellipsis at all",
+                    color = Palette.Ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Clip,
+                )
+            }
+        }
+    }
+
+    @Test fun probeH3Open() = dump("probeH3Open", 1f) {
+        Box(Modifier.fillMaxWidth()) {
+            Box(Modifier.clickable { }.semantics { contentDescription = "Show raw" }) {
+                Text(
+                    "A very long line of text that cannot fit on one line and is clipped without any ellipsis at all",
+                    color = Palette.Ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Clip,
+                )
+            }
+        }
+    }
+
+    @Test fun probeL1() = dump("probeL1", 1f) {
+        Box(Modifier.fillMaxWidth()) {
+            repeat(2) {
+                Box(
+                    Modifier.height(20.dp).clickable { }
+                        .semantics { contentDescription = "the same rather long label for two different controls" },
+                ) {}
+            }
+        }
     }
 }
