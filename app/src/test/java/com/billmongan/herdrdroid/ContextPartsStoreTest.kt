@@ -12,6 +12,7 @@ import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.channels.ReceiveChannel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,8 +48,9 @@ class ContextPartsStoreTest {
     private fun vm(): AppViewModel = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
 
     private fun field(v: AppViewModel, name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
-    private fun state(v: AppViewModel, name: String, value: Any?) =
+    private fun state(v: AppViewModel, name: String, value: Any?) {
         (field(v, "$name\$delegate").get(v) as androidx.compose.runtime.MutableState<Any?>).value = value
+    }
 
     private fun waitDone(v: AppViewModel) {
         val end = System.nanoTime() + 5_000_000_000L

@@ -23,6 +23,7 @@ import com.billmongan.herdrdroid.herdr.ContextPart
 import com.billmongan.herdrdroid.herdr.ContextParts
 import com.billmongan.herdrdroid.herdr.KindDollars
 import com.billmongan.herdrdroid.herdr.UseDollars
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
