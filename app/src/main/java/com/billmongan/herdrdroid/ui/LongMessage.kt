@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import com.billmongan.herdrdroid.transcript.Row as ChatRow
 import com.billmongan.herdrdroid.transcript.OneRow
 import com.billmongan.herdrdroid.transcript.TextItem
@@ -60,7 +61,8 @@ internal fun longMessage(text: String): LongMessage? {
 /** Under a cut message: how much more there is. A tap on it expands too. */
 @Composable
 internal fun MoreLines(more: Int, onExpand: () -> Unit) = Text(
-    "About $more more ${if (more == 1) "line" else "lines"}", color = Palette.Muted, fontSize = 12.5.sp,
+    "About $more more ${if (more == 1) "line" else "lines"}", color = Palette.Blue, fontSize = 12.5.sp,
+    fontWeight = FontWeight.SemiBold,
     modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Expand the message", onClick = onExpand)
         .heightIn(min = 40.dp).padding(vertical = 10.dp).testTag("message-more"),
 )
