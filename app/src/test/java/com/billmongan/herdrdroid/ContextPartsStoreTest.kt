@@ -41,7 +41,7 @@ class ContextPartsStoreTest {
     }
 
     private fun server(id: String) = Server(id = id, name = id, host = "127.0.0.1", port = 1, user = "u$id", herdrPath = "/fixture/herdr")
-    private fun client(s: Side, srv: Server) = com.billmongan.herdrdroid.herdr.Herdr(
+    private fun client(s: com.billmongan.herdrdroid.herdr.Herdr.Commands, srv: Server) = com.billmongan.herdrdroid.herdr.Herdr(
         HerdrSsh(srv.host, srv.port, srv.user, Credentials(null, null), null, { null }), srv.herdrPath, Backend.TUI, null, s,
     )
 
