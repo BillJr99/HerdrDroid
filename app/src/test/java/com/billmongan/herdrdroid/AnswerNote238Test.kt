@@ -230,32 +230,4 @@ class AnswerNote238Test {
             assertNotNull(said)
         }
     }
-
-    @Test fun debugClaudeFrames() {
-        fixture("claude", claudeOpen) { f ->
-            val c = card("claude", f.frame)
-            val choice = c.choices[1]
-            val frames = mutableListOf<String>()
-            f.frame = claudeFocused()
-            val checks = mutableListOf<String>()
-            f.frame = claudeOpen
-            f.afterKeys = { keys ->
-                val next = when (keys) {
-                    "down" -> claudeFocused()
-                    "n" -> claudeFocused()
-                    "enter" -> "❯ "
-                    else -> null
-                }
-                if (next != null) {
-                    val p = card("claude", next)
-                    checks.add("$keys:codex=${p.codexQuestion} claude=${p.claudeAsk} muse=${p.museAsk} sel=${p.selected}")
-                }
-                frames.add(keys); next
-            }
-            f.afterTextFn = { claudeNotes(it) }
-            f.vm.answerNote(f.vm.paneTextTarget, c, choice, "a tiger") {}
-            drain { !f.vm.answerInFlight("p1") }
-            assertEquals("frames=$frames checks=$checks sent=${f.sent} debug=${f.vm.answerNoteDebug}", listOf("down", "n", "enter"), frames)
-        }
-    }
 }

@@ -8877,9 +8877,6 @@ class AppViewModel internal constructor(
 
     internal val chatAnswerDrafts = androidx.compose.runtime.mutableStateMapOf<Pair<String?, String>, ChatAnswerDraft>()
 
-    /** Test hook: the live prompt at the note key, for AnswerNote238Test. */
-    @Volatile internal var answerNoteDebug: String? = null
-
     /** 2.3.8: a note typed for one option of one question, keyed by server|pane|question|option. */
     internal val cardNoteDrafts = androidx.compose.runtime.mutableStateMapOf<String, String>()
 
@@ -10157,11 +10154,10 @@ class AppViewModel internal constructor(
             // 2. The dialog's own note affordance, then the words without Enter.
             val noteKey = when {
                 live.codexQuestion -> "tab"
-                live.museAsk != null -> "tab"
+                live.museAsk -> "tab"
                 live.claudeAsk -> "n"
                 else -> null
             }
-            answerNoteDebug = "live codex=${live.codexQuestion} claude=${live.claudeAsk} muse=${live.museAsk} sel=${live.selected} noteKey=$noteKey nav=$nav moveAll=$moveAll"
             if (noteKey == null) { refusal = "Nothing sent. This dialog takes no note."; return@answerCardInput false }
             send(CardInput.Keys(listOf(noteKey)))
             // The note editor redraws the frame; take a fresh guarded read before typing, or the
