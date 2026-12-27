@@ -1,16 +1,19 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
+import android.content.Context
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.ADVICE_FROM
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.adviceForPrompt
+import com.billmongan.herdrdroid.questions.questionAdvice
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.UserItem
@@ -39,6 +42,7 @@ class AdviceInPlace237Test {
         ShadowTrace.setEnabled(false)
         DraftSeal.seal = { it }
         DraftSeal.open = { it }
+        ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("question-advice", 0).edit().clear().commit()
     }
 
     private val box = "──────────────────────────────\n❯ \n──────────────────────────────\n  ⏵⏵ auto mode on"
@@ -105,7 +109,7 @@ class AdviceInPlace237Test {
         // The phone filed its request for exactly this question: the card must stay while the answer is out.
         val asked = adviceForPrompt(a.server.id, a.panes().single { it.id == "p9" }, checkNotNull(before.prompt)).single()
         val prefs = vm.getApplication<Application>().getSharedPreferences("question-advice", 0)
-        prefs.edit().putStringSet(a.server.id, setOf(asked.key)).putString("${a.server.id}:${asked.key}", "lead").apply()
+        prefs.edit().putStringSet(a.server.id, setOf("${asked.id}:${asked.digest}")).putString("${a.server.id}:${asked.id}:${asked.digest}", "lead").apply()
         // The request goes into the very pane whose question it is about; herdr then says it works.
         a.lead.status = "working"
         a.lead.frame = "❯ [FROM:herdrdroid] $notice"
