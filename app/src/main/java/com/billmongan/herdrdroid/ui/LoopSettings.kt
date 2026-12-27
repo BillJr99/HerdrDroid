@@ -57,10 +57,9 @@ internal fun loopReason(reason: String?): String = when (reason) {
 /** 2.3.7: the Loop plugin's own settings: the loops on each server, and a form to start one. */
 @Composable
 internal fun LoopSettings(vm: AppViewModel, servers: List<Server>) {
-    val having = servers.filter { vm.pluginChecks.shows(it.id, AppPlugin.LOOP) }
-    if (having.isEmpty()) return
+    if (servers.isEmpty()) return
     SectionHead("Loops")
-    having.forEach { s -> key(s.id) {
+    servers.forEach { s -> key(s.id) {
         val loops = vm.loop.loops(s.id)
         LaunchedEffect(s.id, vm.serverLive(s.id)) { vm.loop.refresh(s.id) }
         if (loops.isEmpty()) SettingNote("No loop is running.", "loop-empty-${s.id}")
