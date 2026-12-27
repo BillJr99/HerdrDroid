@@ -217,8 +217,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         // What the agent itself suggests stays on its own server, so a private pane may show that.
         if (hint?.coordinator != true) return hint
         val lead = vm.adviceLead(row.serverId) ?: return null
-        if (!vm.pluginChecks.recommendations.permissions(row.serverId) || !vm.shareRequest(row, lead) ||
-            vm.paneIsPrivate(row.serverId, lead) != false) return null
+        if (!vm.pluginChecks.recommendations.permissions(row.serverId) || !vm.shareRequest(row, lead)) return null
         if (hint.approve && (hidden(row) || row.item.cut || shareableCommand(row.item).masked ||
                 !row.item.approveCanBeMarked())) return null
         // Recommendations switched off: nothing of the coordinator's shows.

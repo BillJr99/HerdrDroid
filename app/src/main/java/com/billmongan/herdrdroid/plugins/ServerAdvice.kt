@@ -43,6 +43,20 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     private data class Check(val connection: Any, val at: Long, val info: JSONObject?, val config: String?)
     private val checks = mutableStateMapOf<String, Check>()
     private val jobs = mutableStateMapOf<String, Job>()
+    private val privacy = mutableStateMapOf<String, Pair<Any, TmpProbeResult?>>()
+
+    fun probe(server: String) = privacy[server]?.takeIf {
+        it.first === vm.clientFor(server)?.connectionIdentity
+    }?.second
+
+    suspend fun readPrivacy(server: String, client: Herdr, connection: Any): TmpProbeResult? {
+        val result = try { client.tmpProbe(connection, vm.tmpScriptBytes(), privacyOnly = true) }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (client.connectionIdentity !== connection) return null
+        privacy[server] = connection to result
+        return result
+    }
+
     private val configured = mutableMapOf<String, Long>()
     private val errors = mutableStateMapOf<String, String>()
     /** hd236 "he is looking at it": when a card asked the plugin to pull it, by server, pane and question. */
@@ -206,6 +220,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
             var starting = false
             try {
                 errors.remove(server)
+                val probe = readPrivacy(server, client, connection)
                 val plugin = client.pluginInfo(AppPlugin.ADVICE.id, connection)
                 // The switch stopped it here or on another phone. There is no worker to check and nothing to
                 // refresh, so never leave a "Can't check" beside the Off switch.
@@ -223,8 +238,6 @@ internal class ServerAdvice(private val vm: AppViewModel) {
                 logAdvice(old?.info, info, server)
                 if (command != "stop" && (force || old?.config == null || old.info?.opt("mode") != info.opt("mode") ||
                         SystemClock.elapsedRealtime() - (configured[server] ?: 0) >= 30_000)) {
-                    val probe = try { client.tmpProbe(connection, vm.tmpScriptBytes(), privacyOnly = true) }
-                    catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                     val body = config(server, probe, vm.sessions().filter { it.server.id == server }.map { it.pane })
                     if (force || old?.config != body.toString() || info.opt("mode") != body.opt("mode"))
                         client.adviceCall(root, "config", connection, body)

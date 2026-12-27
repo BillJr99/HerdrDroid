@@ -194,12 +194,13 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         jobs[server] = vm.viewModelScope.launch {
             try {
                 fun panes() = vm.sessions().filter { it.server.id == server }.map { it.pane }
+                vm.pluginChecks.recommendations.readPrivacy(server, client, connection) ?: return@launch
                 val lead = client.coordinatorFile(connection, JSONObject())?.target(panes()) ?: return@launch
                 // Format locally so an older approvals plugin cannot restore masked fields.
                 fun share(row: AskRow) = vm.shareRequest(row, lead)
                 val batch = requestNotice(lead, pending.filter(::share)) ?: return@launch
                 fun current() = enabled() && vm.clientFor(server)?.connectionIdentity === connection &&
-                    vm.paneIsPrivate(server, lead) == false && batch.current(open().filter(::share))
+                    batch.current(open().filter(::share))
                 if (current() && vm.sendAdvice(server, batch, ::current)) {
                     // Persist identifiers only. A request can be visible again after a reconnect.
                     prefs.edit().putStringSet(server, sent.withAsked(batch.keys)).apply()
@@ -216,7 +217,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
 
 internal fun AppViewModel.shareRequest(row: AskRow, lead: Pane): Boolean =
     row.canShareWith(lead, sessions().filter { it.server.id == row.serverId }.map { it.pane }) {
-        paneIsPrivate(row.serverId, it)
+        paneIsPrivate(row.serverId, it, pluginChecks.recommendations.probe(row.serverId))
     }
 
 /** Both ends must still be public, and the request must have one live owner. */

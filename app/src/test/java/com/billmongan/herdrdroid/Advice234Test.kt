@@ -315,15 +315,15 @@ class Advice234Test {
         }
     }
 
-    @Test fun aReopenedShortCommandGetsItsOwnAnswerFile() = adviceRig {
+    @Test fun aReopenedShortCommandCannotReceiveAnApproval() = adviceRig {
         val boxes = com.billmongan.herdrdroid.questions.AdviceChatMatch237Test()
         a.workerAgent = "omp"
         question(a, boxes.shortenedBox("2m"))
         look(); later()
-        assertEquals(1, a.leadAnswers("garden", "Approve"))
+        assertEquals(0, a.leadAnswers("garden", "Approve"))
         later()
         fun advice() = vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt))
-        assertEquals("Approve", advice()?.answer)
+        assertNull(advice())
         a.worker.status = "idle"
         a.worker.frame = "Done.\n❯ "
         look(); later()
@@ -336,7 +336,7 @@ class Advice234Test {
         val requests = a.prompts.flatMap { it.lines() }.filter { it.startsWith("{") && "garden" in it }
         val open = vm.adviceQuestions(a.server.id, checkNotNull(vm.adviceLead(a.server.id)))
         assertEquals("notices ${a.prompts.size}, open ${open.map { "${it.shortened} ${it.id.take(6)}" }}, entry ${entry(a).state}, note ${vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))}",
-            2, requests.map { JSONObject(it).getString("id") }.distinct().size)
+            0, requests.size)
     }
 
     @Test fun aCoordinatorThatCannotTakeAMessageIsLeftAlone() = adviceRig {
@@ -424,7 +424,7 @@ class Advice234Test {
         val line = JSONObject(a.prompts.single().lines().single { it.startsWith("{\"id\":\"Q-1\"") })
         assertEquals("the command is masked", line.getString("command"))
         assertEquals(true, line.getBoolean("masked"))
-        assertEquals(listOf("/work/demo", "Makes Q-1.", a.items.getValue("Q-1").getString("digest")), listOf("cwd", "summary", "digest").map(line::getString))
+        assertEquals(listOf("", "", a.items.getValue("Q-1").getString("digest")), listOf("cwd", "summary", "digest").map(line::getString))
         assertFalse(line.has("note"))
         val own = JSONObject(a.prompts.single().lines().single { it.startsWith("{\"id\":\"Q-2\"") })
         assertEquals("This is your own request", own.getString("note"))

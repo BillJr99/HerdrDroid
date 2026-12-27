@@ -19,7 +19,6 @@ import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
-import com.billmongan.herdrdroid.herdr.tmpProbe
 import com.billmongan.herdrdroid.adviceQuotaHold
 import com.billmongan.herdrdroid.paneIsPrivate
 import com.billmongan.herdrdroid.sendAdvice
@@ -321,10 +320,10 @@ internal class QuestionHints(private val vm: AppViewModel) {
             }
             jobs[server] = vm.viewModelScope.launch {
                 try {
-                    val probe = client.tmpProbe(connection, vm.tmpScriptBytes(), privacyOnly = true)
+                    val probe = vm.pluginChecks.recommendations.readPrivacy(server, client, connection) ?: return@launch
                     if (!current()) return@launch
                     val service = vm.pluginChecks.recommendations
-                    fun open() = vm.adviceQuestions(server, lead, probe).filter {
+                    fun open() = vm.adviceQuestions(server, lead, service.probe(server)).filter {
                         !it.permission || it.boundPermission && service.permissions(server)
                     }
                     fun AdviceQuestion.dialogOfLead() = pane.id == lead.id && !isProse
@@ -392,7 +391,9 @@ internal class QuestionHints(private val vm: AppViewModel) {
                         ?: questionNotice(lead, local, skip) ?: return@launch
                     val target = batch.target
                     val requested = raw.filterIndexed { i, _ -> questions[i].key in batch.keys }.map { it.key }
-                    fun allowed() = current() && (!service.handles(server) || local.filter { it.key in batch.keys }.all { it.permission }) && !CogloadPrefs.quiet(vm.getApplication()) &&
+                    val permissionsOnly = local.filter { it.key in batch.keys }.all { it.permission }
+                    fun allowed() = current() && service.probe(server) != null &&
+                        (!service.handles(server) || permissionsOnly) && !CogloadPrefs.quiet(vm.getApplication()) &&
                         !TypingHold.held(System.currentTimeMillis()) && vm.paneIsPrivate(server, target, probe) == false &&
                         (target.id == lead.id || backup(server, lead, probe)?.let { sameOccupant(it, target) } == true) &&
                         vm.coordinatorSync.files[server]?.target(panes())?.id == lead.id &&
@@ -430,7 +431,7 @@ internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, promp
     if (asksPermission(prompt)) {
         val target = adviceLead(serverId) ?: return null
         if (!pluginChecks.recommendations.permissions(serverId)) return null
-        val live = adviceQuestions(serverId, target).singleOrNull { it.boundPermission && it.matches(serverId, paneId, prompt) }
+        val live = adviceQuestions(serverId, target, pluginChecks.recommendations.probe(serverId)).singleOrNull { it.boundPermission && it.matches(serverId, paneId, prompt) }
             ?: return null
         return waiting.batch.questionHints.lookup(serverId) { it.id == live.id && it.digest == live.digest }
     }
