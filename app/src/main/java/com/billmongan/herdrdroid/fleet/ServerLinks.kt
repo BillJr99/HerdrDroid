@@ -9,8 +9,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The main thread owns this table. Each use acquires before the old owner releases. */
-internal class ServerLinks(private val scope: CoroutineScope) {
+internal class ServerLinks(
+    private val scope: CoroutineScope,
+    private val parkDelayMs: (Server) -> Long = { DEFAULT_PARK_MS },
+) {
     private val entries = mutableMapOf<String, Entry>()
+
+    companion object {
+        const val DEFAULT_PARK_MS = 5 * 60_000L
+        const val EXTENDED_PARK_MS = 30 * 60_000L
+    }
 
     internal class Entry(var server: Server, val ssh: HerdrSsh) {
         var client: Herdr? = null
@@ -42,7 +50,7 @@ internal class ServerLinks(private val scope: CoroutineScope) {
             if (--entry.users != 0 || !current) return
             if (!park) retire(entry)
             else entry.parked = scope.launch {
-                delay(5 * 60_000L)
+                delay(parkDelayMs(entry.server))
                 if (entry.users == 0 && current) retire(entry)
             }
         }
@@ -67,6 +75,13 @@ internal class ServerLinks(private val scope: CoroutineScope) {
     }
 
     fun clearSmallPackets() = entries.values.forEach { it.ssh.clearSmallPackets() }
+
+    /** Closes idle parked links (no active users); connections currently in use stay open. */
+    fun retireParked() {
+        for (entry in entries.values.toList()) {
+            if (entry.users == 0) retire(entry)
+        }
+    }
 
     private fun retire(entry: Entry) {
         entries.remove(entry.server.id, entry)

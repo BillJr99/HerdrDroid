@@ -179,8 +179,7 @@ class ServerSwitch236Test {
                     val end = System.nanoTime() + 25_000_000_000L
                     while (System.nanoTime() < end) {
                         val activePane = (vm.screen as? Screen.Agent)?.paneId
-                        val nowKept = showsKept(vm, serverB.id, expectedKeptPane) ||
-                            (activePane != null && showsKept(vm, serverB.id, activePane))
+                        val nowKept = showsKept(vm, serverB.id, expectedKeptPane)
                         if (!sawKept && nowKept) {
                             sawKept = true
                             keptMs = ms()
@@ -188,7 +187,7 @@ class ServerSwitch236Test {
                         } else if (sawKept && !nowKept && usableMs < 0) {
                             glanceGap = true
                         }
-                        if (usableMs < 0 && activePane != null && usableChat(vm, serverB.id, activePane)) {
+                        if (usableMs < 0 && activePane == expectedKeptPane && usableChat(vm, serverB.id, expectedKeptPane)) {
                             usableMs = ms()
                             usableCmds = cmds()
                             openedPane = activePane
@@ -595,6 +594,27 @@ class ServerSwitch236Test {
                         vm.error?.startsWith("Beta didn't answer") == true
                 }
                 assertNull("glance cleared after failed switch", vm.glance)
+
+                // Changed host key on B fails the switch and restores A without sending anything to B.
+                SlowHerdr(10).use { rogue ->
+                    val movedB = serverB.copy(port = rogue.server.port) // keeps old fingerprint, points at new host key
+                    vm.saveServer(movedB)
+                    vm.serverLinks.reload(emptyList())
+                    vm.switchTo(movedB.id, "w1:p5")
+                    until("host key changed restored A") {
+                        vm.current?.id == serverA.id && !vm.connecting &&
+                            vm.error?.contains("Beta didn't answer") == true
+                    }
+                    assertTrue("nothing sent to rogue server", rogue.commands.isEmpty())
+                }
+
+                // Password server without saved password opens server list and keeps A open.
+                val pwServer = serverB.copy(id = "pw-only", name = "PasswordOnly", passwordCipher = null, useKey = false)
+                vm.saveServer(pwServer)
+                vm.switchServer(pwServer)
+                assertEquals("open server stays on password prompt", serverA.id, vm.current?.id)
+                assertEquals(Screen.Servers, vm.screen)
+                assertEquals(pwServer.id, vm.needPasswordFor?.id)
 
                 // Locked app shows no kept state.
                 vm.refreshAppLock(needsUnlock = true)
