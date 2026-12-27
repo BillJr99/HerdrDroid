@@ -20,8 +20,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
@@ -72,6 +72,7 @@ class ScrollRun232UiTest {
     private fun frames(n: Int = 2) = repeat(n) { rule.mainClock.advanceTimeByFrame() }
     private fun saysChanged(tag: String) = assertTrue("It changed" in
         rule.onNodeWithTag(tag).fetchSemanticsNode().config.getOrElseNullable(SemanticsProperties.StateDescription) { null }.orEmpty())
+
     /** 2.3.6: the whole command is on the card, and Run sends it without any scrolling. */
     @Test fun aSixtyLineCommandRunsWholeWithoutBeingScrolled() {
         val ran = mutableListOf<String>()
@@ -99,8 +100,6 @@ class ScrollRun232UiTest {
         rule.onNodeWithText("Show less").assertIsDisplayed()
         rule.onNodeWithTag("bang-run").assertIsEnabled()
     }
-
-
 
     @Test fun runWorksRightAfterTheCardMoved() {
         var above by mutableStateOf(0.dp)
