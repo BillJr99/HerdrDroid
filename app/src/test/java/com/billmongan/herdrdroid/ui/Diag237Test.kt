@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +76,7 @@ class Diag237Test {
         fail("DIAG $label\n${lines.joinToString("\n")}\nFAULTS:\n${faults.joinToString("\n")}")
     }
 
+    @Composable
     private fun OldRow(summary: AgentUseSummary) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Tokens today ${amountText(summary.today.toDouble(), LimitUnit.TOKENS)} · 7 days ${amountText(summary.week.toDouble(), LimitUnit.TOKENS)}",
