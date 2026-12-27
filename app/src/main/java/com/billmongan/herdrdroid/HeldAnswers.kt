@@ -481,7 +481,6 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
     if (a.server == current?.id && why !in OVER) armRawAnswerIfRefusal(why, a.pane.id)
 }
 
-/** A target bound to the answer's own server and pane, whatever screen is open; null while nothing can be sent there. */
 /** A changed check before any text. The next attempt must prove the question again at the write. */
 internal fun HeldAnswer.retryTyped(t: AnswerAttempt): Boolean {
     val typed = act as? AnswerAct.Typed ?: return false
@@ -493,6 +492,7 @@ internal fun HeldAnswer.retryTyped(t: AnswerAttempt): Boolean {
     return cardAnswerStillFits(prompt, now) || follow(now)
 }
 
+/** A target bound to the answer's own server and pane, whatever screen is open; null while nothing can be sent there. */
 internal fun AppViewModel.heldTarget(a: HeldAnswer): AppViewModel.CardTarget? {
     if (locked || !serverLive(a.server)) return null
     val client = clientFor(a.server) ?: return null
@@ -517,8 +517,9 @@ internal suspend fun AppViewModel.carryToWrite(
     val began = android.os.SystemClock.elapsedRealtime()
     fun waited() = android.os.SystemClock.elapsedRealtime() - began
     val visit = answerVisit
+    val origin = current?.id
     var rereading = false
-    fun sameVisit() = visit == answerVisit && !locked && !a.crossedLock
+    fun sameVisit() = visit == answerVisit && current?.id == origin && !locked && !a.crossedLock
     val stops = AnswerStops()
     var seen = 0L
     var first = true
@@ -529,6 +530,7 @@ internal suspend fun AppViewModel.carryToWrite(
         if (waited() > HOLD_MS) return stopWith(ANSWER_WAITED_TOO_LONG)
         // The tap itself goes at once; later tries only with the app in front, where its checks can run.
         val target = if (first || foreground) heldTarget(a) else null
+        if (rereading && (target == null || target.connection !== link)) return stopWith(CURRENT_CARD_NOTE)
         if (first) link = target?.connection
         first = false
         if (target == null || target.connection !== link) a.promised = true
@@ -548,7 +550,7 @@ internal suspend fun AppViewModel.carryToWrite(
                 // With nothing said the question changed; a new card that already points to the same answer says so itself.
                 val why = t.said ?: CURRENT_CARD_NOTE
                 if (rereading) return stopWith(why)
-                if (why == CURRENT_CARD_NOTE && a.act is AnswerAct.Typed) {
+                if (a.act is AnswerAct.Typed && (why == CURRENT_CARD_NOTE || why == QUESTION_UNVERIFIED_NOTE)) {
                     if (!sameVisit() || !a.retryTyped(t)) return stopWith(why)
                     rereading = true
                     a.strict = true
@@ -682,8 +684,17 @@ internal fun AppViewModel.giveTypedAnswer(server: String?, pane: Pane?, card: Pr
     if (server == null || pane == null || card == null || text.isEmpty() || card.terminalReview || card.clipped) return false
     if (draft.target != null && (draft.target.server != server || !draft.target.pane.sameCardOccupant(pane))) return false
     val choice = if (cardAnswerStillFits(draft.prompt, card)) draft.choice
-        else if (draft.prompt.isClaudeWriteInChoice(draft.choice)) card.choices.singleOrNull { card.isClaudeWriteInChoice(it) } ?: return false
-        else return false
+        else if (draft.prompt.isClaudeWriteInChoice(draft.choice)) {
+            val other = card.choices.singleOrNull { card.isClaudeWriteInChoice(it) }
+            if (other == null || !isMenu(card) || draft.prompt.question != card.question) {
+                // A fresh tap after reading the changed card is a new answer.
+                if (other != null && isMenu(card) && chatAnswerDraft(server, pane.id) == draft)
+                    setChatAnswerDraft(server, pane.id, draft.copy(prompt = card, choice = other))
+                flashNote("The question changed. Check your answer before sending.")
+                return true
+            }
+            other
+        } else return false
     giveAnswer(HeldAnswer(server, pane, card, AnswerAct.Typed(choice, text), text, delivered = {
         if (chatAnswerDraft(server, pane.id) == draft) setChatAnswerDraft(server, pane.id, null)
     }))

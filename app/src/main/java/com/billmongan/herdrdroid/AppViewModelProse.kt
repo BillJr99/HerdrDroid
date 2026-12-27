@@ -177,8 +177,11 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         held.remove(w.key)
         answeredMarks.remove(w.key)
         val now = TextQuestion.onScreen(sanitizeLivePaneText(screen), canonicalAgent(pane.agent.orEmpty()))
-        if (now?.waits == true) note(w.serverId, pane, now, null)
-        else logs[Follows.key(w.serverId, pane)]?.let { logged(w.serverId, pane, it.items, it.times, it.offset) }
+        val log = logs[Follows.key(w.serverId, pane)]
+        if (w.pick == null && log != null && TextQuestion.has(log.items, w.question) && (now == null || w.question.sameAsk(now)))
+            logged(w.serverId, pane, log.items, log.times, log.offset)
+        else if (now?.waits == true) note(w.serverId, pane, now, null)
+        else if (log != null) logged(w.serverId, pane, log.items, log.times, log.offset)
     }
 
     /**
@@ -193,6 +196,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         val visit = vm.answerVisit
         val origin = vm.current?.id
         fun present() = !vm.locked && vm.answerVisit == visit && vm.current?.id == origin &&
+            (w.serverId != origin || vm.liveSession(w.pane.id)?.herdrStale != true) &&
             vm.paneOn(w.serverId, w.pane.id)?.sameCardOccupant(w.pane) == true
         var refused: String? = null
         var last = ""

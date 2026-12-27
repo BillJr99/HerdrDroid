@@ -52,6 +52,8 @@ import com.billmongan.herdrdroid.herdr.canonicalAgent
 import com.billmongan.herdrdroid.herdr.composerBoxStart
 import com.billmongan.herdrdroid.herdr.redactCommandText
 import com.billmongan.herdrdroid.herdr.detectOpenCodePermission
+import com.billmongan.herdrdroid.herdr.detectPrompt
+import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
 import com.billmongan.herdrdroid.herdr.isOpenCode
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.herdr.withoutClaudeStatusNotices
@@ -614,6 +616,8 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
     if (vm.prose.checking(server, paneId)) return
     if (ready && (q!!.message == repliedTo || vm.prose.dismissed(server, paneId, q, item) || vm.replyOnItsWay(paneId, items.takeIf { fromLog }))) return
     val card = (if (ready) q else before?.question) ?: return
+    val kept = before ?: vm.pane(paneId)?.let { vm.prose.of(server, it) }
+        ?.takeIf { it.draft.isNotBlank() && card.sameAsk(it.question) }
     val asked = TextQuestion.key(card.question) // the same from the screen and then from its log, so a half-typed reply stays
     var sending by remember(paneId, asked) { mutableStateOf(false) }
     // 2.2.33: keyed, so that a reply kept while Terminal showed never comes back under another question.
@@ -643,7 +647,7 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
     // One call for both, so that the card on the screen and a half-typed reply in it stay the same ones.
     androidx.compose.runtime.key(asked) {
         TextQuestionCard(card, sending && before == null,
-            draft = before?.draft.orEmpty(),
+            draft = kept?.draft.orEmpty(),
             said = if (before != null) listOfNotNull(vm.prose.failed(before), before.movedOn(System.currentTimeMillis())).joinToString("\n").ifEmpty { null }
                 else card.message.takeIf { items != null && !fromLog && !TextQuestion.has(vm.transcriptItems, card) },
             onDismiss = { if (before != null) vm.prose.dismiss(before) else vm.prose.dismiss(server, paneId, card, item) },
@@ -711,16 +715,17 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
     val visit = answerVisit
     val chat = paneVisit
     val item = if (log) transcriptItems.lastOrNull { it is TextItem }?.key else null
-    fun present() = here() && visit == answerVisit && chat == paneVisit && pane(pane.id)?.sameCardOccupant(pane) == true
+    fun present() = here() && visit == answerVisit && chat == paneVisit &&
+        liveSession(pane.id)?.herdrStale != true && pane(pane.id)?.sameCardOccupant(pane) == true
     val canRetry = !pane.sessionId.isNullOrBlank() && !agent.isNullOrBlank() && AnswerLog.plainAnswer(q.message, text)
     var retried = false
-    fun open(): Boolean {
+    fun open(allowProgress: Boolean = retried): Boolean {
         if (!present()) return false
         if (!log) return TextQuestion.onScreen(paneText, agent)?.let(q::sameAsk) == true
         val latest = TextQuestion.inLog(transcriptItems, agent)
         if (latest != null) return transcriptItems.lastOrNull { it is TextItem }?.key == item &&
             if (retried) q.sameAsk(latest) else latest.message == q.message && !latest.forAgent
-        if (!retried) return false
+        if (!allowProgress) return false
         val current = TextQuestion.openInLog(transcriptItems, pane(pane.id)?.atPrompt == true, agent)
         return current != null && current.item == item && q.sameAsk(current.question)
     }
@@ -735,13 +740,14 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
             // A queued row can outlive its first read. Only the pre-write check can spend the second look.
             var checkedScreen = false
             val bound = AppViewModel.BoundSend(pane, text, refusedNote = TEXT_QUESTION_CHANGED,
-                admitted = { present() && (!checkedScreen && canRetry && !retried || open()) },
+                admitted = { open(allowProgress = retried || !checkedScreen && canRetry) },
                 atScreen = { screen, now ->
                     checkedScreen = true
-                    val drawn = TextQuestion.onScreen(screen, agent)
-                    val other = drawn?.waits == true && !q.sameAsk(drawn)
-                    if (other || now.status == Status.NEEDS_YOU ||
-                        com.billmongan.herdrdroid.herdr.detectPrompt(screen, blocked = false, agent = now.agent) != null) null
+                    val shown = sanitizeLivePaneText(screen)
+                    val drawn = TextQuestion.onScreen(shown, agent)
+                    val other = if (log && drawn?.waits != true) TextQuestion.answeredOnScreen(shown, agent, q)
+                        else drawn == null || !q.sameAsk(drawn)
+                    if (other || now.status == Status.NEEDS_YOU || detectPrompt(shown, blocked = false, agent = now.agent) != null) null
                     else if (open() || retry()) text else null
                 })
             val asked = refresh() && (open() || retry())
@@ -803,7 +809,7 @@ private fun AnswerTitle() {
 /** The questions, their buttons and boxes: one code for the chat's card and the Waiting on you list's. [onPick]: a tap on one of its answers; [onSend]: words typed here. */
 @Composable
 private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> Unit, onPick: (TextQuestion.Choice) -> Unit, advice: QuestionAdvice?, draft: String = "") {
-    var text by rememberSaveable(TextQuestion.key(q.question)) { mutableStateOf(draft) }
+    var text by rememberSaveable(TextQuestion.key(q.question), draft) { mutableStateOf(draft) }
     // Several questions have an answer each, sent as one reply.
     val several = q.questions.size > 1
     var answers by rememberSaveable(TextQuestion.key(q.questions.joinToString(""))) { mutableStateOf(List(q.questions.size) { "" }.toTypedArray()) }
