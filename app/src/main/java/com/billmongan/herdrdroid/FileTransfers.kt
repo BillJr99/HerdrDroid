@@ -29,8 +29,6 @@ internal class FileTransfers(private val vm: AppViewModel) {
     private var job: Job? = null
     var name by mutableStateOf("")
         private set
-    var attaching by mutableStateOf(false)
-        private set
     var status by mutableStateOf<String?>(null)
         private set
     var consent by mutableStateOf<CompletableDeferred<Unit>?>(null)
@@ -58,7 +56,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
         status = LongText.size(count) + if (size >= 0) " of " + LongText.size(size) else ""
     }
 
-    private fun <T> start(label: String, attach: Boolean, done: (Result<T>) -> Unit,
+    private fun <T> start(label: String, done: (Result<T>) -> Unit,
                           action: suspend (Herdr, Any) -> T) {
         if (job != null) return done(Result.failure(IllegalStateException("Another file is being transferred.")))
         val h = vm.herdr
@@ -67,7 +65,6 @@ internal class FileTransfers(private val vm: AppViewModel) {
         name = label
         last = -1
         allowed = false
-        attaching = attach
         status = "Getting ready…"
         job = vm.viewModelScope.launch(start = CoroutineStart.LAZY) {
             val result = runCatching {
@@ -77,7 +74,6 @@ internal class FileTransfers(private val vm: AppViewModel) {
             }
             status = null
             consent = null
-            attaching = false
             job = null
             done(if (isActive) result else Result.failure(CancellationException("Transfer cancelled.")))
         }
@@ -85,7 +81,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
     }
 
     fun upload(uri: Uri, dir: String?, done: (Result<UploadReceipt>) -> Unit) {
-        start("attachment", dir == null, done) { h, connection ->
+        start("attachment", done) { h, connection ->
             require(uri.scheme == "content") { "It isn't a file that another app shared." }
             val resolver = app.contentResolver
             val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
@@ -103,9 +99,12 @@ internal class FileTransfers(private val vm: AppViewModel) {
             val command = FileTransfer.command(h.PY, if (dir == null) "attach" else "put", path, size)
             val source = resolver.openInputStream(uri) ?: error("Couldn't open the file on the phone.")
             source.use {
-                h.ssh.transfer(command, connection) { input, output ->
-                    FileTransfer.upload(source, size, input, output, ::progress)
-                }
+                h.ssh.beginSend()
+                try {
+                    h.ssh.transfer(command, connection) { input, output ->
+                        FileTransfer.upload(source, size, input, output, ::progress)
+                    }
+                } finally { h.ssh.endSend() }
             }
         }
     }
@@ -116,7 +115,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
         val server = vm.herdr
         return save@{ uri ->
             if (visit != vm.answerVisit || vm.herdr !== server || vm.locked || uri.scheme != "content") return@save
-            start<Unit>(path.substringAfterLast('/'), false, { result ->
+            start<Unit>(path.substringAfterLast('/'), { result ->
                 result.onSuccess { vm.notice = "Saved $name." }.onFailure {
                     if (it !is CancellationException) vm.error = "Couldn't save $name. ${it.message}"
                 }

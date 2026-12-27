@@ -1015,7 +1015,8 @@ class AppViewModel internal constructor(
     internal val viewPlaces = com.billmongan.herdrdroid.ui.ViewPlaces()
     /** True while a file picked in the message box is being copied to the computer. */
     internal val transfers = FileTransfers(this)
-    val uploading get() = transfers.attaching
+    var uploading by mutableStateOf(false)
+        private set
     internal var hermes: HermesChat? = null
 
     var themeMode by mutableStateOf(runCatching { ThemeMode.valueOf(prefs.theme) }.getOrDefault(ThemeMode.SYSTEM))
@@ -4879,8 +4880,11 @@ class AppViewModel internal constructor(
     }
 
     private fun attachFile(uri: Uri, retry: () -> Unit, done: (String) -> Unit) {
+        if (uploading) return
+        uploading = true
         attachFailure = null
         transfers.upload(uri, null) { result ->
+            uploading = false
             result.onSuccess { receipt ->
                 notice = "Attached ${transfers.name} (${com.billmongan.herdrdroid.herdr.LongText.size(receipt.size)}), checked on the computer."
                 done(receipt.path)
