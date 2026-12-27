@@ -19,7 +19,7 @@ import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.loop
 import com.billmongan.herdrdroid.plugins.pluginChecks
-import com.billmongan.herdrdroid.store.KeyWorker
+import com.billmongan.herdrdroid.store.Vaults
 import com.billmongan.herdrdroid.store.Vaults
 import org.json.JSONArray
 import org.json.JSONObject
@@ -85,8 +85,7 @@ class LoopSettings237UiTest {
         keys[Vaults.CH_NEW] = SecretKeySpec(ByteArray(16) { 2.toByte() }, "AES")
         Vaults.thereForTest = true
         shadowOf(app.getSystemService(KeyguardManager::class.java)).setIsDeviceSecure(true)
-        KeyWorker.inline = false
-        KeyWorker.limitMs = 300
+        Vaults.thereForTest = true
     }
 
     @After fun close() {
@@ -127,7 +126,7 @@ class LoopSettings237UiTest {
         rule.onNodeWithTag("loop-row-${a.server.id}-w1:p1").assertExists()
         rule.onNodeWithText("1 of 3 rounds").assertExists()
         rule.onNodeWithTag("loop-stop-${a.server.id}-w1:p1").performClick()
-        rule.waitUntil(10_000) { a.plugins.ran.any { "loop.py stop" in it } }
+        rule.waitUntil(10_000) { a.plugins.ran.any { "loop.py" in it && it.endsWith(" stop") } }
     }
 
     @Test fun startingALoopSendsThePromptAndTheToken() = rig {
@@ -143,7 +142,7 @@ class LoopSettings237UiTest {
         rule.onNodeWithTag("loop-summary-go-${a.server.id}").performClick()
         rule.onNodeWithTag("loop-summary-${a.server.id}").assertExists()
         rule.onNodeWithTag("loop-start-go-${a.server.id}").performClick()
-        rule.waitUntil(10_000) { a.plugins.ran.any { "loop.py start" in it } }
+        rule.waitUntil(10_000) { a.plugins.ran.any { "loop.py" in it && it.endsWith(" start") } }
         val token = a.plugins.uploaded.keys.firstOrNull { it.endsWith("/token") }
         assertTrue("the token file was written: ${a.plugins.uploaded.keys}", token != null)
         assertTrue("the token is 64 hex characters", (a.plugins.uploaded[token]?.size ?: 0) == 64)
