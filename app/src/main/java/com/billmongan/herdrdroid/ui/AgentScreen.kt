@@ -35,6 +35,7 @@ import com.billmongan.herdrdroid.heldCard
 import com.billmongan.herdrdroid.heldRowsAreOld
 import com.billmongan.herdrdroid.heldRowsMark
 import com.billmongan.herdrdroid.instantCard
+import com.billmongan.herdrdroid.structuredCheckingCard
 import com.billmongan.herdrdroid.questionState
 import com.billmongan.herdrdroid.rowsSeenAbove
 import com.billmongan.herdrdroid.sentNoteFor
