@@ -227,10 +227,9 @@ def take_lock():
 
 
 def locked():
-    """True when another process holds the one runner lock."""
+    """True when another process holds the one runner lock. It creates nothing: asking leaves no file."""
     try:
-        STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
-        fd = os.open(STATE / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        fd = os.open(STATE / "lock", os.O_RDONLY | os.O_NOFOLLOW)
     except OSError:
         return False
     try:

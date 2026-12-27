@@ -272,6 +272,10 @@ class State(Rig):
         shown = json.dumps(self.loops()) + json.dumps(loop.execute("info", {})) + json.dumps(self.once())
         self.assertNotIn("Status?", shown)
 
+    def test_info_creates_no_lock(self):
+        loop.execute("info", {})
+        self.assertFalse((loop.STATE / "lock").exists())
+
     def test_stop_is_not_undone_by_a_round(self):
         self.screen()
         self.start()
