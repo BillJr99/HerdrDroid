@@ -618,13 +618,14 @@ class BackgroundVm228Test {
         assertEquals(listOf("ctrl+b"), keys)
     }
 
-    @Test fun eachTapSendsOneKeyAndSaysCheckThePane() {
+    @Test fun eachTapSendsOneKeyAndOnlyCtrlBSaysSo() {
         for (key in listOf("ctrl+b", "ctrl+enter")) fixture("claude", tickA) {
             vm.backgroundCheckMs = 10
             if (key == "ctrl+b") vm.backgroundForeground("p1") else vm.ctrlEnterForeground("p1")
             drain(ms = 30, rounds = 120)
             assertEquals(listOf(key), keys)
-            assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Sent ${if (key == "ctrl+b") "Ctrl+B" else "Ctrl+Enter"}; check the pane"))
+            if (key == "ctrl+b") assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Sent Ctrl+B; check the pane"))
+            else assertEquals("", vm.notice.orEmpty())
             assertTrue(vm.backgroundingPanes.isEmpty())
         }
     }
@@ -669,7 +670,7 @@ class BackgroundVm228Test {
         drain(ms = 30, rounds = 120)
         assertEquals(vm.notice.orEmpty(), listOf("ctrl+enter"), keys)
         assertEquals(null, vm.claudeSendNowAsk)
-        assertTrue(inPane(), inPane().contains("no longer shows 1 of the queued messages"))
+        assertFalse(inPane(), Regex("Sent|no longer shows|check the pane").containsMatchIn(inPane()))
     }
 
     @Test fun confirmedSendNowSendsOneCtrlEnterAndCancelSendsNone() {
@@ -1264,7 +1265,7 @@ class BackgroundVm228Test {
                 vm.confirmClaudeSendNow("p1")
                 drain(ms = 30, rounds = 120)
                 assertEquals("$name: ${inPane()}", listOf("ctrl+enter"), keys)
-                assertTrue(inPane(), inPane().contains("Claude no longer shows"))
+                assertFalse(inPane(), Regex("Sent|no longer shows|check the pane").containsMatchIn(inPane()))
             }
     }
 
@@ -1300,7 +1301,7 @@ class BackgroundVm228Test {
         drain(ms = 30, rounds = 120) // the note lasts five seconds
         assertEquals(inPane(), listOf("ctrl+enter"), keys)
         assertTrue("read $after times: ${inPane()}", after >= 4)
-        assertTrue(inPane(), inPane().contains("Claude no longer shows 2 of the queued messages"))
+        assertFalse(inPane(), Regex("Sent|no longer shows|check the pane").containsMatchIn(inPane()))
     }
 
     @Test fun anUnknownSendNowKeyHidesTheItem() = fixture("claude", queued346.replace("ctrl+x ctrl+s to send now", "ctrl+q to send now")) {

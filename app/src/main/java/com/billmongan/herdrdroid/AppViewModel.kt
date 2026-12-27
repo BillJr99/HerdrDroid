@@ -14134,7 +14134,9 @@ class AppViewModel internal constructor(
                 } finally {
                     release()
                 }
-                say(com.billmongan.herdrdroid.herdr.claudeKeySentText(sent))
+                // 2.3.8: Ctrl+Enter that went says nothing; only a queue Claude still holds, or one that couldn't be read, does.
+                val quiet = tell == null && sent != ClaudeTaskKey.CTRL_B
+                if (!quiet) say(com.billmongan.herdrdroid.herdr.claudeKeySentText(sent))
                 // Read-only: never a second key. Ends on "Claude now/no longer".
                 fun after(s: String?) = if (queuedOnly) com.billmongan.herdrdroid.herdr.claudeSendNowAfterText(queuedBefore, s?.let { com.billmongan.herdrdroid.herdr.claudeQueueHeld(it) })
                     else com.billmongan.herdrdroid.herdr.claudeKeyAfterText(shellsBefore, s?.let { com.billmongan.herdrdroid.herdr.claudeBackgroundShellCountShown(it) })
@@ -14146,7 +14148,8 @@ class AppViewModel internal constructor(
                     text = after(now)
                     if (text.startsWith("Claude no")) break
                 }
-                say(com.billmongan.herdrdroid.herdr.claudeKeySentText(sent) + ". " + text)
+                if (!quiet) say(com.billmongan.herdrdroid.herdr.claudeKeySentText(sent) + ". " + text)
+                else if (queuedOnly && !text.startsWith("Claude no")) say(text)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LinkDown) {
