@@ -6,6 +6,10 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.TextLayoutResult
+import java.util.ArrayDeque
+import java.util.HashMap
+import java.util.HashSet
+import java.util.Locale
 
 /**
  * 2.3.7 (Bill, 2026-12-26: a price in Usage was squeezed into a sliver, letters under each other, and
@@ -20,9 +24,10 @@ import androidx.compose.ui.text.TextLayoutResult
  *   parent to reach it, or overlaps another clickable;
  * - d: text is cut without an ellipsis or a way to open the whole of it.
  *
- * The checks are geometric. The overflow flags [TextLayoutResult.hasVisualOverflow] and
- * [TextLayoutResult.didOverflowHeight] are read, but a line running past its own box is also looked
- * for, because Robolectric does not always set them the way a phone does.
+ * The checks are geometric. [TextLayoutResult.hasVisualOverflow] and
+ * [TextLayoutResult.didOverflowHeight] are deliberately NOT read: under Robolectric they read true
+ * for text that fits (CardRender2215UiTest found this), so a line running past its own box is looked
+ * for instead, along with an ellipsis and a cut last line.
  */
 object NarrowLargeFit237 {
     /** One thing the checker found. [rule] is a, b, c or d from the brief. */
@@ -43,9 +48,15 @@ object NarrowLargeFit237 {
         return faults
     }
 
-    private fun walk(n: SemanticsNode, out: MutableList<SemanticsNode>) {
-        out += n
-        n.children.forEach { walk(it, out) }
+    /** Depth-first over the whole tree with an explicit stack, so a deep tree cannot overflow it. */
+    private fun walk(root: SemanticsNode, out: MutableList<SemanticsNode>) {
+        val stack = ArrayDeque<SemanticsNode>()
+        stack += root
+        while (stack.isNotEmpty()) {
+            val n = stack.removeLast()
+            out += n
+            for (i in n.children.indices.reversed()) stack += n.children[i]
+        }
     }
 
     private fun textFaults(n: SemanticsNode, screen: String, rootWidth: Float, out: MutableList<Fault>) {
@@ -55,6 +66,8 @@ object NarrowLargeFit237 {
         val r = results.firstOrNull() ?: return
         val text = r.layoutInput.text.text
         if (text.isBlank()) return
+        // One width measure for the whole checker: the node's box. A line past it is cut, and a node
+        // narrower than its own word is squeezed.
         val width = n.size.width.toFloat()
         val parentW = n.parent?.size?.width?.toFloat() ?: rootWidth
         // The widest word of the text: the least width a single line of it can take.
@@ -67,28 +80,49 @@ object NarrowLargeFit237 {
                 "${longestWord.toInt()}px, and its parent is ${parentW.toInt()}px wide")
         }
 
-        // a) a line ends inside a word, yet that word would fit on a full line of the parent.
-        var brokenInsideAWord = false
+        // a) a line ends inside a word, yet that word would fit on a full line of the parent. The
+        // broken word itself is measured (its glyph advances), not the widest word of the text.
+        var widest = 0f
+        for ((start, end) in brokenWords(r, text)) widest = maxOf(widest, wordWidth(r, start, end))
+        if (widest > 0f && widest <= parentW + 1f) {
+            out += Fault(screen, "a", "$name breaks inside a word (${r.lineCount} lines, ${width.toInt()}px) " +
+                "although the broken word is ${widest.toInt()}px of a ${parentW.toInt()}px parent")
+        }
+
+        // d) the text does not all fit, has no ellipsis, and nothing opens the whole of it.
+        val ellipsized = (0 until r.lineCount).any { r.isLineEllipsized(it) }
+        val pastTheBox = (0 until r.lineCount).any { r.getLineRight(it) > width + 1f }
+        val omitted = r.getLineEnd(r.lineCount - 1, true) < text.length
+        if ((pastTheBox || omitted) && !ellipsized && !opensWhole(n)) {
+            out += Fault(screen, "d", "$name is cut (box ${width.toInt()}px, last line ends at " +
+                "${r.getLineEnd(r.lineCount - 1, true)} of ${text.length}) with no ellipsis and nothing to open it")
+        }
+    }
+
+    /** The [start, end) range of every word the layout breaks across two lines. */
+    private fun brokenWords(r: TextLayoutResult, text: String): List<Pair<Int, Int>> {
+        val out = mutableListOf<Pair<Int, Int>>()
         for (line in 0 until r.lineCount - 1) {
             val end = r.getLineEnd(line, true)
             val next = r.getLineStart(line + 1)
             if (end in 1 until text.length && next < text.length &&
                 !text[end - 1].isWhitespace() && !text[next].isWhitespace()
-            ) brokenInsideAWord = true
+            ) {
+                var start = end - 1
+                while (start > 0 && !text[start - 1].isWhitespace()) start--
+                var stop = next
+                while (stop < text.length && !text[stop].isWhitespace()) stop++
+                out += start to stop
+            }
         }
-        if (brokenInsideAWord && longestWord <= parentW + 1f) {
-            out += Fault(screen, "a", "$name breaks inside a word (${r.lineCount} lines, ${width.toInt()}px) " +
-                "although its longest word is ${longestWord.toInt()}px of a ${parentW.toInt()}px parent")
-        }
+        return out
+    }
 
-        // d) the text does not all fit, has no ellipsis, and nothing opens the whole of it.
-        val ellipsized = (0 until r.lineCount).any { r.isLineEllipsized(it) }
-        val pastTheBox = (0 until r.lineCount).any { r.getLineRight(it) > r.size.width + 1f }
-        val omitted = r.getLineEnd(r.lineCount - 1, true) < text.length
-        if ((pastTheBox || omitted || r.didOverflowHeight) && !ellipsized && !opensWhole(n)) {
-            out += Fault(screen, "d", "$name is cut (box ${r.size.width}px, last line ends at " +
-                "${r.getLineEnd(r.lineCount - 1, true)} of ${text.length}) with no ellipsis and nothing to open it")
-        }
+    /** The width the layout gave a word, summed from its glyph advances over however many lines. */
+    private fun wordWidth(r: TextLayoutResult, start: Int, end: Int): Float {
+        var width = 0f
+        for (i in start until end) width += r.getBoundingBox(i).width
+        return width
     }
 
     /** A tap target that is too short, off the window with no scroll parent, or over another tap target. */
@@ -99,28 +133,46 @@ object NarrowLargeFit237 {
         rootWidth: Float,
         out: MutableList<Fault>,
     ) {
-        val box = n.boundsInRoot
+        // The touch bounds are what a finger reaches, so they are the one measure here too: a target
+        // whose touch area crosses the window edge is reported, not its layout box.
         val touch = n.touchBoundsInRoot
         val heightDp = touch.height / density
         val name = nameOf(n)
         if (heightDp < 48f) {
-            out += Fault(screen, "c", "$name is ${"%.0f".format(heightDp)}dp high (${touch.height.toInt()}px), under 48dp")
+            out += Fault(screen, "c", "$name is ${String.format(Locale.US, "%.0f", heightDp)}dp high " +
+                "(${touch.height.toInt()}px), under 48dp")
         }
-        if ((box.left < -1f || box.right > rootWidth + 1f) && !scrollParent(n)) {
-            out += Fault(screen, "c", "$name lies outside the window (${box.left.toInt()}..${box.right.toInt()} of " +
+        if ((touch.left < -1f || touch.right > rootWidth + 1f) && !scrollParent(n)) {
+            out += Fault(screen, "c", "$name lies outside the window (${touch.left.toInt()}..${touch.right.toInt()} of " +
                 "${rootWidth.toInt()}px) and no scroll parent reaches it")
         }
     }
 
     private fun overlapFaults(clicks: List<SemanticsNode>, screen: String, out: MutableList<Fault>) {
-        for (i in clicks.indices) for (j in i + 1 until clicks.size) {
-            val a = clicks[i]; val b = clicks[j]
-            if (reaches(a, b) || reaches(b, a)) continue
-            val ra = a.boundsInRoot; val rb = b.boundsInRoot
-            val w = minOf(ra.right, rb.right) - maxOf(ra.left, rb.left)
-            val h = minOf(ra.bottom, rb.bottom) - maxOf(ra.top, rb.top)
-            if (w > 1f && h > 1f) {
-                out += Fault(screen, "c", "${nameOf(a)} overlaps ${nameOf(b)} by ${w.toInt()}x${h.toInt()}px")
+        // One ancestor set per node, and a sweep by top edge: a node sorted later whose top is below
+        // this node's bottom cannot overlap it, so the inner loop stops there.
+        val ancestors = HashMap<Int, HashSet<Int>>()
+        fun ancestry(n: SemanticsNode): Set<Int> = ancestors.getOrPut(n.id) {
+            val set = HashSet<Int>()
+            var at = n.parent
+            while (at != null) { set += at.id; at = at.parent }
+            set
+        }
+        val sorted = clicks.sortedBy { it.boundsInRoot.top }
+        for (i in sorted.indices) {
+            val a = sorted[i]
+            val ra = a.boundsInRoot
+            val aa = ancestry(a)
+            for (j in i + 1 until sorted.size) {
+                val b = sorted[j]
+                val rb = b.boundsInRoot
+                if (rb.top > ra.bottom) break
+                if (aa.contains(b.id) || ancestry(b).contains(a.id)) continue
+                val w = minOf(ra.right, rb.right) - maxOf(ra.left, rb.left)
+                val h = minOf(ra.bottom, rb.bottom) - maxOf(ra.top, rb.top)
+                if (w > 1f && h > 1f) {
+                    out += Fault(screen, "c", "${nameOf(a)} overlaps ${nameOf(b)} by ${w.toInt()}x${h.toInt()}px")
+                }
             }
         }
     }
@@ -135,30 +187,49 @@ object NarrowLargeFit237 {
         return false
     }
 
-    /** Whether something up the tree opens the whole text (a card's Show raw, a full-screen page). */
+    /**
+     * Whether something up the tree opens the whole text. A click is not enough: nearly every card
+     * and drawer row is clickable, so only a click whose own label says it opens the whole of the
+     * text (a card's Show raw or Show terminal) counts.
+     */
     private fun opensWhole(n: SemanticsNode): Boolean {
         var at: SemanticsNode? = n
         var up = 0
         while (at != null && up < 6) {
-            if (at.config.getOrNull(SemanticsActions.OnClick) != null ||
+            val click = at.config.getOrNull(SemanticsActions.OnClick) != null ||
                 at.config.getOrNull(SemanticsActions.OnLongClick) != null
-            ) return true
+            if (click && opensWholeLabel(at)) return true
             at = at.parent; up++
         }
         return false
     }
 
-    private fun reaches(from: SemanticsNode, to: SemanticsNode): Boolean {
-        var at = from.parent
-        while (at != null) {
-            if (at === to) return true
-            at = at.parent
-        }
-        return false
+    private fun opensWholeLabel(n: SemanticsNode): Boolean {
+        val label = (labelOf(n)).lowercase(Locale.US)
+        return OPEN_WHOLE.any { it in label }
     }
 
-    private fun nameOf(n: SemanticsNode): String =
-        (n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString(" ") +
-            n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text })
-            .ifBlank { n.config.getOrNull(SemanticsProperties.TestTag) ?: "an unnamed control" }.take(60)
+    /** The labels the app's own controls use to open the whole of a cut text. */
+    private val OPEN_WHOLE = listOf(
+        "show raw",
+        "show terminal",
+        "show the whole command",
+        "show the whole reason",
+        "show it",
+        "show all",
+        "read more",
+    )
+
+    /** The node's content description and text, for a fault message. */
+    private fun labelOf(n: SemanticsNode): String {
+        val described = n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString(" ")
+        val written = n.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString(" ") { it.text }
+        return (described + " " + written).trim()
+    }
+
+    private fun nameOf(n: SemanticsNode): String {
+        val label = labelOf(n).ifBlank { n.config.getOrNull(SemanticsProperties.TestTag)?.takeIf { it.isNotBlank() } ?: "an unnamed control" }
+        // The id keeps two controls with the same long label from reading alike.
+        return "${label.take(50)} #${n.id}"
+    }
 }
