@@ -382,7 +382,7 @@ class NarrowLarge237UiTest {
         rule.setContent {
             Column(Modifier.width(320.dp).height(80.dp).verticalScroll(rememberScrollState())) {
                 Box(Modifier.padding(8.dp).width(80.dp).height(40.dp).clickable { })
-                Box(Modifier.width(80.dp).height(48.dp).clickable { })
+                Box(Modifier.width(80.dp).height(40.dp).clickable { })
             }
         }
         rule.waitForIdle()

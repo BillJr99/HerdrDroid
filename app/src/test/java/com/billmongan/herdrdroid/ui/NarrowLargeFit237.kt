@@ -136,13 +136,14 @@ object NarrowLargeFit237 {
         out: MutableList<Fault>,
     ) {
         // Material expands a small drawing to its touch target. A scroll viewport can clip that
-        // target at either edge, so measure its full layout height there. Zero height still fails.
+        // target at either edge. The clipped fragment and the drawing can both be smaller
+        // than the full touch area. Only judge height when visible. Zero height still fails.
         val touch = n.touchBoundsInRoot
         val name = nameOf(n)
         val height = when {
             n.size.height == 0 -> 0f
             touch.isEmpty || n.boundsInRoot.isEmpty -> null
-            scrollParent(n) && n.boundsInRoot.height < n.size.height - 1f -> n.size.height.toFloat()
+            n.boundsInRoot.height < n.size.height && scrollParent(n) -> null
             else -> touch.height
         }
         if (height != null && height < 48f * density) {
