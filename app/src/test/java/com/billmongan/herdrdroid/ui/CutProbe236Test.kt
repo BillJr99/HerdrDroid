@@ -56,7 +56,7 @@ class CutProbe236Test {
         rule.waitForIdle()
         rule.onNodeWithTag("card-body", useUnmergedTree = true).printToLog("CUTPROBE")
         val shut = counts("card-body")
-        rule.onNodeWithText("Show the whole question").performScrollTo().performClick()
+        rule.onNodeWithText("Show the whole question").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("card-body", useUnmergedTree = true).printToLog("CUTPROBE")
         val open = counts("card-body")
