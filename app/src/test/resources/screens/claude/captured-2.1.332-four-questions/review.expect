@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Review your answers
+options: Submit answers | Cancel
+source: Claude multi-question AskUserQuestion capture, read from the screen.

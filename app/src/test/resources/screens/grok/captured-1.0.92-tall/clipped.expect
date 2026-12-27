@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: printf '%s\n' fixture-a-001 fixture-a-002 fixture-a-003 fixture-a-004 fixture-a-005 fixture-a-006 fixture-a-007 fixture-a-008 fixture-a-009 fixture-a-010 fixture-a-011
+options: Always allow: printf | Yes, proceed | No, reject (type to add feedback) | Never allow: printf
+source: Grok clipped approval capture, read from the screen.
