@@ -8,10 +8,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.ADVICE_FROM
+import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.UserItem
 import com.billmongan.herdrdroid.ui.AgentScreen
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -88,6 +90,30 @@ class AdviceInPlace237Test {
         f.readSelectedPane()
         rule.waitForIdle()
         rule.waitUntil(5_000) { true }
+    }
+
+    /** A1b: the Waiting row for the coordinator's own dialog survives the request typed into that pane. */
+    @Test fun theCoordinatorsOwnDialogSurvivesTheRequestTypedIntoThatPane() = adviceRig {
+        a.settings = JSONObject("""{"order":["lead"]}""")
+        a.lead.status = "blocked"
+        a.lead.frame = menu
+        look()
+        val before = vm.questionsFeed.entries.single { it.source.pane.id == "p9" }
+        assertEquals(EntryState.READY, before.state)
+        // The request goes into the very pane whose question it is about; herdr then says it works.
+        a.lead.status = "working"
+        a.lead.frame = "❯ [FROM:herdrdroid] $notice"
+        look()
+        val after = vm.questionsFeed.entries.filter { it.source.pane.id == "p9" }
+        assertEquals("states after the request: ${after.map { it.state }}", 1, after.size)
+        assertEquals(EntryState.READY, after.single().state)
+        // Its reply repeats the question word for word and it is blocked again: the same card.
+        a.lead.status = "blocked"
+        a.lead.frame = menu
+        look()
+        val again = vm.questionsFeed.entries.single { it.source.pane.id == "p9" }
+        assertEquals("same card", before.generation, again.generation)
+        assertEquals(EntryState.READY, again.state)
     }
 
     /** A1: the app's own request in the coordinator's pane leaves the plain-text question card in place. */
