@@ -2,9 +2,10 @@
 """Long loops on one idle pane. The program types a prompt, never an answer.
 
 One loop is one file in the plugin's state folder. A round types only when the pane is idle, its box is
-empty, no question is open and the occupant is the same agent as at the start. A round never types into a
-question or an approval. The prompt text is never written to a log or printed by a command.
+empty, no question is open and the occupant is the same agent and terminal as at the start. A round never
+types into a question or an approval. The prompt text is never written to a log or printed by a command.
 """
+import contextlib
 import fcntl
 import hmac
 import json
@@ -12,6 +13,7 @@ import os
 from pathlib import Path
 import pwd
 import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -30,22 +32,19 @@ CONFIG = HOME / ".config/herdr/agent-startup.json"
 BINS = [HOME / ".local/bin", HOME / "bin"]
 SYSTEM = [Path(d) for d in ("/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin")]
 PANE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,95}")
-LABEL = re.compile(r"[A-Za-z0-9._-]{1,64}")
 BOX = re.compile(r"^\s*[❯›>]\s*(.*)$")
+RULE_CHARS = set("─━═╌╍┄┅┈┉┊┋╹▀-")
 MIN_INTERVAL = 5
+MAX_PHRASE_ROUNDS = 50
 TICK = 60
 MAX_REQUEST = 64_000
 COMMANDS = ("start", "stop", "list", "info", "once", "run")
-NO_STDOUT = ("list", "info", "once", "run")
+NO_STDIN = ("list", "info", "once", "run")
 
 
 class Failure(Exception):
     def __init__(self, code, message):
         self.response = {"ok": False, "error": {"code": code, "message": message}}
-
-
-def labels(value):
-    return isinstance(value, list) and all(isinstance(s, str) and LABEL.fullmatch(s) for s in value)
 
 
 def tool(*names):
@@ -112,7 +111,7 @@ def write_json(path, data):
 
 
 def snapshot():
-    """The pane list, by pane id, with the tab and label filled in."""
+    """The pane list, by pane id. A tab label may hold a space; only the pane id is required."""
     data = json.loads(call("api", "snapshot"))
     result = data.get("result", data)
     snap = result.get("snapshot", result)
@@ -121,12 +120,19 @@ def snapshot():
     found = {}
     for a in snap["agents"]:
         pid = a["pane_id"]
-        tab = tabs.get(a["tab_id"])
-        label = panes.get(pid, {}).get("label") or tab
-        if not PANE.fullmatch(pid) or not labels([a.get("agent"), tab, label]):
+        if not PANE.fullmatch(pid) or not isinstance(a.get("agent"), str) or not a["agent"].strip():
             continue
+        tab = tabs.get(a["tab_id"]) or ""
+        label = panes.get(pid, {}).get("label") or tab
         found[pid] = dict(a, tab=tab, label=label)
     return found
+
+
+def occupant(p):
+    """The agent, terminal and session the loop started for. Advice's event uses the terminal."""
+    session = p.get("agent_session")
+    sid = session.get("value") if isinstance(session, dict) else None
+    return [str(p.get("agent") or ""), str(p.get("terminal_id") or ""), str(sid or "")]
 
 
 def screen(pid):
@@ -139,24 +145,33 @@ def screen(pid):
     return text.strip()
 
 
-def last_line(text):
-    """The last line of the pane's own output: not the input box and not a rule."""
-    for line in reversed(text.splitlines()):
-        s = line.strip()
-        if not s or BOX.match(line) or set(s) <= set("─━═╹▀-"):
-            continue
-        return s
-    return ""
-
-
-def box_empty(text):
-    """The last input box on the screen holds no draft. No box at all is not ready."""
+def box_state(text):
+    """None when the screen shows no input box at all, else "empty" or "draft"."""
     found = None
     for line in text.splitlines():
         m = BOX.match(line)
         if m:
             found = m
-    return found is not None and not found.group(1).strip()
+    if found is None:
+        return None
+    return "draft" if found.group(1).strip() else "empty"
+
+
+def last_line(text):
+    """The last line of the pane's own output, above the input box and its rule."""
+    lines = text.splitlines()
+    box = None
+    for i, line in enumerate(lines):
+        if BOX.match(line):
+            box = i
+    if box is None:
+        return ""
+    for line in reversed(lines[:box]):
+        s = line.strip()
+        if not s or set(s) <= RULE_CHARS:
+            continue
+        return s
+    return ""
 
 
 def loop_path(pane):
@@ -165,6 +180,10 @@ def loop_path(pane):
 
 def write_loop(loop):
     write_json(loop_path(loop["pane"]), loop)
+
+
+def read_loop(pane):
+    return read_json(loop_path(pane))
 
 
 def read_loops():
@@ -212,7 +231,7 @@ def take_lock():
 
 
 def locked():
-    """True when another process holds the one lock."""
+    """True when another process holds the one runner lock."""
     try:
         STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
         fd = os.open(STATE / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
@@ -227,82 +246,142 @@ def locked():
         os.close(fd)
 
 
+@contextlib.contextmanager
+def state_lock():
+    """The short lock around every read-change-write of a loop file."""
+    STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
+    fd = os.open(STATE / "state.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def private_lists():
     """(names, pane_ids) from the pane setup file. Unreadable is fatal for a round: nothing is typed."""
     return private_panes.read_private(CONFIG)
 
 
-def do_round(loop, now):
-    """One round of one loop. Returns what happened; the prompt is never in the answer."""
-    pane = loop["pane"]
-    if loop.get("rounds") and loop.get("rounds_done", 0) >= loop["rounds"]:
-        remove_loop(pane)
-        return "rounds"
-    try:
-        snap = snapshot()
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return "unreadable list"
-    p = snap.get(pane)
+def ready(loop, p, text, names, pane_ids):
+    """Why this round cannot type, or None when it can."""
     if p is None:
-        remove_loop(pane)
         return "pane closed"
-    if p.get("agent") != loop.get("agent"):
+    if occupant(p) != loop.get("occupant"):
         return "agent changed"
-    try:
-        names, pane_ids = private_lists()
-    except private_panes.Unreadable:
-        return "private unreadable"
-    if private_panes.is_private(names, pane_ids, p.get("agent"), p.get("tab"), p.get("label"), pane):
+    if private_panes.is_private(names, pane_ids, p.get("agent"), p.get("tab"), p.get("label"), p.get("pane_id")):
         return "private"
     status = p.get("agent_status")
     if status == "blocked":
         return "question"
     if status not in ("idle", "done"):
         return "busy"
-    try:
-        text = screen(pane)
-    except (OSError, ValueError, subprocess.SubprocessError):
+    if text is None:
         return "unreadable screen"
-    if not box_empty(text):
+    state = box_state(text)
+    if state is None:
+        return "no box"
+    if state == "draft":
         return "draft"
-    if loop.get("phrase") and loop["phrase"] in last_line(text):
-        remove_loop(pane)
-        return "phrase"
-    # The agent can change between the check and the typing. Look again right before the prompt.
+    return None
+
+
+def remember(loop, reason, now):
+    loop["last"] = {"reason": reason, "at": now}
     try:
-        fresh = snapshot()
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return "unreadable list"
-    again = fresh.get(pane)
-    if again is None or again.get("agent") != loop.get("agent"):
-        return "agent changed"
-    try:
-        call("agent", "prompt", pane, loop["prompt"])
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return "not typed"
-    loop["rounds_done"] = loop.get("rounds_done", 0) + 1
-    if loop.get("rounds") and loop["rounds_done"] >= loop["rounds"]:
-        remove_loop(pane)
-        return "rounds"
-    loop["next_round"] = now + loop["interval"] * 60
-    write_loop(loop)
-    return "typed"
+        write_loop(loop)
+    except OSError:
+        pass
+    return reason
+
+
+def do_round(loop, now):
+    """One round of one loop. Returns what happened; the prompt is never in the answer."""
+    pane = loop["pane"]
+    with state_lock():
+        current = read_loop(pane)
+        if current is None or current.get("id") != loop.get("id"):
+            return "stopped"
+        loop = current
+        try:
+            snap = snapshot()
+            p = snap.get(pane)
+            names, pane_ids = private_lists()
+            text = screen(pane) if p is not None else None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return remember(loop, "unreadable", now)
+        reason = ready(loop, p, text, names, pane_ids)
+        if reason:
+            if reason == "pane closed":
+                remove_loop(pane)
+                return reason
+            return remember(loop, reason, now)
+        if loop.get("phrase") and loop["phrase"] in last_line(text or ""):
+            remove_loop(pane)
+            return "phrase"
+        # Right before typing, look again: all of it, not only the agent.
+        try:
+            snap = snapshot()
+            p = snap.get(pane)
+            names, pane_ids = private_lists()
+            text = screen(pane) if p is not None else None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return remember(loop, "unreadable", now)
+        reason = ready(loop, p, text, names, pane_ids)
+        if reason:
+            if reason == "pane closed":
+                remove_loop(pane)
+                return reason
+            return remember(loop, reason, now)
+        if loop.get("phrase") and loop["phrase"] in last_line(text or ""):
+            remove_loop(pane)
+            return "phrase"
+        # Count the round before typing: an unclear send is still one round, never typed twice.
+        loop["rounds_done"] = loop.get("rounds_done", 0) + 1
+        loop["next_round"] = now + loop["interval"] * 60
+        loop["last"] = {"reason": "not confirmed", "at": now}
+        write_loop(loop)
+        sent = False
+        try:
+            call("agent", "prompt", pane, loop["prompt"])
+            sent = True
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        if sent:
+            loop["last"] = {"reason": "sent", "at": now}
+            write_loop(loop)
+        if loop.get("rounds") and loop["rounds_done"] >= loop["rounds"]:
+            remove_loop(pane)
+            return "rounds"
+        return "typed" if sent else "not confirmed"
 
 
 def due_rounds(now):
-    """At most one round per loop, under the one lock. The caller holds the lock."""
+    """At most one round per loop, under the one runner lock. One bad loop never stops the others."""
     rounds = skipped = stopped = 0
     for loop in read_loops():
         if now < loop.get("next_round", 0):
             continue
-        outcome = do_round(loop, now)
-        if outcome == "typed":
+        try:
+            outcome = do_round(loop, now)
+        except Exception:
+            outcome = "error"
+        if outcome in ("typed", "not confirmed"):
             rounds += 1
-        elif outcome in ("rounds", "phrase", "pane closed"):
+        elif outcome in ("rounds", "phrase", "pane closed", "stopped"):
             stopped += 1
         else:
             skipped += 1
     return {"rounds": rounds, "skipped": skipped, "stopped": stopped}
+
+
+def check_prompt(prompt):
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise Failure("prompt", "A prompt is required.")
+    if prompt.lstrip()[:1] in ("/", "!", "#"):
+        raise Failure("prompt", "A command, a shell prompt and a memory prompt are not loop prompts.")
+    if any(ord(c) < 32 and c != "\n" for c in prompt):
+        raise Failure("prompt", "The prompt holds a control character.")
 
 
 def start(data):
@@ -312,11 +391,8 @@ def start(data):
     pane = data.get("pane")
     if not isinstance(pane, str) or not PANE.fullmatch(pane):
         raise Failure("pane", "A valid pane id is required.")
-    prompt = data.get("prompt")
-    if not isinstance(prompt, str) or not prompt.strip():
-        raise Failure("prompt", "A prompt is required.")
-    if prompt.startswith("/"):
-        raise Failure("prompt", "A slash command is not a loop prompt.")
+    check_prompt(data.get("prompt"))
+    prompt = data["prompt"]
     interval = data.get("interval", MIN_INTERVAL)
     if not isinstance(interval, int) or isinstance(interval, bool) or interval < MIN_INTERVAL:
         raise Failure("interval", f"The interval is at least {MIN_INTERVAL} minutes.")
@@ -328,31 +404,47 @@ def start(data):
         raise Failure("rounds", "rounds is a positive whole number.")
     if phrase is not None and (not isinstance(phrase, str) or not phrase.strip()):
         raise Failure("phrase", "The stop phrase is blank.")
-    try:
-        snap = snapshot()
-    except (OSError, ValueError, subprocess.SubprocessError):
-        raise Failure("pane", "The pane list could not be read.")
-    p = snap.get(pane)
-    if p is None:
-        raise Failure("pane", "There is no such pane.")
-    try:
-        names, pane_ids = private_lists()
-    except private_panes.Unreadable:
-        raise Failure("private", "The private pane list could not be read.")
-    if private_panes.is_private(names, pane_ids, p.get("agent"), p.get("tab"), p.get("label"), pane):
-        raise Failure("private", "That pane is private.")
-    loop = dict(pane=pane, agent=p.get("agent") or "", prompt=prompt, interval=interval,
-                rounds=rounds, phrase=phrase if isinstance(phrase, str) else None,
-                rounds_done=0, next_round=time.time(), started=time.time())
-    write_loop(loop)
-    return {"loop": public(loop)}
+    with state_lock():
+        if read_loop(pane) is not None and data.get("replace") is not True:
+            raise Failure("exists", "That pane already has a loop.")
+        try:
+            snap = snapshot()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            raise Failure("pane", "The pane list could not be read.")
+        p = snap.get(pane)
+        if p is None:
+            raise Failure("pane", "There is no such pane.")
+        if not p.get("terminal_id"):
+            raise Failure("identity", "The pane has no terminal id to keep the loop to.")
+        try:
+            names, pane_ids = private_lists()
+        except private_panes.Unreadable:
+            raise Failure("private", "The private pane list could not be read.")
+        if private_panes.is_private(names, pane_ids, p.get("agent"), p.get("tab"), p.get("label"), pane):
+            raise Failure("private", "That pane is private.")
+        try:
+            text = screen(pane)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            raise Failure("screen", "The pane could not be read.")
+        if box_state(text) is None:
+            raise Failure("agent", f"This program cannot read {p.get('agent') or 'that agent'}'s input box.")
+        now = time.time()
+        loop = dict(id=secrets.token_hex(8), pane=pane, agent=p.get("agent") or "",
+                    occupant=occupant(p), prompt=prompt, interval=interval,
+                    rounds=MAX_PHRASE_ROUNDS if rounds is None else rounds,
+                    phrase=phrase if isinstance(phrase, str) else None,
+                    rounds_done=0, next_round=now, started=now,
+                    last={"reason": "started", "at": now})
+        write_loop(loop)
+        return {"loop": public(loop)}
 
 
 def stop(data):
     pane = data.get("pane")
     if not isinstance(pane, str) or not PANE.fullmatch(pane):
         raise Failure("pane", "A valid pane id is required.")
-    remove_loop(pane)
+    with state_lock():
+        remove_loop(pane)
     return {"stopped": pane}
 
 
@@ -418,7 +510,7 @@ def main():
         command, = sys.argv[1:]
         if command not in COMMANDS:
             raise Failure("bad_request", "Unknown loop command.")
-        raw = b"" if command in NO_STDOUT else sys.stdin.buffer.read(MAX_REQUEST + 1)
+        raw = b"" if command in NO_STDIN else sys.stdin.buffer.read(MAX_REQUEST + 1)
         if len(raw) > MAX_REQUEST:
             raise Failure("bad_request", "The request is too large.")
         data = json.loads(raw or b"{}")

@@ -7,7 +7,13 @@ approval, and it never types over a draft.
 A loop is one file in the plugin's state folder. The program holds one lock, so two
 copies cannot run at once. The app starts a loop with a start token it makes at install;
 a `start` without the token is refused. The token is never written to a loop file or a
-log.
+log. The token lives in the state folder, so any program running as the same login can
+read it.
+
+The input box is the line that starts with `❯`, `›` or `>`. From the screen captures
+this repository ships, the program reads that box on Claude, Antigravity, Copilot, Muse,
+Vibe, pi, Kiro and Hermes Telegram. Codex, Grok, Oh My Pi, OpenCode and Junie draw their
+box differently, so a loop there skips every round and the list says why.
 
 ## When a round types
 
@@ -27,8 +33,9 @@ slash is refused at start, because it is a command and not a message.
 ## Stopping
 
 Set at least one stop rule: `rounds` (a positive whole number) or `phrase` (text that ends
-the loop when the pane's last line holds it). Both may be set. The interval between rounds
-is at least five minutes.
+the loop when the pane's last line above the input box holds it). Both may be set. A loop
+with only a phrase stops after 50 rounds, so it can never run forever. The interval between
+rounds is at least five minutes.
 
 ## State and privacy
 
@@ -45,9 +52,11 @@ file that cannot be read is not "not set": nothing is typed while it is unreadab
 
 Run `python3 -I -B loop.py info` in the plugin folder for the version, whether the runner
 is up, the number of loops and whether a start token is present. `list` names each loop's
-pane, agent, interval, stop rule and next round, without the prompt. `once` runs at most one
-due round per loop and exits. `run` is the runner, started by herdr at install, and ticks
-once a minute. `start` and `stop` take one JSON object on standard input.
+pane, agent, interval, stop rule, next round and its last round's reason (`last`), without
+the prompt. `once` runs at most one due round per loop and exits. `run` is the runner,
+started by herdr at install, and ticks once a minute. `start` and `stop` take one JSON
+object on standard input. Starting a loop on a pane that already has one is refused unless
+the request says `"replace": true`.
 
 ```sh
 python3 -I -B loop.py info < /dev/null

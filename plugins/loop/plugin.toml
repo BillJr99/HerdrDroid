@@ -17,7 +17,7 @@ check = "info"
 
 [[files]]
 path = "loop.py"
-sha256 = "63667d1187ee8dcafc29ff1b90c1a558bbb5b31b0a893e41f5488c8ac297c85c"
+sha256 = "6b0f61892a34b346b038f947f9a9f84e8f66e10ef6fc1fa5aa6a9fd7f4be73c7"
 
 [[files]]
 path = "private_panes.py"
@@ -29,7 +29,7 @@ sha256 = "46a0da5221cd3b85db8fc05b477b52408e3a8b8344d63d7dcc26103ed902f24a"
 
 [[files]]
 path = "README.md"
-sha256 = "65b3130b9553029e06eb931f1bf06cd12fd9b37438ce69dfc5a6734379f61389"
+sha256 = "c8b8c8951bb9b25ab5e1a157fe3bb1a778a7ca25b5addacf3d41101ee436b973"
 
 [[links]]
 name = "user-loop"
