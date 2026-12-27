@@ -1,6 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
-import com.billmongan.AppViewModel
+import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.TmpOfferCard
