@@ -70,10 +70,15 @@ class QuestionCardRender2215UiTest {
         }
         val problems = mutableListOf<String>()
         var drawn = 0
+        val main = Thread.currentThread()
+        var at = ""
+        val watcher = Thread { try { var last = ""; while (true) { Thread.sleep(8000); if (at == last) System.err.println("STUCK $at\n" + main.stackTrace.take(45).joinToString("\n") { "   " + it }); last = at } } catch (_: InterruptedException) {} }.apply { isDaemon = true; start() }
         for ((id, card) in cards) {
             // Approvals draw their own button set; this test is about questions.
             if (card.choices.any { it.label.startsWith("Yes, proceed") } ||
                 card.question.contains("Dangerous Command")) continue
+            at = id
+            if (problems.size >= 12) break
             rule.runOnIdle { shown = card }
             rule.waitForIdle()
             val needles = buildList {
@@ -85,10 +90,11 @@ class QuestionCardRender2215UiTest {
                 if (needle.isEmpty()) continue
                 val nodes = rule.onAllNodesWithText(needle, substring = true, useUnmergedTree = true)
                 if (nodes.fetchSemanticsNodes().isEmpty()) {
-                    if (problems.isEmpty()) System.err.println("UITREE $id\n" + rule.onRoot(useUnmergedTree = true).printToString(maxDepth = 60))
+                    System.err.println("PROBLEM $id $what [$needle]")
                     problems += "$id: $what \"$needle\" not drawn"; continue
                 }
-                runCatching { nodes[0].performScrollTo() }
+                at = "$id scroll $what $needle"
+                runCatching { nodes[0].performScrollTo() }.onFailure { System.err.println("SCROLLFAIL $at " + it.toString().take(200)) }
             }
             drawn++
         }
