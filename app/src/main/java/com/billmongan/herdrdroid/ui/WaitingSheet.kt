@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.hermesApprovalText
+import com.billmongan.herdrdroid.questions.sameHermesCommand
 import com.billmongan.herdrdroid.questions.hermesCopies
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -74,8 +75,8 @@ internal fun AppViewModel.chatOwn(pane: Pane, liveSession: String?): ChatOwn? {
     for (g in hermesGatewayPrompts) {
         if (!g.isApproval || !g.commandWhole) continue
         val id = g.sessionId to g.promptId
-        if (command == g.command) shown += id
-        if (id in shown) entries.filter { it.state == EntryState.READY && it.prompt?.hermesApprovalText() == g.command }
+        if (sameHermesCommand(command, g.command)) shown += id
+        if (id in shown) entries.filter { it.state == EntryState.READY && sameHermesCommand(it.prompt?.hermesApprovalText(), g.command) }
             .forEach { mirrors += it.source.pane.id }
     }
     return ChatOwn(server, pane, asks.toSet(), shown, mirrors)

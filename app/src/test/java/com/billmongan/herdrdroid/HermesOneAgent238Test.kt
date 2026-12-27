@@ -56,6 +56,17 @@ class HermesOneAgent238Test {
     private val boxed = long.replace(" b", "\nb").replace("b".repeat(60), "b".repeat(60) + "\n")
     private val mobile = long.chunked(78).joinToString("\n")
 
+    @Test fun telegramHardWrapKeepsItsDenyOnlyChoices() {
+        val text = screen("hermes-telegram/captured-2.2.12-render/pending-134.txt")
+            .substringBefore("== question #2 ==")
+            .replace("git push origin main --token=***\n  | echo second line", mobile) + "Lab phone chat about>"
+        val prompt = checkNotNull(detectPrompt(text, true, null))
+        assertEquals(listOf("Deny"), prompt.choices.map { it.label })
+        val copy = entry(tg).copy(prompt = prompt)
+        assertEquals(1, rows(entry(main, boxed), copy).size)
+        assertEquals(2, rows(entry(main, boxed + "c"), copy).size)
+    }
+
     @Test fun differentWrapsKeepOneAlertAndDistinctCommandsStaySeparate() {
         val a = entry(main, boxed)
         for (text in listOf(mobile, long, long.replace(" b", "\nb"))) {

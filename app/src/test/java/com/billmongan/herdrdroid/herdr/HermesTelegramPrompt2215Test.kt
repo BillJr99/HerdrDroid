@@ -208,6 +208,7 @@ class HermesTelegramPrompt2215Test {
             val wrapped = hardWrap(logical, w)
             val c = checkNotNull(card(wrapped)) { "no card at $w:\n$wrapped" }
             cut++
+            assertTrue("keep the row boundary for comparison at $w", '\n' in c.hermesCommand.orEmpty())
             assertEquals("$w", listOf("/deny 9"), c.choices.map { it.keys })
             assertTrue("$w", c.choices.none { it.keys.startsWith("/approve") })
             assertTrue("$w", c.shownParts().details.any { "wraps at the pane's edge" in it && "/approve 9 once" in it })

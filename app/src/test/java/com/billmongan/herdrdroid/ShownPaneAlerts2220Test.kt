@@ -100,6 +100,7 @@ class ShownPaneAlerts2220Test {
         settle()
         assertTrue(shows(main))
         asks(telegram) { second.client }
+        waitFor { second.reads().size >= 2 }
         settle()
         assertFalse(shows(telegram))
         if (otherEnds) poll(main.copy(status = Status.DONE)) { first.client }

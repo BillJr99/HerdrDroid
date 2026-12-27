@@ -11567,6 +11567,7 @@ class AppViewModel internal constructor(
                     }
                     // Glyphs kept (2.1.2), as the tap's read keeps them, so the question identity the
                     // alert carries is computed from the same text the tap compares it with.
+                    val waitStarted = System.currentTimeMillis()
                     val alertClient = client()
                     val alertConnection = alertClient?.connectionIdentity
                     val live = if (codexWaiting && alertClient != null && alertConnection != null)
@@ -11604,11 +11605,18 @@ class AppViewModel internal constructor(
                     }
                     // A screen that couldn't be read: one plain notice, no question and no Reply (1.4.2, from review).
                     // Silent where most likely nothing is asked: an error, a stale status, a question just answered (2.2.20).
-                    fun alertOnce(card: Prompt?) = hermesAlerts.show(serverId, p, card, System.currentTimeMillis())
+                    fun alertOnce(card: Prompt?) = hermesAlerts.show(serverId, p, card, waitStarted)
+                    // An unread Hermes mirror can become a different approval or outlast its peer.
+                    var retry = 0
+                    while (text.isBlank() && !alertOnce(null)) {
+                        delay(UNREAD_LOOKS_MS.getOrNull(retry++) ?: UNREAD_SLOW_LOOK_MS)
+                        if (!waitsUnseen()) return@launch
+                        text = nextRead()
+                        if (!isActive || !waitsUnseen()) return@launch
+                    }
                     if (text.isBlank()) {
-                        if (!alertOnce(null)) return@launch
                         // The look before this one read the screen, and nothing was asked.
-                        if (left && !firstLook) {
+                        if (left && !firstLook && retry == 0) {
                             lookAgain[key] = android.os.SystemClock.elapsedRealtime() + LOOK_AGAIN_MS
                             return@launch
                         }
