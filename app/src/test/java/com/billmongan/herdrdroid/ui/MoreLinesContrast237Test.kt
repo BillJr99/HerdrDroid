@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -63,6 +64,8 @@ class MoreLinesContrast237Test {
     @Test fun moreLinesIsPaintedInTheLinkColor() {
         Palette.dark = false; Palette.lightVariant = LightPalette.STANDARD; Palette.variant = DarkPalette.STANDARD
         rule.setContent { MoreLines(3) { } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("message-more").assertIsDisplayed()
         val pixels = rule.onNodeWithTag("message-more").captureToImage().asAndroidBitmap()
         var exact = 0
         for (x in 0 until pixels.width) for (y in 0 until pixels.height) {
