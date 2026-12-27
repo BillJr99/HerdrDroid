@@ -27,6 +27,7 @@ class WatchScriptProcessTest {
             [[ ${'$'}2 == read && ${'$'}4 == --source && ${'$'}5 == visible ]] || exit 2
             case $mode in
                 blocked) exec sleep 30 ;;
+                partial) echo 'Enter to confirm · Esc to cancel'; [[ ${'$'}3 == p2 ]]; exit ;;
                 failed) echo 'Enter to confirm · Esc to cancel'; exit 1 ;;
                 later) if [[ ${'$'}3 == p2 ]]; then test -f seen || { touch seen; exit 0; }; fi ;;
                 quiet) exit 0 ;;
@@ -38,7 +39,8 @@ class WatchScriptProcessTest {
         val panes = listOf("p1", "p2").map { Pane(it, "t", "w", "claude", Status.WORKING, "", "/fixture") }
         val script = checkNotNull(client.waitScript(panes, if (timeout) 700 else 25_000, panes + panes))
         val command = if (mode == "mac") script.replace("BASH_VERSINFO[0]", "3") else script
-        val pb = ProcessBuilder("bash", "-c", command).directory(dir.root).redirectErrorStream(true)
+        // SSH reads stdout only. Bash can report terminated background jobs on stderr.
+        val pb = ProcessBuilder("bash", "-c", command).directory(dir.root)
         pb.environment()["PATH"] = dir.root.absolutePath + ":" + pb.environment()["PATH"]
         val proc = pb.start()
         try {
@@ -66,6 +68,7 @@ class WatchScriptProcessTest {
         assertTrue(starts().none { "wait-output" in it })
     }
 
+    @Test fun aFailedReadCannotWakeOrHideAnotherPanesMatch() = wake("partial", 1)
     @Test fun firstPassIsImmediate() = wake("first", 1)
     @Test fun aLaterDialogWakesOnTheNextPass() = wake("later", 2)
 
@@ -76,6 +79,15 @@ class WatchScriptProcessTest {
             assertTrue(proc.exitValue() != 0)
             assertEquals("", proc.inputStream.bufferedReader().readText())
         }
+    }
+
+    @Test fun aClosedChannelInterruptsTheGapBetweenPasses() = watch("quiet") { proc ->
+        val end = System.nanoTime() + 3_000_000_000
+        while (starts().size < 4 && System.nanoTime() < end) Thread.sleep(20)
+        assertEquals(2, starts().count { " pane read " in it })
+        proc.outputStream.close()
+        assertTrue(proc.waitFor(1, TimeUnit.SECONDS))
+        assertEquals("", proc.inputStream.bufferedReader().readText())
     }
 
     @Test fun aClosedChannelStopsThePendingReadAndBothAgents() = watch("blocked") { proc ->
@@ -95,6 +107,7 @@ class WatchScriptProcessTest {
     @Test fun multilineCaseAndUnicodeClassesMatchOnBothEngines() {
         assertTrue(WakePattern("codex").containsMatchIn("header\nENTER TO SUBMIT ALL\nfooter"))
         assertTrue(WakePattern("opencode").containsMatchIn("header\n┃\u00a0Questions\nfooter"))
+        assertTrue(WakePattern("claude").containsMatchIn("header\n١ awaiting input\nfooter"))
         assertTrue(WakePattern("muse").containsMatchIn("Review answers before submit"))
     }
 
@@ -114,7 +127,8 @@ internal class WakePattern(private val agent: String) {
     private val pattern = checkNotNull(screenWakeRegex(agent))
 
     fun containsMatchIn(text: String): Boolean {
-        val expected = Regex(pattern).containsMatchIn(text)
+        // Rust uses Unicode character classes by default. The JVM requires the U flag.
+        val expected = Regex("(?U)$pattern").containsMatchIn(text)
         for (setup in listOf(SCREEN_GREP, SCREEN_PERL)) {
             val proc = ProcessBuilder("bash", "-c", setup + "; " + screenMatchCommand(pattern)).start()
             proc.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(text) }
