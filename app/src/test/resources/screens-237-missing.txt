@@ -1,5 +1,4 @@
 # screens/*.txt with no .expect or .expect.json yet. A new one fails until it is pinned or listed here.
-omp/derived-2.2.8-draft/slash-menu.txt
 omp/live-2026-11-28-ask/probe-other-typed.txt
 omp/live-2026-12-15-ask-recommend/ask-recommendation.txt
 vibe/synthetic-2.2.15-hidden/session-browser.txt
