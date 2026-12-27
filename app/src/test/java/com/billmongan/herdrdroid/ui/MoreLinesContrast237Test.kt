@@ -8,6 +8,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -21,8 +24,10 @@ import org.robolectric.annotation.Config
  * message and inside the own-message bubble, so the color has to keep WCAG AA (4.5:1) there in every
  * palette, light and dark.
  */
+@RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
 class MoreLinesContrast237Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
     @After fun resetPalette() {
