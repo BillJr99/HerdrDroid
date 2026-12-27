@@ -381,7 +381,7 @@ fun TranscriptChat(
         // Not under a finger: once it is up.
         val waited = fresh && place.pressed
         if (waited) androidx.compose.runtime.snapshotFlow { place.pressed }.first { !it }
-        if (fresh && !first && (!place.stands || waited && !place.whole)) {
+        if (fresh && !first) {
             // Item 10 (2.3.2): remember the row on screen before the jump, unless already at the bottom.
             // If its row is gone when Back is tapped, the chip stays off.
             if (!atBottom) backKey = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index in 1..rows.size }?.key
