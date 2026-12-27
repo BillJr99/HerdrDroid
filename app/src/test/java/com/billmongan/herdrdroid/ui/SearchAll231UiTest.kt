@@ -213,7 +213,7 @@ class SearchAll231UiTest {
 
     @Test fun oldSearchExpiresAtTenMinutes() {
         val v = vm()
-        rule.runOnIdle {
+        rule.runOnUiThread {
             val state = v.chatSearch
             state.query = "lantern"
             state.asked = "lantern"
@@ -351,7 +351,7 @@ class SearchAll231UiTest {
 
     @Test fun searchingEarlierSessionsIsSaidWhileTheSecondPassRuns() {
         val v = vm()
-        rule.runOnIdle {
+        rule.runOnUiThread {
             v.chatSearch.asked = "lantern"
             v.chatSearch.found = mapOf(here.id to SearchedServer(here.label, done = false, pastRunning = true))
         }
@@ -361,7 +361,7 @@ class SearchAll231UiTest {
 
     @Test fun cutAndAntigravityNotesAreShown() {
         val v = vm()
-        rule.runOnIdle {
+        rule.runOnUiThread {
             v.chatSearch.asked = "lantern"
             v.chatSearch.found = mapOf(here.id to SearchedServer(here.label, done = true,
                 past = PastSearched(2, 5, 2, "time", true)))
@@ -373,7 +373,7 @@ class SearchAll231UiTest {
 
     @Test fun anOlderAnswerWithoutPastFieldsStillWorksAsToday() {
         val v = vm()
-        rule.runOnIdle {
+        rule.runOnUiThread {
             v.chatSearch.asked = "lantern"
             v.chatSearch.found = mapOf(here.id to SearchedServer(here.label, done = true,
                 rows = listOf(row(here.id, "p1"))))
