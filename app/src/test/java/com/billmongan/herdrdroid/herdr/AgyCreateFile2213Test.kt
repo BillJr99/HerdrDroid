@@ -257,7 +257,7 @@ class AgyCreateFile2213Test {
     }
 
     @Test fun wakeRegexCoversTheCreateQuestion() {
-        val rx = Regex(checkNotNull(extraScreenWakeRegex("agy")))
+        val rx = WakePattern("agy")
         assertTrue(rx.containsMatchIn("Allow creation of this file?"))
         assertTrue(rx.containsMatchIn("Allow access to this file?"))
         assertEquals("a file access or create approval is open", extraScreenNeedsYouReason(create, "agy"))

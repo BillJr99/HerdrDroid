@@ -874,7 +874,10 @@ class Herdr internal constructor(
         val stop = "if [[ -n \$reader ]]; then kill \$reader 2>/dev/null; fi; " +
             "for p in \$pids; do pkill -P \"\$p\" 2>/dev/null; done; kill \$pids 2>/dev/null; "
         val dog = "( cat <&3 >/dev/null 2>&1; ${stop}) >/dev/null 2>&1 & dog=\$!; "
-        return "exec 3<&0; pids=; reader=; ${body}${dog}wait -n 2>/dev/null; rc=\$?; ${stop}" +
+        // The system Bash on older Macs lacks wait -n. Only the parent checks for a finished job.
+        val first = "if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3) )); then wait -n; " +
+            "else while true; do for p in \$pids \$dog; do kill -0 \$p || break 2; done; sleep 0.1; done; wait \$p; fi 2>/dev/null; "
+        return "exec 3<&0; pids=; reader=; ${body}${dog}${first}rc=\$?; ${stop}" +
             "pkill -P \"\$dog\" 2>/dev/null; kill \$dog 2>/dev/null; exit \$rc"
     }
 

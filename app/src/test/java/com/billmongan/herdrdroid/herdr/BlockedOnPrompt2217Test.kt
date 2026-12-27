@@ -216,7 +216,7 @@ class BlockedOnPrompt2217Test {
     @Test fun freehandAndJunieWakeRegexesAndInstalledNamesCoexistAfterBaseMerge() {
         assertTrue("freehand" in INSTALLED_AGENT_NAMES)
         assertTrue("junie" in INSTALLED_AGENT_NAMES)
-        assertTrue(Regex(extraScreenWakeRegex("freehand")!!).containsMatchIn("  ↑↓ move · enter select · esc cancel"))
-        assertTrue(Regex(extraScreenWakeRegex("junie")!!).containsMatchIn("  Or type your own answer…"))
+        assertTrue(WakePattern("freehand").containsMatchIn("  ↑↓ move · enter select · esc cancel"))
+        assertTrue(WakePattern("junie").containsMatchIn("  Or type your own answer…"))
     }
 }

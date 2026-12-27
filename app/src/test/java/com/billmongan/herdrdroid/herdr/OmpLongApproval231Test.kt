@@ -25,7 +25,7 @@ class OmpLongApproval231Test {
             assertTrue("$w", isOmpCut(p))
             assertEquals("$w", COMMAND, withOmpLog(p, calls)!!.parts!!.command)
             assertEquals("$w", "a tool approval is open", extraScreenNeedsYouReason(screen(w), "omp"))
-            assertTrue("$w", Regex(extraScreenWakeRegex("omp")!!).containsMatchIn(plain(screen(w))))
+            assertTrue("$w", WakePattern("omp").containsMatchIn(plain(screen(w))))
         }
     }
 

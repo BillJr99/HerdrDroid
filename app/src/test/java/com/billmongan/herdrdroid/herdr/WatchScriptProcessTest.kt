@@ -6,7 +6,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
-import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 
 /** Exercise the command sent over SSH, including the watchdog on the phone's stdin. */
@@ -38,7 +37,8 @@ class WatchScriptProcessTest {
         val client = Herdr(ssh, "herdr", Backend.TUI, null)
         val panes = listOf("p1", "p2").map { Pane(it, "t", "w", "claude", Status.WORKING, "", "/fixture") }
         val script = checkNotNull(client.waitScript(panes, if (timeout) 700 else 25_000, panes + panes))
-        val pb = ProcessBuilder("bash", "-c", script).directory(dir.root).redirectErrorStream(true)
+        val command = if (mode == "mac") script.replace("BASH_VERSINFO[0]", "3") else script
+        val pb = ProcessBuilder("bash", "-c", command).directory(dir.root).redirectErrorStream(true)
         pb.environment()["PATH"] = dir.root.absolutePath + ":" + pb.environment()["PATH"]
         val proc = pb.start()
         try {
@@ -89,7 +89,13 @@ class WatchScriptProcessTest {
 
     @Test fun aServerWithoutGnuGrepUsesPerl() {
         fake("grep", "exit 2")
-        wake("first", 1)
+        wake("mac", 1)
+    }
+
+    @Test fun multilineCaseAndUnicodeClassesMatchOnBothEngines() {
+        assertTrue(WakePattern("codex").containsMatchIn("header\nENTER TO SUBMIT ALL\nfooter"))
+        assertTrue(WakePattern("opencode").containsMatchIn("header\n┃\u00a0Questions\nfooter"))
+        assertTrue(WakePattern("muse").containsMatchIn("Review answers before submit"))
     }
 
     @Test fun aServerWithoutEitherMatcherUsesNativeWaits() {

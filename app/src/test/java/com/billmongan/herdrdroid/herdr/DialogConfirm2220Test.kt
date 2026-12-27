@@ -73,7 +73,7 @@ class DialogConfirm2220Test {
             assertEquals(size, listOf("down", "enter"), menuKeys(p, p.choices[1]))
             assertEquals(size, CardShows.CARD, shows(text, "freehand"))
             assertNotNull(size, screenChoicePromptReason(stripAnsi(text), "freehand"))
-            assertTrue(size, Regex(requireNotNull(extraScreenWakeRegex("freehand"))).containsMatchIn(stripAnsi(text)))
+            assertTrue(size, WakePattern("freehand").containsMatchIn(stripAnsi(text)))
         }
         for (size in listOf("wide", "mid", "narrow")) {
             val text = screen("freehand/captured-2.2.20/undo-$size.ansi")
