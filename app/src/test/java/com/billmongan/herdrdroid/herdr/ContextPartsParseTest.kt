@@ -12,10 +12,10 @@ class ContextPartsParseTest {
         val p = parseContextParts("""{"ok":true,"agent":"claude","total":220,"cut":false,"parts":[
             {"label":"/work/a.kt","chars":40},{"label":"Your messages","chars":8},
             {"label":"Pictures","count":2}]}""")!!
-        assertEquals(220, p.total)
-        assertEquals(48, p.held)
-        assertEquals(12, p.estimated)
-        assertEquals(2, p.parts[2].count)
+        assertEquals(220L, p.total)
+        assertEquals(48L, p.held)
+        assertEquals(12L, p.estimated)
+        assertEquals(2L, p.parts[2].count)
         assertNull(p.parts[0].count)
         assertFalse(p.cut)
     }
