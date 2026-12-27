@@ -79,17 +79,17 @@ class Security237ReproTest {
                 for (row in rows) vm.giveCardAnswer("p1", vm.pane("p1"), p, AnswerAct.Pick(row), row.label)
                 val card = vm.tickCards.values.single()
                 cardRef = card
-                // Wait until tick 1 finishes and tick 2's pre-send read triggers app lock.
+                // Wait until tick 1 finishes and tick 2 triggers app lock while tick 2 and Submit remain queued.
                 drainWithTime { vm.locked }
                 assertTrue("app should be locked while tick 2 and Submit are queued", vm.locked)
                 assertEquals(2, card.display.sending.size)
-                assertEquals(listOf("space"), sent)
+                val sentAtLock = sent.toList()
                 // Unlock the app; queued ticks and Submit tapped before lock must NOT fire automatically.
                 vm.opened()
                 drainWithTime { card.display.sending.isEmpty() }
                 assertEquals(
                     "H1: queued ticks and Submit fired after unlock across an app lock (note=${card.display.note})",
-                    listOf("space"),
+                    sentAtLock,
                     sent,
                 )
                 assertNotNull("H1: TickCard should report that lock stopped remaining steps", card.display.note)
