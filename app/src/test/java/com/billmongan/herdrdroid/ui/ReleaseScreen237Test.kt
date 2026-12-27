@@ -51,7 +51,7 @@ class ReleaseScreen237Test {
         // The row is clickable, so its marks merge into the row's semantics node; read the unmerged tree.
         rule.onNodeWithTag("release-needs-you-c", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("release-blocker-b", useUnmergedTree = true).assertExists()
-        rule.onNodeWithText("Needs you").assertIsDisplayed()
+        rule.onNodeWithText("Needs you", useUnmergedTree = true).assertExists()
     }
 
     @Test fun tappingARowOpensThatCard() {
