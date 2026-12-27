@@ -36,6 +36,8 @@ data class QuestionSource(
     val candidate: Boolean = false,
     /** Connection identity for a locally answerable source, or null while disconnected or remote. */
     val connection: Any? = null,
+    /** hd237-advice-in-place: the coordinator is still answering this pane's question; keep its card put. */
+    val advicePending: Boolean = false,
 ) {
     val key: String get() = "$serverId|${pane.id}"
 }
@@ -246,6 +248,10 @@ class QuestionsAggregator internal constructor(
             old.source.connection !== source.connection || old.source.current != source.current ||
             (source.candidate && !old.source.candidate && read?.prompt == null)) return
         val now = clock()
+        // hd237-advice-in-place: the recommendation for this very question is still out and the pane only
+        // started working around the typed notice, so the card stays until a suggestion comes back or the
+        // screen really stops asking. Answered elsewhere, idle or closed still settles at once.
+        val holdsAdvice = source.advicePending && source.pane.status == Status.WORKING
         byKey[key] = when {
             // The read itself failed: keep a question shown, try again next time; a pane never read says so.
             read == null -> if (old.state == EntryState.READING) old.copy(state = EntryState.UNREAD, readAt = now, note = READ_FAILED_NOTE)
@@ -258,10 +264,6 @@ class QuestionsAggregator internal constructor(
             // 2.3.6: a pane that stopped blocking cannot still be asking; a screen that keeps
             // changing is no reason to hold its old question. A candidate (an omp/pi/agy dialog while it works)
             // still waits for its second read.
-            // hd237-advice-in-place: the recommendation for this very question is still out and the pane only
-            // started working around the typed notice, so the card stays until a suggestion comes back or the
-            // screen really stops asking. Answered elsewhere, idle or closed still settles at once.
-            val holdsAdvice = source.advicePending && source.pane.status == Status.WORKING
             read.timedOut -> when {
                 holdsAdvice && old.state == EntryState.READY -> old.copy(readAt = now)
                 old.state == EntryState.READY && source.pane.status != Status.NEEDS_YOU && !source.candidate &&

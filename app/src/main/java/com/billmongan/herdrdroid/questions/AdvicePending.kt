@@ -3,10 +3,8 @@ package com.billmongan.herdrdroid.questions
 import android.app.Application
 import android.content.Context
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.cardCache
-import com.billmongan.herdrdroid.coordinatorAdviceEnabled
+import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.herdr.Prompt
-import com.billmongan.herdrdroid.paneOn
 import com.billmongan.herdrdroid.plugins.pluginChecks
 
 /**
@@ -24,7 +22,7 @@ internal fun AppViewModel.adviceRequestOut(serverId: String, paneId: String, pro
     if (questionAdvice(serverId, paneId, shown) != null) return false
     val asked = adviceForPrompt(serverId, pane, shown).singleOrNull() ?: return false
     val prefs = getApplication<Application>().getSharedPreferences("question-advice", Context.MODE_PRIVATE)
-    if (asked.key in prefs.getStringSet(serverId, null).orEmpty()) return true
+    if ("${asked.id}:${asked.digest}" in prefs.getStringSet(serverId, null).orEmpty()) return true
     val lead = adviceLead(serverId)?.coordinatorTab.orEmpty()
     return lead.isNotEmpty() && pluginChecks.recommendations.asked(serverId, asked.sourceKey, lead)
 }

@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid
 import com.billmongan.herdrdroid.herdr.sameOmpBox
 import com.billmongan.herdrdroid.herdr.keepOmpCommand
 import com.billmongan.herdrdroid.questions.GoneConfirm
+import com.billmongan.herdrdroid.questions.adviceRequestOut
 
 import androidx.compose.runtime.mutableStateMapOf
 import com.billmongan.herdrdroid.herdr.CardShows
