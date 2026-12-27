@@ -283,4 +283,29 @@ class CrashDeliveryTest {
         restored.checked("fixture", f.vm.panes, null, f.connection!!)
         assertNotNull(restored.targets().single().problem)
     }
+
+    /** 2.3.6 slice 5: the review's Send to coordinator rides the same ticket as a crash report. */
+    @Test fun aKeptProblemReportGoesToTheCoordinatorAndIsListedWithTheCrashReports() {
+        val f = fixture()
+        val vm = f.vm
+        vm.noteSendProblem("fixture", "p1", "Not sent: the pane is busy.")
+        val r = vm.failureReports.find("fixture", "p1", "claude", "Not sent: the pane is busy.")!!
+        val kept = vm.failureReports.keep(r.id, r.lines, "")
+        checkNotNull(kept)
+        val entry = reportEntries(app, vm).first { it.reviewId == r.id }
+        assertEquals("problem", entry.kind)
+        assertTrue(entry.text.contains("Happened once"))
+        val delivery = vm.crashDelivery
+        delivery.checked("fixture", vm.panes, file, f.connection!!)
+        assertNull(delivery.status(r.id))
+        delivery.request(r.id, delivery.targets().single())
+        val line = checkNotNull(delivery.status(r.id))
+        assertTrue(line, line.startsWith("Waiting"))
+        assertFalse(vm.queued.any { it.report == r.id })
+        // A second tap makes no second ticket.
+        delivery.request(r.id, delivery.targets().single())
+        assertNotNull(delivery.status(r.id))
+        // The words that would go are the report's own, masked as a crash report's are.
+        assertTrue(checkNotNull(delivery.body(r.id)).second.contains("Not sent: the pane is busy."))
+    }
 }

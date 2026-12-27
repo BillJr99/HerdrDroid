@@ -63,6 +63,11 @@ android {
                 // repository named by -Probolectric.repo.url (tools/docker-test passes a mirror).
                 val robolectricRepo = (findProperty("robolectric.repo.url") as String?)?.takeIf { it.isNotBlank() }
                 it.systemProperty("robolectric.dependency.repo.url", robolectricRepo ?: "https://repo.maven.apache.org/maven2")
+                // hd236: a failing assertion's values on the GitHub log, not only in the test report.
+                it.testLogging {
+                    events = setOf(org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED)
+                    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                }
             }
         }
     }
