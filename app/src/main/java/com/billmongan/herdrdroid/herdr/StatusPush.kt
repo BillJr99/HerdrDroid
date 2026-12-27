@@ -21,6 +21,10 @@ internal object NeedsYouCadence {
     const val WAIT_RETRY_MS = 10_000L
     /** A screen that matched a dialog footer but showed nothing that needs you isn't watched again for this long. */
     const val SCREEN_QUIET_MS = 60_000L
+    /** One watch pass per pane at most this often while it is not the pane on screen (2.3.6, point 12). */
+    const val PANE_WATCH_GAP_MS = 2_000L
+    /** The pane on screen is watched twice as often, so a question there still shows as fast as now. */
+    const val OPEN_PANE_WATCH_GAP_MS = 1_000L
     /** The other servers while the drawer is out in front, and otherwise (as before 2.1.4). */
     const val FLEET_DRAWER_GAP_MS = 3_000L
     const val FLEET_WATCHING_GAP_MS = 5_000L
@@ -33,6 +37,9 @@ internal object NeedsYouCadence {
         watching -> FLEET_WATCHING_GAP_MS
         else -> FLEET_GAP_MS
     }
+
+    /** How often one pane may be waited again: tighter for the pane the user is looking at. */
+    fun watchGapMs(onScreen: Boolean): Long = if (onScreen) OPEN_PANE_WATCH_GAP_MS else PANE_WATCH_GAP_MS
 
     /**
      * The pause before the next wait, from when the last one started ([elapsedMs]): after a wake, the
@@ -55,17 +62,20 @@ internal object NeedsYouCadence {
  * footer-like line in old output can't wake the wait over and over.
  */
 internal class StatusPush(private val now: () -> Long) {
-    data class Round(val wake: Herdr.Wake?, val elapsedMs: Long)
+    data class Round(val wake: Herdr.Wake?, val elapsedMs: Long, val delayMs: Long)
 
     private data class Quiet(val occupant: Occupant, val state: Status?, val until: Long)
 
     private var owner: Herdr? = null
     private var connection: Any? = null
     private val quiet = mutableMapOf<String, Quiet>()
+    /** When each pane's last pass started, set only when that pass returned early (2.3.6, point 12). */
+    private val early = mutableMapOf<String, Long>()
 
     private fun adopt(h: Herdr) {
         if (owner === h && connection === h.connectionIdentity) return
         quiet.clear()
+        early.clear()
         owner = h
         connection = h.connectionIdentity
     }
@@ -83,15 +93,29 @@ internal class StatusPush(private val now: () -> Long) {
     }
 
     /**
-     * Waits up to [waitMs] on [h] for [list]; on a wake, reads the list at once with [refresh], which
-     * gives the panes as now shown, or null when it didn't read.
+     * The panes a wait may start for now: one pass per pane every [NeedsYouCadence.watchGapMs], counted
+     * from the last pass that returned early. A quiet pane (a pass that ran its time) is waited again at
+     * once, and a first pass always runs (2.3.6, point 12).
      */
-    suspend fun round(h: Herdr, list: List<Pane>, waitMs: Long, refresh: suspend () -> List<Pane>?): Round {
+    private fun due(list: List<Pane>, onScreen: Set<String>, t: Long): List<Pane> =
+        list.filter { p -> early[p.id]?.let { t - it >= NeedsYouCadence.watchGapMs(p.id in onScreen) } ?: true }
+
+    /**
+     * Waits up to [waitMs] on [h] for the panes due now; on a wake, reads the list at once with [refresh],
+     * which gives the panes as now shown, or null when it didn't read. [onScreen] names the pane the user
+     * is looking at, which is waited twice as often. [Round.delayMs] is the pause before the next round.
+     */
+    suspend fun round(h: Herdr, list: List<Pane>, waitMs: Long, onScreen: Set<String> = emptySet(),
+                      refresh: suspend () -> List<Pane>?): Round {
         val start = now()
-        val watched = screens(h, list)
+        adopt(h)
+        val started = due(list, onScreen, start)
+        val startedIds = started.map { it.id }.toSet()
+        val watched = screens(h, list).filter { it.id in startedIds }
         val pinned = connection
-        val wake = h.waitForWake(list, waitMs, watched)
-        if (wake != null) {
+        val wake = h.waitForWake(started, waitMs, watched)
+        var delay = if (wake != null) {
+            for (p in started) early[p.id] = start
             val fresh = refresh()
             val watchedPane = watched.firstOrNull { it.id == wake.paneId }
             val currentPane = fresh?.firstOrNull { it.id == wake.paneId }
@@ -102,7 +126,20 @@ internal class StatusPush(private val now: () -> Long) {
                     now() + NeedsYouCadence.SCREEN_QUIET_MS)
                 com.billmongan.herdrdroid.diag.DiagLog.log("watch", "${wake.paneId}: its screen matched a dialog footer, but nothing needs you; not watching its screen for a minute")
             }
+            // The next round when the most watched pane is due again: 1 s with the pane on screen.
+            val soonest = started.minOf { NeedsYouCadence.watchGapMs(it.id in onScreen) }
+            (soonest - (now() - start)).coerceAtLeast(0L)
+        } else {
+            // A pass that ran its time rearms at once; one that couldn't run backs off.
+            if (now() - start >= waitMs / 2) 0L else NeedsYouCadence.WAIT_RETRY_MS
         }
-        return Round(wake, now() - start)
+        if (started.isEmpty()) {
+            // Every pane is inside its gap: sleep until the first one is due, never a long retry.
+            delay = list.minOfOrNull { p ->
+                val at = early[p.id] ?: return@minOfOrNull 0L
+                (at + NeedsYouCadence.watchGapMs(p.id in onScreen) - now()).coerceAtLeast(0L)
+            } ?: NeedsYouCadence.WAIT_RETRY_MS
+        }
+        return Round(wake, now() - start, delay)
     }
 }
