@@ -1,3 +1,5 @@
 card: options
 blocked: true
-source: Claude AskUserQuestion dialog from the 2.x captures, read from the screen.
+heading: Choose a brief time window for the next step. The window starts when work resumes.
+options: Use a short window | Use a longer window | Decide later | Type something. | Chat about this
+source: Claude AskUserQuestion dialog from the captured multi-question flow, read from the screen.

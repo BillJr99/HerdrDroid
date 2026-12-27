@@ -1,3 +1,5 @@
 card: options
 blocked: true
+heading: Do you want to proceed?
+options: Yes | No, and tell Claude what to do differently (esc)
 source: agy's adversarial corpus for 2.2.8 (corpus-2.2.8/INDEX.md)

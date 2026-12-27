@@ -1,4 +1,5 @@
 card: options
 blocked: true
+heading: Dangerous Command
 options: Allow once | Allow for this session | Add to permanent allowlist | Deny
 source: Hermes Dangerous Command approval from the 2.2.12 idle-example capture, read from the screen.

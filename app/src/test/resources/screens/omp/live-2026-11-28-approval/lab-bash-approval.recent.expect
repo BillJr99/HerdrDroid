@@ -1,4 +1,5 @@
 card: options
 blocked: true
+heading: Allow tool: bash
 options: Approve | Approve bash for this session | Deny | Type to deny and steer
 source: Real omp lab bash approval capture, 2026-11-28, read from the screen.
