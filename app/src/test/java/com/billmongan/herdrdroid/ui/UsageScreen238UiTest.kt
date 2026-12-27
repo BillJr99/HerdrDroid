@@ -53,7 +53,7 @@ class UsageScreen238UiTest {
         val side = object : com.billmongan.herdrdroid.herdr.Herdr.Commands {
             override var connection: Any? = Any()
             override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
-                seen += String(input)
+                seen += command
                 replies++
                 val r = if (replies == 1) null else """{"ok":true,"agent":"claude","total":7,"parts":[]}"""
                 return if (r == null) ExecResult(1, "", "no answer") else ExecResult(0, r, "")
