@@ -110,6 +110,34 @@ class AdviceApprovalsGaps237Test {
         }
     }
 
+    @Test fun aLateHeadingForThePreviousCommandCannotRecommendTheNextCommand() {
+        val source = pane().copy(terminalId = "term")
+        fun ask(command: String, start: Long) =
+            adviceForPrompt("server", source, permission(command), instance = "feed:$start:1").single()
+        val first = ask("ls /work", 1000)
+        val next = ask("publish /work", 2000)
+        assertTrue(first.boundPermission && next.boundPermission)
+        assertEquals(first.heading, next.heading)
+        assertEquals(first.options, next.options)
+        assertTrue(first.question != next.question)
+        for (version in 1..2) for (id in listOf(first.id, "P-" + first.digest.take(16))) {
+            val file = org.json.JSONObject().put("id", id).put("digest", first.digest).put("v", version)
+                .put("by", "lead").put("pane", source.id).put("question", first.heading)
+                .put("answer", "Allow").put("reason", "For the listing.")
+            val rejected = mutableListOf<String>()
+            fun read() = readQuestionHints("coordinator/$id 2100 $file", listOf(next), "lead",
+                failed = { q, rejectedId, reason ->
+                    assertEquals(next, q)
+                    assertEquals(id, rejectedId)
+                    rejected += reason
+                })
+            assertTrue("v$version $id must not mark the next command", read().isEmpty())
+            assertTrue(rejected.single().isNotBlank())
+            file.put("question", first.question)
+            assertTrue(read().isEmpty())
+        }
+    }
+
     @Test fun permissionsNeedAnOccurrenceEvenWhenLegacyTextMatches() {
         val source = pane().copy(terminalId = "term")
         fun ask(agent: String, instance: String) =
