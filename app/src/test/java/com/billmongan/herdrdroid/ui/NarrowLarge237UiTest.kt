@@ -544,6 +544,57 @@ class NarrowLarge237UiTest {
         }
     }
 
+    /** hd237-needs-you: Waiting on you populated across two servers at 320 dp with 1.3x and 2.0x text. */
+    @Test fun waitingOnYouPopulatedTwoServersFitsAt320DpAndLargeText() {
+        val rig = longRig()
+        try {
+            rig.a.ask("Q-nl1", command = "touch alpha-check.txt", age = 300, tab = "tab", summary = "Checks first server.")
+            rig.b.ask("Q-nl2", command = "touch beta-check.txt", age = 60, tab = "tab", summary = "Checks second server.")
+            rig.read()
+            val cases = scales.map { (scale, name) -> Case("screen:QuestionsPopulated@$name", scale, Unit) }
+            var index by mutableStateOf(0)
+            rule.setContent {
+                val c = cases[index]
+                CompositionLocalProvider(
+                    LocalDensity provides Density(rule.density.density, c.scale),
+                    LocalVoiceUi provides VoiceUi(false, {}, {}, {}, {}, VoiceRoute.PHONE, {}),
+                ) { QuestionsScreen(rig.vm) }
+            }
+            val found = mutableListOf<NarrowLargeFit237.Fault>()
+            for (i in cases.indices) {
+                rule.runOnUiThread { index = i }
+                rule.waitForIdle()
+                val r = root()
+                val viewportBottom = r.size.height.toFloat()
+                // A control straddling or below the LazyColumn bottom edge has clipped touchBoundsInRoot;
+                // verify its unclipped layout height directly and check every other control with NarrowLargeFit237.
+                val clippedNames = buildSet {
+                    val stack = ArrayDeque<SemanticsNode>()
+                    stack += r
+                    while (stack.isNotEmpty()) {
+                        val n = stack.removeLast()
+                        if (n.config.getOrNull(SemanticsActions.OnClick) != null &&
+                            n.touchBoundsInRoot.height < n.size.height - 1f &&
+                            (n.touchBoundsInRoot.bottom >= viewportBottom - 2f || n.touchBoundsInRoot.height <= 1f)
+                        ) {
+                            val hDp = n.size.height / rule.density.density
+                            assertTrue("scroll-clipped control layout height under 48dp ($hDp dp)", hDp >= 48f)
+                            n.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.let { add(it.take(40)) }
+                            n.config.getOrNull(SemanticsProperties.TestTag)?.let { add(it) }
+                        }
+                        for (j in n.children.indices.reversed()) stack += n.children[j]
+                    }
+                }
+                found += faults(cases[i].label).filterNot { f ->
+                    f.rule == "c" && ("(0px)" in f.detail || clippedNames.any { it.isNotEmpty() && it in f.detail })
+                }
+            }
+            assertTrue("populated QuestionsScreen faults at 320 dp: $found", found.isEmpty())
+        } finally {
+            rule.runOnUiThread { rig.close() }
+        }
+    }
+
     /** hd237-release-page: the release page at 320 dp with the two large font scales and long names. */
     @Test fun releasePageAt320DpAndLargeText() {
         val cards = mapOf(

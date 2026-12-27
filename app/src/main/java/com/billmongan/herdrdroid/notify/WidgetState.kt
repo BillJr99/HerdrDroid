@@ -7,14 +7,14 @@ import org.json.JSONObject
 /** An agent that waits on you, and since when the app has seen it wait. [who] tells it from a later one in the same pane. */
 internal data class WidgetAgent(val who: String, val name: String, val since: Long)
 
-/** One server as the app last read it, at [at]. An agent is counted once: waiting, else working, else held. */
-internal data class WidgetServer(val label: String, val at: Long, val waiting: Map<String, WidgetAgent>, val working: Int, val held: Int) {
+/** One server as the app last read it, at [at]. An agent is counted once: waiting, else working, else held. [extra]: waiting items not shown as a blocked pane (such as approval queue requests or stuck messages). */
+internal data class WidgetServer(val label: String, val at: Long, val waiting: Map<String, WidgetAgent>, val working: Int, val held: Int, val extra: Int = 0) {
     fun same(o: WidgetServer?) = o != null && copy(at = o.at) == o
 }
 
 /** 2.2.33: what the home-screen widget shows, over every server the app has read. */
 internal data class WidgetState(val servers: Map<String, WidgetServer> = emptyMap()) {
-    val waiting get() = servers.values.sumOf { it.waiting.size }
+    val waiting get() = servers.values.sumOf { it.waiting.size + it.extra }
     val working get() = servers.values.sumOf { it.working }
     val held get() = servers.values.sumOf { it.held }
 
@@ -22,7 +22,7 @@ internal data class WidgetState(val servers: Map<String, WidgetServer> = emptyMa
     fun queue(): List<Pair<WidgetAgent, String>> = servers.values.flatMap { s -> s.waiting.values.map { it to s.label } }.sortedBy { it.first.since }
 
     /** [panes] as they are [now]; [read] is when the server's whole list was last read. */
-    fun seen(id: String, label: String, panes: List<Pane>, now: Long, read: Long = now, asks: (Pane) -> Boolean = { false }, held: (Pane) -> Boolean): WidgetState {
+    fun seen(id: String, label: String, panes: List<Pane>, now: Long, read: Long = now, asks: (Pane) -> Boolean = { false }, extra: Int = 0, held: (Pane) -> Boolean): WidgetState {
         val agents = panes.filter { it.agent != null && !it.isProbe }
         val before = servers[id]?.waiting.orEmpty()
         val waiting = agents.filter { it.status == Status.NEEDS_YOU || asks(it) }.associate { p ->
@@ -31,7 +31,7 @@ internal data class WidgetState(val servers: Map<String, WidgetServer> = emptyMa
         }
         val rest = agents.filter { it.id !in waiting }
         return copy(servers = servers + (id to WidgetServer(label, read, waiting,
-            rest.count { it.status == Status.WORKING }, rest.count { it.status != Status.WORKING && held(it) })))
+            rest.count { it.status == Status.WORKING }, rest.count { it.status != Status.WORKING && held(it) }, extra)))
     }
 
     /** The servers not read for [STALE_MS]: how many, and when the oldest of them was. */
@@ -51,6 +51,7 @@ internal data class WidgetState(val servers: Map<String, WidgetServer> = emptyMa
 
     fun save(): String = JSONObject().put("servers", JSONObject(servers.mapValues { (_, s) ->
         JSONObject().put("label", s.label).put("at", s.at).put("working", s.working).put("held", s.held)
+            .apply { if (s.extra > 0) put("extra", s.extra) }
             .put("waiting", JSONObject(s.waiting.mapValues { (_, a) -> JSONObject().put("who", a.who).put("name", a.name).put("since", a.since) }))
     })).toString()
 
@@ -68,7 +69,7 @@ internal data class WidgetState(val servers: Map<String, WidgetServer> = emptyMa
                 val w = s.getJSONObject("waiting")
                 WidgetServer(s.getString("label"), s.getLong("at"), w.keys().asSequence().associateWith { p ->
                     w.getJSONObject(p).let { WidgetAgent(it.getString("who"), it.getString("name"), it.getLong("since")) }
-                }, s.getInt("working"), s.getInt("held"))
+                }, s.getInt("working"), s.getInt("held"), s.optInt("extra", 0))
             })
         }.getOrDefault(WidgetState())
 

@@ -9,6 +9,7 @@ import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.paneIsPrivate
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -120,9 +121,15 @@ internal fun AskItem.namesPane(pane: Pane): Boolean =
 internal fun AskRow.shownAs(card: ShownCard): Boolean {
     if (card.serverId != serverId) return false
     if (!item.namesPane(card.pane)) return false
+    val allText = buildString {
+        append(card.prompt.approvalIdentity.orEmpty()).append('\n')
+        append(card.prompt.question).append('\n')
+        card.prompt.parts?.blocks?.forEach { append(it.text).append('\n') }
+        card.prompt.region?.forEach { append(it).append('\n') }
+    }
+    if (item.namedIn(allText)) return true
     val command = card.prompt.parts?.command?.takeIf { it.isNotBlank() }
-    return if (command != null) item.sameCommand(command)
-        else item.commandIn(card.prompt.approvalIdentity.orEmpty() + "\n" + card.prompt.question)
+    return if (command != null) item.sameCommand(command) else item.commandIn(allText)
 }
 
 /**
@@ -210,7 +217,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     private val hints = mutableStateMapOf<String, AskHint>()
     /** [AskHint.coordinator] is true here only when [fromCoordinator] says so, so every mark and button can trust it. */
     fun hintOf(row: AskRow): AskHint? {
-        val hint = if (vm.locked) null else hints[row.key] ?: keptAdvice.request(row)
+        if (vm.locked || row.item.command.isBlank()) return null
+        if (chat.paneFor(row)?.let { vm.paneIsPrivate(row.serverId, it) == true } == true) return null
+        val hint = hints[row.key] ?: keptAdvice.request(row)
         if (hint?.coordinator != true) return hint
         // Recommendations switched off: nothing of the coordinator's shows.
         if (!vm.coordinatorAdviceEnabled(row.serverId)) return null
