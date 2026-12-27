@@ -154,14 +154,15 @@ class PaneDraftTest {
         assertEquals("check the cron", composerDraftOf(hermes("$e[0m❯ $e[0mcheck$e[3m$e[38;5;136m the cron$e[0m"), "hermes")?.text)
     }
 
-    @Test fun `Send draft is off where Enter could pick a command or the agent is busy`() {
+    @Test fun `a tap on Send waits where Enter could pick a command or the agent is busy`() {
         fun block(text: String, status: Status = Status.IDLE, menu: Boolean = false) =
             draftSendBlock(ComposerDraft(text, true, menu), status, "Claude")
         assertNull(block("fix the build"))
         assertNull(block("fix the build", Status.DONE))
-        for (t in listOf("/cl", "/clear", "!ls", "look at @src", "open /tmp")) assertTrue(t, block(t)!!.contains("command"))
-        assertTrue(block("fix it", menu = true)!!.contains("command"))
-        assertTrue(block("fix it", Status.WORKING)!!.contains("idle"))
+        // 2.3.6: the note says why a tap waits, not why Send is grey.
+        for (t in listOf("/cl", "/clear", "!ls", "look at @src", "open /tmp")) assertTrue(t, block(t)!!.contains("Sending waits"))
+        assertTrue(block("fix it", menu = true)!!.contains("Sending waits"))
+        assertTrue(block("fix it", Status.WORKING)!!.contains("waits until Claude is idle"))
         // A command list under the box marks the draft.
         val menu = claude("❯ /c", footer = "  /clear              Clear conversation history\n  /compact            Compact the conversation")
         assertEquals(true, composerDraftOf(menu, "claude")?.menu)
@@ -664,5 +665,37 @@ class PaneDraftTest {
         val dialogCovered = VibeBuffer(longDraft, tamperAfterFirst = "Allow command execution?\n❯ 1. Yes\n  2. No\nEnter to select")
         assertEquals(PaneDraftAction.Outcome.UNCERTAIN, action().clear("srv", vibePane, longDraft, { true }, dialogCovered))
         assertEquals(1, dialogCovered.writes.size)
+    }
+
+    // ---- 2.3.6 (A): the log decides whether a draft went -------------------------------------
+
+    /** Log items; each gets its own key, since a log can hold the same words twice. */
+    private fun items(vararg rows: String): List<com.billmongan.herdrdroid.transcript.Item> =
+        rows.mapIndexed { i, text -> com.billmongan.herdrdroid.transcript.UserItem("k$i", text) }
+
+    /** One logged message that is still on its way. */
+    private fun sending(text: String) = com.billmongan.herdrdroid.transcript.UserItem("s1", text, sending = true)
+
+    @Test fun `the log counts the same words however the box wrapped them`() {
+        val sent = "Please draft the reply about the vault push"
+        // A long draft lands as one record whose rows break at other words.
+        assertEquals(1, logSends(items("Please draft the reply\nabout the vault push"), sent))
+        assertEquals(1, logSends(items(sent), sent))
+        assertEquals(0, logSends(items("a different message"), sent))
+    }
+
+    /** The brief: the same text sent twice on purpose is two sends, not one "present". */
+    @Test fun `the log counts the text sent twice as two`() {
+        val sent = "run it again"
+        assertEquals(2, logSends(items(sent, sent), sent))
+        assertEquals(3, logSends(items(sent, sent, sent), sent))
+    }
+
+    @Test fun `a message still on its way and other items are not counted`() {
+        val sent = "run it again"
+        assertEquals(0, logSends(listOf(sending(sent)), sent))
+        assertEquals(0, logSends(listOf(com.billmongan.herdrdroid.transcript.TextItem("a", "run it again")), sent))
+        assertEquals(0, logSends(emptyList(), sent))
+        assertEquals(0, logSends(items(sent), "   "))
     }
 }

@@ -188,3 +188,23 @@ internal fun draftChangeNote(shown: String, now: String?): String {
         else -> "word ${at + 1} on now reads \"${b.drop(at).take(8).joinToString(" ")}\""
     }
 }
+
+/** Share the server sender's per-tab lock across the final viewport check and Enter on every phone. */
+internal val DRAFT_SEND_LOCK = """
+    import fcntl, os, pwd, re, stat, sys
+    label, command = sys.argv[1:]
+    if not re.fullmatch(r'[A-Za-z0-9_.:-]+', label):
+        sys.exit(3)
+    user = pwd.getpwuid(os.getuid()).pw_name
+    path = '/tmp/' + user + '-pane-send.' + label + '.lock'
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+        sys.exit(3)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit(3)
+    os.set_inheritable(fd, True)
+    os.execl('/bin/sh', 'sh', '-c', command)
+""".trimIndent()

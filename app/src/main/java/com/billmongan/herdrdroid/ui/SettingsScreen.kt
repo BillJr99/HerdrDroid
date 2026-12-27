@@ -130,6 +130,13 @@ internal fun SettingsPartScreen(vm: AppViewModel, page: Screen.Part) {
                         SavedMessagesSetting(vm)
                         SettingNote("Pick one from the menu next to the message box, or hold it there to send it.")
                     }
+                    // 2.3.6 (hd236-drafts C): a draft left sitting is sent by the app itself, on by default.
+                    SettingSwitch("Send stuck drafts", vm.stuckDrafts.on,
+                        "Text typed at the computer sits in the agent's box for 20 seconds",
+                        "A draft that has not changed for 20 seconds is sent on its own, so nothing you typed is left hanging. " +
+                            "It never sends while a question, approval, picker, password, code or shell prompt is on screen, into a shell, " +
+                            "on placeholder text, or on a slash or ! command.",
+                        "send-stuck-drafts") { vm.stuckDrafts.change(it) }
                     Section("Finished turns") { TurnProofSetting(vm) }
                     Section("Undo to here") { UndoSetting(vm.undoHere.on, vm.undoHere::change) }
                 }
