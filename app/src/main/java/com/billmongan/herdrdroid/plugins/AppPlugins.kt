@@ -505,6 +505,32 @@ internal fun uploadCommand(file: String, sum: String): String =
         "python3 -I -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())' < $file 2>/dev/null); [ \"\${h%% *}\" = $sum ]; } || " +
         "{ echo 'The file did not arrive whole. Nothing was replaced.' >&2; exit 1; }"
 
+/** The answer from asking the loop worker to stop, and whether it came from the app's own shipped copy. */
+private class LoopStop(val reply: JSONObject?, val shippedCopy: Boolean)
+
+/**
+ * Asks the plugin's own copy to shut down. When the server's file was changed, the launcher refuses it,
+ * so the app runs its own shipped loop.py instead, over stdin like the verifier, against the same state
+ * folder. Never runs the changed file.
+ */
+private suspend fun Herdr.loopStop(
+    root: String?, connection: Any, plugin: AppPlugin, script: ByteArray?,
+): LoopStop {
+    if (root != null) {
+        val mine = try {
+            callPlugin(root, "loop.py", "shutdown", JSONObject(), connection, plugin.label)
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (mine?.opt("ok") == true && mine.opt("running") == false) return LoopStop(mine, false)
+        if (mine?.optJSONObject("error")?.optString("code") != "changed") return LoopStop(mine, false)
+    }
+    if (script == null) return LoopStop(null, false)
+    val dir = "\$HOME/.local/state/herdr/plugins/${plugin.id}"
+    val shell = "tmp=\$(mktemp \"\$HOME/.herdrdroid-loop-shutdown.XXXXXX\") && cat > \"\$tmp\" && chmod 600 \"\$tmp\" && " +
+        "HERDR_PLUGIN_STATE_DIR=\"$dir\" python3 -I -B \"\$tmp\" shutdown; rc=\$?; rm -f \"\$tmp\"; exit \$rc"
+    val result = commands?.input(shell, script, connection) ?: transport.execInputNow(shell, script, 30, connection)
+    return LoopStop(runCatching { JSONObject(result.out) }.getOrNull(), true)
+}
+
 private suspend fun install(
     plugin: AppPlugin, herdr: Herdr, connection: Any, files: Map<String, ByteArray>, bundledVersion: String?,
     stillCurrent: () -> Boolean, onProgress: (String) -> Unit, had: PluginState.Installed?, agreed: Set<String>, keepReadme: Boolean, update: Boolean,
@@ -554,13 +580,13 @@ private suspend fun install(
     if (plugin == AppPlugin.LOOP && update && was?.installed == true) {
         onProgress("Stopping the loop worker...")
         val stopRoot = was.root ?: return failed("Stopping loops", "The loop plugin's folder could not be read. Nothing was changed.")
-        val stopped = try {
-            herdr.callPlugin(stopRoot, "loop.py", "shutdown", JSONObject(), connection, plugin.label)
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-        if (stopped?.opt("ok") != true || stopped.opt("running") != false) {
-            val cleared = stopped?.optJSONObject("error")?.optString("code") == "busy"
-            val message = stopped?.optJSONObject("error")?.optString("message") ?: "The loop worker did not stop."
-            return failed("Stopping loops", message + if (cleared) " The waiting loops were cleared." else " Nothing was changed.")
+        val stopped = herdr.loopStop(stopRoot, connection, plugin, files["loop.py"])
+        if (stopped.reply?.opt("ok") != true || stopped.reply.opt("running") != false) {
+            val cleared = stopped.reply?.optJSONObject("error")?.optString("code") == "busy"
+            val base = if (stopped.shippedCopy)
+                "The loop program on this computer was changed, and its worker could not be stopped, so its loops may still run. Put the app's copy back or stop it by hand, then try again."
+            else stopped.reply?.optJSONObject("error")?.optString("message") ?: "The loop worker did not stop."
+            return failed("Stopping loops", base + if (cleared) " The waiting loops were cleared." else " Nothing was changed.")
         }
     }
     val sums = plugin.files.filter { !(keepReadme && it == "README.md") }.associateWith { sha256(files.getValue(it)) }.filter { (name, sum) -> saw[name] != sum }
@@ -692,7 +718,8 @@ private fun switchCommand(herdr: Herdr, plugin: AppPlugin, act: PluginAct): Stri
 }
 
 /** Turns [plugin] on, or takes it out of herdr or Hermes, with the files and links that an install put there. Null when it worked, else the server's words. */
-internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herdr, connection: Any): String? {
+internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herdr, connection: Any,
+                               files: Map<String, ByteArray> = emptyMap()): String? {
     if (act == PluginAct.REMOVE && plugin.links.isNotEmpty()) herdr.now(unlinkCommand(plugin), connection).let {
         if (it.exit != 0) return it.said("Nothing was removed. The command in ~/.local/bin could not be deleted")
     }
@@ -705,14 +732,13 @@ internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herd
         if (reply.opt("ok") != true || reply.opt("running") != false) return "Could not confirm that the recommendation service stopped."
     }
     if ((act == PluginAct.REMOVE || act == PluginAct.DISABLE) && plugin == AppPlugin.LOOP) {
-        val stopRoot = info?.root ?: return "Could not find the loop plugin to stop it."
-        val stopped = try {
-            herdr.callPlugin(stopRoot, "loop.py", "shutdown", JSONObject(), connection, plugin.label)
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-        if (stopped?.opt("ok") != true || stopped.opt("running") != false) {
-            val cleared = stopped?.optJSONObject("error")?.optString("code") == "busy"
-            val message = stopped?.optJSONObject("error")?.optString("message") ?: "The loop worker did not stop."
-            return message + if (cleared) " The waiting loops were cleared. Nothing else was changed." else " Nothing was changed."
+        val stopped = herdr.loopStop(info?.root, connection, plugin, files["loop.py"])
+        if (stopped.reply?.opt("ok") != true || stopped.reply.opt("running") != false) {
+            val cleared = stopped.reply?.optJSONObject("error")?.optString("code") == "busy"
+            val base = if (stopped.shippedCopy)
+                "The loop program on this computer was changed, and its worker could not be stopped, so its loops may still run. Put the app's copy back or stop it by hand, then try again."
+            else stopped.reply?.optJSONObject("error")?.optString("message") ?: "The loop worker did not stop."
+            return base + if (cleared) " The waiting loops were cleared. Nothing else was changed." else " Nothing was changed."
         }
     }
     if (act == PluginAct.REMOVE && plugin == AppPlugin.HERMES_TELEGRAM) try {

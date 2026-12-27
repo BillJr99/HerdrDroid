@@ -95,7 +95,7 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
             assertEquals(times, p.files.associateWith { at(p, it).lastModified() })
             if (p == AppPlugin.HERMES_TELEGRAM) assertEquals("one tab", 1, state().getJSONArray("panes").length())
             val key = File(home, ".local/state/user-totp/state.json").apply { parentFile!!.mkdirs(); writeText("{}") }
-            assertNull(p.key, switchPlugin(p, PluginAct.REMOVE, herdr, connection))
+            assertNull(p.key, switchPlugin(p, PluginAct.REMOVE, herdr, connection, files(p)))
             val kept = setOf(key.relativeTo(home).path)
             val expected = if (p == AppPlugin.ADVICE) kept + ".local/state/herdr-advice/lock" else kept
             assertEquals("${p.key}: only data is left", expected, tree().keys)
@@ -119,14 +119,10 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
             assertEquals(mine, File(kept, name).readText())
             assertEquals(sha256(files(p).getValue(name)), sha256(at(p, name).readBytes()))
             at(p, name).appendText("\n# again\n")
-            val removal = switchPlugin(p, PluginAct.REMOVE, herdr, connection)
+            val removal = switchPlugin(p, PluginAct.REMOVE, herdr, connection, files(p))
             if (p == AppPlugin.ADVICE) {
                 assertEquals(PLUGIN_CHANGED, removal)
                 assertTrue(state(p).let { it is PluginState.Installed && it.enabled })
-            } else if (p == AppPlugin.LOOP) {
-                // The app will not run a changed program to stop its worker, so a changed copy is left alone.
-                assertTrue("a changed loop program stops the removal: $removal", removal != null && removal.startsWith("The plugin's file on this computer"))
-                assertTrue(at(p, name).exists())
             } else assertNull(removal)
             assertTrue("${p.key}: a remove leaves an edited file and the backup", at(p, name).exists() && File(kept, name).exists())
         }
@@ -149,10 +145,12 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
         install(p).ok()
         val loops = File(stateDir, "loops").apply { mkdirs() }
         File(loops, "p1.json").writeText(JSONObject().put("id", "x").put("pane", "p1").toString())
+        at(p, p.program.first()).appendText("\n# mine\n")
         val lock = File(stateDir, "lock")
         val holder = ProcessBuilder("python3", "-c", "import fcntl,time; f=open(r'${lock.absolutePath}','a'); fcntl.flock(f,fcntl.LOCK_EX); time.sleep(60)").start()
         Thread.sleep(400)
-        val removal = switchPlugin(p, PluginAct.REMOVE, herdr, connection)
+        val removal = switchPlugin(p, PluginAct.REMOVE, herdr, connection, files(p))
+        assertTrue("it says the loops may still run: $removal", removal != null && removal.contains("may still run"))
         assertTrue("it says the waiting loops were cleared: $removal", removal != null && removal.contains("cleared"))
         assertFalse(File(loops, "p1.json").exists())
         holder.destroy()

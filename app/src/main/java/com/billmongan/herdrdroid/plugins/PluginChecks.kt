@@ -351,7 +351,10 @@ internal class PluginChecks(private val vm: AppViewModel) {
                     }
                     kept = (r as? PluginInstallResult.Success)?.kept
                     (r as? PluginInstallResult.Failure)?.let { "${it.step}: ${it.message}" }
-                } else switchPlugin(plugin, act, client, connection)
+                } else {
+                    val files = withContext(Dispatchers.IO) { plugin.files.associateWith { asset(plugin, it) } }
+                    switchPlugin(plugin, act, client, connection, files)
+                }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "The server did not answer." }
             val now = check(server).await()[plugin]
             if (plugin == AppPlugin.COGLOAD) vm.cogloadSession.forgetRoot()

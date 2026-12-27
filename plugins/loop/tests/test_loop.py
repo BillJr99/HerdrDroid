@@ -296,6 +296,11 @@ class State(Rig):
         loop.execute("info", {})
         self.assertFalse((loop.STATE / "lock").exists())
 
+    def test_shutdown_twice_is_fine(self):
+        for _ in range(2):
+            done = loop.execute("shutdown", {})
+            self.assertFalse(done["running"])
+
     def test_stop_is_not_undone_by_a_round(self):
         self.screen()
         self.start()
