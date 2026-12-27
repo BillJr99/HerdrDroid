@@ -6,7 +6,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.diag.DiagLog
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.UPLOAD_MARKER
 import com.billmongan.herdrdroid.notify.WatchService
 import com.billmongan.herdrdroid.questions.AskItem
 import com.billmongan.herdrdroid.questions.AskRow
@@ -261,11 +265,11 @@ class ServerSwitch236Test {
                 assertEquals("warm switch with paneId=null must show kept screen at 0 RTT\n$table", 0, warmNull["keptCmds"])
                 assertEquals("warm switch with paneId=null must return to B's last pane\n$table", "w1:p5", warmNull["openedPane"])
 
+                // Expired link: detectBackend must NOT run before usableChat (may verify behind the opened chat for Automatic).
                 assertTrue("expired switch must open a new SSH connection\n$table", (expiredPane["accepts"] as Int) >= 1)
                 assertEquals("expired switch must show kept screen at 0 RTT\n$table", 0, expiredPane["keptCmds"])
                 assertEquals("expired switch must not drop glance before opening agent\n$table", false, expiredPane["glanceGap"])
-                @Suppress("UNCHECKED_CAST")
-                assertFalse("expired switch must skip detectBackend using remembered backend\n$table", "detect" in (expiredPane["allCmds"] as List<String>))
+                assertTrue("expired switch usable chat should take at most 1 command (check before inventory, no blocking detect)\n$table", (expiredPane["usableCmds"] as Int) <= 1)
             }
         }
     }
@@ -549,9 +553,11 @@ class ServerSwitch236Test {
                 until("B reused") { vm.current?.id == serverB.id && !vm.connecting }
                 assertEquals("Keep connected kept B's link warm past 5 minutes", bAccepts, farB.accepts.get())
 
-                // Going to background without Watching retires parked links (no extra background battery).
+                // M2: going to background without Watching shortens parked links to 5 minutes from last use.
+                // A link parked 6 minutes ago in foreground retires at once on background.
                 vm.switchTo(serverA.id, "w1:p1")
                 until("A open again") { vm.current?.id == serverA.id && !vm.connecting }
+                idle(6 * 60_000L)
                 service = Robolectric.buildService(WatchService::class.java).create().startCommand(0, 1)
                 vm.onBackground()
                 idle(100); Thread.sleep(50); idle(100)
@@ -560,7 +566,349 @@ class ServerSwitch236Test {
                 until("A foreground") { vm.link == Link.CONNECTED }
                 vm.switchTo(serverB.id, "w1:p5")
                 until("B reconnected after background retire") { vm.current?.id == serverB.id && !vm.connecting }
-                assertTrue("parked link was retired on background without Watching", farB.accepts.get() > bAcceptsBeforeReturn)
+                assertTrue("parked link older than 5 min was retired on background without Watching", farB.accepts.get() > bAcceptsBeforeReturn)
+            }
+        }
+    }
+
+    /** H1: remembered TUI still installed (--version exits 0 for both), only core runs -> ends on CORE. */
+    @Test fun h1RememberedTuiStillInstalledSwitchesToCoreWhenOnlyCoreRuns() {
+        SlowHerdr(10).use { far ->
+            val autoServer = far.server.copy(id = "h1-auto", name = "AutoH1", backend = null, passwordCipher = "x")
+            val vm = model(withStore = true)
+            vm.changeWatchOthers(false)
+            vm.saveServer(autoServer)
+
+            // First connect: TUI runs, remembered as TUI.
+            vm.connect(autoServer, "fixture", remember = false, openAgent = true)
+            until("first connect TUI") { vm.current?.id == autoServer.id && vm.activeBackend == Backend.TUI && !vm.connecting }
+
+            // Expire link; now BOTH herdr and hc answer --version 0, but only core is running!
+            vm.disconnect()
+            vm.serverLinks.reload(emptyList())
+            Thread.sleep(50); idle(50)
+            far.commands.clear()
+            far.extraAnswer = { cmd ->
+                when {
+                    "--version" in cmd && "/fixture/herdr" in cmd -> 0 to "herdr 0\n"
+                    "--version" in cmd && "/fixture/hc" in cmd -> 0 to "hc 0\n"
+                    "@@detect" in cmd -> 0 to "@@detect 1 0 1 1 /fixture/hc\n"
+                    "/fixture/hc" in cmd && "'ls'" in cmd -> 0 to """{"terminals":[]}"""
+                    else -> null
+                }
+            }
+
+            vm.connect(autoServer, "fixture", remember = false, openAgent = false)
+            until("switched behind to CORE") { vm.current?.id == autoServer.id && vm.activeBackend == Backend.CORE && !vm.connecting }
+            assertEquals("ended on CORE", Backend.CORE, vm.activeBackend)
+            assertTrue("background detect ran", far.commands.any { "@@detect" in it })
+        }
+    }
+
+    /**
+     * H2: message sent right after early-open switch waits for fresh inventory:
+     * (a) same occupant -> sent once; (b) other occupant -> 0 writes, text kept; (c) inventory fails -> 0 writes, text kept.
+     */
+    @Test fun h2EarlyMessageWaitsAndChecksOccupant() {
+        SlowHerdr(10).use { farA ->
+            SlowHerdr(10).use { farB ->
+                val serverA = farA.server.copy(id = "h2m-a", name = "Alpha", passwordCipher = "x")
+                val serverB = farB.server.copy(id = "h2m-b", name = "Beta", passwordCipher = "x")
+                val vm = model(withStore = true)
+                vm.changeWatchOthers(false)
+                vm.saveServer(serverA)
+                vm.saveServer(serverB)
+
+                vm.connect(serverB, "fixture", remember = false, openAgent = true)
+                until("B warm") { vm.current?.id == serverB.id && vm.panes.size == 10 && !vm.connecting }
+                vm.openPane("w1:p5")
+                val keptPane = vm.pane("w1:p5")!!
+                val writeCmd: (String) -> Boolean = { c -> "'agent' 'prompt'" in c || "'pane' 'run'" in c || "'pane' 'send-text'" in c }
+
+                fun prepareBlockedSwitch(failInventory: Boolean, swapOccupant: Boolean): Pair<CountDownLatch, CountDownLatch> {
+                    vm.switchTo(serverA.id, "w1:p1")
+                    until("on A") { vm.current?.id == serverA.id && !vm.connecting }
+                    val listEntered = CountDownLatch(1)
+                    val releaseList = CountDownLatch(1)
+                    farB.extraAnswer = { cmd ->
+                        when {
+                            "'pane' 'list'" in cmd -> {
+                                listEntered.countDown()
+                                releaseList.await(10, TimeUnit.SECONDS)
+                                if (failInventory) 1 to "" else null
+                            }
+                            writeCmd(cmd) -> 0 to ""
+                            else -> null
+                        }
+                    }
+                    if (swapOccupant) {
+                        farB.panes.replaceAll { if (it.id == "w1:p5") SlowHerdr.Pane("w1:p5", "t99", "idle", "● Other agent", listOf("Other")) else it }
+                    } else {
+                        farB.panes.replaceAll { if (it.id == "w1:p5") SlowHerdr.Pane("w1:p5", "t5", "idle", "● Output of pane 5\n\n  Row two of pane 5", listOf("Pane 5")) else it }
+                    }
+                    farB.commands.clear()
+                    vm.switchTo(serverB.id, "w1:p5")
+                    until("early opened B") { vm.current?.id == serverB.id && (vm.screen as? Screen.Agent)?.paneId == "w1:p5" && !vm.panesComplete }
+                    assertTrue("inventory started", listEntered.await(5, TimeUnit.SECONDS))
+                    return listEntered to releaseList
+                }
+
+                // (a) Same occupant -> waits without refusal, then sent once.
+                val (_, relA) = prepareBlockedSwitch(failInventory = false, swapOccupant = false)
+                vm.sendMessage(keptPane, "hello-same")
+                idle(100); Thread.sleep(30); idle(100)
+                assertEquals("0 writes while waiting on inventory", 0, farB.commands.count(writeCmd))
+                assertNull("no refusal while waiting", vm.sendNoticeFor("w1:p5"))
+                relA.countDown()
+                until("sent once") { farB.commands.count { writeCmd(it) && "hello-same" in it } == 1 }
+                assertEquals(1, farB.commands.count { writeCmd(it) && "hello-same" in it })
+
+                // (b) Other occupant -> 0 writes, text kept in composer box, note explains why.
+                val (_, relB) = prepareBlockedSwitch(failInventory = false, swapOccupant = true)
+                vm.setComposerDraft("w1:p5", "")
+                vm.sendMessage(keptPane, "hello-other")
+                idle(50); Thread.sleep(20); idle(50)
+                assertEquals(0, farB.commands.count(writeCmd))
+                relB.countDown()
+                until("inventory finished with other occupant") { vm.panesComplete && vm.pane("w1:p5")?.terminalId == "t99" }
+                until("refusal notice shown") { vm.sendNoticeFor("w1:p5") != null }
+                assertEquals("0 writes when occupant changed", 0, farB.commands.count(writeCmd))
+                assertEquals("text kept in box", "hello-other", vm.composerDraft("w1:p5"))
+                assertTrue("note says another agent: ${vm.sendNoticeFor("w1:p5")}", "another agent" in vm.sendNoticeFor("w1:p5").orEmpty().lowercase())
+
+                // Restore t5 for (c) so keptPane matches before switch.
+                farB.extraAnswer = null
+                farB.panes.replaceAll { if (it.id == "w1:p5") SlowHerdr.Pane("w1:p5", "t5", "idle", "● Output of pane 5", listOf("Pane 5")) else it }
+                vm.viewModelScope.launch { vm.refreshPanes() }
+                until("restored t5") { vm.pane("w1:p5")?.terminalId == "t5" }
+
+                // (c) Inventory fails -> 0 writes, text kept in box.
+                val (_, relC) = prepareBlockedSwitch(failInventory = true, swapOccupant = false)
+                vm.setComposerDraft("w1:p5", "")
+                vm.sendMessage(keptPane, "hello-fail")
+                idle(50); Thread.sleep(20); idle(50)
+                relC.countDown()
+                until("refusal notice on failed inventory") { vm.sendNoticeFor("w1:p5") != null }
+                idle(100); Thread.sleep(30); idle(100)
+                assertEquals("0 writes when inventory fails", 0, farB.commands.count(writeCmd))
+                assertEquals("text kept in box on failure", "hello-fail", vm.composerDraft("w1:p5"))
+            }
+        }
+    }
+
+    /**
+     * H2: card answer, key and attachment right after early-open switch wait for fresh inventory
+     * and allow same occupant while blocking other occupant and failed inventory with 0 writes.
+     */
+    @Test fun h2EarlyCardAnswerKeyAndAttachmentWaitAndCheckOccupant() {
+        SlowHerdr(10).use { farA ->
+            SlowHerdr(10).use { farB ->
+                val serverA = farA.server.copy(id = "h2x-a", name = "Alpha", passwordCipher = "x")
+                val serverB = farB.server.copy(id = "h2x-b", name = "Beta", passwordCipher = "x")
+                val vm = model(withStore = true)
+                vm.changeWatchOthers(false)
+                vm.saveServer(serverA)
+                vm.saveServer(serverB)
+
+                val payload = "hello".toByteArray()
+                val uri = android.net.Uri.parse("content://com.billmongan.herdrdroid.test/sample.txt")
+                org.robolectric.Shadows.shadowOf(app.contentResolver).registerInputStream(uri, java.io.ByteArrayInputStream(payload))
+
+                vm.connect(serverB, "fixture", remember = false, openAgent = true)
+                until("B warm") { vm.current?.id == serverB.id && vm.panes.size == 10 && !vm.connecting }
+                vm.openPane("w1:p5")
+
+                val keyCmd: (String) -> Boolean = { "'pane' 'send-keys'" in it }
+                val uploadCmd: (String) -> Boolean = { ".herdrdroid/inbox" in it }
+                val cardWriteCmd: (String) -> Boolean = { "'pane' 'send-keys'" in it || "'pane' 'send-text'" in it }
+                val dummyPrompt = Prompt("Proceed?", listOf(Choice("1", "Yes"), Choice("2", "No")))
+
+                fun prepareBlockedSwitch(failInventory: Boolean, swapOccupant: Boolean): CountDownLatch {
+                    vm.switchTo(serverA.id, "w1:p1")
+                    until("on A") { vm.current?.id == serverA.id && !vm.connecting }
+                    val listEntered = CountDownLatch(1)
+                    val releaseList = CountDownLatch(1)
+                    farB.extraAnswer = { cmd ->
+                        when {
+                            "'pane' 'list'" in cmd -> {
+                                listEntered.countDown()
+                                releaseList.await(10, TimeUnit.SECONDS)
+                                if (failInventory) 1 to "" else null
+                            }
+                            keyCmd(cmd) || "'pane' 'send-text'" in cmd -> 0 to ""
+                            uploadCmd(cmd) -> 0 to "$UPLOAD_MARKER\n/fixture/inbox/sample.txt\n${payload.size}\nnosum\n"
+                            else -> null
+                        }
+                    }
+                    if (swapOccupant) {
+                        farB.panes.replaceAll { if (it.id == "w1:p5") SlowHerdr.Pane("w1:p5", "t99", "idle", "● Other agent", listOf("Other")) else it }
+                    } else {
+                        farB.panes.replaceAll { if (it.id == "w1:p5") SlowHerdr.Pane("w1:p5", "t5", "idle", "● Output of pane 5", listOf("Pane 5")) else it }
+                    }
+                    farB.commands.clear()
+                    vm.attachedPath?.let(vm::attachedPathTaken)
+                    vm.switchTo(serverB.id, "w1:p5")
+                    until("early opened B") { vm.current?.id == serverB.id && (vm.screen as? Screen.Agent)?.paneId == "w1:p5" && !vm.panesComplete }
+                    assertTrue("inventory started", listEntered.await(5, TimeUnit.SECONDS))
+                    return releaseList
+                }
+
+                // (a) Same occupant -> key sent once, attachment uploaded once, card answer passes early gate.
+                val relA = prepareBlockedSwitch(failInventory = false, swapOccupant = false)
+                vm.sendKeys("w1:p5", "Enter")
+                vm.attach(uri, "w1:p5")
+                var cardFeedbackA: String? = null
+                vm.answerChoice("w1:p5", dummyPrompt, dummyPrompt.choices.first(), feedback = { cardFeedbackA = it })
+                idle(100); Thread.sleep(30); idle(100)
+                assertEquals("0 key writes while waiting", 0, farB.commands.count(keyCmd))
+                assertEquals("0 uploads while waiting", 0, farB.commands.count(uploadCmd))
+                relA.countDown()
+                until("key sent and attachment uploaded") {
+                    farB.commands.count(keyCmd) == 1 && vm.attachedPath?.paneId == "w1:p5"
+                }
+                assertEquals(1, farB.commands.count(keyCmd))
+                assertEquals(1, farB.commands.count(uploadCmd))
+                // Card answer was not blocked by early-occupant refusal (it proceeded to live screen check).
+                until("card check settled") { cardFeedbackA != null }
+                assertFalse("card not refused as other occupant: $cardFeedbackA", "another agent" in cardFeedbackA.orEmpty().lowercase())
+
+                // (b) Other occupant -> 0 key writes, 0 card writes, 0 uploads.
+                org.robolectric.Shadows.shadowOf(app.contentResolver).registerInputStream(uri, java.io.ByteArrayInputStream(payload))
+                val relB = prepareBlockedSwitch(failInventory = false, swapOccupant = true)
+                vm.sendKeys("w1:p5", "Enter")
+                vm.attach(uri, "w1:p5")
+                var cardFeedbackB: String? = null
+                vm.answerChoice("w1:p5", dummyPrompt, dummyPrompt.choices.first(), feedback = { cardFeedbackB = it })
+                idle(50); Thread.sleep(20); idle(50)
+                relB.countDown()
+                until("other occupant settled") { vm.panesComplete && cardFeedbackB != null && !vm.uploading }
+                idle(100); Thread.sleep(30); idle(100)
+                assertEquals("0 key/card writes on other occupant", 0, farB.commands.count(cardWriteCmd))
+                assertEquals("0 uploads on other occupant", 0, farB.commands.count(uploadCmd))
+                assertNull("no attached path on other occupant", vm.attachedPath)
+                assertTrue("card refused on other occupant: $cardFeedbackB", "another agent" in cardFeedbackB.orEmpty().lowercase())
+
+                // Restore t5 for (c).
+                farB.extraAnswer = null
+                farB.panes.replaceAll { if (it.id == "w1:p5") SlowHerdr.Pane("w1:p5", "t5", "idle", "● Output of pane 5", listOf("Pane 5")) else it }
+                vm.viewModelScope.launch { vm.refreshPanes() }
+                until("restored t5") { vm.pane("w1:p5")?.terminalId == "t5" }
+
+                // (c) Inventory fails -> 0 key writes, 0 card writes, 0 uploads.
+                org.robolectric.Shadows.shadowOf(app.contentResolver).registerInputStream(uri, java.io.ByteArrayInputStream(payload))
+                val relC = prepareBlockedSwitch(failInventory = true, swapOccupant = false)
+                vm.sendKeys("w1:p5", "Enter")
+                vm.attach(uri, "w1:p5")
+                var cardFeedbackC: String? = null
+                vm.answerChoice("w1:p5", dummyPrompt, dummyPrompt.choices.first(), feedback = { cardFeedbackC = it })
+                idle(50); Thread.sleep(20); idle(50)
+                relC.countDown()
+                until("failed inventory settled") { cardFeedbackC != null && !vm.uploading }
+                idle(100); Thread.sleep(30); idle(100)
+                assertEquals("0 key/card writes on failed inventory", 0, farB.commands.count(cardWriteCmd))
+                assertEquals("0 uploads on failed inventory", 0, farB.commands.count(uploadCmd))
+                assertNull("no attached path on failed inventory", vm.attachedPath)
+                assertNotNull("card refused on failed inventory", cardFeedbackC)
+            }
+        }
+    }
+
+    /** M1: agentVersions shows kept value right away and refreshes behind once per new connection. */
+    @Test fun m1AgentVersionsShowsKeptAndRefreshesOncePerConnection() {
+        SlowHerdr(10).use { farA ->
+            SlowHerdr(10).use { farB ->
+                setupMetadataAnswers(farA, "2.1.100", 20, "tab-w1:p1")
+                setupMetadataAnswers(farB, "2.1.200", 50, "tab-w1:p5")
+                val serverA = farA.server.copy(id = "m1-a", name = "Alpha", passwordCipher = "x")
+                val serverB = farB.server.copy(id = "m1-b", name = "Beta", passwordCipher = "x")
+                val vm = model(withStore = true)
+                vm.changeWatchOthers(false)
+                vm.saveServer(serverA)
+                vm.saveServer(serverB)
+
+                vm.connect(serverB, "fixture", remember = false, openAgent = true)
+                until("B initial version") { vm.current?.id == serverB.id && vm.agentVersions["claude"] == "2.1.200" && !vm.connecting }
+
+                vm.switchTo(serverA.id, "w1:p1")
+                until("A open") { vm.current?.id == serverA.id && !vm.connecting }
+
+                // Server B upgrades claude to 2.1.300; link expires -> new connection must show 2.1.200 at once, then refresh to 2.1.300.
+                vm.serverLinks.reload(listOf(serverA))
+                val verEntered = CountDownLatch(1)
+                val releaseVer = CountDownLatch(1)
+                farB.extraAnswer = { cmd ->
+                    if ("@@ver" in cmd) {
+                        verEntered.countDown()
+                        releaseVer.await(10, TimeUnit.SECONDS)
+                        0 to "@@ver claude 2.1.300\n"
+                    } else null
+                }
+
+                vm.switchTo(serverB.id, "w1:p5")
+                until("B open with kept version") { vm.current?.id == serverB.id && !vm.connecting }
+                assertEquals("kept version shown right away", "2.1.200", vm.agentVersions["claude"])
+                assertTrue("fresh version read started on new connection", verEntered.await(5, TimeUnit.SECONDS))
+                releaseVer.countDown()
+                until("updated to new version") { vm.agentVersions["claude"] == "2.1.300" }
+            }
+        }
+    }
+
+    /** M2: onBackground without Watching shortens parked links to 5 min from last use (keeps a quick glance warm). */
+    @Test fun m2BackgroundShortensParkedLinkToFiveMinutesFromLastUse() {
+        SlowHerdr(10).use { farA ->
+            SlowHerdr(10).use { farB ->
+                val serverA = farA.server.copy(id = "m2-a", name = "Alpha", passwordCipher = "x")
+                val serverB = farB.server.copy(id = "m2-b", name = "Beta", passwordCipher = "x")
+                val vm = model(withStore = true)
+                vm.changeWatchOthers(false)
+                vm.saveServer(serverA)
+                vm.saveServer(serverB)
+                AppViewModel::class.java.getDeclaredField("backgroundChecks").apply { isAccessible = true }
+                    .let { (it.get(vm) as? kotlinx.coroutines.Job)?.cancel() }
+
+                vm.changeKeepConnected(true)
+                vm.changeWatching(false)
+                service = Robolectric.buildService(WatchService::class.java).create().startCommand(0, 1)
+
+                vm.connect(serverB, "fixture", remember = false, openAgent = true)
+                until("B open") { vm.current?.id == serverB.id && !vm.connecting }
+                val acceptsAfterOpen = farB.accepts.get()
+
+                // Switch to A (parks B at t=0), wait 1 min, glance away to another app for 1 min (total 2 min < 5 min).
+                vm.switchTo(serverA.id, "w1:p1")
+                until("A open") { vm.current?.id == serverA.id && !vm.connecting }
+                idle(60_000L)
+                vm.onBackground()
+                idle(60_000L)
+                vm.onForeground()
+                until("A back in foreground") { vm.link == Link.CONNECTED }
+                vm.switchTo(serverB.id, "w1:p5")
+                until("B warm after quick glance") { vm.current?.id == serverB.id && !vm.connecting }
+                assertEquals("quick glance kept parked link warm within 5 min", acceptsAfterOpen, farB.accepts.get())
+
+                // Switch to A (parks B), wait 2 min, go to background for 4 more min (total 6 min > 5 min from last use).
+                vm.switchTo(serverA.id, "w1:p1")
+                until("A open 2") { vm.current?.id == serverA.id && !vm.connecting }
+                idle(2 * 60_000L)
+                vm.onBackground()
+                idle(4 * 60_000L)
+                Thread.sleep(50); idle(50)
+                vm.onForeground()
+                until("A back 2") { vm.link == Link.CONNECTED }
+                vm.switchTo(serverB.id, "w1:p5")
+                until("B reconnected after 5 min total") { vm.current?.id == serverB.id && !vm.connecting }
+                assertTrue("parked link retired at 5 min from last use across background", farB.accepts.get() > acceptsAfterOpen)
+
+                // Lock retires parked link at once even within 5 min.
+                val acceptsBeforeLock = farB.accepts.get()
+                vm.switchTo(serverA.id, "w1:p1")
+                until("A open 3") { vm.current?.id == serverA.id && !vm.connecting }
+                vm.refreshAppLock(needsUnlock = true)
+                vm.unlocked()
+                vm.switchTo(serverB.id, "w1:p5")
+                until("B reconnected after lock") { vm.current?.id == serverB.id && !vm.connecting }
+                assertTrue("lock retired parked link at once", farB.accepts.get() > acceptsBeforeLock)
             }
         }
     }
