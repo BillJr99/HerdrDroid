@@ -49,3 +49,4 @@ omp/synthetic-2.2.32-shake-hint/SOURCE.txt
 omp/synthetic-2.2.32-tool-box/SOURCE.txt
 omp/synthetic-2.2.8-approval/SOURCE.txt
 vibe/synthetic-2.2.15-hidden/SOURCE.txt
+vibe/synthetic-2.2.15-hidden/session-browser.txt
