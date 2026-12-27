@@ -10,8 +10,11 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.herdr.ChatSearch
+import com.billmongan.herdrdroid.herdr.FoundChats
 import com.billmongan.herdrdroid.herdr.FoundMessage
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.PastSession
+import com.billmongan.herdrdroid.herdr.PastSearched
 import com.billmongan.herdrdroid.herdr.findChats
 import com.billmongan.herdrdroid.herdr.redactSecrets
 import com.billmongan.herdrdroid.store.KeyWorker
@@ -25,11 +28,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** 2.3.1, "Search chats": one result, with the server and agent it is from. */
-internal data class SearchRow(val serverId: String, val server: String, val paneId: String, val agent: String, val hit: FoundMessage, val fromPhone: Boolean)
+internal data class SearchRow(val serverId: String, val server: String, val paneId: String, val agent: String, val hit: FoundMessage,
+    val fromPhone: Boolean, val past: Boolean = false)
 
 /**
  * One server's part of a search. [problem]: why the server itself was not searched; the rows are then from this phone's
- * copy of its chats ([fromPhone]). [older] and [unread] name agents.
+ * copy of its chats ([fromPhone]). [older] and [unread] name agents. [pastRunning]: the second, earlier-sessions pass is
+ * on its way; [past]: what it found or where it stopped.
  */
 internal data class SearchedServer(
     val label: String,
@@ -40,14 +45,17 @@ internal data class SearchedServer(
     val older: List<String> = emptyList(),
     val unread: List<String> = emptyList(),
     val capped: Boolean = false,
+    val pastRunning: Boolean = false,
+    val past: PastSearched? = null,
 )
 
 /**
  * The message a result was tapped for, until the chat has shown it. It goes when the chat is left, when something else
- * is opened, and after [TARGET_LIFE_MS], so a chat opened later opens as usual.
+ * is opened, and after [TARGET_LIFE_MS], so a chat opened later opens as usual. [session] is set for an earlier session,
+ * opened read-only in Screen.History.
  */
 internal data class ChatTarget(val serverId: String, val paneId: String, val key: String, val query: String,
-    val madeAt: Long = SystemClock.elapsedRealtime())
+    val madeAt: Long = SystemClock.elapsedRealtime(), val session: PastSession? = null)
 
 internal const val TARGET_LIFE_MS = 120_000L
 
@@ -94,6 +102,8 @@ internal class ChatSearchState(app: Application) {
 
 /** How long one server has to answer. */
 internal const val SEARCH_WAIT_MS = 45_000L
+/** How long the second, earlier-sessions pass has to answer. */
+internal const val PAST_WAIT_MS = 20_000L
 
 /** Searches every saved server at once; each one's results show as they arrive. */
 internal fun AppViewModel.searchAllChats(refresh: Boolean = false) {
@@ -120,14 +130,11 @@ internal fun AppViewModel.searchAllChats(refresh: Boolean = false) {
                 chatSearch.local = hits.map { SearchRow(server.id, server.label, pane.id, sessionName(pane), it, false) }
             }
         }
-        for (s in list) launch {
-            val r = searchServer(s, q)
-            chatSearch.found = chatSearch.found + (s.id to r)
-        }
+        for (s in list) launch { searchServer(s, q) }
     }
 }
 
-private suspend fun AppViewModel.searchServer(s: Server, q: String): SearchedServer {
+private suspend fun AppViewModel.searchServer(s: Server, q: String) {
     val open = s.id == current?.id
     val client = clientFor(s.id)
     var problem = when {
@@ -138,17 +145,28 @@ private suspend fun AppViewModel.searchServer(s: Server, q: String): SearchedSer
     }
     if (problem == null && client != null) {
         try {
-            withTimeoutOrNull(SEARCH_WAIT_MS) {
-                val listed = (if (open) panes else fleetStates[s.id]?.panes?.takeIf { it.isNotEmpty() } ?: client.panes())
+            var listed: List<Pane> = emptyList()
+            val today = withTimeoutOrNull(SEARCH_WAIT_MS) {
+                listed = (if (open) panes else fleetStates[s.id]?.panes?.takeIf { it.isNotEmpty() } ?: client.panes())
                     .filter { it.agent != null && !it.isProbe }
-                val r = if (listed.isEmpty()) com.billmongan.herdrdroid.herdr.FoundChats(emptyList()) else client.findChats(q, listed, transcriptScript)
-                val names = listed.associate { it.id to sessionName(it) }
-                SearchedServer(s.label, done = true,
-                    rows = r.hits.mapNotNull { h -> names[h.paneId]?.let { SearchRow(s.id, s.label, h.paneId, it, h, false) } },
-                    older = r.older.mapNotNull(names::get),
-                    unread = r.unread.map { (id, why) -> "${names[id] ?: id}: $why" },
-                    capped = r.capped)
-            }?.let { return it }
+                if (listed.isEmpty()) FoundChats(emptyList()) else client.findChats(q, listed, transcriptScript)
+            }
+            if (today != null) {
+                // Today's results show at once; only then does the phone ask for earlier sessions by itself.
+                chatSearch.found = chatSearch.found + (s.id to foundFrom(s, listed, today, pastRunning = true))
+                val past = withTimeoutOrNull(PAST_WAIT_MS) {
+                    if (listed.isEmpty()) FoundChats(emptyList()) else client.findChats(q, listed, transcriptScript, past = true)
+                }
+                val first = foundFrom(s, listed, today)
+                // An old server script ignores "past" and answers without the new fields: keep today's results only.
+                val more = past?.takeIf { it.past != null }?.let { foundFrom(s, listed, it, fromPast = true) }
+                chatSearch.found = chatSearch.found + (s.id to if (more == null) first else first.copy(
+                    rows = first.rows + more.rows,
+                    older = first.older + more.older,
+                    unread = first.unread + more.unread,
+                    past = more.past))
+                return
+            }
             problem = "didn't answer in ${SEARCH_WAIT_MS / 1000} seconds"
         } catch (e: CancellationException) {
             throw e
@@ -156,7 +174,19 @@ private suspend fun AppViewModel.searchServer(s: Server, q: String): SearchedSer
             problem = redactSecrets(e.message ?: e.javaClass.simpleName)
         }
     }
-    return searchKept(s, q, problem ?: "not connected")
+    chatSearch.found = chatSearch.found + (s.id to searchKept(s, q, problem ?: "not connected"))
+}
+
+private fun AppViewModel.foundFrom(s: Server, listed: List<Pane>, r: FoundChats, fromPast: Boolean = false,
+                                   pastRunning: Boolean = false): SearchedServer {
+    val names = listed.associate { it.id to sessionName(it) }
+    return SearchedServer(s.label, done = !pastRunning,
+        rows = r.hits.mapNotNull { h -> names[h.paneId]?.let { SearchRow(s.id, s.label, h.paneId, it, h, false, fromPast) } },
+        older = r.older.mapNotNull(names::get),
+        unread = r.unread.map { (id, why) -> "${names[id] ?: id}: $why" },
+        capped = r.capped,
+        pastRunning = pastRunning,
+        past = r.past)
 }
 
 /** The phone's copy of each chat on [s], for a server that could not be searched. */
@@ -185,6 +215,20 @@ private suspend fun AppViewModel.searchKept(s: Server, q: String, problem: Strin
 /** Opens a result's chat, on its server; the chat then goes to the message ([ChatTarget]). */
 internal fun AppViewModel.openFound(row: SearchRow) {
     val q = chatSearch.asked ?: return
+    val session = row.hit.session
+    if (session != null) {
+        val target = ChatTarget(row.serverId, row.paneId, row.hit.key, q, session = session)
+        if (row.serverId == current?.id && herdr != null) {
+            if (pane(row.paneId) == null) { flashNote("That agent is gone."); return }
+            chatSearch.target = target
+            screen = Screen.History(row.paneId, session)
+        } else {
+            val reachable = servers.firstOrNull { it.id == row.serverId }?.let(::canSignInSilently) == true
+            switchTo(row.serverId, row.paneId)
+            if (reachable) chatSearch.target = target
+        }
+        return
+    }
     // Set after the opening is asked for: every other opening or connection drops it.
     val target = ChatTarget(row.serverId, row.paneId, row.hit.key, q)
     if (row.serverId == current?.id && row.paneId == transcriptPaneId && row in chatSearch.local && pane(row.paneId) != null) {

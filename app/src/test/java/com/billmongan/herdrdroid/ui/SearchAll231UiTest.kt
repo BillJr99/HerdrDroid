@@ -6,6 +6,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -29,6 +30,7 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.SearchedServer
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.fleet.FleetState
@@ -36,6 +38,7 @@ import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.FoundMessage
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.PastSearched
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.holdReconnectForTest
 import com.billmongan.herdrdroid.ssh.Credentials
@@ -46,10 +49,13 @@ import com.billmongan.herdrdroid.transcript.CachedChat
 import com.billmongan.herdrdroid.transcript.ChatStore
 import com.billmongan.herdrdroid.transcript.UserItem
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -78,27 +84,44 @@ class SearchAll231UiTest {
     @Before fun plain() { DraftSeal.seal = { it }; DraftSeal.open = { it }; app.getSharedPreferences("chat-search", 0).edit().clear().commit() }
     @After fun close() { rule.runOnUiThread { made.forEach { it.clearForTest() } } }
 
-    /** Runs the app's search program in a real shell with [home] as the server's home; every other command does nothing. */
-    private class Shell(private val home: File, private val holdSearch: Boolean) : Herdr.Commands {
+    /** Runs the app's own programs, the search and the session reader, in a real shell with [home] as the server's home. */
+    private class Shell(private val home: File, private val holdSearch: Boolean, private val asks: MutableList<JSONObject>? = null) : Herdr.Commands {
         override val connection: Any? = Any()
         override suspend fun bulk(command: String) = ExecResult(0, "", "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
-            if ("__find__" !in command) return ExecResult(0, "", "")
-            if (holdSearch) kotlinx.coroutines.awaitCancellation()
-            val p = ProcessBuilder("sh", "-c", command).apply { environment()["HOME"] = home.path }.start()
-            p.outputStream.use { it.write(input) }
-            val out = p.inputStream.readBytes().decodeToString()
-            return ExecResult(p.waitFor(), out, p.errorStream.readBytes().decodeToString())
+            if ("__find__" in command) {
+                val arg = JSONObject(String(java.util.Base64.getDecoder().decode(
+                    command.substringAfter("__find__ '").substringBeforeLast("'").replace("'\"'\"'", "'")), Charsets.UTF_8))
+                asks?.add(arg)
+                if (holdSearch) kotlinx.coroutines.awaitCancellation()
+            }
+            // Off the main thread, as HerdrSsh.execInputNow is, so a slow search never freezes the screen.
+            return withContext(Dispatchers.IO) {
+                val p = ProcessBuilder("sh", "-c", command).apply { environment()["HOME"] = home.path }.start()
+                p.outputStream.use { it.write(input) }
+                val out = p.inputStream.readBytes().decodeToString()
+                val rc = p.waitFor()
+                ExecResult(rc, out, "")
+            }
         }
     }
 
-    private fun client(s: Server, message: String, holdSearch: Boolean = false): Herdr {
+    private fun client(s: Server, message: String, holdSearch: Boolean = false, asks: MutableList<JSONObject>? = null,
+                       older: Pair<String, String>? = null): Herdr {
         val home = tmp.newFolder(s.id)
         val log = File(home, ".claude/projects/-w-a").apply { mkdirs() }
         File(log, "s.jsonl").writeText(JSONObject().put("type", "user").put("timestamp", "2026-01-02T03:04:05Z")
             .put("message", JSONObject().put("role", "user").put("content", message)).toString() + "\n")
-        return Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, Shell(home, holdSearch))
+        if (older != null) {
+            val (title, text) = older
+            val old = File(log, "old.jsonl")
+            old.writeText(JSONObject().put("type", "custom-title").put("customTitle", title).toString() + "\n" +
+                JSONObject().put("type", "user").put("timestamp", "2025-11-03T04:05:06Z")
+                    .put("message", JSONObject().put("role", "user").put("content", text)).toString() + "\n")
+            old.setLastModified(System.currentTimeMillis() - 86_400_000L)
+        }
+        return Herdr(HerdrSsh("127.0.0.1", 1, "u", Credentials(null, null), null, { null }), "herdr", Backend.TUI, null, Shell(home, holdSearch, asks))
     }
 
     private fun pane(id: String) = Pane(id, "tab", "w1", "claude", Status.IDLE, "", "/w/a", tabLabel = "agent-$id")
@@ -107,11 +130,11 @@ class SearchAll231UiTest {
     @Suppress("UNCHECKED_CAST")
     private fun state(v: AppViewModel, name: String, value: Any?) { (field("$name\$delegate").get(v) as MutableState<Any?>).value = value }
 
-    private fun vm(holdSearch: Boolean = false): AppViewModel {
+    private fun vm(holdSearch: Boolean = false, asks: MutableList<JSONObject>? = null, older: Pair<String, String>? = null): AppViewModel {
         val store = ChatStore(tmp.newFolder("kept"), { it }, { it })
         store.save(away.id, "p3", CachedChat(listOf(UserItem("c7", "the lantern, kept")), "", false, null, agent = "claude"))
-        val a = client(here, "a lantern here", holdSearch)
-        val b = client(there, "no match there but a Lantern", holdSearch)
+        val a = client(here, "a lantern here", holdSearch, asks, older)
+        val b = client(there, "no match there but a Lantern", holdSearch, asks)
         return rule.runOnUiThread {
             AppViewModel(app).also { v ->
                 made += v
@@ -275,5 +298,70 @@ class SearchAll231UiTest {
         rule.runOnIdle { assertEquals("nothing is marked as found", "", went) }
         rule.runOnIdle { assertNull("the message is given up", v.chatSearch.target) }
         rule.runOnIdle { assertEquals("and the chat says so", FOUND_NOT_HERE, v.notice) }
+    }
+
+    @Test fun earlierSessionsAreAskedForSecondAndOpenReadOnlyAtTheMessage() {
+        val asks = java.util.Collections.synchronizedList(mutableListOf<JSONObject>())
+        val v = vm(asks = asks, older = "Old lantern chat" to "the lantern, older")
+        rule.setContent { SearchAllScreen(v) }
+        rule.onNodeWithTag("search-all-box").performTextInput("lantern")
+        rule.onNodeWithTag("search-all-box").performImeAction()
+        waitForText("Earlier session · Old lantern chat")
+        rule.runOnIdle {
+            val mine = asks.filter { it.getString("q") == "lantern" }
+            assertTrue("today's request first, then past", mine.size >= 4 && mine[0].optBoolean("past", false) == false &&
+                mine.any { it.optBoolean("past") })
+            val rows = v.chatSearch.found[here.id]!!.rows
+            assertTrue("today's hits stay first", rows.none { it.past } || rows.indexOfFirst { it.past } > rows.indexOfLast { !it.past })
+        }
+        rule.onNode(hasTestTag("search-hit") and hasText("Earlier session · Old lantern chat", substring = true)).performClick()
+        rule.runOnIdle {
+            val history = v.screen as? Screen.History
+            assertEquals("p1", history?.paneId)
+            assertEquals("Old lantern chat", history?.session?.title)
+            assertEquals("lantern", v.chatSearch.target?.query)
+            assertEquals(history?.session?.ref, v.chatSearch.target?.session?.ref)
+        }
+        // The key of the hit is the key the read-only history reader gives that message.
+        val target = rule.runOnIdle { v.chatSearch.target!! }
+        val history = rule.runOnIdle { v.screen as Screen.History }
+        val read = kotlinx.coroutines.runBlocking { v.readPastSession("p1", history.session!!).getOrThrow() }
+        assertTrue("the found message is in the read-only session", read.items.any { it.optString("k") == target.key })
+    }
+
+    @Test fun searchingEarlierSessionsIsSaidWhileTheSecondPassRuns() {
+        val v = vm()
+        rule.runOnIdle {
+            v.chatSearch.asked = "lantern"
+            v.chatSearch.found = mapOf(here.id to SearchedServer(here.label, done = false, pastRunning = true))
+        }
+        rule.setContent { SearchAllScreen(v) }
+        waitForText("here: Searching earlier sessions")
+    }
+
+    @Test fun cutAndAntigravityNotesAreShown() {
+        val v = vm()
+        rule.runOnIdle {
+            v.chatSearch.asked = "lantern"
+            v.chatSearch.found = mapOf(here.id to SearchedServer(here.label, done = true,
+                past = PastSearched(2, 5, 2, "time", true)))
+        }
+        rule.setContent { SearchAllScreen(v) }
+        waitForText("Stopped after 2 sessions. Older ones were not searched.")
+        waitForText("Earlier sessions of Antigravity can't be listed.")
+    }
+
+    @Test fun anOlderAnswerWithoutPastFieldsStillWorksAsToday() {
+        val v = vm()
+        rule.runOnIdle {
+            v.chatSearch.asked = "lantern"
+            v.chatSearch.found = mapOf(here.id to SearchedServer(here.label, done = true,
+                rows = listOf(row(here.id, "p1"))))
+        }
+        rule.setContent { SearchAllScreen(v) }
+        waitForText("lantern")
+        rule.runOnIdle { assertNull(v.chatSearch.found[here.id]!!.past) }
+        rule.onAllNodesWithTag("search-hit").onFirst().performClick()
+        rule.runOnIdle { assertEquals("c5", v.chatSearch.target?.key); assertNull(v.chatSearch.target?.session) }
     }
 }
