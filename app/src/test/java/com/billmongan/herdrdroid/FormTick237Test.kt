@@ -33,9 +33,10 @@ class FormTick237Test {
         assertTrue(p.queuesTicks())
         assertEquals("Submit answer", live.choices[4].label)
         assertEquals(listOf("down", "space"), menuKeys(p, p.choices[1]))
-        val pick = AnswerAct.Pick(p.choices[1])
-        assertNull(followTick(p, p.copy(parts = muse("q1").shownParts()), pick))
-        assertNotNull(followTick(live, live, AnswerAct.Pick(live.choices[4])))
+        assertNull(p.rowKeys(p.copy(parts = muse("q1").shownParts())))
+        assertEquals(emptyMap<String, String>(), p.rowKeys(live))
+        assertTrue(live.isTickSubmit(live.choices[4]))
+        assertNull(followTick(live, live, AnswerAct.Pick(live.choices[4])))
     }
 
     @Test fun fiveFastTapsCancelOppositesAndKeepMuseSubmitLast() = runBlocking {

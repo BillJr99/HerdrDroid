@@ -25,7 +25,7 @@ internal fun Prompt.tickState() = TickState(choices.filter { multi && isCheckbox
 }, claudeWriteIn)
 
 /** Stable keys from the original card to the screen now. Only numbered, unambiguous rows can move. */
-private fun Prompt.rowKeys(other: Prompt): Map<String, String>? {
+internal fun Prompt.rowKeys(other: Prompt): Map<String, String>? {
     if (question != other.question || multi != other.multi || !other.queuesTicks()) return null
     if (museAsk != other.museAsk || openCodeForm != other.openCodeForm) return null
     if (museAsk && shownParts().blocks != other.shownParts().blocks) return null
