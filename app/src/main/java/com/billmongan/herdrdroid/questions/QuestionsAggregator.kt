@@ -5,6 +5,7 @@ import com.billmongan.herdrdroid.herdr.keepOmpCommand
 
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
 
 /*
  * 2.2.8 (the user, 2026-11-24: "in the left menu that lists the agents in chat mode, another menu item
@@ -254,8 +255,15 @@ class QuestionsAggregator internal constructor(
             read.unreadable != null -> old.copy(state = EntryState.UNREAD, readAt = now, target = null, prompt = null, note = read.unreadable)
             // The dialog never read the same twice: not a sign it's gone. A question shown stays; one never
             // shown says it kept changing, with Open pane; either is read again after the usual wait.
-            read.timedOut -> if (old.state == EntryState.READY) old.copy(readAt = now)
-                else old.copy(state = EntryState.UNREAD, readAt = now, target = null, prompt = null, note = KEPT_CHANGING_NOTE)
+            // hd236-gone-elsewhere: a pane that stopped blocking cannot still be asking; a screen that keeps
+            // changing is no reason to hold its old question. A candidate (an omp/pi/agy dialog while it works)
+            // still waits for its second read.
+            read.timedOut -> when {
+                old.state == EntryState.READY && source.pane.status != Status.NEEDS_YOU && !source.candidate ->
+                    old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
+                old.state == EntryState.READY -> old.copy(readAt = now)
+                else -> old.copy(state = EntryState.UNREAD, readAt = now, target = null, prompt = null, note = KEPT_CHANGING_NOTE)
+            }
             read.prompt == null -> {
                 val hadRestored = restored.remove(key) != null
                 val hadLast = lastPrompt.remove(key) != null

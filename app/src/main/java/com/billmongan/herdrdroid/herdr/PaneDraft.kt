@@ -623,6 +623,11 @@ internal fun isStaleBlockedStatus(agent: String?, status: Status?, visible: Stri
     isVibeStuckDraftStatusOverride(agent, status, visible) ||
         status == Status.NEEDS_YOU && isOpenCode(agent) && !visible.isNullOrBlank() && !openCodeBackgroundDrawer(agent, visible) &&
         (openCodeComposerEmpty(visible) || openCodeComposerDraft(visible) != null) &&
+        detectPrompt(forPhone(visible), true, agent) == null ||
+        // hd236-gone-elsewhere: herdr can keep any other pane blocked after the question was answered elsewhere. A
+        // full, settled screen that shows an empty composer and no dialog asks nothing, whatever the raw status says.
+        status == Status.NEEDS_YOU && !visible.isNullOrBlank() && paneBoxEmpty(visible, agent) &&
+        !hasRealDialogSignal(visible, agent) && !visiblyWorking(agent, visible) &&
         detectPrompt(forPhone(visible), true, agent) == null
 
 /** True when raw [Status.NEEDS_YOU] on a Vibe pane represents a proven stuck composer draft with no dialog/usage frame. */

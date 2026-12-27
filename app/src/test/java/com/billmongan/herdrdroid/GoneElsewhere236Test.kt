@@ -1,5 +1,10 @@
 package com.billmongan.herdrdroid
 
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -9,12 +14,29 @@ import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.QuestionRead
 import com.billmongan.herdrdroid.questions.QuestionSource
 import com.billmongan.herdrdroid.questions.QuestionsAggregator
+import com.billmongan.herdrdroid.ui.AgentScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowTrace
 
 /** hd236-gone-elsewhere: a question answered somewhere else leaves Chat and Waiting on you at once. */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w420dp-h2000dp")
 class GoneElsewhere236Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    @Before fun plainSeal() {
+        ShadowTrace.setEnabled(false)
+        DraftSeal.seal = { it }
+        DraftSeal.open = { it }
+    }
+
     private fun card(agent: String, status: Status, screen: String?) =
         withNeedsYouCard(status, null, false, agent.replaceFirstChar { it.uppercase() }, visibleScreen = screen, agentId = agent)
 
@@ -56,5 +78,39 @@ class GoneElsewhere236Test {
         now += 2_000
         agg.update(emptyList())
         assertNull("gone within two seconds of the server showing no question", agg.entry(src.key))
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun AppViewModel.set(name: String, value: Any?) {
+        (AppViewModel::class.java.getDeclaredField("${name}\$delegate").apply { isAccessible = true }.get(this) as MutableState<Any?>).value = value
+    }
+
+    /** The same case in Chat: herdr still says blocked, the settled screen asks nothing. */
+    @Test fun chatHasNoCardForAStaleBlockedPaneThatAsksNothing() {
+        val empty = resource("/screens/claude/live-2026-11-30-empty/empty.ansi")
+        val f = SuccessiveCardAnswerTest.Fixture("claude", cleanupMenu)
+        try {
+            f.reconnected()
+            f.foreground(true)
+            rule.runOnUiThread {
+                f.status(Status.NEEDS_YOU)
+                AppViewModel::class.java.getDeclaredField("readers").apply { isAccessible = true }.set(f.vm, emptySet<String>())
+                f.vm.holdReconnectForTest()
+                f.vm.openPane("p1")
+            }
+            f.readSelectedPane()
+            f.readSelectedPane()
+            rule.setContent { AgentScreen(f.vm, "p1", readScreen = { f.vm.readPane(it) }) }
+            rule.waitForIdle()
+            rule.onAllNodesWithTag("card-title").assertCountEquals(1)
+            // Answered at the computer: the dialog is gone and herdr keeps its stale blocked status.
+            rule.runOnUiThread { f.frame = empty; f.status(Status.NEEDS_YOU) }
+            f.readSelectedPane()
+            f.readSelectedPane()
+            rule.waitForIdle()
+            rule.onAllNodesWithTag("card-title").assertCountEquals(0)
+        } finally {
+            rule.runOnUiThread { f.vm.clearForTest() }
+        }
     }
 }
