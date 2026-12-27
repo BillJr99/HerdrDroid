@@ -38,7 +38,9 @@ class Rig(unittest.TestCase):
         os.environ["HERDR_BIN_PATH"] = str(FAKE)
         os.environ["FAKE_HERDR_HOME"] = str(self.fake)
         loop.STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
-        (loop.STATE / "token").write_text("T\n", encoding="utf-8")
+        token = loop.STATE / "token"
+        token.write_text(hashlib.sha256(TEST_TOKEN.encode("ascii")).hexdigest(), encoding="ascii")
+        token.chmod(0o600)
         self.pane("idle")
 
     def tearDown(self):
@@ -72,7 +74,7 @@ class Rig(unittest.TestCase):
         return [line.split("\t", 1)[1].rstrip("\n") for line in path.read_text().splitlines() if "\t" in line]
 
     def start(self, **over):
-        data = dict(token="T", pane="w1:p1", prompt="Status?", rounds=3)
+        data = dict(token=TEST_TOKEN, pane="w1:p1", prompt="Status?", rounds=3)
         data.update(over)
         return loop.execute("start", data)
 
@@ -493,11 +495,12 @@ class ReviewSafety(Rig):
 
     def test_empty_first_line_of_draft_and_question_markers_are_not_a_box(self):
         self.screen()
-        self.start()
         for bad in (EMPTY.replace("❯ ", "❯ \n  draft continues"), "Question?\n> ",
                     "Approve?\n❯ 1. Allow\n  2. Reject\n> ", "• Queued follow-up inputs\n" + EMPTY,
                     EMPTY + "\nEnter to select · Esc to cancel", EMPTY + "\n> "):
             with self.subTest(screen=bad):
+                self.screen()
+                self.start(replace=True)
                 self.screen(bad)
                 self.once()
                 self.assertEqual([], self.typed())
@@ -540,6 +543,11 @@ class ReviewSafety(Rig):
         with self.assertRaises(loop.Failure):
             self.start()
 
+    def test_shutdown_does_not_claim_success_without_a_runner_lock(self):
+        (loop.STATE / "lock").symlink_to(self.home / "nowhere")
+        with mock.patch.object(loop.time, "sleep"), self.assertRaises(loop.Failure):
+            loop.execute("shutdown", {})
+
     def test_loop_directory_link_refused(self):
         self.screen()
         other = self.home / "other"
@@ -569,6 +577,8 @@ class ReviewSafety(Rig):
                 self.assertEqual(0, worker.returncode)
                 self.assertFalse(self.loops())
                 self.assertFalse(loop.locked())
+                with self.assertRaises(loop.Failure):
+                    self.start()
             finally:
                 if worker.poll() is None:
                     worker.terminate()

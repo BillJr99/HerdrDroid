@@ -7,6 +7,7 @@ types into a question or an approval. The prompt text is never written to a log 
 """
 import contextlib
 import fcntl
+import hashlib
 import hmac
 import json
 import os
@@ -19,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
@@ -39,8 +41,8 @@ MIN_INTERVAL = 5
 MAX_PHRASE_ROUNDS = 50
 TICK = 60
 MAX_REQUEST = 64_000
-COMMANDS = ("start", "stop", "list", "info", "once", "run")
-NO_STDIN = ("list", "info", "once", "run")
+COMMANDS = ("start", "stop", "list", "info", "once", "run", "shutdown")
+NO_STDIN = ("list", "info", "once", "run", "shutdown")
 
 
 class Failure(Exception):
@@ -148,14 +150,28 @@ def screen(pid):
 
 def box_state(text):
     """None when the screen shows no input box at all, else "empty" or "draft"."""
-    found = None
-    for line in text.splitlines():
-        m = BOX.match(line)
-        if m:
-            found = m
-    if found is None:
+    lines = text.splitlines()
+    if re.search(r"Queued follow-up inputs|Enter to (select|confirm|approve|submit)|Esc to (cancel|deny|reject)", text, re.I):
         return None
-    return "draft" if found.group(1).strip() else "empty"
+    # A bare chevron can belong to a menu or to quoted output. Require the whole composer.
+    def rule(line):
+        return re.fullmatch(r"─{3,}", line.strip())
+
+    for i in reversed(range(len(lines))):
+        mark = BOX.match(lines[i])
+        if not mark:
+            continue
+        if i == 0 or not rule(lines[i - 1]):
+            return None
+        if mark.group(1).strip():
+            return "draft"
+        for line in lines[i + 1:]:
+            if rule(line):
+                return "empty"
+            if line.strip():
+                return "draft"
+        return None
+    return None
 
 
 def phrase_said(phrase, text):
@@ -188,7 +204,7 @@ def read_loops():
     out = []
     for path in sorted(LOOPS.glob("*.json")):
         loop = read_json(path)
-        if isinstance(loop, dict) and isinstance(loop.get("pane"), str) and PANE.fullmatch(loop["pane"]):
+        if isinstance(loop, dict) and loop.get("pane") == path.stem and PANE.fullmatch(path.stem):
             out.append(loop)
     return out
 
@@ -205,11 +221,20 @@ def public(loop):
     return {k: v for k, v in loop.items() if k != "prompt"}
 
 
-def stored_token():
+def stored_verifier():
+    """Only a private, regular verifier file is accepted. Never store a reusable start token."""
     try:
-        return (STATE / "token").read_text(encoding="utf-8").strip()
+        fd = os.open(STATE / "token", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as f:
+            st = os.fstat(fd)
+            if (stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and st.st_nlink == 1
+                    and stat.S_IMODE(st.st_mode) == 0o600):
+                value = f.read(66).removesuffix(b"\n")
+                if re.fullmatch(b"[0-9a-f]{64}", value):
+                    return value
     except OSError:
-        return ""
+        pass
+    return b""
 
 
 def take_lock():
@@ -263,7 +288,7 @@ def ready(loop, p, text, names, pane_ids):
     """Why this round cannot type, or None when it can."""
     if p is None:
         return "pane closed"
-    if occupant(p) != loop.get("occupant"):
+    if not all(occupant(p)) or occupant(p) != loop.get("occupant"):
         return "agent changed"
     if private_panes.is_private(names, pane_ids, p.get("agent"), p.get("tab"), p.get("label"), p.get("pane_id")):
         return "private"
@@ -299,6 +324,14 @@ def do_round(loop, now):
         if current is None or current.get("id") != loop.get("id"):
             return "stopped"
         loop = current
+        if shutdown_requested():
+            return "stopped"
+        if loop["rounds_done"] >= loop["rounds"]:
+            remove_loop(pane)
+            return "rounds"
+        if now < loop["next_round"]:
+            return "not due"
+        check_prompt(loop["prompt"])
         try:
             snap = snapshot()
             p = snap.get(pane)
@@ -360,9 +393,9 @@ def due_rounds(now):
     """At most one round per loop, under the one runner lock. One bad loop never stops the others."""
     rounds = skipped = stopped = 0
     for loop in read_loops():
-        if now < loop.get("next_round", 0):
-            continue
         try:
+            if now < loop.get("next_round", 0) and loop["rounds_done"] < loop["rounds"]:
+                continue
             outcome = do_round(loop, now)
         except Exception:
             outcome = "error"
@@ -378,15 +411,18 @@ def due_rounds(now):
 def check_prompt(prompt):
     if not isinstance(prompt, str) or not prompt.strip():
         raise Failure("prompt", "A prompt is required.")
-    if prompt.lstrip()[:1] in ("/", "!", "#"):
+    if any(line.lstrip().startswith(("/", "!", "#")) for line in prompt.splitlines()):
         raise Failure("prompt", "A command, a shell prompt and a memory prompt are not loop prompts.")
-    if any(ord(c) < 32 and c != "\n" for c in prompt):
+    if any(c != "\n" and unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in prompt):
         raise Failure("prompt", "The prompt holds a control character.")
+    if len(prompt.encode("utf-8")) > MAX_REQUEST:
+        raise Failure("prompt", "The prompt is too large.")
 
 
 def start(data):
     token = data.get("token")
-    if not isinstance(token, str) or not token or not hmac.compare_digest(token, stored_token()):
+    if (not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{64}", token)
+            or not hmac.compare_digest(hashlib.sha256(token.encode("ascii")).hexdigest().encode("ascii"), stored_verifier())):
         raise Failure("token", "A start token is required.")
     pane = data.get("pane")
     if not isinstance(pane, str) or not PANE.fullmatch(pane):
@@ -405,6 +441,8 @@ def start(data):
     if phrase is not None and (not isinstance(phrase, str) or not phrase.strip(TRIM) or "\n" in phrase):
         raise Failure("phrase", "The stop phrase is blank.")
     with state_lock():
+        if shutdown_requested():
+            raise Failure("stopped", "The loop worker has stopped. Start the plugin again.")
         if read_loop(pane) is not None and data.get("replace") is not True:
             raise Failure("exists", "That pane already has a loop.")
         try:
@@ -414,8 +452,8 @@ def start(data):
         p = snap.get(pane)
         if p is None:
             raise Failure("pane", "There is no such pane.")
-        if not p.get("terminal_id"):
-            raise Failure("identity", "The pane has no terminal id to keep the loop to.")
+        if not all(occupant(p)):
+            raise Failure("identity", "The pane needs a terminal and session id.")
         try:
             names, pane_ids = private_lists()
         except private_panes.Unreadable:
@@ -444,6 +482,9 @@ def stop(data):
     if not isinstance(pane, str) or not PANE.fullmatch(pane):
         raise Failure("pane", "A valid pane id is required.")
     with state_lock():
+        current = read_loop(pane)
+        if "id" in data and (current is None or current.get("id") != data["id"]):
+            raise Failure("changed", "That loop has ended or changed. Refresh the list.")
         remove_loop(pane)
     return {"stopped": pane}
 
@@ -454,7 +495,7 @@ def list_command():
 
 def info():
     return {"version": VERSION, "plugin_id": PLUGIN_ID, "running": locked(),
-            "loops": len(read_loops()), "state": str(STATE), "token": bool(stored_token())}
+            "loops": len(read_loops()), "state": str(STATE), "token": bool(stored_verifier())}
 
 
 def once():
@@ -467,28 +508,68 @@ def once():
         os.close(fd)
 
 
+def shutdown_requested():
+    return read_json(STATE / "shutdown.json", {}) != {}
+
+
 def run():
-    fd = take_lock()
-    if fd is None:
-        return info()
+    with state_lock():
+        fd = take_lock()
+        if fd is None:
+            return info()
+        try:
+            write_json(STATE / "shutdown.json", {})
+        except BaseException:
+            os.close(fd)
+            raise
     try:
-        while True:
+        while not shutdown_requested():
+            private_directory(LOOPS)
             due_rounds(time.time())
-            time.sleep(TICK)
+            for _ in range(TICK):
+                time.sleep(1)
+                if shutdown_requested():
+                    break
+        return {"running": False}
     finally:
         os.close(fd)
 
 
-def execute(command, data):
-    STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
+def shutdown():
+    """Serialize with delivery, discard pending loops and wait for the runner to release its lock."""
+    with state_lock():
+        write_json(STATE / "shutdown.json", {"stopped": True})
+        for path in LOOPS.glob("*.json"):
+            if PANE.fullmatch(path.stem):
+                remove_loop(path.stem)
+    for _ in range(50):
+        fd = take_lock()
+        if fd is not None:
+            os.close(fd)
+            return {"running": False}
+        time.sleep(0.1)
+    raise Failure("busy", "The loop worker has not stopped yet.")
+
+
+def private_directory(path):
     try:
-        st = STATE.lstat()
-        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
-            raise Failure("state", "The loop state folder is not a folder of this user.")
-        STATE.chmod(0o700)
+        path.mkdir(parents=True, mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            if os.fstat(fd).st_uid != os.getuid():
+                raise Failure("state", "The loop state folder is not a folder of this user.")
+            os.fchmod(fd, 0o700)
+        finally:
+            os.close(fd)
     except OSError:
         raise Failure("state", "The loop state folder could not be read.")
-    LOOPS.mkdir(parents=True, mode=0o700, exist_ok=True)
+
+
+def execute(command, data):
+    private_directory(STATE)
+    private_directory(LOOPS)
+    if command == "shutdown":
+        return shutdown()
     if command == "start":
         return start(data)
     if command == "stop":
