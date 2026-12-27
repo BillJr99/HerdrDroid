@@ -93,7 +93,7 @@ class PiDoneGate2232Test {
     }
 
     @Test fun thePromptWithoutItsHintWakesTheBackgroundWatch() {
-        val wake = Regex(checkNotNull(screenWakeRegex("pi")))
+        val wake = WakePattern("pi")
         assertTrue(wake.containsMatchIn(bare))
         assertTrue(wake.containsMatchIn(bare.replace(" \u2192 Yes\n   No", "   Yes\n \u2192 No")))
         assertFalse(wake.containsMatchIn(" Yes, that works.\n$folder\n"))
@@ -175,7 +175,7 @@ class PiDoneGate2232Test {
                 assertTrue("$n", p.terminalReview && p.choices.isEmpty() && !p.topOffScreen)
                 assertTrue(p.question, "off screen" in p.question && "Terminal" in p.question)
             }
-            assertTrue("$n", Regex(checkNotNull(screenWakeRegex("pi"))).containsMatchIn(text))
+            assertTrue("$n", WakePattern("pi").containsMatchIn(text))
         }
     }
 

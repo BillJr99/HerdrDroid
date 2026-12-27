@@ -125,14 +125,13 @@ class NeedsYouLatency214Test {
     }
 
     @Test fun theScreenFootersMatchTheCapturedDialogsAndNotAComposer() {
-        // Java reads these inline flags and classes the way herdr's Rust regex does.
-        val claude = Regex(screenWakeRegex("claude")!!)
-        val openCode = Regex(screenWakeRegex("opencode")!!)
+        val claude = WakePattern("claude")
+        val openCode = WakePattern("opencode")
         assertTrue(claude.containsMatchIn(claudeQuestion))
         assertTrue(openCode.containsMatchIn(openCodePermission))
         assertFalse(claude.containsMatchIn("❯ \n  ? for shortcuts"))
         assertFalse(openCode.containsMatchIn("┃  Build  claude-opus  \n  ~/dir  12K (6%)  ctrl+p commands"))
-        val codex = Regex(checkNotNull(screenWakeRegex("codex")))
+        val codex = WakePattern("codex")
         assertTrue(codex.containsMatchIn("Press enter to confirm or esc to cancel"))
         assertFalse(codex.containsMatchIn("› Type your next request"))
     }
@@ -392,10 +391,10 @@ class NeedsYouLatency214Test {
             }
             clock.t += r.delayMs
         }
-        val after = starts(f, "wait-output")
+        val after = starts(f, "agent wait")
         // Before this change every round was 2 s: 15 rounds x 8 panes = 120 starts in 30 s.
-        assertTrue("wait-output starts in 30 s: $after (before: 120)", after in 1 until 120)
-        assertTrue("wait-output starts in 30 s: $after", after <= 80)
+        assertTrue("agent waits in 30 s: $after (before: 120)", after in 1 until 120)
+        assertTrue("agent waits in 30 s: $after", after <= 80)
     }
 
     @Test fun aRealQuestionAfterTenEmptyWakesIsWaitedWithinFourSeconds() = runBlocking {

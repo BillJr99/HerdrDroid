@@ -87,6 +87,11 @@ class WatchScriptProcessTest {
         assertTrue(proc.waitFor(2, TimeUnit.SECONDS))
     }
 
+    @Test fun aServerWithoutGnuGrepUsesPerl() {
+        fake("grep", "exit 2")
+        wake("first", 1)
+    }
+
     @Test fun aServerWithoutEitherMatcherUsesNativeWaits() {
         fake("grep", "exit 2")
         fake("perl", "exit 2")
@@ -95,5 +100,22 @@ class WatchScriptProcessTest {
             assertEquals("@@scr p2", proc.inputStream.bufferedReader().readText().trim())
             assertTrue(starts().none { " pane read " in it })
         }
+    }
+}
+
+/** Compare both server matchers with the existing fixture expectation. */
+internal class WakePattern(private val agent: String) {
+    private val pattern = checkNotNull(screenWakeRegex(agent))
+
+    fun containsMatchIn(text: String): Boolean {
+        val expected = Regex(pattern).containsMatchIn(text)
+        for (setup in listOf(SCREEN_GREP, SCREEN_PERL)) {
+            val proc = ProcessBuilder("bash", "-c", setup + "; " + screenMatchCommand(pattern)).start()
+            proc.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(text) }
+            assertTrue(proc.waitFor(5, TimeUnit.SECONDS))
+            assertEquals("$agent with $setup: " + proc.errorStream.bufferedReader().readText(),
+                if (expected) 0 else 1, proc.exitValue())
+        }
+        return expected
     }
 }

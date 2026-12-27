@@ -817,8 +817,7 @@ class Herdr internal constructor(
     /**
      * [waitForChange], and also (2.1.4, the user: the drawer's yellow badge lit late) a wait on the
      * screen of each pane in [screens] for the footer of a Claude or OpenCode dialog herdr doesn't
-     * report (`herdr pane wait-output`, which herdr checks on the computer, so nothing crosses the
-     * link until it matches). One command on the send lane, as before.
+     * report. The server checks the visible screens together and sends only a wake marker.
      */
     suspend fun waitForWake(panes: List<Pane>, timeoutMs: Long, screens: List<Pane> = emptyList()): Wake? {
         if (core) return null
@@ -843,12 +842,25 @@ class Herdr internal constructor(
             body.append("( $herdr agent wait ${shq(p.id)} $until --timeout $timeoutMs >/dev/null 2>&1 && echo ${shq("@@chg " + p.id)} ) & pids=\"\$pids \$!\"; ")
         }
         val ids = agents.map { it.id }.toSet()
-        for (p in screens.filter { it.id in ids }.distinctBy { it.id }) {
-            val regex = screenWakeRegex(p.agent) ?: continue
-            // A herdr without wait-output, or one that fails, sleeps out the round instead of ending it,
-            // so the state waits still stand.
-            val wait = cmd("pane", "wait-output", "--regex", regex, "--source", "visible", "--timeout", timeoutMs.toString(), p.id)
-            body.append("( $wait >/dev/null 2>&1 && echo ${shq("@@scr " + p.id)} || sleep ${timeoutMs / 1000 + 5} ) & pids=\"\$pids \$!\"; ")
+        val watched = screens.distinctBy { it.id }.filter { it.id in ids }.mapNotNull { p ->
+            screenWakeRegex(p.agent)?.let { p.id to it }
+        }
+        if (watched.isNotEmpty()) {
+            body.append("if $SCREEN_MATCHER; then ( trap 'exit 1' TERM; set -o pipefail; while :; do ")
+            for ((index, pair) in watched.withIndex()) {
+                val (id, regex) = pair
+                // Ignore even matching output from a failed read. Older herdr versions sit out the
+                // rest of this round without ending the agent waits or delaying the other screens.
+                val read = visibleSnapshot(id, ansi = false)
+                body.append("if [[ ! \${skip[$index]} ]]; then if $read | ${screenMatchCommand(regex)}; then " +
+                    "echo ${shq("@@scr $id")}; exit 0; elif (( \${PIPESTATUS[0]} != 0 )); then skip[$index]=1; fi; fi; ")
+            }
+            body.append("sleep 2; done ) 2>/dev/null & reader=\$!; pids=\"\$pids \$reader\"; else ")
+            for ((id, regex) in watched) {
+                val wait = cmd("pane", "wait-output", "--regex", regex, "--source", "visible", "--timeout", timeoutMs.toString(), id)
+                body.append("( $wait >/dev/null 2>&1 && echo ${shq("@@scr $id")} || sleep ${timeoutMs / 1000 + 5} ) & pids=\"\$pids \$!\"; ")
+            }
+            body.append("fi; ")
         }
         // The first wait's own status is the script's (1.4.1, from a second review: a trailing
         // "true" made a failed wait look like a timeout). 2.1.4: the waits still running are stopped
@@ -858,8 +870,11 @@ class Herdr internal constructor(
         // app closed, the link dropped, the wait was cancelled); then it stops every wait at once, so
         // none outlives the phone's interest in it. It is stopped too when the waits end normally.
         // (A background job's standard input is /dev/null unless it is given one, so it reads a copy, fd 3.)
-        val dog = "( cat <&3 >/dev/null 2>&1; for p in \$pids; do pkill -P \"\$p\" 2>/dev/null; done; kill \$pids 2>/dev/null ) >/dev/null 2>&1 & dog=\$!; "
-        return "exec 3<&0; pids=; ${body}${dog}wait -n 2>/dev/null; rc=\$?; for p in \$pids; do pkill -P \"\$p\" 2>/dev/null; done; kill \$pids 2>/dev/null; " +
+        // Signal the loop before stopping its current pipeline so it cannot start another read.
+        val stop = "if [[ -n \$reader ]]; then kill \$reader 2>/dev/null; fi; " +
+            "for p in \$pids; do pkill -P \"\$p\" 2>/dev/null; done; kill \$pids 2>/dev/null; "
+        val dog = "( cat <&3 >/dev/null 2>&1; ${stop}) >/dev/null 2>&1 & dog=\$!; "
+        return "exec 3<&0; pids=; reader=; ${body}${dog}wait -n 2>/dev/null; rc=\$?; ${stop}" +
             "pkill -P \"\$dog\" 2>/dev/null; kill \$dog 2>/dev/null; exit \$rc"
     }
 
