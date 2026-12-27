@@ -24,6 +24,7 @@ import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.discoverBoard
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.plugins.PluginState
 
 /**
  * 2.3.6: one plugin's own page. What it does, how it stands on each server, and below that only this plugin's
