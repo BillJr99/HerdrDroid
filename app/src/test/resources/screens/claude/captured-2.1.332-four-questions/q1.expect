@@ -1,0 +1,3 @@
+card: options
+blocked: true
+source: Claude AskUserQuestion dialog from the 2.x captures, read from the screen.

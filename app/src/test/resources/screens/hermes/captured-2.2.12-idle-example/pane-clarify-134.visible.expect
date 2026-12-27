@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Which color do you pick?
+options: Red: A warm color that stands out. (Recommended) | Green: A fresh color that evokes new growth. | Blue: A cool color that evokes a clear sky. | Other
+source: Hermes classic clarify panel from the 2.2.12 idle-example capture, read from the screen.
