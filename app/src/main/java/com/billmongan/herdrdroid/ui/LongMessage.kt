@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,12 +71,20 @@ internal fun MoreLines(more: Int, onExpand: () -> Unit) = Text(
         .heightIn(min = 40.dp).padding(vertical = 10.dp).testTag("message-more"),
 )
 
-/** The long-press menu's Expand or Collapse. */
+internal const val EXPAND_MESSAGE = "Expand message"
+internal const val COLLAPSE_MESSAGE = "Collapse message"
+
 @Composable
-internal fun ExpandItem(expanded: Boolean, onDismiss: () -> Unit, onExpand: (Boolean) -> Unit) = DropdownMenuItem(
-    text = { Text(if (expanded) "Collapse message" else "Expand message") },
-    onClick = { onExpand(!expanded); onDismiss() }, modifier = Modifier.testTag("message-expand"),
-)
+internal fun ChatOptionItems(options: List<CustomAccessibilityAction>, onDismiss: () -> Unit) {
+    options.forEach { option -> androidx.compose.runtime.key(option.label) {
+        DropdownMenuItem(
+            text = { Text(option.label) },
+            onClick = { option.action(); onDismiss() },
+            modifier = if (option.label == EXPAND_MESSAGE || option.label == COLLAPSE_MESSAGE)
+                Modifier.testTag("message-expand") else Modifier,
+        )
+    } }
+}
 
 /** What "Find in chat" searches: the whole text of a message, however much of it is shown. */
 internal fun ChatRow.findable(): String? = when (val it = (this as? OneRow)?.item) {

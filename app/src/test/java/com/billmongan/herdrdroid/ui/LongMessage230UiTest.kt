@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.performScrollTo
 import androidx.activity.ComponentActivity
@@ -171,6 +172,11 @@ class LongMessage230UiTest {
         rule.onNodeWithText("Quote in reply").performScrollTo().performClick()
         rule.runOnIdle { assertEquals("Quick reply", quoted) }
         menu()
+        rule.onNodeWithText("Share").performScrollTo().performClick()
+        val chooser = rule.runOnIdle { org.robolectric.Shadows.shadowOf(rule.activity.application).nextStartedActivity }
+        @Suppress("DEPRECATION") val send = chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
+        assertEquals("Quick reply", send.getStringExtra(Intent.EXTRA_TEXT))
+        menu()
         rule.onNodeWithText("Select text").performScrollTo().performClick()
         rule.onNodeWithText("Done selecting").assertExists()
     }
@@ -207,6 +213,11 @@ class LongMessage230UiTest {
         val labels = bubble.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.CustomActions].map { it.label }
         assertTrue(labels.toString(), labels.containsAll(listOf("Send immediately", "Remove from queue", "Copy", "Share", "Quote in reply", "Read aloud")))
         bubble.performTouchInput { longClick() }
-        rule.onNodeWithText("Read aloud").assertExists()
+        rule.onNodeWithText("Read aloud").performScrollTo().performClick()
+        try {
+            rule.runOnIdle { assertEquals("Pending".hashCode().toString(), Speaker.speakingKey) }
+        } finally {
+            rule.runOnIdle { Speaker.stop() }
+        }
     }
 }
