@@ -62,6 +62,8 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.quotaOffline
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.agentUseSummary
+import com.billmongan.herdrdroid.contextParts
+import com.billmongan.herdrdroid.openContextParts
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Pane

@@ -161,14 +161,6 @@ fun UsageScreen(vm: AppViewModel) {
                 }
             }
             items(unread, key = { "unread-${it.agent}" }) { UnreadAgentCard(it) }
-        }
-        val open = partsKey?.let { contextParts.value[it] }
-        if (partsKey != null && open != null) ContextPartsSheet(open) { partsKey = null }
-        if (partsKey != null && open == null) AlertDialog(
-            onDismissRequest = { partsKey = null },
-            confirmButton = { TextButton(onClick = { partsKey = null }) { Text("Close") } },
-            text = { Text("Reading the log…") },
-        )
             if (providers.isNotEmpty()) {
                 item { Spacer(Modifier.height(12.dp)) }
                 item { Text("Providers", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Ink) }
@@ -191,6 +183,13 @@ fun UsageScreen(vm: AppViewModel) {
             item { Spacer(Modifier.height(24.dp)) }
         }
         }
+        val open = partsKey?.let { contextParts.value[it] }
+        if (partsKey != null && open != null) ContextPartsSheet(open) { partsKey = null }
+        if (partsKey != null && open == null) AlertDialog(
+            onDismissRequest = { partsKey = null },
+            confirmButton = { TextButton(onClick = { partsKey = null }) { Text("Close") } },
+            text = { Text("Reading the log…") },
+        )
     }
 }
 

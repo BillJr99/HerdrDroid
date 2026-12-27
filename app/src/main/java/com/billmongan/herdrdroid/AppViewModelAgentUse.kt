@@ -12,6 +12,7 @@ import com.billmongan.herdrdroid.herdr.UseSettings
 import com.billmongan.herdrdroid.herdr.readAgentUse
 import com.billmongan.herdrdroid.herdr.readContextParts
 import com.billmongan.herdrdroid.herdr.summarizeAgentUse
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
