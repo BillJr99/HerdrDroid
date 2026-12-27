@@ -192,7 +192,13 @@ internal class QuestionHints(private val vm: AppViewModel) {
         val probe = probes[server] ?: return ADVICE_SOON
         val pane = vm.paneOn(server, paneId) ?: return ADVICE_SOON
         val private = vm.paneIsPrivate(server, pane, probe) ?: return "Checking which panes are private."
-        val readable = asks(pane).any(matches)
+        val ask = asks(pane).filter(matches)
+        if (!private && ask.isNotEmpty() && ask.all { it.permission }) {
+            // Never asked, so never "on its way".
+            if (ask.none { it.boundPermission }) return ADVICE_LEFT_OUT
+            if (!vm.pluginChecks.recommendations.permissions(server)) return ADVICE_PLUGIN
+        }
+        val readable = ask.isNotEmpty()
         return if (pane.canShareAdvice(lead, private, includeOwn = true) && readable) ADVICE_SOON
         else leftOutLine(private, readable)
     }
@@ -471,10 +477,8 @@ internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it is private
 /** 2.3.7 (hd237-advice-approvals, gap 5): the split reasons for a left-out card. */
 internal const val ADVICE_PRIVATE = "Not sent to the coordinator: the pane is private."
 internal const val ADVICE_UNREADABLE = "Not sent to the coordinator: no readable question is in view."
-/**
- * The true reason a card is left out. Today every left-out card shows the one
- * combined line; step 2 names private panes and unreadable screens apart.
- */
+internal const val ADVICE_PLUGIN = "Recommendations on approvals need the newer plugin on this server. Update it under Plugins."
+/** The true reason a card is left out. */
 internal fun leftOutLine(isPrivate: Boolean, readable: Boolean): String = when {
     isPrivate -> ADVICE_PRIVATE
     !readable -> ADVICE_UNREADABLE
@@ -484,7 +488,7 @@ internal fun leftOutLine(isPrivate: Boolean, readable: Boolean): String = when {
 /** Which of several reasons one line gives: first what stops all of them. */
 internal val adviceNotes = listOf(NO_COORDINATOR, ADVICE_PAUSED, ADVICE_OFFLINE, ADVICE_QUIET, ADVICE_QUOTA,
     ADVICE_LATE, ADVICE_WAITING, ADVICE_BUSY, ADVICE_SOON, ADVICE_OWN, ADVICE_LEFT_OUT, ADVICE_PRIVATE,
-    ADVICE_UNREADABLE, NONE_SET, ADVICE_OFF)
+    ADVICE_UNREADABLE, ADVICE_PLUGIN, NONE_SET, ADVICE_OFF)
 
 /** [note] as a card shows it. */
 internal fun onCard(note: String?): String? = note?.takeUnless { it == NONE_SET }
@@ -521,7 +525,7 @@ internal fun AppViewModel.adviceHold(server: String): String? {
 
 internal fun AppViewModel.questionNote(serverId: String, paneId: String, prompt: Prompt): String? =
     if (prompt.hermesClarify || prompt.hermesTelegram || questionAdvice(serverId, paneId, prompt) != null) null
-    else waiting.batch.questionHints.note(serverId, paneId, { adviceForPrompt(serverId, it, prompt) }) { it.matches(serverId, paneId, prompt) }
+    else waiting.batch.questionHints.note(serverId, paneId, { adviceForPrompt(serverId, it, prompt, instance = "shown") }) { it.matches(serverId, paneId, prompt) }
 
 internal fun AppViewModel.questionNote(serverId: String, paneId: String, question: TextQuestion): String? =
     waiting.batch.questionHints.note(serverId, paneId, { adviceForProse(serverId, it, question) }) { it.matches(serverId, paneId, question) }

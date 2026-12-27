@@ -497,6 +497,13 @@ class Advice234Test {
         assertEquals("three rows down", "down down down enter", a.keys.joinToString(" "))
     }
 
+    @Test fun aCommandThatMayHoldASecretIsNeverCalledOnItsWay() = adviceRig {
+        question(a, permission.replace("ls part1 part2", "deploy --token sample-value"))
+        look(); later(); look()
+        assertEquals(ADVICE_LEFT_OUT, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        assertTrue(a.prompts.none { "sample-value" in it })
+    }
+
     /** An agent's own permission dialog is an approval too. The advice is for this command and no other. */
     @Test fun aPermissionIsAdvisedOnWithItsWholeCommandAndNeverGoesWithTheOthers() = adviceRig {
         question(a, permission)

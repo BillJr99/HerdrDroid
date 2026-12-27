@@ -17,7 +17,11 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal fun supportsPermissions(info: JSONObject) = info.optString("version") == "1.4.0"
+/** Recommendations on approvals came with plugin 1.4.0; every later version has them. */
+internal fun supportsPermissions(info: JSONObject): Boolean {
+    val (major, minor) = Regex("""(\d{1,4})\.(\d{1,4})\.\d{1,4}""").matchEntire(info.optString("version"))?.destructured ?: return false
+    return major.toInt() > 1 || major.toInt() == 1 && minor.toInt() >= 4
+}
 
 internal fun adviceActive(info: JSONObject, now: Long) =
     info.opt("ok") == true && info.opt("id") == AppPlugin.ADVICE.id && info.opt("interface") == 1 &&

@@ -160,7 +160,9 @@ class AdviceApprovalsGaps237Test {
         fun supports(version: String) = com.billmongan.herdrdroid.plugins.supportsPermissions(
             org.json.JSONObject().put("version", version))
         assertTrue(supports("1.4.0"))
+        for (later in listOf("1.4.1", "1.5.0", "1.10.0", "2.0.0")) assertTrue(later, supports(later))
         assertTrue(!supports("1.3.0"))
+        assertTrue(!supports("1.4"))
         assertTrue(!supports(""))
     }
 }

@@ -219,7 +219,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val lead = vm.adviceLead(row.serverId) ?: return hint.local
         if (!vm.pluginChecks.recommendations.permissions(row.serverId) || !vm.shareRequest(row, lead)) return hint.local
         if (hint.approve && (hidden(row) || row.item.cut || shareableCommand(row.item).masked ||
-                !row.item.approveCanBeMarked())) return null
+                !row.item.approveCanBeMarked())) return hint.local
         // Recommendations switched off: nothing of the coordinator's shows.
         if (!vm.coordinatorAdviceEnabled(row.serverId)) return hint.local
         return if (fromCoordinator(row, hint)) hint else hint.copy(coordinator = false)
@@ -330,7 +330,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val suggested = if (list == null || !withHints || vm.locked) null else
             try { client.askHints(connection, list.items) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         if (vm.pluginChecks.off(serverId, AppPlugin.APPROVAL_QUEUE)) return
-        if (suggested?.values?.any { it.coordinator } == true && !vm.locked && vm.coordinatorAdviceEnabled(serverId)) {
+        if (suggested?.values?.any { it.coordinator } == true && !vm.locked && vm.coordinatorAdviceEnabled(serverId) &&
+            // Once for each connection: the list never waits for it again. Sending checks privacy anew.
+            vm.pluginChecks.recommendations.probe(serverId) == null) {
             vm.pluginChecks.recommendations.readPrivacy(serverId, client, connection)
         }
         // A decision went out meanwhile: this list may still have its row.
