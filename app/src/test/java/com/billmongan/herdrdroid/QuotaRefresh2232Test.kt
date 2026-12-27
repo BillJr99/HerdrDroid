@@ -131,10 +131,10 @@ class QuotaRefresh2232Test {
 
     /** As if [minutes] had passed since every check and reading. */
     private fun age(fake: Fake, minutes: Long) {
-        @Suppress("UNCHECKED_CAST") val tries = field("lastQuotaTry").get(vm) as MutableMap<String, Long>
-        tries.keys.toList().forEach { tries[it] = tries.getValue(it) - minutes * 60_000L }
+        val polls = fake.client.usagePolls
+        val then = polls.now() + minutes * 60_000L
+        polls.now = { then }
         state("quotas", vm.quotas.mapValues { (_, r) -> r.copy(at = r.at - minutes * 60_000L) })
-        fake.client.javaClass.getDeclaredField("lastReport").apply { isAccessible = true }.set(fake.client, null)
         fake.sent.clear()
     }
 
@@ -144,13 +144,16 @@ class QuotaRefresh2232Test {
     private fun reading(percent: Double, at: Long, reset: String? = null) = QuotaReading(at, listOf(QuotaItem("Claude weekly", percent, reset)))
     private fun label(p: Pane = claude) = shownPaneQuota(vm.quotaFor(p), p)?.let { paneQuotaLabel(it, Instant.now()) }
 
-    // ---- What changes at the computer shows within about a minute --------------------------------
+    // ---- Reads follow the shortest reported window --------------------------------
 
-    @Test fun aNewFigureOnTheComputerShowsOnTheNextMinuteWithNoTap() {
+    @Test fun weeklyFiguresWaitHalfAnHourWithoutATap() {
         val fake = connected()
         tick()
         assertEquals("Quota week 40%", label())
         age(fake, 2)
+        tick()
+        assertTrue("early reads: ${fake.sent}", fake.sent.isEmpty())
+        age(fake, 28)
         fake.claudeUsed = 97; fake.vibeUsed = 61
         tick()
         assertEquals("one read of the report: ${fake.sent}", 1, fake.sent.count { it == "report" })
@@ -158,6 +161,24 @@ class QuotaRefresh2232Test {
         assertEquals("Quota 61%", label(panes[1]))
         assertTrue("${fake.sent}", "muse" in fake.sent)
         assertNotNull("the same figure holds the pane", quotaHeldLabel(vm.quotaFor(claude), ZonedDateTime.now()))
+    }
+
+    @Test fun usageOpenAndPullIncludeTheCurrentServer() {
+        val fake = connected()
+        tick()
+        age(fake, 3)
+        val now = fake.client.usagePolls.now()
+        vm.refreshUsageServers(com.billmongan.herdrdroid.herdr.UsageRequest.OPEN)
+        settle()
+        assertEquals(1, fake.sent.count { it == "report" })
+        fake.client.usagePolls.now = { now + 14_999 }
+        vm.refreshUsageServers(com.billmongan.herdrdroid.herdr.UsageRequest.PULL)
+        settle()
+        assertEquals(1, fake.sent.count { it == "report" })
+        fake.client.usagePolls.now = { now + 15_000 }
+        vm.refreshUsageServers(com.billmongan.herdrdroid.herdr.UsageRequest.PULL)
+        settle()
+        assertEquals(2, fake.sent.count { it == "report" })
     }
 
     @Test fun nothingIsReadEveryMinuteBehindAnotherApp() {
@@ -169,13 +190,16 @@ class QuotaRefresh2232Test {
         assertEquals(emptyList<String>(), fake.sent.toList())
     }
 
-    @Test fun aFirstReadThatGotNoAnswerIsTriedAgainAfterAMinute() {
+    @Test fun aFirstReadThatGotNoAnswerIsTriedAgainAfterFiveMinutes() {
         val fake = connected()
         fake.reportExit = -3
         tick()
         assertNull(label())
         fake.reportExit = 0
-        age(fake, 2)
+        age(fake, 4)
+        tick()
+        assertTrue("report" !in fake.sent)
+        age(fake, 1)
         tick()
         assertEquals("Quota week 40%", label())
     }
@@ -197,13 +221,16 @@ class QuotaRefresh2232Test {
         scope.cancel()
     }
 
-    @Test fun theOpenDrawerReadsTheReportAgainAfterAMinute() {
+    @Test fun theOpenDrawerReusesTheReportUntilDue() {
         val fake = connected(mapOf("claude" to reading(40.0, System.currentTimeMillis())))
         state("panes", listOf(claude))
         rule.setContent { SessionDrawer(vm) }
         settle()
         age(fake, 0)
         fake.claudeUsed = 58
+        settle(61_000)
+        assertTrue("report" !in fake.sent)
+        age(fake, 30)
         settle(61_000)
         assertTrue("${fake.sent}", "report" in fake.sent)
         rule.onNodeWithText("Quota week 58%").assertExists()
@@ -234,7 +261,7 @@ class QuotaRefresh2232Test {
             assertEquals("Usage has the same figure", 97.0, vm.usageOverview().first { it.first == "claude" }.second.plan!!.usedPercent, 0.0)
             // The next good read replaces it.
             fake.reportExit = 0
-            age(fake, 0)
+            age(fake, 5)
             tick()
             assertEquals("Quota week 40%", label())
         }

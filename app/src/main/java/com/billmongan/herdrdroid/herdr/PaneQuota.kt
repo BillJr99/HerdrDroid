@@ -23,7 +23,6 @@ data class PaneQuotaReading(val usedPercent: Double, val observedAt: Instant, va
 internal const val QUOTA_COMMAND_LIMIT = 1024
 internal const val QUOTA_OUTPUT_LIMIT = 64 * 1024
 internal const val QUOTA_TIMEOUT_SECONDS = 3L
-private const val POLL_INTERVAL_NANOS = 30_000_000_000L
 
 internal fun parsePaneQuotas(text: String, now: Instant): Map<String, PaneQuotaReading> {
     val root = try {
@@ -44,7 +43,9 @@ internal fun parsePaneQuotas(text: String, now: Instant): Map<String, PaneQuotaR
                 return@forEach
             }
             if (observed.epochSecond < 0 || observed > now.plusSeconds(300)) return@forEach
-            put(id, PaneQuotaReading(percent, observed))
+            val window = (row.opt("window") as? String)?.let(::quotaWindowName)
+                ?.takeIf { it in setOf("5h", "day", "week", "month") }
+            put(id, PaneQuotaReading(percent, observed, window))
         }
     }
 }
@@ -58,7 +59,7 @@ internal class PaneQuotaSource(
     private data class Sample(
         val connection: Any,
         val command: String,
-        val at: Long,
+        val poll: UsagePoll,
         val readings: Map<Occupant, PaneQuotaReading>,
     )
 
@@ -69,6 +70,7 @@ internal class PaneQuotaSource(
         panes: List<Pane>,
         command: String?,
         connection: Any?,
+        request: UsageRequest = UsageRequest.NORMAL,
         verifyPanes: suspend () -> List<Pane>,
     ): List<Pane> = lock.withLock {
         val configured = command?.takeIf { it.isNotBlank() && it.length <= QUOTA_COMMAND_LIMIT && it.none(Char::isISOControl) }
@@ -76,18 +78,17 @@ internal class PaneQuotaSource(
             cached = null
             return@withLock panes
         }
-        val now = monotonicTime()
-        val previous = cached
-        val sample = if (previous != null && previous.connection === connection &&
-            previous.command == configured && now - previous.at < POLL_INTERVAL_NANOS
-        ) previous else {
-            // 2.2.32: a failed read keeps the last figures, each with its own time, for the same occupants.
-            val last = previous?.takeIf { it.connection === connection && it.command == configured }?.readings.orEmpty()
+        val now = monotonicTime() / 1_000_000L
+        val previous = cached?.takeIf { it.connection === connection && it.command == configured }
+        val poll = previous?.poll ?: UsagePoll()
+        val sample = if (previous != null && !poll.due(now, request)) previous else {
+            val last = previous?.readings.orEmpty()
+            var failed = false
             val provenReadings = try {
                 val (exit, bytes) = read(configured, connection)
                 val readings = if (exit == 0 && bytes.size <= QUOTA_OUTPUT_LIMIT)
                     parsePaneQuotas(bytes.toString(Charsets.UTF_8), wallTime()) else emptyMap()
-                if (readings.isEmpty() || currentConnection() !== connection) last
+                if (readings.isEmpty() || currentConnection() !== connection) last.also { failed = true }
                 else {
                     val verified = verifyPanes().filterNot(Pane::isProbe).groupBy(Pane::id)
                     panes.filterNot(Pane::isProbe).mapNotNull { pane ->
@@ -99,9 +100,13 @@ internal class PaneQuotaSource(
             } catch (c: CancellationException) {
                 throw c
             } catch (_: Exception) {
+                failed = true
                 last
             }
-            Sample(connection, configured, now, provenReadings).also { cached = it }
+            poll.finish(now, if (failed) emptyList() else provenReadings.values.map {
+                UsageWindow(it.window?.let(::durationOf), it.usedPercent)
+            })
+            Sample(connection, configured, poll, provenReadings).also { cached = it }
         }
         if (currentConnection() !== connection) return@withLock panes
         val own = panes.associateWith { pane -> sample.readings[Occupant.of(pane)]?.takeUnless { pane.isProbe } }

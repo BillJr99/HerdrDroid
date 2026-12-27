@@ -318,10 +318,7 @@ data class QuotaProfile(
     internal val reportOnly: Boolean get() = reportProvider != null && cliCommand == null && screenUsage == null
     internal val hasPassiveSource: Boolean get() = (cliCommand != null && parseCli != null) || screenUsage != null || reportProvider != null
 
-    /**
-     * How long a reading stands. With the app [inFront], an agent with a quick source of its own beside the report
-     * (Muse's command, Vibe's footer) is asked every minute (2.2.32), as the report itself is.
-     */
+    /** Minimum normal interval for this source, before considering its windows. */
     internal fun everyMs(inFront: Boolean): Long = (if (inFront && reportProvider != null && !reportOnly) 1 else everyMinutes) * 60_000L
 }
 

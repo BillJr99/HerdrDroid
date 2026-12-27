@@ -3,6 +3,9 @@ package com.billmongan.herdrdroid.quota
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.UsageRequest
+import com.billmongan.herdrdroid.herdr.UsageWindow
+import com.billmongan.herdrdroid.herdr.windows
 import com.billmongan.herdrdroid.herdr.ago
 import com.billmongan.herdrdroid.herdr.isEstimableWindow
 import com.billmongan.herdrdroid.herdr.realUsedPercent
@@ -159,6 +162,13 @@ fun parseQuotaReport(json: String): QuotaReport {
     return QuotaReport(quotaHolds(root), observedAt(root), failed(root), readings.toMap())
 }
 
+/** The report also covers providers without a pane. They take part in scheduling only. */
+internal fun reportWindows(json: String, now: Long): List<UsageWindow> = runCatching {
+    val root = JSONObject(json)
+    val providers = root.optJSONObject("providers") ?: return emptyList()
+    providers.keys().asSequence().flatMap { reading(root, it, now)?.windows().orEmpty() }.toList()
+}.getOrDefault(emptyList())
+
 /** [provider]'s plan windows in the saved report [json], dated by when they were read; null when it has none or no usable time. */
 internal fun savedReportReading(json: String, provider: String): QuotaReading? =
     try { reading(JSONObject(json.trim()), provider, System.currentTimeMillis()) } catch (_: org.json.JSONException) { null }
@@ -221,9 +231,9 @@ private fun quotaHolds(root: JSONObject): List<QuotaHold> {
 }
 
 /** Reads and parses the report over the server's SSH connection; empty when it is unavailable. */
-internal suspend fun Herdr.readQuotaReport(): QuotaReport {
+internal suspend fun Herdr.readQuotaReport(request: UsageRequest = UsageRequest.NORMAL): QuotaReport {
     val json = try {
-        savedReport()
+        savedReport(request)
     } catch (c: CancellationException) {
         throw c
     } catch (_: Exception) {

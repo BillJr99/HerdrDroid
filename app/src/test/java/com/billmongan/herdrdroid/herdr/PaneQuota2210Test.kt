@@ -24,6 +24,12 @@ class PaneQuota2210Test {
         ).forEach { assertTrue(it, parsePaneQuotas(it, now).isEmpty()) }
     }
 
+    @Test fun paneCommandOnlyAddsRecognizedWindowNames() {
+        fun window(label: String) = parsePaneQuotas(valid.replace("12.5", """12.5,"window":"$label""""), now)["p1"]?.window
+        assertEquals("week", window("weekly"))
+        assertNull(window("unrecognized text"))
+    }
+
     @Test fun disabledSourceDoesNotRunAnythingAndConnectionChangeDropsResults() = runBlocking {
         var connection = Any()
         var calls = 0
@@ -57,6 +63,9 @@ class PaneQuota2210Test {
 
         result = 1 to valid.toByteArray()
         nano = 30_000_000_000L
+        assertEquals(12.5, shown())
+        assertEquals(1, calls)
+        nano = 300_000_000_000L
         // 2.2.32: a failed read keeps the last figure, with its own time.
         assertEquals(12.5, shown())
         assertEquals(12.5, shown())
