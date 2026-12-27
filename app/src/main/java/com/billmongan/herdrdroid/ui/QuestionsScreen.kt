@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -63,6 +64,10 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.plugins.PluginAct
+import com.billmongan.herdrdroid.plugins.PluginState
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.HermesPromptActivity
 import com.billmongan.herdrdroid.AnswerAct
@@ -198,6 +203,22 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     // What the chat shows itself is left to the chat.
     val leftOut: ((String, String, String?) -> Boolean)? = own?.let { o -> { server, pane, ask -> ask?.let { it in o.asks } ?: o.pane(server, pane) } }
     val recommended = vm.recommendations(leftOut)
+    // 2.3.6 fix round 3 (M2): with the queue plugin off, its requests are hidden. Say so here,
+    // where the user looks for them, and give the way back.
+    val offQueue = vm.servers.filter {
+        vm.serverLive(it.id) && (vm.pluginChecks.state(it.id, AppPlugin.APPROVAL_QUEUE) as? PluginState.Installed)?.enabled == false
+    }
+    if (offQueue.isNotEmpty()) {
+        Surface(color = Palette.OrangeSoft, shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("queue-off")) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Approval requests are hidden on ${offQueue.joinToString(", ") { it.label }}: the Approval queue plugin is turned off.",
+                    color = Palette.OrangeInk, fontSize = 13.sp)
+                Button(onClick = { offQueue.forEach { vm.pluginChecks.run(it.id, AppPlugin.APPROVAL_QUEUE, PluginAct.ENABLE) } },
+                    modifier = Modifier.testTag("queue-turn-on")) { Text("Turn on") }
+            }
+        }
+    }
     Box(Modifier.weight(1f)) { QuestionsList(
         top = if (recommended.shows || vm.recommendedRun.line != null) { -> RecommendedBar(vm, recommended, place, leftOut) } else null,
         entries = vm.visibleInboxQuestions().filterNot { mine(it.source.serverId, it.source.pane.id) }, now = now,
