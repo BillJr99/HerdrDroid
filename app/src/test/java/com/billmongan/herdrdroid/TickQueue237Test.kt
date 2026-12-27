@@ -140,4 +140,16 @@ class TickQueue237Test {
             assertTrue(q.pending.isEmpty())
         }
     }
+
+    @Test fun serverBusyForMoreThanThirtySecondsDoesNotSpendTheTap() = runBlocking {
+        var now = 0L
+        val q = TickQueue<String>(empty, { now }) { _, expected, write ->
+            now += 31_000L
+            assertTrue(write())
+            expected
+        }
+        q.add(tap("1"))
+        q.drain()
+        assertEquals(true, q.read.ticks["1"])
+    }
 }

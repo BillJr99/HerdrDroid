@@ -2,7 +2,101 @@
 
 Menu names are those of that release; the README has today's.
 
-The history of 2.3.0 and older. Newer versions are in the [README](../README.md#version-history).
+The history of 2.3.4 and older. Newer versions are in the [README](../README.md#version-history).
+
+## 2.3.4
+
+- **Your answer follows the question.** When a question was only drawn again, its options moved or its text wraps in other places, the app sends the answer you tapped by itself. You no longer have to tap twice. It does so only when the question, the whole command and all the options are the same.
+- **Waiting on you answers like the chat.** The list now goes by the same rules as the pane's own chat. If a card showed only a part of a question, the app reads the whole question and sends your answer to it. A yes to a command that the card did not show in full waits for one more tap: the card then shows the whole command and says so.
+- **Approval requests that were filed again.** A request in the approval queue that came back with the same text takes your answer without a second tap. One request that changed no longer holds back your other answers, also when a code is needed.
+- **It says what changed.** When the question really is a different one, nothing is sent. The card shows the new question at once and says what is different, for example "The command is different now." A new tap answers it, and the note goes by itself.
+- **The coordinator's recommendations show up.** The app only asked a coordinator that stood idle, and a busy one hardly ever does. It now asks Claude Code also while it works, through the agent's own message queue, and without the Approvals plugin too. You see what the coordinator recommends, and why, on question cards and approval cards, in the chat and in Waiting on you.
+- **Send recommended.** Each card with a recommendation from the coordinator has one button that sends exactly that answer. It does the same as a tap on the answer itself.
+- **Answer all covers questions and approval requests together.** It sends Approve and Deny, says how many of each kind it covers, and names those that it leaves out with the reason. One code covers all the requests of a server, and the questions do not wait for it.
+- **No more "running as many commands as it takes".** An answer, an approval, a message or a command that you send no longer fails because the computer has no free place for it. The app keeps places free for you, and a background read gives way. If it still has to wait, the card says "Waiting for the server" and the answer goes by itself, once.
+- **The button for the coordinator's recommendations is always there.** **Waiting on you** shows it as soon as something waits, grey with "(0 of 3 ready)" until there is advice. It is at the top, or under an approval request that waits alone, so that the request's three answers stay in view. A line under it, and on each card, says why there is none yet, such as still to be asked, waiting for the answer, no coordinator can be reached, or a quota hold. On a server where none is set, only the line under the button says so. After a minute without an answer the app asks the coordinator once more.
+- **When the coordinator is asked is your choice.** In **Plugins**, choose for each server **Always** (the default), **Only when the coordinator isn't busy** or **Never**. A switch that you had turned off is **Never** now.
+- **Install adds what a plugin needs.** If a server lacks Python, Git or `ps`, **Install** shows the command for the server's package manager and asks once. Then it runs the command, checks the result and goes on with the plugin. It never asks for a `sudo` password: where one is needed, you get the command to run yourself. See [When the server lacks something](../README.md#when-the-server-lacks-something).
+- **The approval code of another server comes first.** The setup on a server without a code now recommends the code of a connected server that has one. You still type a current code and open the phone's lock. If that server is not connected, the setup names it. See [Approval code](../README.md#approval-code).
+- **Copy a code when you want to.** **Copy this code to another server** is a button on each server that has a code. One typed code is now enough unless it runs out on the way. A server with a code tool of its own can take part too, if you name its key file.
+- **Works with.** The general line about what a plugin needs no longer reads as if something were missing. It is hidden when every server has it, and a server that lacks something says so in its own row.
+
+## 2.3.3
+
+- **A crash when a quota is used up.** With an agent at more than 99% of its plan, the app could close when the drawer or a chat showed that figure. It now shows the real figure. The crash reports added in 2.3.2 found this.
+
+## 2.3.2
+
+- **Summary.** **More** › **Summary** shows what waits on you, what is stuck and what finished, on every server, and can send one quiet **Morning summary** notification a day. It replaces **While you were away**.
+- **A quota limit per task.** **Quota limit** in the chat menu stops a working agent once after a set share of its 5 hour or weekly window, then asks whether to go on.
+- **Opening a server.** You can open a chat while the app checks the quota figures for its panes.
+- **Plugins opens faster.** Reopening Plugins on the same connection shows the last result while the check runs. Wait for the new result before making changes.
+- **Switching chats.** The app marks each chat as seen right away and saves recent visits together in the background.
+- **Answer all with the coordinator's recommendations.** **Waiting on you** has one button for what the coordinator recommends and a quieter one for what the agents recommend themselves, and says why the others need your own answer.
+- **The coordinator's choice looks the same everywhere.** A green outline and the words **Coordinator recommends**, on question cards and approval cards. The card says when the advice is still awaited or the coordinator cannot be reached.
+- **Second opinion (say done when).** The new name of Challenge this. It asks for the criteria first; you can skip them, and the other agent then checks against your message.
+- **The app asks about plugin updates.** If a plugin on a server is older than the one in the app, you get one question with **Update all**, **Choose** and **Not now**. See [Update and remove](../README.md#update-and-remove).
+- **Plugins shows every server at once.** You no longer choose a server first. Under each plugin is a row for every server with what it has and its own button. See [Install from the app](../README.md#install-from-the-app).
+- **One approval code for several servers.** The setup on a server without a code can use the code of another server, so one entry in your authenticator works for both. See [Approval code](../README.md#approval-code).
+- **The chat stays where you left it.** Unlocking keeps every chat at the row it was on, and a reconnect that changes the terminal id keeps the scroll place while the session and agent match.
+- **Back to where you were reading.** If a new question moves a chat that you had scrolled up, a **Back** button returns you to that place. It goes away when the question is over and the chat continues.
+- **A stale Send anyway tap stays on the dialog.** When the tap went stale it says so on the dialog, and **Show terminal** opens that pane.
+- **A dropped answer goes by itself.** A dropped answer with no words of yours leaves the open chat after a few seconds; typed words stay until you tap **OK**.
+- **Ask two agents.** One question to two different agents at once, their answers side by side, and **Compare** to have one of them or a third agent judge which is better supported.
+- **The machine menu keeps your server.** Tapping a server that needs a password or a new host key opens its sign-in over the one you are using. Back returns to your chat.
+- **The pane you tapped is remembered.** A pane on a server that needs a sign-in opens once that server connects. If a server does not answer, you stay on the screen you left.
+- **A typed answer survives a restart.** It is kept sealed on the phone and goes back only to the same question. If that question is gone, your words are in the message box. It is never sent by itself.
+- **Stop while the link is down.** The note stays until the link is back or you close it. Stop is not sent later.
+- **muse gives a message back.** When muse says "Message not sent ... draft restored" and its box holds exactly your message, the app presses Enter once more.
+- **Terminal view keeps earlier rows.** For an agent that fills the whole screen (Claude Code, Codex, Copilot, Grok, pi, Vibe), Terminal view now shows the rows that scrolled away while the app was connected, joined without repeats, with a line above them that says that earlier ones are not available. Before, they showed only after a scroll near the top, which a screen that fits on the phone does not allow. Your place stays when you turn the phone or go to the chat and back. Tokens and keys in these rows are masked, and the rows are kept in memory only.
+- **"Queued" only when it is.** A message you sent says **Queued in Claude** only while Claude's own screen shows that it holds the message. The same goes for Codex, pi, Oh My Pi, Muse Code, Kiro and Hermes. Until the agent's log has it, any other message says **Sent to Claude · not in its chat yet**. The line now also goes after `/clear`, after a new session, when the agent joined several messages into one, and when a message whose delivery was not confirmed turns up in the log. A message that the agent still holds is never marked as not delivered, so nothing offers to send it twice.
+- **Run as me no longer closes the app.** One text pattern behind the button was one that Android refuses.
+- **A chat no longer closes the app over a huge number** in a test result, a picker or a reset time.
+- **Changes** no longer closes the app when the server names a file or a note twice.
+- **Leaving a server just after it opened** no longer closes the app when it stays connected in the background. The same goes for hands-free voice that is refused or stopped while it starts.
+- **A crash report tells more:** the Android version, how long the app ran, its memory and which kinds of page were open last. Never their text or names.
+- **Cards scroll, and Run never waits.** A long command scrolls by finger inside its card. **Show more lines** is gone, and no button on a command, question or approval card waits until you scrolled, read or the card held still. A tap does nothing only when another question or command took the card's place under your finger, within the last 0.3 seconds or while it was down.
+- **The same thing has the same name.** Usage, servers and search are named the same in the drawer, the agent list and the menus; the per-server past page is **Past conversations**; temporary panes sit under **Temporary panes (-tmpX)** with their count; the answers page closes with a back arrow; and the running pill says **2 shells, 1 subagent**.
+- **A short note never covers a title bar.** Toasts and warnings are drawn right under each page's title row, so they no longer hide its buttons, and nothing moves when one comes or goes. A note that arrives while another is showing still gets its turn.
+- **The left menu's quota line says less.** It no longer names the server ("Quota week 97%"), so the figure fits on a narrow phone; TalkBack still says where it was read, and the Usage page keeps the name.
+- **A crash report is no longer lost.** Reports stay on the phone until you delete one, listed under **Diagnostics › Crash reports** (since 2.3.6 **Diagnostics › Reports**), where you can view, copy, save, post or delete each.
+- **Post a report to GitHub.** A report, a crash report or a screen read wrong can be posted as a public issue. The app cleans it, shows the exact title and text, and sends nothing until you tap **Post issue**. See [Features](../README.md#features).
+- **New task.** A goal from the phone becomes a separate working copy, a started agent, a card and a first message, after you check each of them. See [Features](../README.md#features).
+- **A half-typed code survives a turn of the phone.** This goes for approval codes, the **Run as me** code, the code setup and an unsent line in an approval terminal. They are in memory only, and go when sent, on cancel, when the app locks and when you leave that server.
+- **Other half-done things survive a turn too.** **Send a secret** with what you entered, a Board note, a message open full screen and the current search match in a chat.
+- **The model or session list can be cancelled.** While it is read there is a **Cancel** button (Back does the same), and turning the phone keeps waiting for it.
+- **The approval terminal stays where you read.** New lines move it only when you are at the end, and Back closes it.
+- **The update notes clear themselves.** The app's "Installing" dialog closes when Android's installer opens, and a failed update is a short note instead of a dialog.
+- **Always allow in Hermes chat.** It asks you to type a short phrase first, as the other Hermes cards do. Allow once, Allow for this session and Deny still take one tap.
+- **Saving attachments.** The app writes them in the background, and you can turn the phone while you choose where to save one.
+- **Broken connections.** Output cut off by a lost connection is no longer taken for the whole of it, and replacing a busy connection lets the current work finish.
+- **Timed defaults.** Commands such as reboot, chmod and dd wait for your answer, even when a choice says it can be undone.
+- **Quicker menus and sending.** Model and session lists show as soon as they are read. A message to a busy pane still goes after an earlier wait timed out or was cancelled.
+
+## 2.3.1
+
+- **The Approval code plugin.** Install the code tool from the Plugins screen. If the server has no code yet, the QR code setup opens right after the install. The code and **Run as me** are now under that plugin, and the tool name boxes are gone. A server's own code tool stays. See [Approval code](../README.md#approval-code).
+- **The Approval queue plugin.** A server with no approval queue can install one from the Plugins screen. See [Approval queue](../README.md#approval-queue).
+- **One tap installs a plugin completely.** The app asks before it replaces anything of yours, and takes everything back when a step fails. **Remove** now deletes the plugin's own files and keeps your data. See [What an install does](../README.md#what-an-install-does).
+- **Usage charts reach the next reset.** Light dashed lines mark days or hours, a line marks now, and the reset is named on the chart. See [Usage limits](../README.md#usage-limits).
+- **Undo to here.** Long-press a message you sent and bring the files in the agent's git repository back to how they were before it. The app shows first what would change, and you can undo the undo. See [Undo to here](../README.md#undo-to-here).
+- Pin agents from the drawer or the agent list, and keep temporary panes under one line per server.
+- A chat opens at the first message you haven't read, under a **New** line.
+- The last words you typed are saved at once when you leave the app.
+- **While you were away** has a page of its own in the drawer. It scrolls and shows every line whole.
+- **OpenCode is on the Usage screen, and you can set limits yourself.** See its tokens, requests and dollars for each account, with a chart. Set a limit for an account, a model or a pane in dollars, tokens or requests, rolling or with a reset. It warns, and holds a pane only if you turn that on. See [Limits you set](../README.md#limits-you-set).
+- **No limit, no percentage.** An agent whose limit nobody knows says **Limit unknown**. Estimated use is still in the chart, dashed.
+- **Remind me later.** Put a waiting question aside for an hour or until 8:00 tomorrow. It stays in **Waiting on you**, its alerts stay quiet, and one notification brings it back. See [Remind me later](../README.md#remind-me-later).
+- **Your answers.** A list on the phone of what you answered and whether it arrived. See [Your answers](../README.md#your-answers).
+- **See what an agent changed, and comment on the lines.** **Changes** in an agent's menu lists every changed file with its added and removed lines. Tap a line to write a comment. All comments go to the agent as one message, after you have seen it and tapped **Send**. See **Changes** under [Usage, files and work](../README.md#usage-files-and-work).
+- **Proof under a finished turn.** One line shows the tests and their result, the commits, and the files not committed, from the agent's log and from Git. You can turn it off in **Settings › Chats**, under **Finished turns**.
+- **Let another agent check the work.** Write **Done when…** criteria into a message. When the work is done, tap **Second opinion** (called Challenge this in 2.3.1) and choose another agent on the same server. It checks each point for itself, and the app shows met, not met or can't tell, with the evidence. See **"Done when…" and "Challenge this"** under [Usage, files and work](../README.md#usage-files-and-work).
+- **What's new.** After an update a quiet line under the title bar offers the changes in the last three versions, once per version. The page is also in the left menu.
+- **A typed answer is never sent twice.** Your words leave the answer box once Enter was sent, and stay only when it surely was not. See [Questions](../README.md#questions).
+- **One tap on Approve always sends.** The app no longer makes you read to the end first or tap twice, on approval queue cards and on permission cards. **Answer all as recommended** also sends requests that run past the edge of the screen; a yes that looks risky or can't be undone keeps its own tap on its own card. **Run** in the command editor works without scrolling. A permission that lasts, such as **Always allow**, still asks you to confirm.
+- **Question cards no longer swipe** in **Waiting on you**. A wide command still scrolls inside its own box.
+- **You can answer Oh My Pi's approval of a long command again**, with the whole command from its log when the app finds it there.
+- **More** › **Search chats** searches every agent's current chat on every server and opens the chat at the message.
 
 ## 2.3.0
 

@@ -419,6 +419,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
 }
 
 internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, prompt: Prompt): QuestionAdvice? {
+    if (paneOn(serverId, paneId)?.let { paneIsPrivate(serverId, it) == true } == true) return null
     if (!locked && coordinatorAdviceEnabled(serverId) && adviceLead(serverId)?.id == paneId) {
         ownRecommendation(prompt)?.let { return it }
     }
@@ -426,9 +427,11 @@ internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, promp
         ?: keptRecommendation(serverId, paneId) { pane -> adviceForPrompt(serverId, pane, prompt).singleOrNull { it.matches(serverId, paneId, prompt) } }
 }
 
-internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, question: TextQuestion): QuestionAdvice? =
-    waiting.batch.questionHints.lookup(serverId) { it.matches(serverId, paneId, question) }
+internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, question: TextQuestion): QuestionAdvice? {
+    if (paneOn(serverId, paneId)?.let { paneIsPrivate(serverId, it) == true } == true) return null
+    return waiting.batch.questionHints.lookup(serverId) { it.matches(serverId, paneId, question) }
         ?: keptRecommendation(serverId, paneId) { pane -> adviceForProse(serverId, pane, question).singleOrNull() }
+}
 
 private fun AppViewModel.keptRecommendation(server: String, paneId: String, card: (Pane) -> AdviceQuestion?): QuestionAdvice? {
     if (locked || !coordinatorAdviceEnabled(server)) return null

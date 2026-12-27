@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid
 
+internal const val HOLD_MS = 10 * 60_000L
+
 /** One visible step of a question. Keys are row ids, never positions in the pending list. */
 internal data class TickState(
     val ticks: Map<String, Boolean>,
@@ -47,6 +49,14 @@ internal class TickQueue<A>(
         changed()
     }
 
+    /** The transport proved it rejected the command before writing anything. */
+    fun refused(edit: TickEdit<A>) {
+        if (writing === edit) {
+            writing = null
+            changed()
+        }
+    }
+
     fun stop() {
         if (edits.isEmpty()) return
         failure = edits.filterNot { it === writing && !it.toggle && it.text == null }
@@ -64,7 +74,7 @@ internal class TickQueue<A>(
                 val expected = edit.applyTo(read)
                 val start = clock()
                 val observed = send(edit, expected) {
-                    if (edits.firstOrNull() !== edit || writing != null || clock() - start > 30_000L) false
+                    if (edits.firstOrNull() !== edit || writing != null || clock() - start > HOLD_MS) false
                     else { writing = edit; true }
                 }
                 val sent = writing === edit

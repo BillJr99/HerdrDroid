@@ -1,0 +1,42 @@
+id = "herdrdroid.loop"
+name = "Loop"
+version = "1.0.0"
+runs = "herdr"
+description = "Types one prompt into an idle pane every few minutes, and stops on a rule."
+min_herdr_version = "0.9.5"
+needs = ["python3"]
+shows = "the Plugins page"
+answers = "loop.py"
+home = ".local/share/herdrdroid/plugins/loop"
+
+[lifecycle]
+install = "link"
+update = "relink"
+remove = "unlink"
+check = "info"
+
+[[files]]
+path = "loop.py"
+sha256 = "6f90de66daf336d0ee197db7f48b586dfaa5fe5bf7c5904e2f836bb3bcee6f1a"
+
+[[files]]
+path = "private_panes.py"
+sha256 = "f2d448364fca0fa4e0c0e1cffd350f04a8bf37dbf835460ccec4c3f944c1b793"
+
+[[files]]
+path = "herdr-plugin.toml"
+sha256 = "46a0da5221cd3b85db8fc05b477b52408e3a8b8344d63d7dcc26103ed902f24a"
+
+[[files]]
+path = "README.md"
+sha256 = "b07d1d9d193b37658dff6fec3513891a4d54f344d08964706b5ead162df36a54"
+
+[[links]]
+name = "user-loop"
+file = "loop.py"
+
+[[leaves]]
+path = ".local/share/herdrdroid/plugins/loop"
+
+[[leaves]]
+path = ".local/state/herdr/plugins/herdrdroid.loop/"
