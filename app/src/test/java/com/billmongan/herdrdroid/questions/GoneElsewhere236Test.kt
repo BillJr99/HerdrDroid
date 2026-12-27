@@ -55,6 +55,26 @@ class GoneElsewhere236Test {
         assertFalse(shouldDropResolvedCard(fresh = emptyList(), rowId = "q1", decided = null))
     }
 
+    @Test fun `answered elsewhere leaves within one poll`() {
+        // The queue read that first shows the row gone drops its card in the same
+        // round: zero extra rounds after the server stops listing it.
+        val decided = AskDecided("approved", "shell")
+        assertTrue(shouldDropResolvedCard(fresh = emptyList(), rowId = "q1", decided = decided))
+        // The screen path keeps the open card on the first no-question read, then
+        // drops it on the next consecutive one: removal costs one quick second read.
+        assertFalse(confirm.confirm("s|p1"))
+        now += WaitingOnYou.OPEN_MS
+        assertTrue(confirm.confirm("s|p1"))
+    }
+
+    @Test fun `the confirm window covers a background poll gap`() {
+        // A background round is QUIET_MS apart; two consecutive background rounds
+        // still confirm, so the card goes on the next background read.
+        assertFalse(confirm.confirm("s|p1"))
+        now += WaitingOnYou.QUIET_MS
+        assertTrue(confirm.confirm("s|p1"))
+    }
+
     @Test fun `a tap on a decided row names where it went`() {
         assertTrue(alreadyTextForTap(AskDecided("approved", "phone")).contains("somewhere else"))
         assertTrue(alreadyTextForTap(AskDecided("approved", "shell")).contains("in a terminal"))
