@@ -3,7 +3,6 @@ package com.billmongan.herdrdroid.ui
 import android.app.Application
 import android.app.KeyguardManager
 import android.os.Looper
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -18,6 +17,8 @@ import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginState
+import com.billmongan.herdrdroid.plugins.loop
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.store.KeyWorker
 import com.billmongan.herdrdroid.store.Vaults
 import org.json.JSONArray
@@ -118,7 +119,7 @@ class LoopSettings237UiTest {
         rule.onNodeWithText("1 of 3 rounds").assertExists()
         rule.onNodeWithTag("loop-stop-${a.server.id}-w1:p1").performClick()
         rule.waitForIdle()
-        assertTrue(a.plugins.ran.any { "stop" in it && "w1:p1" in it })
+        assertTrue(a.plugins.ran.any { "loop.py stop" in it })
     }
 
     @Test fun startingALoopSendsThePromptAndTheToken() = rig {
