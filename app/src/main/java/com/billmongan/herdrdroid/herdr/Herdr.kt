@@ -6799,9 +6799,12 @@ private fun detectPlainPrompt(
                     // 2.3.8: Codex's own note affordance is the "tab to add notes" hint; once Tab is
                     // pressed the same frame shows "› Add notes" above "tab or esc to clear notes".
                     val noteHint = (footer..rows.lastIndex).any { rows[it]?.contains("to add notes") == true }
-                    val drawnNote = rows.firstOrNull { r ->
+                    val noteRow = rows.firstOrNull { r ->
                         r?.trimStart().orEmpty().let { it.startsWith("> Add notes") || it.startsWith("› Add notes") }
-                    }?.trim()?.removePrefix(">").removePrefix("›").trim()?.removePrefix("Add notes").trim()?.ifEmpty { null }
+                    }
+                    val drawnNote = noteRow?.let { r ->
+                        r.trim().removePrefix(">").removePrefix("›").trim().removePrefix("Add notes").trim().ifEmpty { null }
+                    }
                     val noteMax = (rows.maxOf { it?.length ?: 0 } - 10).coerceAtLeast(20)
                     return Prompt(
                         question,
