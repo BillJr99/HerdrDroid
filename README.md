@@ -1020,8 +1020,13 @@ with only a phrase stops after 50 rounds, so it cannot run forever. The page say
 a round is skipped, and shows the program's own words when it refuses.
 
 The app makes a 32-byte start token the first time you start a loop on a server, keeps it sealed
-like the other secrets on the phone, and writes it to the plugin's state folder with mode 0600.
-The token is never written to a log or a report. The plugin refuses a start without it.
+like the other secrets on the phone, and writes only its SHA-256 to the plugin's state folder as a
+verifier with mode 0600. The token itself travels in the start request and is never written to a log
+or a report. The plugin refuses a start without it. A program that can read the state folder still
+cannot start a loop, but a program that can write there can; that is true of every plugin.
+
+Before an update, a disable or a removal, the app asks the plugin to shut down its worker and goes
+on only once the program says it has stopped. A replacement on the same pane asks first.
 
 ### How an agent suggests an answer
 
@@ -1094,7 +1099,7 @@ The scripts that read chats, usage and screens run from memory and are not saved
 | Board setup | In the Board's settings folder: `board-state.json` and `herdrdroid-setup-archive`. In the plugin folder: `.board-setup-nonce` or `.board-setup-adopt`. Beside it: `~/.local/share/herdrdroid/plugins/.board-setup.lock`, `~/.local/share/herdrdroid/plugins/.board-setup-retry` and, after a setup that was cut off, `.board-stage-` and random letters | Where the board is, and proof that the app set it up | When the Board is set up. The app's setup and the plugin write them | A few KB. The archive keeps what an earlier, failed setup left | Folder names | Not while you use the Board, because it could not find its cards. The cards themselves stay |
 | <a id="saves-cogload"></a>Coordinator | `~/.local/state/herdr/plugins/herdrdroid.cogload/typing.json` | Whether you are typing, and since when | When you type in the app, or pause messages | Under 1 KB. Replaced in place | No | Safe. It is made again |
 | <a id="saves-advice"></a>Coordinator recommendations | `~/.local/state/herdr-advice` | Settings, worker status, stop source, identifiers, hashes and the worker lock | While running | Replaced in place | No | Removing the plugin leaves the lock file and settings in place. Stop the worker before deleting this folder. |
-| <a id="saves-loop"></a>Loop | `~/.local/state/herdr/plugins/herdrdroid.loop/` | One file per loop (pane, prompt, cadence, stop rule, last round) and the start token, with `state.lock` | While a loop runs | One small file per loop, removed when the loop stops or is removed | The prompt and the start token | Safe once no loop runs. The token lets a program of your login start a loop, so keep it |
+| <a id="saves-loop"></a>Loop | `~/.local/state/herdr/plugins/herdrdroid.loop/` | One file per loop (pane, prompt, cadence, stop rule, last round) and a SHA-256 verifier of the start token, with `state.lock` | While a loop runs | One small file per loop, removed when the loop stops or is removed | The prompt and the verifier | Safe once no loop runs. The verifier lets a program of your login prove it saw the token, so keep it |
 | <a id="saves-hermes-telegram"></a>Hermes Telegram | In `~/.local/state/herdr/plugins/herdrdroid.hermes-telegram/`: `answers.log`, `errors.log`, `last-chat.json` and `closed-by-user`. Started without herdr, it uses `~/.local/state/herdr-hermes-telegram` | When you answered from the tab, without the command or the answer. Where an error happened. The id of the last conversation. Whether you closed the tab | When you use the tab | One line for each answer or error. The two logs are never cleaned up | An id, and no text of a message | Safe. The tab opens without the last conversation |
 | <a id="saves-approvals"></a>Approvals | None | Nothing | Never | Nothing | No | The requests and answers belong to your approval tool, which has its own store |
 | <a id="saves-approval-code"></a>Approval code | `~/.local/state/user-totp/` with `state.json` and `lock`, and the link `~/.local/bin/user-totp` | The key behind your codes, the last used codes and the times of wrong ones. The link points to the plugin's program | The key when you set up a code, on the server itself or copied from another server of yours. The link when you install the plugin | Under 1 KB. **Remove** deletes the link and leaves the key | **Yes, very.** Only your user can open it | Your codes stop working there. Create a new one in the app |

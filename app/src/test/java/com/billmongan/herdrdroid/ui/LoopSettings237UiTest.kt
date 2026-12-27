@@ -219,8 +219,8 @@ fi
     @Test fun startingALoopSendsThePromptAndTheVerifier() = rig {
         rule.showPluginPages(this, plugin = AppPlugin.LOOP)
         settled()
-        val state = rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) }
-        assertTrue("LOOP state: $state", state is PluginState.Installed)
+        val loopState = rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) }
+        assertTrue("LOOP state: $loopState", loopState is PluginState.Installed)
         rule.waitForIdle()
         rule.onNodeWithTag("loop-pane-${a.server.id}").performClick()
         rule.onNodeWithTag("loop-pane-${a.server.id}-p1").performClick()
@@ -248,8 +248,8 @@ fi
     @Test fun aRefusalShowsThePluginsOwnWords() = rig {
         rule.showPluginPages(this, plugin = AppPlugin.LOOP)
         settled()
-        val state = rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) }
-        assertTrue("LOOP state: $state", state is PluginState.Installed)
+        val loopState = rule.runOnIdle { vm.pluginChecks.state(a.server.id, AppPlugin.LOOP) }
+        assertTrue("LOOP state: $loopState", loopState is PluginState.Installed)
         rule.waitForIdle()
         rule.onNodeWithTag("loop-pane-${a.server.id}").performClick()
         rule.onNodeWithTag("loop-pane-${a.server.id}-p1").performClick()
