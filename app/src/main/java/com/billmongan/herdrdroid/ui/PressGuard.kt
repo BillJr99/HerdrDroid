@@ -513,6 +513,14 @@ internal class PressGuard(private val slop: Float) {
     /** The card left the screen, or another took its place: the chat may follow its end again. */
     fun leave() { place?.release(this) }
 
+    /** The height already locked for [key] at [width], or null while the card may still measure freely. */
+    fun heldHeight(key: Any, width: Int): Int? {
+        if (freed < 0) return null
+        if (width != this.width) { this.width = width; heights.clear(); return null }
+        if (fresh && place?.owner !== this) return null
+        return heights[key]
+    }
+
     /** The height to give the option [key], whose content is [height] high now. */
     fun height(key: Any, height: Int, width: Int): Int {
         if (freed < 0) return height // read here, so that a scroll lays the options out again
@@ -783,7 +791,12 @@ internal fun Modifier.optionsPlace(guard: PressGuard, held: Boolean = true): Mod
 
 /** One option of the card: a redraw that makes it taller or shorter does not move the ones under it. */
 internal fun Modifier.optionHeight(guard: PressGuard, key: Any): Modifier = pressSpot(guard, key).clipToBounds().layout { content, limits ->
-    val it = content.measure(limits)
+    val held = guard.heldHeight(key, limits.maxWidth)
+    val bounded = if (held != null) {
+        val h = held.coerceIn(limits.minHeight, limits.maxHeight)
+        limits.copy(minHeight = h, maxHeight = h)
+    } else limits
+    val it = content.measure(bounded)
     layout(it.width, guard.height(key, it.height, limits.maxWidth)) { it.place(0, 0) }
 }
 
