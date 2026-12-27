@@ -146,17 +146,20 @@ private suspend fun AppViewModel.searchServer(s: Server, q: String) {
     if (problem == null && client != null) {
         try {
             var listed: List<Pane> = emptyList()
+            println("HD238 first s=${s.id} open=$open client=${client != null}")
             val today = withTimeoutOrNull(SEARCH_WAIT_MS) {
                 listed = (if (open) panes else fleetStates[s.id]?.panes?.takeIf { it.isNotEmpty() } ?: client.panes())
                     .filter { it.agent != null && !it.isProbe }
                 if (listed.isEmpty()) FoundChats(emptyList()) else client.findChats(q, listed, transcriptScript)
             }
+            println("HD238 today s=${s.id} today=${today != null} listed=${listed.size} hits=${today?.hits?.size}")
             if (today != null) {
                 // Today's results show at once; only then does the phone ask for earlier sessions by itself.
                 chatSearch.found = chatSearch.found + (s.id to foundFrom(s, listed, today, pastRunning = true))
                 val past = withTimeoutOrNull(PAST_WAIT_MS) {
                     if (listed.isEmpty()) FoundChats(emptyList()) else client.findChats(q, listed, transcriptScript, past = true)
                 }
+                println("HD238 past s=${s.id} past=${past != null} hits=${past?.hits?.size} meta=${past?.past}")
                 val first = foundFrom(s, listed, today)
                 // An old server script ignores "past" and answers without the new fields: keep today's results only.
                 val more = past?.takeIf { it.past != null }?.let { foundFrom(s, listed, it, fromPast = true) }
@@ -171,9 +174,11 @@ private suspend fun AppViewModel.searchServer(s: Server, q: String) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            println("HD238 error s=${s.id} ${e.javaClass.simpleName}: ${e.message}")
             problem = redactSecrets(e.message ?: e.javaClass.simpleName)
         }
     }
+    println("HD238 kept s=${s.id} problem=$problem")
     chatSearch.found = chatSearch.found + (s.id to searchKept(s, q, problem ?: "not connected"))
 }
 

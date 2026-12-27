@@ -89,13 +89,17 @@ class SearchAll231UiTest {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = ExecResult(0, "", "")
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             if ("__find__" !in command) return ExecResult(0, "", "")
-            asks?.add(JSONObject(String(java.util.Base64.getDecoder().decode(
-                command.substringAfter("__find__ '").substringBeforeLast("'").replace("'\"'\"'", "'")), Charsets.UTF_8)))
+            val arg = JSONObject(String(java.util.Base64.getDecoder().decode(
+                command.substringAfter("__find__ '").substringBeforeLast("'").replace("'\"'\"'", "'")), Charsets.UTF_8))
+            asks?.add(arg)
+            println("HD238 shell start past=${arg.optBoolean("past")} q=${arg.optString("q")} panes=${arg.optJSONArray("panes")?.length()}")
             if (holdSearch) kotlinx.coroutines.awaitCancellation()
             val p = ProcessBuilder("sh", "-c", command).apply { environment()["HOME"] = home.path }.start()
             p.outputStream.use { it.write(input) }
             val out = p.inputStream.readBytes().decodeToString()
-            return ExecResult(p.waitFor(), out, p.errorStream.readBytes().decodeToString())
+            val rc = p.waitFor()
+            println("HD238 shell done past=${arg.optBoolean("past")} rc=$rc out=${out.length} err=${p.errorStream.readBytes().decodeToString().take(200)}")
+            return ExecResult(rc, out, "")
         }
     }
 
