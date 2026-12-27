@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -77,9 +78,17 @@ class OneTapYes231UiTest {
         val axis = rule.onNodeWithTag("card-body").fetchSemanticsNode().config
             .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
         assertTrue("the card body has no vertical scroll range: $axis", axis == null)
-        rule.onNodeWithTag("card-body-more").assertExists()
+        fun checkFold() {
+            val preview = rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot()
+            val content = rule.onNodeWithTag("card-body-content").getUnclippedBoundsInRoot()
+            assertTrue("the question is longer than its preview", content.top < preview.top)
+            assertEquals("the end stays beside the answers", preview.bottom, content.bottom)
+            rule.onNodeWithTag("card-body-more").assertExists()
+        }
+        checkFold()
         tap("Yes")
         sent("1")
+        checkFold()
         assertEquals(0, told())
     }
 

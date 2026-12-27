@@ -85,6 +85,7 @@ class LongQuestionCard2233UiTest {
         if (inQuestions) rule.onNode(hasText("Submit", substring = true) and hasClickAction()).assertIsDisplayed()
         val cue = rule.onAllNodesWithTag("card-body-more").fetchSemanticsNodes().isNotEmpty()
         assertEquals("the cue appears exactly when text is cut", bounds.top < preview.top, cue)
+        if (n >= 3000) assertTrue(cue)
         if (cue) {
             text.assertTextContains(question(n))
             rule.onNodeWithTag("card-body-more").performScrollTo().performClick()
@@ -93,6 +94,8 @@ class LongQuestionCard2233UiTest {
             assertEquals(text.getUnclippedBoundsInRoot().top, rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot().top)
             rule.onNodeWithText("Show less").performClick()
             rule.onNodeWithTag("card-body-more").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText("Show the whole question").assertExists()
+            assertEquals(text.getUnclippedBoundsInRoot().bottom, rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot().bottom)
         }
         for (label in listOf("River", "Hill", "Submit")) {
             val b = rule.onNode(hasText(label, substring = true) and hasClickAction())
