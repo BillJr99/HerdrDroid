@@ -98,6 +98,9 @@ internal fun AppViewModel.rememberCard(server: String, pane: Pane, prompt: Promp
     readAt: Long = android.os.SystemClock.elapsedRealtime()) {
     val key = "$server|${pane.id}"
     if (prompt == null || !prompt.worthKeeping()) {
+        // hd237-advice-in-place: the typed request covers the dialog, so the read sees no question. The kept
+        // card stands while its recommendation is still out; anything else really closes it.
+        if (prompt == null && cardCache.peek(server, pane.id)?.let { adviceRequestOut(server, pane.id, it.prompt) } == true) return
         // A redraw can hide a question for a moment: the first read without one keeps the open
         // card, the next consecutive one drops it.
         if (pane.status == Status.NEEDS_YOU && cardCache.get(server, pane.id, pane) != null && !cardCache.goneConfirm.confirm(key)) return
