@@ -8,6 +8,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -280,7 +283,9 @@ fi
         b.plugins.listWorks = true
         b.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.0.1", true, File(dir, "root").absolutePath)
         b.plugins.links += AppPlugin.LOOP.links.map { it.name }
+        var stopId: String? = null
         b.plugins.real = { command, input ->
+            if (command.endsWith(" stop")) stopId = JSONObject(String(input)).getString("id")
             if ("loop.py" !in command) null else {
                 val (code, out) = startRealProgram(File(dir, "herdr"), command, input, other)
                 com.billmongan.herdrdroid.ssh.ExecResult(code, out, "")
@@ -290,7 +295,9 @@ fi
         settled()
         settled(b.server.id)
         rule.onNodeWithTag("loop-stop-${a.server.id}-p1").assertExists()
-        rule.onNodeWithTag("loop-stop-${b.server.id}-p1").performClick()
+        rule.onNodeWithTag("loop-stop-${b.server.id}-p1").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals("row-2", stopId)
         rule.waitUntil(10_000) { !row.exists() }
         assertTrue(rowFile().exists())
         assertFalse(requests.any { it.first == "stop" })
