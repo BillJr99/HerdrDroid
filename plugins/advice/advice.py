@@ -482,6 +482,10 @@ def dialog(p, rows):
         return None
     if agent == "agy" and words == "Allow access to this file?":
         return words, picks + ["Cancel"], " ".join(lines[max(0, ask-2):ask]), True
+    # hd236-agy-file: the create-file form lists two rows (first and last labels) or three.
+    if agent == "agy" and words == "Allow creation of this file?":
+        top = next((i for i in reversed(range(ask)) if re.match(r"[/~]", lines[i])), max(0, ask-2))
+        return words, picks + ["Cancel"], " ".join(s for s in lines[top:ask] if s), True
     if agent == "copilot" and "Hook permission request" in lines[:ask]:
         return words, picks, " ".join(lines[last(lines, "^Hook permission request$")+1:ask]), True
     command = ""
