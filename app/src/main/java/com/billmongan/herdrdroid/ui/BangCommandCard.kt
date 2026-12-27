@@ -135,12 +135,12 @@ internal fun BangCommandCard(
     onEdit: () -> Unit = {},
 ) {
     if (run.receipt != null) {
+        if (run.receipt == BangReceipt.DONE) return
         Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, modifier = modifier.fillMaxWidth().testTag("bang-card")) {
-            Column(Modifier.padding(12.dp)) {
-                Text(bangStateText(card, run), color = Palette.OrangeInk, modifier = Modifier.testTag("bang-state"))
-                Text(card.preview, color = Palette.Ink, fontFamily = Fonts.Mono, maxLines = 3,
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(bangStateText(card, run), color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("bang-state"))
+                Text(card.preview, color = Palette.Muted, fontSize = 12.5.sp, fontFamily = Fonts.Mono, maxLines = 2,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                TextButton(onClick = onDismiss, modifier = Modifier.testTag("bang-dismiss")) { Text("Dismiss") }
             }
         }
         return
@@ -244,10 +244,6 @@ internal fun copyBangCommand(context: android.content.Context, card: BangCard, t
 internal fun BangCommandCardFor(vm: AppViewModel, card: BangCard, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val run = vm.bangRun(card)
-    if (run.receipt == BangReceipt.DONE) LaunchedEffect(card, run) {
-        kotlinx.coroutines.delay(5_000)
-        if (vm.bangCards.cards.contains(card) && vm.bangRun(card) == run) vm.dismissBangCard(card)
-    }
     // Whether the server can check a code, for the button's words. The form asks again.
     LaunchedEffect(card.serverId, card.serverId in vm.runAsMeServers, vm.link) {
         if (card.serverId in vm.runAsMeServers && vm.link == Link.CONNECTED) vm.waiting.code.refresh(card.serverId)

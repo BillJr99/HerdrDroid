@@ -46,9 +46,10 @@ class BangProgress235Test {
         vm.runBangCommand(card)
         assertTrue(vm.queued.isEmpty())
         vm.readBangCards("bang", pane, before + input + NoteItem("out", "(no output)"))
-        assertEquals("Done", status())
+        assertTrue(vm.bangCards.cards.isEmpty())
+        assertEquals("Claude ran the command: (no output)", vm.notice)
         vm.readBangCards("bang", pane, before + input)
-        assertEquals("Done", status())
+        assertTrue(vm.bangCards.cards.isEmpty())
     }
 
     @Test fun aManualRunThatMovesToTheBackgroundWaitsForItsOwnResult() = fixture { card ->
@@ -57,8 +58,8 @@ class BangProgress235Test {
         vm.readBangCards("bang", pane, log)
         assertEquals("Running…", bangStateText(card, vm.bangRun(card)))
         vm.readBangCards("bang", pane, log + NoteItem("end", "Background command (ID b1) finished."))
-        assertEquals("Done", bangStateText(card, vm.bangRun(card)))
-        vm.dismissBangCard(card)
+        assertTrue(vm.bangCards.cards.isEmpty())
+        assertEquals("Claude ran the command: Background command (ID b1) finished.", vm.notice)
         assertTrue(vm.bangCardsShown(includeReceipts = true).isEmpty())
     }
 }

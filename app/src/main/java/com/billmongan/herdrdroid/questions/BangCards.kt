@@ -307,9 +307,11 @@ internal fun AppViewModel.settleTakenBangs(serverId: String, pane: Pane, items: 
     fun typedAt(row: AppViewModel.QueuedPrompt) = if (row.sentAt <= 0) -1 else items.indexOfFirst {
         it is UserItem && !it.sending && it.text.trim() == row.text && (times[it.key] ?: 0L) >= row.sentAt - CLOCK_SLACK_MS
     }
-    /** The command ran: what it printed, when the log has it. */
-    fun tell(at: Int) {
-        val said = (items.getOrNull(at + 1) as? NoteItem)?.text?.let { BangCommands.shown(it).take(120) }
+    /** The command ran: the first non-blank line it printed, when the log has it. */
+    fun tell(at: Int, outputIndex: Int = at + 1) {
+        val firstLine = (items.getOrNull(outputIndex) as? NoteItem)?.text
+            ?.lineSequence()?.map(String::trim)?.firstOrNull { it.isNotEmpty() }
+        val said = firstLine?.let { BangCommands.shown(it).take(120) }
         flashNote("${pane.agentName} ran the command" + if (at < 0 || said == null) "." else ": $said")
     }
     for (card in bangCards.cards.filter { it.serverId == serverId && it.paneId == pane.id && it.sameOccupant(pane) }) {
@@ -334,24 +336,41 @@ internal fun AppViewModel.settleTakenBangs(serverId: String, pane: Pane, items: 
         if (run.receipt == null) {
             DiagLog.log("command", "taken ${pane.id} card")
             run.rowId?.let { leaveQueue(it) }
-            if (uncertain && at >= 0 && row?.recovering != true) tell(at)
         }
         if (at < 0 || !card.composer || card.request.item == null) {
+            if (run.receipt == null && uncertain && at >= 0 && row?.recovering != true) tell(at)
             bangCards.settle(card)
             continue
         }
         if (run.receipt == null) bangCards.end(card, ran = true)
         val output = (items.getOrNull(at + 1) as? NoteItem)?.text
+        val bgId = output?.takeIf { it.startsWith("Moved to the background (ID ") }
+            ?.substringAfter("(ID ")?.substringBefore(')')
+        val bgEndIndex = if (bgId != null) {
+            items.indices.drop(at + 2).firstOrNull { i ->
+                val item = items[i]
+                item is NoteItem && item.text.startsWith("Background command (ID $bgId) ")
+            }
+        } else null
+        val movedOn = items.drop(if (bgId != null) at + 2 else at + 1).any {
+            (it is UserItem && !it.sending) || it is com.billmongan.herdrdroid.transcript.TextItem ||
+                it is com.billmongan.herdrdroid.transcript.ToolItem
+        }
         val done = when {
             output == null -> false
-            output.startsWith("Moved to the background (ID ") -> {
-                val id = output.substringAfter("(ID ").substringBefore(')')
-                items.drop(at + 2).any { it is NoteItem && it.text.startsWith("Background command (ID $id) ") }
-            }
+            bgId != null -> bgEndIndex != null
             else -> true
         }
-        bangCards.put(card, BangRun(BangState.RAN, inputKey = items[at].key,
-            receipt = if (done) BangReceipt.DONE else BangReceipt.RUNNING))
+        // 2.3.8 (hd238-done-note): finished commands close their card immediately with one brief note
+        // (never a Done card with Dismiss); a silent background command clears once the agent moves on.
+        if (done) {
+            bangCards.settle(card)
+            if (row?.recovering != true) tell(at, bgEndIndex ?: (at + 1))
+        } else if (movedOn) {
+            bangCards.settle(card)
+        } else {
+            bangCards.put(card, BangRun(BangState.RAN, inputKey = items[at].key, receipt = BangReceipt.RUNNING))
+        }
     }
     for (row in queued) {
         if (!row.mayHaveSent || row.inFlight() || row.serverId != serverId || row.paneId != pane.id ||
