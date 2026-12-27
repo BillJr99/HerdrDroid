@@ -1701,6 +1701,22 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.8
+
+- **Approve queue requests from one page.** **Waiting on you** always lists the open requests of the approval queue on every server, and keeps a line for a request that ran out before you saw it.
+- **Questions show at once.** **Waiting on you** opens with the questions the phone already knows and checks each one before you can answer it.
+- **Whole questions.** A long question opens at its answers, and scrolling up reaches its first line. The card no longer cuts it.
+- **Answer once.** If a question seems to change while your typed answer goes out, the app checks again and sends your words by itself when it is the same question.
+- **A note beside your answer.** On Claude, Codex and Muse questions that take one, **Add a note** sends a few words together with the option you pick.
+- **One card for Hermes.** An approval that shows in Hermes and in Hermes Telegram makes one card.
+- **Files over 50 MB.** Attach, upload and download large files, with progress and **Cancel**.
+- **Recommendations in more places.** With Coordinator recommendations 1.4.1, permission dialogs, queue requests and Antigravity file questions show the coordinator's recommendation.
+- **Search earlier sessions.** **Search chats** also finds messages in the earlier sessions of each agent's folder, and opens them read only at the message.
+- **What fills an agent's memory.** Tap the token count of an agent to see what takes up its memory.
+- **Usage asks less often.** The app checks each limit by its length and shows an estimate in between, in italics. Antigravity's 5-hour limits show next to its weekly ones.
+- **Send a report to the coordinator.** Debug bundles, screens, logs and other reports go to the coordinator or into a file on the phone, after a preview.
+- **A calmer chat.** Copy, share, quote and read aloud are in the menu of a long press. A finished command leaves a short note that goes by itself, a sent key gives no notice, and a tapped answer keeps its whole highlight.
+
 ### 2.3.7
 
 - **Loop.** A new **Loop** plugin types one prompt into an idle pane every few minutes and stops after a number of rounds or a phrase. Its page lists the loops and starts one.
@@ -1734,28 +1750,7 @@ To keep a new test class safe:
 - **One list of reports.** **Diagnostics › Reports** has problem, crash and freeze reports with the same buttons.
 - **Less work for your servers.** When a pane keeps changing with nothing new for you, the app waits longer between looks, up to four seconds. It still watches every pane.
 
-### 2.3.5
-
-- **Reconnect and send automatically.** When you switch servers, the app keeps the previous connection available for five minutes after its last use. If the connection drops again during recovery, the app retries. Queued messages go out in order when the connection is back and the agent is ready.
-- **A slow Android key store no longer freezes the screen.** The app reads saved passwords, chats and drafts in the background. If the key store stops responding, the app leaves the saved data intact and checks again when it recovers.
-- **Send a follow-up while a question is open.** In Chat and Terminal, **Send** queues your message until the question closes. To answer the question, use its card. **Send immediately** checks whether the question is still open.
-- **Send all immediately** sends this chat’s queued messages in order. It stops if delivery is uncertain, the connection changes or you switch servers.
-- **Check a command before running it again.** If you ran a waiting command at the computer, the app checks the chat for it before sending it. If the check fails, the card tells you why the command is waiting.
-- **Read the whole request.** The app can recover clipped Claude Code questions and long Oh My Pi commands from the session log. A tap on a [reordered answer](#tapped-answers) follows its words. If the choice is gone, the card shows the current question.
-- **Keep your place in Waiting on you.** New cards appear below the ones you’re reading. When Hermes and its Telegram gateway show the same question, it counts once. After a disconnect, the app checks again for questions it may have missed. If a queued answer could not go through, the explanation stays on its card until you see it.
-- **Get recommendations while your phone is off.** Install **Coordinator recommendations** under **Plugins**. In **Coordinator**, mark a fallback agent **Public work only** to keep the coordinator’s own questions away from it.
-- **Check usage by agent and provider.** Agent cards show today’s tokens and a seven-day total with cost when available. **Usage** shows provider subscriptions, spending and traffic. The limit line compares your use with the time elapsed in the current window.
-- **Find a setting** searches across the reorganized settings pages. The shorter left menu puts **Waiting on you**, **Board**, **Coordinator** and **Usage** first. Search starts with the open chat. The Pull request screen has been removed. Your settings stay in place, and **What’s new** is under **Settings › Updates**.
-- **Check for updates** on the Plugins screen checks all servers at once. Tap a plugin to see its details. **Settings › Updates** checks the app and plugins together.
-- **Send to coordinator** lets you choose which server receives a masked crash report. You can follow its delivery in **Diagnostics**.
-- **Titles fit at large font sizes.** A title shrinks before it breaks a word in two.
-- **Recognize an agent across screens.** Server cards use the same names as the left menu and show each agent’s folder.
-- **Agent notices use the built-in wording.** The app ignores earlier custom text. See the notices for [approvals and questions](#telling-agents-how-you-answer) and [messages between servers](#telling-agents-about-it).
-- Long sessions use less memory, and Android can give the app more memory when needed.
-
-### Earlier releases
-
-The history of 2.3.4 and older is in [docs/earlier-releases.md](docs/earlier-releases.md).
+The history of 2.3.5 and older is in [docs/earlier-releases.md](docs/earlier-releases.md).
 
 ## Project layout
 

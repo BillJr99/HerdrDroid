@@ -25,6 +25,23 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.8",
+        listOf(
+            WhatsNewItem("Waiting on you always lists the open requests of the approval queue, on every server.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Waiting on you shows the questions the phone knows at once, then checks each one.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("A long question opens at its answers. Scroll up to read it from the first line.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("A typed answer goes out once, also when the question seems to change on the way.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Add a note to the option you pick on Claude, Codex and Muse questions.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("An approval that shows in Hermes and in Hermes Telegram makes one card.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Attach, upload and download files over 50 MB."),
+            WhatsNewItem("The coordinator can recommend an answer in more places, once its plugin is updated.", WhatsNewTarget.ADVICE),
+            WhatsNewItem("Search chats also finds messages in earlier sessions."),
+            WhatsNewItem("Tap an agent's token count to see what fills its memory. Usage shows estimates between two checks.", WhatsNewTarget.USAGE),
+            WhatsNewItem("Send a report to the coordinator, or save it on the phone."),
+            WhatsNewItem("Long-press a message to copy, share, quote or hear it."),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.7",
         listOf(
             WhatsNewItem("An agent with a request in the approval queue, or a question in its message, stands under Needs you in the left menu."),
@@ -56,23 +73,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("More approvals work in Chat: long Hermes commands, new files in Antigravity, single checkboxes in Claude and Oh My Pi.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("The app checks the running agent's own log before it offers to send a message again."),
             WhatsNewItem("The app asks your servers for less when nothing is new."),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.5",
-        listOf(
-            WhatsNewItem("After a connection drops, the app reconnects and sends queued messages when the agent is ready."),
-            WhatsNewItem("A slow Android key store no longer freezes the screen while the app opens saved passwords, chats and drafts."),
-            WhatsNewItem("A follow-up you send in Chat or Terminal waits until the open question closes.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("“Send all immediately” sends queued messages in order and stops if delivery is uncertain."),
-            WhatsNewItem("The app checks the chat before retrying a queued command you may have run at the computer."),
-            WhatsNewItem("If the choices move, your tap still follows the words you chose.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Install Coordinator recommendations to get suggestions while your phone is off.", WhatsNewTarget.ADVICE),
-            WhatsNewItem("Mark a fallback agent “Public work only” to keep the coordinator’s own questions away from it.", WhatsNewTarget.COORDINATOR),
-            WhatsNewItem("Usage shows provider spending and each agent’s token totals for today and the last seven days.", WhatsNewTarget.USAGE),
-            WhatsNewItem("Use “Find a setting” to open a setting that moved.", WhatsNewTarget.SETTINGS),
-            WhatsNewItem("You can send a masked crash report to the coordinator on a server you choose."),
-            WhatsNewItem("Long sessions use less memory, and Android can give the app more memory when needed."),
         ),
     ),
 )
