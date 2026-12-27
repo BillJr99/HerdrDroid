@@ -43,7 +43,7 @@ class FullInstall231Test {
         private fun sh(command: String, input: ByteArray): ExecResult {
             before?.let { (mark, act) -> if (mark in command) { before = null; act() } }
             val err = File(home, ".err")
-            val p = ProcessBuilder("sh", "-c", command).directory(home).redirectError(err).apply { environment().let { it["HOME"] = home.path; it["HERDR_PLUGIN_STATE_DIR"] = File(home, "loop-state").path; it["PATH"] = "$bin:" + it["PATH"] } }.start()
+            val p = ProcessBuilder("sh", "-c", command).directory(home).redirectError(err).apply { environment().let { it["HOME"] = home.path; if ("loop.py" in command || command.endsWith(" - shutdown")) it["HERDR_PLUGIN_STATE_DIR"] = File(home, "loop-state").path; it["PATH"] = "$bin:" + it["PATH"] } }.start()
             p.outputStream.use { runCatching { it.write(input) } }
             val out = p.inputStream.bufferedReader().readText()
             check(p.waitFor(60, TimeUnit.SECONDS))
@@ -139,10 +139,25 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
     @Test fun anEditedProgramIsKeptAndNeverRunsDuringShutdown() = on {
         val p = AppPlugin.LOOP
         install(p).ok()
-        val script = at(p, "loop.py").apply { writeText("raise RuntimeError('edited')") }
-        val row = File(home, "loop-state/loops/p1.json").apply { parentFile!!.mkdirs(); writeText("{}") }
-        assertNull(switchPlugin(p, PluginAct.DISABLE, herdr, connection))
-        assertTrue(!row.exists())
+        val script = at(p, "loop.py")
+        val folder = File(home, "loop-state")
+        val worker = ProcessBuilder("python3", "-I", "-B", script.path, "run").apply {
+            environment()["HERDR_PLUGIN_STATE_DIR"] = folder.path
+            environment()["HERDR_BIN_PATH"] = File(home, "programs/herdr").path
+        }.start()
+        try {
+            val marker = File(folder, "shutdown.json")
+            val limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!marker.exists() && worker.isAlive && System.nanoTime() < limit) Thread.sleep(10)
+            assertTrue(marker.exists() && worker.isAlive)
+            script.writeText("raise RuntimeError('edited')")
+            val row = File(folder, "loops/p1.json").apply { writeText("""{"pane":"p1","next_round":9999999999}""") }
+            assertNull(switchPlugin(p, PluginAct.DISABLE, herdr, connection))
+            assertTrue(worker.waitFor(5, TimeUnit.SECONDS))
+            assertTrue(!row.exists())
+        } finally {
+            if (worker.isAlive) worker.destroyForcibly()
+        }
         assertNull(switchPlugin(p, PluginAct.REMOVE, herdr, connection))
         assertEquals("raise RuntimeError('edited')", script.readText())
     }

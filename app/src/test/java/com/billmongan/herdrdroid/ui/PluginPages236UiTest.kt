@@ -96,9 +96,14 @@ class PluginPages236UiTest {
     @Test fun everyPluginHasAPageAndTheRowOpensIt() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
         a.plugins.herdr[AppPlugin.APPROVAL_CODE.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/" + AppPlugin.APPROVAL_CODE.home)
-        a.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/" + AppPlugin.LOOP.home)
+        a.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.0.1", true, "/home/dev/" + AppPlugin.LOOP.home)
         a.plugins.links += "user-totp"
         a.plugins.links += AppPlugin.LOOP.links.map { it.name }
+        val other = a.plugins.script
+        a.plugins.script = { command, data ->
+            if (command == "list") org.json.JSONObject("""{"ok":true,"version":"1.0.1","running":true,"targets":{},"loops":[]}""")
+            else other(command, data)
+        }
         val settings = mapOf(
             AppPlugin.COGLOAD to "plugin-settings-cogload",
             AppPlugin.ADVICE to "coordinator-advice-always-${a.server.id}",

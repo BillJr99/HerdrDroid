@@ -324,6 +324,32 @@ fi
         assertFalse(requests.any { it.first == "start" })
     }
 
+    @Test fun lockDuringVerifierRecoveryPreventsASecondStart() = rig {
+        val real = a.plugins.real!!
+        var writes = 0
+        a.plugins.real = { command, bytes ->
+            real(command, bytes).also {
+                if (command.startsWith("install -d")) {
+                    writes++
+                    if (writes == 1) File(state, "token").delete() else state("locked", true)
+                }
+            }
+        }
+        rule.showPluginPages(this, plugin = AppPlugin.LOOP)
+        settled()
+        val id = a.server.id
+        rule.onNodeWithTag("loop-pane-$id").performClick()
+        rule.onNodeWithTag("loop-pane-$id-p1").performClick()
+        rule.onNodeWithTag("loop-prompt-$id").performTextInput("Status?")
+        rule.onNodeWithTag("loop-rounds-$id").performTextInput("3")
+        rule.onNodeWithTag("loop-summary-go-$id").performClick()
+        rule.onNodeWithTag("loop-start-go-$id").performClick()
+        rule.waitForIdle()
+        assertEquals(2, writes)
+        assertEquals(1, requests.count { it.first == "start" })
+        assertFalse(rowFile().exists())
+    }
+
     @Test fun aRefusalShowsThePluginsOwnWords() = rig {
         rule.showPluginPages(this, plugin = AppPlugin.LOOP)
         settled()
