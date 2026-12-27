@@ -103,8 +103,20 @@ class LoneCheckbox236Test {
     @Test fun submitOnceOnlyAfterFreshFocus() = fixture(5) {
         afterKeys = { if (it == "down") raw(6) else raw(7) }
         val p = card(5)
-        assertTrue(tap(p, p.claudeCheckboxAction!!))
+        val delivered = tap(p, p.claudeCheckboxAction!!)
+        assertTrue("sent=$sent notice=${vm.notice} checks=$cardChecksRefused", delivered)
         assertEquals(listOf("down", "enter"), sent)
+    }
+
+    @Test fun focusedSubmitRequiresANewReceipt() {
+        for (old in listOf(false, true)) fixture(6) {
+            if (old) frame = raw(7) + "\n" + raw(6)
+            afterKeys = { raw(7) }
+            val p = card(6)
+            val delivered = tap(p, p.claudeCheckboxAction!!)
+            assertEquals("sent=$sent notice=${vm.notice}", !old, delivered)
+            assertEquals(listOf("enter"), sent)
+        }
     }
 
     @Test fun changedTicksRefuseSubmit() = fixture(2) {
