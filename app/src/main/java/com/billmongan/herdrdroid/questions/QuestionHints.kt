@@ -158,7 +158,8 @@ internal fun readQuestionHints(
                 continue
             }
             val choices = when {
-                q.permission || direct == null && q.options.isNotEmpty() || answers.size > 1 ->
+                q.permission || direct == null && q.options.isNotEmpty() || answers.size > 1 ||
+                    answers.any { it in q.options } ->
                     answers.mapNotNull { answer -> q.options.singleOrNull { it == answer } }
                 else -> answers
             }
@@ -229,8 +230,11 @@ internal class QuestionHints(private val vm: AppViewModel) {
             rejected[server]?.get(q.key)?.let { return it }
             if (q.permission && !vm.pluginChecks.recommendations.permissions(server))
                 return if (vm.pluginChecks.recommendations.outdated(server)) ADVICE_PLUGIN else ADVICE_CHECKING
-            if (!q.permission && vm.pluginChecks.recommendations.active(server))
-                return vm.pluginChecks.recommendations.progress(server, q.sourceKey) ?: ADVICE_SOON
+            if (!q.permission && vm.pluginChecks.recommendations.active(server)) {
+                val progress = vm.pluginChecks.recommendations.progress(server, q.sourceKey)
+                if (progress == ADVICE_CHAT_ONLY || vm.coordinatorAdvice(server) == AdviceMode.ALWAYS)
+                    return progress ?: ADVICE_SOON
+            }
             // Same clock and window as an approval; the entry was written by tend, and a missing one counts as now.
             val noticed = seen[server]?.get(q.key)
             val sent = noticed == null || SystemClock.elapsedRealtime() - noticed < ON_THE_WAY_MS

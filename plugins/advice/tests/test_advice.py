@@ -224,6 +224,7 @@ class Advice(unittest.TestCase):
         self.panes[0]["agent_status"] = "idle"
         self.publish()
         self.step(90)
+        self.w.heartbeat()
         key, sent = next(iter(self.w.chat_only.items()))
         self.assertFalse(self.a.execute("now", dict(again=key, sent=sent-1))["ok"])
         self.assertTrue(self.a.execute("now", dict(again=key, sent=sent))["ok"])

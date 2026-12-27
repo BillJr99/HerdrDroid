@@ -167,6 +167,25 @@ class AdviceApprovalsTable237Test {
         }
     }
 
+    @Test fun queueAndCommandFilesUseTheNoticeIdentity() {
+        for (version in 1..2) for (item in listOf(row("q1"), row("q2", "printenv HOME"))) {
+            val notice = checkNotNull(requestNotice(target, listOf(item))).notice
+            val line = JSONObject(notice.lines().single { it.startsWith("{") })
+            val id = line.getString("id")
+            val expected = mapOf(id to item.item.digest)
+            line.put("v", version).put("by", "lead").put("answer", "no").put("reason", "Skip it.")
+            for (time in listOf(800, 1200)) {
+                val hint = checkNotNull(parseHints("coordinator/$id $time $line", expected)[id])
+                assertTrue(hint.coordinator && !hint.approve)
+                assertEquals(time.toLong(), hint.writtenMs)
+            }
+            line.put("digest", "wrong")
+            var invalid: String? = null
+            assertTrue(parseHints("coordinator/$id 1200 $line", expected) { invalid = it }.isEmpty())
+            assertEquals(id, invalid)
+        }
+    }
+
     @Test fun onlyFinishedTurnsOfferRetry() {
         val batch = checkNotNull(requestNotice(target, listOf(row("q1"))))
         val key = batch.keys.single()

@@ -162,8 +162,10 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         if (vm.locked || !vm.coordinatorAdviceEnabled(row.serverId) || vm.waiting.hintOf(row)?.coordinator == true) return null
         val service = vm.pluginChecks.recommendations
         vm.waiting.adviceError(row)?.let { return it }
-        if (service.active(row.serverId))
-            return service.progress(row.serverId, row.sourceKey)
+        if (service.active(row.serverId)) {
+            val progress = service.progress(row.serverId, row.sourceKey)
+            if (progress == ADVICE_CHAT_ONLY || vm.coordinatorAdvice(row.serverId) == AdviceMode.ALWAYS) return progress
+        }
         vm.adviceHold(row.serverId)?.let { return it }
         val lead = vm.adviceLead(row.serverId) ?: return NO_COORDINATOR
         val asked = row.key in askedKeys[row.serverId].orEmpty()
