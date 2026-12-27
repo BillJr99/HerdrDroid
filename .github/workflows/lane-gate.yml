@@ -66,6 +66,39 @@ jobs:
       - name: Robolectric prefetch tests
         run: python3 -I tools/test_prefetch_robolectric.py
 
+      # hd238: every Python test file under tools/ has a step here, so a new one cannot go unrun.
+      - name: Emulator boot unit tests
+        run: python3 -I tools/ci/test_emulator_boot.py
+
+      - name: Coordinator file unit tests
+        run: python3 -I tools/test_coordinator_file.py
+
+      - name: Release acceptance unit tests
+        run: python3 -I tools/test_release_acceptance.py
+
+      - name: Tools meta tests
+        run: |
+          python3 -I tools/tests/test_prefetch_order.py
+          python3 -I tools/tests/test_strip_owner_name.py
+          python3 -I tools/tests/test_workflow_test_coverage.py
+
+      - name: Tour index unit tests
+        run: python3 -I tools/tour/test_index.py
+
+      - name: Transcript reader tests
+        working-directory: tools/transcript-tests
+        run: python3 -m unittest discover -s . -p 'test_*.py'
+
+      - name: Pane stream and tmp pane tests
+        run: |
+          python3 -I tools/tmp-pane/test_tmp_pane.py
+          python3 -I tools/pane-stream/test_pane_stream.py
+
+      - name: Shard split tests
+        run: |
+          python3 -I tools/test-shards/test_shards.py
+          python3 -I tools/test-shards/test_workflow.py
+
   # Android lint, as the lane gate runs it (lintDebug). tools/ci/lint_gate.py compares the report
   # against the checked-in baseline in tools/ci/lint-baseline.txt and fails only when the count
   # rises above it. Runs in parallel with the gate job.
@@ -165,15 +198,6 @@ jobs:
           echo "HD_HC_PORT=2222" >> "$GITHUB_ENV"
           echo "HD_HC_KEY=$PWD/e2e/hckeys/id" >> "$GITHUB_ENV"
           echo "HD_HC_USER=dev" >> "$GITHUB_ENV"
-
-      - name: Transcript reader tests
-        run: |
-          python3 -I tools/transcript-tests/test_vibe_reader.py
-          python3 -I tools/transcript-tests/test_claude_questions.py
-          python3 -I tools/transcript-tests/test_bg_task_viewer.py
-          python3 -I tools/transcript-tests/test_test_results.py
-          python3 -I tools/transcript-tests/test_find_chats.py
-          python3 -I tools/pane-stream/test_pane_stream.py
 
       - name: Hermes Telegram plugin tests
         working-directory: plugins/hermes-telegram/tests
