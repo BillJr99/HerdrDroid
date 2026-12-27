@@ -9,6 +9,7 @@ import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.withOmpLog
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -81,6 +82,15 @@ class AdviceChatMatch237Test {
         val whole = ask(card(cut("2m"), listOf(PiCall("call-1", command))))
         val blank = card(cut("2m")).copy(question = "", parts = null)
         assertFalse("a cut with no command visible must not fit any command", whole.fitsPromptCard(blank))
+    }
+
+    /** M1: the same words in a new terminal of the same pane are a new question, with no old answer. */
+    @Test fun theSameWordsInANewTerminalGetTheirOwnRequestAndNoOldAnswer() {
+        val asked = ask(card(cut("2m")))
+        val other = adviceForPrompt(server, pane.copy(terminalId = "term2"), card(cut("2m"))).single()
+        assertNotEquals(asked.id, other.id)
+        val got = readQuestionHints(adviceFile(asked), listOf(other), "lead", emptyMap(), mutableSetOf())
+        assertTrue("a new terminal must not take the old answer", got.isEmpty())
     }
 
     /** (d) two different commands that show the same start must never share advice. */
