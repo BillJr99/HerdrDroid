@@ -227,15 +227,19 @@ class CardLatency230Test {
             val mark = commands.size
             val vmark = virtualMs
             val start = System.nanoTime()
+            lastSendAt = 0L
+            sendIndex = -1
             com.billmongan.herdrdroid.diag.DiagLog.clear()
             val parses = countParses {
                 vm.answerChoice(id, card, choice, target = target)
                 drainUntil { !vm.answerInFlight(id) }
             }.first
             val sentMs = if (lastSendAt == 0L) -1L else (lastSendAt - start) / 1_000_000
-            // The kind counts of the tap, so a slow one shows which step cost it.
-            tapKinds = kindsSince(mark)
-            tripsToSend = if (lastSendAt == 0L) -1 else commandsSince(mark)
+            // What the user waited for ends at the keys; what follows is the card's own settle.
+            val sentMark = if (lastSendAt == 0L) -1 else sendIndex
+            tapKinds = if (sentMark < 0) emptyMap() else commands.subList(mark, sentMark)
+                .groupingBy { it }.eachCount()
+            tripsToSend = if (sentMark < 0) -1 else sentMark - mark
             moveThenConfirms = card.movesThenConfirms &&
                 com.billmongan.herdrdroid.herdr.menuKeys(card, choice)?.size?.let { it > 1 } == true
             cardGuardPresent = vm.cardCache.get(target.server, id, target.pane)?.guard != null
@@ -332,6 +336,9 @@ class CardLatency230Test {
         /** When the last key or text was handed to the made-up server, for the tap's real time. */
         var lastSendAt = 0L
             private set
+        /** How many commands the server had served when that last key went: where the wait ended. */
+        var sendIndex = -1
+            private set
         /** Commands served from the tap's start to its last send: what the user waited for. */
         var tripsToSend = -1
             private set
@@ -412,6 +419,9 @@ class CardLatency230Test {
             return serve(command)
         }
 
+        /** The last key or text reached the made-up server at this many commands served. */
+        private fun noteSend() { lastSendAt = System.nanoTime(); sendIndex = commands.size }
+
         /** Serves one plain command (the check's own reads and the keys after a passed mark). */
         private suspend fun serve(command: String): ExecResult {
             val id = paneIdOf(command)
@@ -425,9 +435,9 @@ class CardLatency230Test {
                 command.contains("'pane' 'read' '$id' '--source' 'recent-unwrapped'") -> { charge("recent"); ok(frameOf(id)) }
                 command.contains("'pane' 'read' '$id' '--source' 'recent'") -> { charge("recent"); ok(frameOf(id)) }
                 command.contains("'pane' 'read' '$id' '--source' 'visible'") -> { charge("visible"); ok(frameOf(id)) }
-                command.contains("'pane' 'send-keys' '$id' ") -> { charge("send-keys"); lastSendAt = System.nanoTime(); ok("") }
-                command.contains("'pane' 'run' '$id' ") -> { charge("run"); lastSendAt = System.nanoTime(); ok("") }
-                command.contains("'pane' 'send-text' '$id' ") -> { charge("send-text"); lastSendAt = System.nanoTime(); ok("") }
+                command.contains("'pane' 'send-keys' '$id' ") -> { charge("send-keys"); noteSend(); ok("") }
+                command.contains("'pane' 'run' '$id' ") -> { charge("run"); noteSend(); ok("") }
+                command.contains("'pane' 'send-text' '$id' ") -> { charge("send-text"); noteSend(); ok("") }
                 command.contains("'agent' 'prompt' '$id' ") -> { charge("prompt"); ok("") }
                 else -> throw AssertionError("Unexpected fixture command: $command")
             }
