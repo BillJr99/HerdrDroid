@@ -111,7 +111,7 @@ internal class TickCard(
             } catch (_: Exception) {
                 queue.stop()
             }
-            if (vm.tickCards[key] === this && queue.pending.isEmpty() && active) vm.tickCards.remove(key)
+            if (vm.tickCards[key] === this@TickCard && queue.pending.isEmpty() && active) vm.tickCards.remove(key)
         }
     }
 
