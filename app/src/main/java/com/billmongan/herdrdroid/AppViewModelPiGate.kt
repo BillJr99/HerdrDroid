@@ -7,11 +7,14 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PiCall
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.isOmpCut
+import com.billmongan.herdrdroid.herdr.keepOmpCommand
 import com.billmongan.herdrdroid.herdr.isPiCut
 import com.billmongan.herdrdroid.herdr.piCalls
 import com.billmongan.herdrdroid.herdr.piTook
 import com.billmongan.herdrdroid.herdr.withOmpLog
 import com.billmongan.herdrdroid.herdr.withPiLog
+import com.billmongan.herdrdroid.questions.QuestionRead
+import com.billmongan.herdrdroid.questions.QuestionSource
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.Transcript
 import com.billmongan.herdrdroid.transcript.thisSession
@@ -23,7 +26,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** [card] with the command from the pane's log as the app last read it. To show only: a tap reads the log again. */
 internal fun AppViewModel.withPiLogRead(card: Prompt?, serverId: String?, paneId: String): Prompt? =
     if (isPiCut(card)) withPiLog(card, piCalls(cardItems(serverId, paneId)))
-    else if (isOmpCut(card)) withOmpLog(card, piCalls(cardItems(serverId, paneId))) else card
+    else if (isOmpCut(card)) withOmpLog(card, piCalls(cardItems(serverId, paneId)))
+        ?.keepOmpCommand(serverId?.let { cardCache.get(it, paneId, pane(paneId))?.prompt }) else card
+
+/** Only suppress a redraw during the existing answer hold. A refused or expired answer leaves the box usable. */
+internal fun AppViewModel.ompRedraw(server: String, pane: String, prompt: Prompt?) =
+    prompt?.ompApproval == true && recentAnswerAge(server, pane) { sameAsk(it, prompt) } != null
+
+internal fun AppViewModel.forWaiting(src: QuestionSource, read: QuestionRead?): QuestionRead? =
+    if (ompRedraw(src.serverId, src.pane.id, read?.prompt)) QuestionRead(null, null) else read
 
 /** The end of [pane]'s log as it is now, or null when it can't be read. */
 private suspend fun AppViewModel.piLogNow(h: Herdr, pane: Pane): List<Item>? = try {

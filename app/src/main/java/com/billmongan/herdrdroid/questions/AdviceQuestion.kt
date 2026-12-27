@@ -133,7 +133,7 @@ internal fun adviceForPrompt(
         // Some agents word every permission alike, so the whole request is part of the question, and of its digest: advice on
         // one command never fits the next.
         val asked = permissionText(p)?.takeUnless { partlyRead(p) || unsafe(it) } ?: return emptyList()
-        return listOf(candidate(server, pane, "permission:$instance", 0, "${p.question}\n$asked",
+        return listOf(candidate(server, pane, "permission:${p.ompCallId ?: instance}", 0, "${p.question}\n$asked",
             shownChoices(p.choices, p.copilotAsk).map { it.label }.filterNot(::isTypedAnswerChoice), context, card = p))
     }
     val tool = turn.filterIsInstance<ToolItem>()
@@ -186,7 +186,7 @@ internal fun AppViewModel.adviceQuestions(
             val cached = cardCache.get(server, s.pane.id, s.pane)
             val prompt = entry?.prompt ?: cached?.prompt ?: continue
             val pane = entry?.source?.pane ?: cached?.pane ?: continue
-            if (!allowed(pane) || recentAnswerAge(server, pane.id) { it == prompt } != null) continue
+            if (!allowed(pane) || recentAnswerAge(server, pane.id) { it == prompt || com.billmongan.herdrdroid.herdr.sameOmpBox(it, prompt) } != null) continue
             val open = if (server == current?.id) questionsFor(pane.id).lastOrNull()?.takeIf {
                 it.state == QState.OPEN && QuestionLog.sameCard(it.sig, QuestionLog.signature(prompt))
             } else null

@@ -8078,8 +8078,8 @@ class AppViewModel internal constructor(
     internal val questionsFeed by lazy { com.billmongan.herdrdroid.questions.QuestionsFeed(
         viewModelScope,
         sources = ::questionSources,
-        read = ::readQuestionSource,
-        cached = ::cachedQuestionRead,
+        read = { src -> forWaiting(src, readQuestionSource(src)) },
+        cached = { src -> forWaiting(src, cachedQuestionRead(src)) },
         dropCached = { key -> cardCache.dropKey(key) },
         inFlight = { answerInFlight(it.serverId, it.pane.id) },
         onPublished = { previous, next ->
@@ -9619,7 +9619,7 @@ class AppViewModel internal constructor(
             }
 
             val age = if (expandOnly) null else recentAnswerAge(target.server, paneId) {
-                if (nativeChat) claudeChatAnswerFits(it, fresh) else cardAnswerStillFits(it, fresh)
+                if (nativeChat) claudeChatAnswerFits(it, fresh) else if (fresh.ompApproval) sameAsk(it, fresh) else cardAnswerStillFits(it, fresh)
             }
             if (age != null) {
                 DiagLog.log("answer", "$paneId: this card was answered ${age / 1000} s ago; not sent twice", target.server)
@@ -11969,7 +11969,7 @@ class AppViewModel internal constructor(
                 return
             }
             if (recentAnswerAge(a.serverId, a.paneId) {
-                    if (a.isReply) cardAnswerStillFits(it, now) else notificationAnswerStillFits(it, a)
+                    if (now.ompApproval) sameAsk(it, now) else if (a.isReply) cardAnswerStillFits(it, now) else notificationAnswerStillFits(it, a)
                 } != null) {
                 if (stillLatest()) Notify.sending(app, a.serverId, a.paneId, "Already answered", "")
                 return
