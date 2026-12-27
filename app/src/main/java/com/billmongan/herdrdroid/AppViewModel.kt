@@ -888,7 +888,7 @@ class AppViewModel internal constructor(
     internal val stuckDraftSince = java.util.concurrent.ConcurrentHashMap<List<Any?>, Pair<String?, Long>>()
 
     /** 2.3.6 C: the exact drafts already sent by the app itself, so one is never sent twice. */
-    internal val stuckDraftSent = java.util.concurrent.ConcurrentHashMap<Triple<String, String, String>, Boolean>()
+    internal val stuckDraftSent = java.util.concurrent.ConcurrentHashMap<Pair<Pair<String, String>, String>, Boolean>()
     fun paneDraftBusy(paneId: String): String? = current?.id?.let { draftActions[it to paneId] }
     /**
      * The last styled verdict and what it was read for (2.1.0): the pane, the input line on the plain

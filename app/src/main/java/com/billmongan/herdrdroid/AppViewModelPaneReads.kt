@@ -891,7 +891,7 @@ internal suspend fun AppViewModel.sendStuckDraft(paneId: String, shown: PaneDraf
     if (draftSendBlock(draft, effectiveStuckStatus(pane, live), pane.agentName) != null) return
     if (pane.status == Status.WORKING) return
     // Sent once: the marker is taken before the send, so a round that races it never sends twice.
-    if (stuckDraftSent.putIfAbsent(shown.target.server to paneId to shown.text, true) != null) return
+    if (stuckDraftSent.putIfAbsent((shown.target.server to paneId) to shown.text, true) != null) return
     DiagLog.log("draft", "$paneId: sent a stuck draft of ${shown.text.length} chars", shown.target.server)
     sendPaneDraftImpl(shown.copy(target = target))
 }
