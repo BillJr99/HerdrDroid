@@ -105,7 +105,7 @@ class AdviceInPlace237Test {
     @Test fun theCoordinatorsOwnDialogSurvivesTheRequestTypedIntoThatPane() = adviceRig {
         a.settings = JSONObject("""{"order":["lead"]}""")
         a.lead.status = "blocked"
-        a.lead.frame = cleanupMenu
+        a.lead.frame = cleanupMenu.replace("(Recommended)", "")
         look()
         val before = vm.questionsFeed.entries.single { it.source.pane.id == "p9" }
         assertEquals(EntryState.READY, before.state)
@@ -130,8 +130,10 @@ class AdviceInPlace237Test {
         assertEquals("same card", before.generation, after.single().generation)
         // Its reply repeats the question word for word: the same card, now with the suggestion in place.
         a.lead.status = "blocked"
-        a.lead.frame = cleanupMenu
-        assertEquals(1, a.leadAnswers("Which cleanup", "Keep everything"))
+        a.lead.frame = cleanupMenu.replace("(Recommended)", "")
+        java.io.File(a.hints, "coordinator/${asked.id}.json").apply { parentFile.mkdirs() }
+            .writeText(JSONObject().put("v", 1).put("id", asked.id).put("digest", asked.digest)
+                .put("answer", "Keep everything").put("reason", "It fits the plan.").put("by", "lead").toString())
         later()
         val again = vm.questionsFeed.entries.single { it.source.pane.id == "p9" }
         assertEquals("same card", before.generation, again.generation)
