@@ -1770,7 +1770,7 @@ class AppViewModel internal constructor(
     data class PendingBackend(val server: Server, val password: String?, val remember: Boolean)
 
     var pendingBackendChoice by mutableStateOf<PendingBackend?>(null)
-        private set
+        internal set
     /** Which herdr the open server is driven through. */
     var activeBackend by mutableStateOf(Backend.TUI)
         private set
@@ -11106,7 +11106,7 @@ class AppViewModel internal constructor(
     data class Share(val text: String?, val uri: Uri?)
 
     var pendingShare by mutableStateOf<Share?>(null)
-        private set
+        internal set
 
     /** 2.2.20 (hd2220-bench-filing): a bench failure draft waiting for the Board editor. */
     var benchDraft by mutableStateOf<BenchDraft?>(null)
