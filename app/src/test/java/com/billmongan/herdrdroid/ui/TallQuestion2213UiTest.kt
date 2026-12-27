@@ -29,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h1400dp")
@@ -96,7 +97,8 @@ class TallQuestion2213UiTest {
             }
         }
         noTruncationUi()
-        rule.onNodeWithTag("card-body-scroll").assertExists()
+        // 2.3.6: the body is cut, not clamped, and holds every block for a screen reader.
+        rule.onNodeWithTag("card-body").assertExists()
         // Every text block of the question is composed (no 3-line clamp).
         val blocks = prompt.shownParts().blocks.filter { it.text.isNotBlank() }
         assertTrue(blocks.isNotEmpty())
@@ -107,6 +109,7 @@ class TallQuestion2213UiTest {
         rule.onNodeWithText("Show terminal").performScrollTo().assertIsDisplayed()
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // Measure wrapped text so the preview reaches its height limit.
     @Test fun veryTallAnswerableQuestionShowsEveryLineScrollsAndKeepsAnswersClickable() {
         val text = (1..120).joinToString("\n") { "Line $it of a very long question" }
         val prompt = Prompt(text, listOf(Choice("Yes", "1", false), Choice("No", "2", false)), selected = "1")
@@ -122,8 +125,10 @@ class TallQuestion2213UiTest {
             }
         }
         noTruncationUi()
-        rule.onNodeWithTag("card-body-scroll").assertExists()
+        // 2.3.6: the END shows by the answers, the line opens all of it, and the answers stay clickable.
         rule.onNodeWithText("Line 120 of a very long question", substring = true).assertExists()
+        rule.onNodeWithText("Show the whole question").performScrollTo().performClick()
+        rule.waitForIdle()
         rule.onNodeWithText("Line 1 of a very long question", substring = true).assertExists()
         rule.onNodeWithText("Yes", substring = true).performScrollTo().assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(listOf("1"), picked) }
