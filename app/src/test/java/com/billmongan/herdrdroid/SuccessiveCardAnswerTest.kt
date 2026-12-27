@@ -2890,7 +2890,8 @@ class SuccessiveCardAnswerTest {
             val items = text.lines().filter { it.isNotBlank() }.mapIndexed { i, r ->
                 """{"k":"u$i","t":"user","text":${org.json.JSONObject.quote(r)}}"""
             }.joinToString(",")
-            { """{"ok":true,"cur":{"off":9},"reset":false,"more":false,"items":[$items]}""" }
+            val body = """{"ok":true,"cur":{"off":9},"reset":false,"more":false,"items":[$items]}"""
+            { body }
         }
     }
 
@@ -2919,7 +2920,6 @@ class SuccessiveCardAnswerTest {
     @Test fun anUnreadableLogLeavesTheScreenInChargeAndPressesNothingMore() = fixture("hermes", hermesBox("❯ run the build")) {
         status(Status.IDLE)
         readSelectedPane()
-<longcat_arg_value>
         val draft = checkNotNull(vm.paneDraft)
         logRead("someone else's words")
         vm.sendPaneDraft(draft)
