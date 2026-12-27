@@ -70,7 +70,7 @@ class QuestionTop238UiTest {
     }
 
     private fun sampleRows() = (1..12).map { i ->
-        OneRow(TextItem("msg-$i", "Earlier conversation message number $i with enough text to fill the viewport."), i == 1)
+        OneRow(TextItem("msg-$i", "Earlier conversation message number $i with enough text to fill the viewport."))
     }
 
     private fun checkChatOpensAtQuestionTop(prompt: Prompt, scale: Float, tag: String) {
