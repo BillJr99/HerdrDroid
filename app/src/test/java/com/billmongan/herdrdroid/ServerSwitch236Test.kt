@@ -695,10 +695,14 @@ class ServerSwitch236Test {
                 // (c) Inventory fails -> 0 writes, text kept in box.
                 val (_, relC) = prepareBlockedSwitch(failInventory = true, swapOccupant = false)
                 vm.setComposerDraft("w1:p5", "")
+                vm.dismissSendNotice("w1:p5")
                 vm.sendMessage(keptPane, "hello-fail")
                 idle(50); Thread.sleep(20); idle(50)
+                assertNull("no refusal before inventory fails", vm.sendNoticeFor("w1:p5"))
                 relC.countDown()
-                until("refusal notice on failed inventory") { vm.sendNoticeFor("w1:p5") != null }
+                until("refusal notice on failed inventory") {
+                    "Couldn't verify" in vm.sendNoticeFor("w1:p5").orEmpty()
+                }
                 idle(100); Thread.sleep(30); idle(100)
                 assertEquals("0 writes when inventory fails", 0, farB.commands.count(writeCmd))
                 assertEquals("text kept in box on failure", "hello-fail", vm.composerDraft("w1:p5"))
