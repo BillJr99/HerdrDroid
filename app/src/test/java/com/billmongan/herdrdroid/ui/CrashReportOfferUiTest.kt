@@ -150,10 +150,12 @@ class CrashReportOfferUiTest {
             rule.onNodeWithContentDescription("Copy report: thread main: IllegalStateException").performClick()
             rule.runOnIdle { assertEquals(text, clip()) }
             rule.onNodeWithContentDescription("View report: thread main: IllegalStateException").performClick()
-            // F1: a crash row's review carries every action a problem report's does.
-            for (label in listOf("Send to coordinator", "Share", "Save…", "Delete")) {
-                rule.onNodeWithText(label).assertExists()
-            }
+            // F1: a crash row's review carries every action a problem report's does. Its own buttons carry the
+            // report's title, so they do not collide with the row's behind the dialog.
+            rule.onNodeWithText("Send to coordinator").assertExists()
+            rule.onNodeWithContentDescription("Share report: thread main: IllegalStateException").assertExists()
+            rule.onNodeWithContentDescription("Save… report: thread main: IllegalStateException").assertExists()
+            rule.onNodeWithContentDescription("Delete report: thread main: IllegalStateException").assertExists()
             rule.onNodeWithText("Done").performClick()
             assertEquals(1, CrashReport.pending(app).size)
             rule.onNodeWithContentDescription("Delete report: thread main: IllegalStateException").performClick()

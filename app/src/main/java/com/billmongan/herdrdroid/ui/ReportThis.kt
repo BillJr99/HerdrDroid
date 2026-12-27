@@ -240,6 +240,8 @@ private fun ReviewCrashReport(vm: AppViewModel, entry: ReportEntry, onDone: () -
     var selected by rememberSaveable(r.name) { mutableStateOf<String?>(null) }
     val target = targets.firstOrNull { it.server == selected } ?: targets.firstOrNull { it.problem == null } ?: targets.firstOrNull()
     val save = rememberTextSave({}) { r.text }
+    // The same words the row said, so a reader hears one report named twice rather than two things.
+    val said = stackFirst(r.text).ifBlank { "${r.kind} report" }
     AlertDialog(
         onDismissRequest = onDone,
         title = { Text("${r.kind} report") },
@@ -249,11 +251,11 @@ private fun ReviewCrashReport(vm: AppViewModel, entry: ReportEntry, onDone: () -
                     modifier = Modifier.heightIn(max = 240.dp).testTag("report-text"))
                 ReportCoordinatorActions(vm, r.name)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    CrashReport.issue(r)?.let { n -> ReportAction("Open issue #${issueNumber(n)}", "${r.kind} report") { openWeb(context, n) } }
-                    ReportAction("Copy", "${r.kind} report") { copyToClipboard(context, r.text) }
-                    ReportAction("Share", "${r.kind} report") { shareCrashReport(context, r) }
-                    ReportAction("Save…", "${r.kind} report") { save("herdrdroid-${r.name}") }
-                    ReportAction("Delete", "${r.kind} report") { CrashReport.discard(r); onDone() }
+                    CrashReport.issue(r)?.let { n -> ReportAction("Open issue #${issueNumber(n)}", said) { openWeb(context, n) } }
+                    ReportAction("Copy", said) { copyToClipboard(context, r.text) }
+                    ReportAction("Share", said) { shareCrashReport(context, r) }
+                    ReportAction("Save…", said) { save("herdrdroid-${r.name}") }
+                    ReportAction("Delete", said) { CrashReport.discard(r); onDone() }
                 }
             }
         },
@@ -398,7 +400,12 @@ internal fun ReportsList(
                         HorizontalDivider(color = Palette.Line)
                         // The title is a crash report's stack first line (never the exception's message, which can hold
                         // a path or host name), or a problem report's own title.
-                        val title = if (r.reviewId == null) stackFirst(r.text) else r.headline
+                        // A problem report's own words name its row, not its agent alone: two rows of one pane would
+                        // read alike otherwise.
+                        val title = when {
+                            r.reviewId == null -> stackFirst(r.text)
+                            else -> vm.failureReports.get(r.name)?.title?.takeIf { it.isNotBlank() } ?: r.headline
+                        }
                         Text(title.ifBlank { r.kind }, color = Palette.Ink, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Text(listLine(r), color = Palette.Muted, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
