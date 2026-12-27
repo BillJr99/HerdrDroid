@@ -5,11 +5,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.ssh.ConnectionChanged
 import com.billmongan.herdrdroid.ssh.LinkDown
+import com.billmongan.herdrdroid.ui.sendAnywayTapNote
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
- * 2.2.15 refusal policy (Bill, 2026-12-04: "Really make 2.2.15 robust against these silly refusals I hate
+ * 2.2.15 refusal policy (the user, 2026-12-04: "Really make 2.2.15 robust against these silly refusals I hate
  * them"; "no refusals allowed always fix and proceed"). The registry of every refusal message, with its
  * class and reason, is docs/refusals.md, checked by tools/refusal-registry in CI.
  *
@@ -21,21 +22,12 @@ import kotlinx.coroutines.delay
  * B. Anything else (state unknown, a screen not parsed, timing, a layout not recognised, a session id or
  *    folder that moved, busy, a faint suggestion read as a draft): read again once after [REREAD_MS], then
  *    go; when it is still uncertain, go if the action is harmless, else offer Send anyway. No dead buttons.
+ * C. 2.2.32, for everything you send: a B case with nothing typed waits and is tried again until it goes or you
+ *    cancel it (AppViewModelSendWait.kt). It says "Waiting to send", and the reason after about two minutes.
  */
 internal object RefusalPolicy {
     /** How long to wait before the one re-read of a B case. */
     @Volatile var REREAD_MS = 400L
-
-    /**
-     * B: runs [attempt]; when its result is [uncertain] (refused before anything was typed), waits
-     * [REREAD_MS] and runs it once more, so a single bad read or a moment of churn does not refuse.
-     */
-    suspend fun <T> rereadOnce(uncertain: (T) -> Boolean, pause: suspend (Long) -> Unit = { delay(it) }, attempt: suspend () -> T): T {
-        val first = attempt()
-        if (!uncertain(first)) return first
-        pause(REREAD_MS)
-        return attempt()
-    }
 }
 
 /**
@@ -86,6 +78,7 @@ internal data class SendAnywayAsk(
     val confirmLabel: String = "Send anyway",
     /** The action without the check that held it, or null when only Show terminal is offered. */
     val onConfirm: (() -> Unit)?,
+    val dismissLabel: String = "Cancel",
     /**
      * Still the same server, unlocked (review of 2.2.15): read by the dialog (it hides when false) and again at
      * the tap, so a choice made for one computer never acts on another after a server switch or the app lock.
@@ -103,7 +96,11 @@ internal object SendAnyway {
     /** A pane whose chat should open its terminal (Show terminal on the dialog). */
     var terminalFor by mutableStateOf<String?>(null)
 
-    fun offer(a: SendAnywayAsk) { ask = a }
+    /** Said on the dialog after a tap that went stale on the pane still on screen; the choice stays up. */
+    var staleNote by mutableStateOf<String?>(null)
+        private set
+
+    fun offer(a: SendAnywayAsk) { ask = a; staleNote = null }
 
     /** What a tap on the dialog did: acted, went stale (another server, the lock, a new connection), or was replaced. */
     enum class Tap { DONE, STALE, REPLACED }
@@ -113,38 +110,49 @@ internal object SendAnyway {
      * can replace the shared request before the dialog recomposes; a tap on the old dialog then finds another request
      * live and does nothing to it ([Tap.REPLACED]: the dialog says so and the newer request stays up). The match is
      * by identity, so two requests that read alike are still two requests.
+     *
+     * Item 7 (2.3.2): a stale tap on the pane still on screen ([samePane]) leaves the dialog up with
+     * the note on it instead of closing it, and the old action never fires. A stale tap anywhere else
+     * clears the dialog as before.
      */
-    fun confirm(rendered: SendAnywayAsk): Tap {
+    fun confirm(rendered: SendAnywayAsk, samePane: Boolean = false): Tap {
         val a = ask
         if (a !== rendered) return Tap.REPLACED
+        if (!a.valid()) {
+            if (!samePane) { ask = null; staleNote = null }
+            else staleNote = sendAnywayTapNote(Tap.STALE)
+            return Tap.STALE
+        }
         ask = null
-        if (!a.valid()) return Tap.STALE
+        staleNote = null
         a.onConfirm?.invoke()
         return Tap.DONE
     }
 
-    /** Show terminal for [rendered] only (see [confirm]); a replaced or stale request opens nothing. */
-    fun showTerminal(rendered: SendAnywayAsk): Tap {
+    /**
+     * Show terminal for [rendered] only (see [confirm]); a replaced request, or a stale one for a pane
+     * no longer on screen, opens nothing. Item 7 (2.3.2): a stale request for the pane still on screen
+     * still opens its terminal.
+     */
+    fun showTerminal(rendered: SendAnywayAsk, samePane: Boolean = false): Tap {
         val a = ask
         if (a !== rendered) return Tap.REPLACED
+        if (a.paneId == null || (!a.valid() && !samePane)) { ask = null; staleNote = null; return Tap.STALE }
         ask = null
-        if (a.paneId == null || !a.valid()) return Tap.STALE
+        staleNote = null
         terminalFor = a.paneId
         return Tap.DONE
     }
 
     /** Cancel closes [rendered] only; a newer request that replaced it stays up. */
-    fun dismiss(rendered: SendAnywayAsk) { if (ask === rendered) ask = null }
-    fun dismiss() { ask = null }
+    fun dismiss(rendered: SendAnywayAsk) { if (ask === rendered) { ask = null; staleNote = null } }
+    fun dismiss() { ask = null; staleNote = null }
 }
 
 // ---- messages moved out of AppViewModel.kt (its size budget) -------------------------------------------
 
 /** Stop: the pane held another agent on two reads (A-guard 2). */
 internal fun stopOtherAgentTitle(agentName: String) = "Stop $agentName? Another agent may be in this pane"
-/** Send draft / Clear draft still could not check the pane after its re-read (B). */
-internal fun draftUncertainTitle(agentName: String, clear: Boolean) =
-    if (clear) "Clear the draft in $agentName? The pane could not be checked" else "Send the draft to $agentName? The pane could not be checked"
 /** A Send draft or Clear draft tap on a card the app no longer offers it on: never a silent no-op. */
 internal const val DRAFT_NOT_OFFERED = "That draft can't be sent or cleared from here now. Check the pane's terminal."
 
@@ -161,7 +169,7 @@ internal fun offerQueuedAnyway(was: Pane?, now: Pane, valid: () -> Boolean, go: 
 
 // ---- voice messages (B): held by an uncertain check, a dictated message is queued, not dropped -------------
 
-internal const val VOICE_QUEUED = "Queued. It goes as soon as the agent is idle with an empty input box; the chat shows it under Queued."
+internal const val VOICE_QUEUED = "Queued. The chat shows it under Queued."
 internal const val VOICE_REFUSED = "Not sent. Open the agent's chat and check that it is idle with no question, draft at the computer, or queued message."
 internal const val VOICE_DRAFT = "Not sent. Text is already typed in the agent's input box at the computer. Its chat shows the draft with Send draft and Clear draft."
 internal const val VOICE_NO_IDENTITY = "Not sent. This server doesn't report which session is in the pane, so a voice message can't be checked against the one read back."

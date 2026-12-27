@@ -124,11 +124,23 @@ class SuccessiveCardAnswerTest {
             val target = checkNotNull(vm.paneTextTarget)
             assertTrue(sent.isEmpty())
             repeat(2) { answer(card, target, index = 1) }
-            // 2.2.15 (Bill: "arrows to the option, then Enter"): from the highlight on 1, Down then Enter.
+            // 2.2.15 (the user: "arrows to the option, then Enter"): from the highlight on 1, Down then Enter.
             assertEquals(listOf("down enter"), sent)
         }
 
-    /** 2.2.7 (Bill, "check right before send"): the screen changed after the card's last read: nothing typed, and a new tap can go. */
+    /** 2.2.32: pi's prompt read without its hint, on a pane herdr calls done: Yes and No both reach it. */
+    @Test fun aPiPromptWithoutItsHintTakesYesAndNo() {
+        val bare = checkNotNull(SuccessiveCardAnswerTest::class.java.getResource(
+            "/screens/pi/hd2232/done-gate-nohint-94.txt")).readText().trimEnd()
+        for ((index, keys) in listOf(0 to "enter", 1 to "down enter")) fixture("pi", bare) {
+            status(Status.DONE)
+            readSelectedPane()
+            answer(displayed(), checkNotNull(vm.paneTextTarget), index = index)
+            assertEquals(keys, sent.first())
+        }
+    }
+
+    /** 2.2.7 (the user, "check right before send"): the screen changed after the card's last read: nothing typed, and a new tap can go. */
     @Test fun aScreenChangedBeforeTheKeysIsNotSentAndCanBeAnsweredAgain() =
         fixture("hermes", hermesClarify) {
             status(Status.WORKING)
@@ -148,8 +160,24 @@ class SuccessiveCardAnswerTest {
             assertEquals("not held as already answered", listOf("down enter"), sent)
         }
 
+    /** 2.2.20: the computer had no free channel for the answer's keys: nothing was typed, the card stays, and a second tap sends once. */
+    @Test fun anAnswerWithNoFreeChannelKeepsTheCardAndTheSecondTapSendsOnce() = fixture("hermes", hermesClarify) {
+        status(Status.WORKING)
+        recentResult = ExecResult(0, "Preparing a question", "")
+        readSelectedPane()
+        val card = displayed()
+        noChannelFor = "'send-keys' 'p1' 'down' 'enter'"
+        answer(card, checkNotNull(vm.paneTextTarget), index = 1)
+        assertTrue(sent.isEmpty())
+        assertNull("the refusal was used", noChannelFor)
+        assertEquals("Not sent. The computer is busy.", vm.notice)
+        assertEquals("the card stays", card.choices, displayed().choices)
+        answer(displayed(), checkNotNull(vm.paneTextTarget), index = 1)
+        assertEquals(listOf("down enter"), sent)
+    }
+
     /**
-     * 2.2.7 (Bill: "silently auto fail over to it with a notification toast"): no python3 on the
+     * 2.2.7 (the user: "silently auto fail over to it with a notification toast"): no python3 on the
      * computer: the answer is checked by the shell version in the same tap, the toast says so
      * once, and the next answer goes straight to the shell check with no toast.
      */
@@ -190,7 +218,7 @@ class SuccessiveCardAnswerTest {
     private fun grokScreen(name: String) = checkNotNull(javaClass.getResource("/screens/grok/synthetic-2.2.8-approval/$name")) { name }.readText()
     private fun grokTick(s: String, n: Int) = s.replace("1m53s", "1m${53 + n}s").replace("7m33s", "7m${33 + n}s").replace("⇣196k", "⇣${196 + n}k")
 
-    /** 2.2.8 (Bill: "grok has a question but keeps saying it changed and won't send"): its running times tick between the read and the keys. */
+    /** 2.2.8 (the user: "grok has a question but keeps saying it changed and won't send"): its running times tick between the read and the keys. */
     @Test fun grokTimersTickingBetweenTheReadAndTheKeysStillSend() = fixture("grok", grokScreen("approval-whole.ansi")) {
         readSelectedPane()
         val card = displayed()
@@ -202,7 +230,7 @@ class SuccessiveCardAnswerTest {
         assertEquals(0, cardChecksRefused)
     }
 
-    /** 2.2.8 (Bill: "just render the question and then give the buttons"): a changed dialog at the send: nothing typed, the card shows it now. */
+    /** 2.2.8 (the user: "just render the question and then give the buttons"): a changed dialog at the send: nothing typed, the card shows it now. */
     @Test fun aDialogChangedAtTheSendUpdatesTheCardAndSendsNothing() = fixture("grok", grokScreen("approval-whole.ansi")) {
         readSelectedPane()
         val card = displayed()
@@ -223,7 +251,7 @@ class SuccessiveCardAnswerTest {
     }
 
     /**
-     * 2.2.13 (Bill: "it shouldn't be rejecting my commands"): the question changed before the tap's read. Nothing goes to
+     * 2.2.13 (the user: "it shouldn't be rejecting my commands"): the question changed before the tap's read. Nothing goes to
      * the new question by itself; the card shows it, the tapped answer carried over (same label there), and one tap sends it.
      */
     @Test fun aChangedQuestionCarriesTheTappedAnswerForOneTap() = fixture("grok", grokScreen("approval-whole.ansi")) {
@@ -336,7 +364,7 @@ class SuccessiveCardAnswerTest {
         frame = res("/screens/omp/live-2026-11-30-approval/after-answered.ansi")
         answer(card, index = 1)
         assertTrue(sent.isEmpty())
-        assertEquals(OMP_ANSWERED_NOTE, vm.notice)
+        assertEquals(OMP_ANSWERED_NOTE, vm.toast)
         assertNull(detectPrompt(vm.paneText, blocked = false, agent = "omp"))
     }
 
@@ -347,7 +375,7 @@ class SuccessiveCardAnswerTest {
         frame = res("/screens/omp/live-2026-11-30-approval/after-answered.ansi")
         answer(card, index = 0)
         assertTrue(sent.isEmpty())
-        assertEquals(OMP_ANSWERED_NOTE, vm.notice)
+        assertEquals(OMP_ANSWERED_NOTE, vm.toast)
         assertNull(detectPrompt(vm.paneText, blocked = false, agent = "omp"))
     }
 
@@ -359,7 +387,7 @@ class SuccessiveCardAnswerTest {
         answer(card, index = 0)
         assertEquals(CLIPPED_NOTE, vm.notice)
         answer(card, index = 2)
-        // Bill (2026-11-25): the tap asks first; Grok's unnumbered row is one no key reaches, so the
+        // The user (2026-11-25): the tap asks first; Grok's unnumbered row is one no key reaches, so the
         // dialog only says why, and its Confirm (were it pressed) sends nothing.
         val ask = checkNotNull(vm.approveAllPending).ask
         assertEquals(com.billmongan.herdrdroid.herdr.blockedChoiceReason(card.choices[2]), ask.reason)
@@ -488,12 +516,84 @@ class SuccessiveCardAnswerTest {
         }
     }
 
+    /** The expand keeps waiting for a busy pane lane: a held lane is a retry, and the key goes once the lane is free. */
+    @Test fun grokExpandRetriesABusyLaneThenSendsOnce() = fixture("grok", grokScreen("approval-clipped.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        val target = checkNotNull(vm.cardTarget("p1"))
+        vm.answerLaneWaitMs = 1
+        val release = checkNotNull(vm.paneDispatch.tryAcquire("fixture" to "p1"))
+        afterSend = grokScreen("approval-whole.ansi")
+        vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+        assertTrue(sent.isEmpty())
+        release()
+        drainWithTime { sent.isNotEmpty() }
+        assertEquals(listOf("ctrl+f"), sent)
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("ctrl+f"), sent)
+    }
+
+    /** A lost acknowledgement is never followed by a second Ctrl+F for the same occupant and screen. */
+    @Test fun grokExpandAfterAnUncertainDeliveryNeverSendsASecondKey() = fixture("grok", grokScreen("approval-clipped.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        val target = checkNotNull(vm.cardTarget("p1"))
+        failAfterSend = true
+        repeat(3) {
+            vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+            drainUntil { !vm.answerInFlight("p1") }
+            readSelectedPane()
+        }
+        assertEquals(listOf("ctrl+f"), sent)
+    }
+
+    /** The occupant changes after the guarded read: the guard refuses before the key reaches the computer, and a later clean expand sends. */
+    @Test fun grokExpandRefusesWhenTheOccupantChangesBeforeTheSend() = fixture("grok", grokScreen("approval-clipped.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        val target = checkNotNull(vm.cardTarget("p1"))
+        afterGuardedVisibleRead = { terminal = "replacement" }
+        vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+        drainUntil { !vm.answerInFlight("p1") }
+        assertTrue(sent.isEmpty())
+        assertEquals("refused by the app's own guard, not by the check on the computer", 0, cardChecksRefused)
+        terminal = "t1"
+        status(Status.NEEDS_YOU)
+        readSelectedPane()
+        afterSend = grokScreen("approval-whole.ansi")
+        vm.answerCardKey(checkNotNull(vm.cardTarget("p1")), displayed(), "ctrl+f", "Pressed Ctrl+F")
+        drainUntil { !vm.answerInFlight("p1") && sent == listOf("ctrl+f") }
+        assertEquals(listOf("ctrl+f"), sent)
+    }
+
+    /** A pane that is closing, or whose close was confirmed after the attempt began, gets no Ctrl+F. */
+    @Test fun grokExpandRefusesWhileTheGateIsClosingOrAfterTheEpochChanged() = fixture("grok", grokScreen("approval-clipped.ansi")) {
+        readSelectedPane()
+        val card = displayed()
+        val target = checkNotNull(vm.cardTarget("p1"))
+        val key = listOf("fixture" to "p1")
+        writeGate().beginClose(key)
+        vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+        drainUntil { !vm.answerInFlight("p1") }
+        assertTrue("closing", sent.isEmpty())
+        writeGate().endClose(key)
+        afterGuardedVisibleRead = { writeGate().beginClose(key); writeGate().endClose(key) }
+        vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+        drainUntil { !vm.answerInFlight("p1") }
+        assertTrue("epoch changed during the attempt", sent.isEmpty())
+        afterSend = grokScreen("approval-whole.ansi")
+        vm.answerCardKey(target, card, "ctrl+f", "Pressed Ctrl+F")
+        drainUntil { !vm.answerInFlight("p1") && sent == listOf("ctrl+f") }
+        assertEquals(listOf("ctrl+f"), sent)
+    }
+
     private fun res(path: String) = checkNotNull(javaClass.getResource(path)) { path }.readText()
     private val grokScan get() = res("/screens/grok/derived-2.2.8-corpus/001-grok-live-approval-status-above.txt")
     private val grokAlways = "Yes, and don't ask again for anything (always-approve mode)"
 
     /**
-     * Bill (2026-11-25): an approve-from-now-on option asks "Approve everything from now on?" first:
+     * the user (2026-11-25): an approve-from-now-on option asks "Approve everything from now on?" first:
      * Cancel sends nothing, Confirm sends exactly that option's keys, under the usual check.
      */
     @Test fun grokAlwaysApproveAsksFirstThenConfirmSendsItsKeys() = fixture("grok", grokScan) {
@@ -540,7 +640,7 @@ class SuccessiveCardAnswerTest {
         }
     }
 
-    /** Bill (2026-11-25): the label changed between the card and Confirm: the card is redrawn, nothing sent. */
+    /** The user (2026-11-25): the label changed between the card and Confirm: the card is redrawn, nothing sent. */
     @Test fun aChangedLabelAtConfirmRedrawsInsteadOfSending() = fixture("grok", grokScan) {
         readSelectedPane()
         val card = displayed()
@@ -553,7 +653,7 @@ class SuccessiveCardAnswerTest {
         assertFalse("a routine refresh stays in the card", vm.notice == CARD_UPDATED_NOTE)
     }
 
-    /** Bill (2026-11-25): a cut-off label is never sent from the dialog, which says why. */
+    /** The user (2026-11-25): a cut-off label is never sent from the dialog, which says why. */
     @Test fun aCutOffAlwaysApproveLabelOnlyExplains() = fixture("grok", grokScan.replace(grokAlways, "Yes, and don't ask again f…")) {
         readSelectedPane()
         val card = displayed()
@@ -571,7 +671,7 @@ class SuccessiveCardAnswerTest {
     private fun ompScreen(name: String) = checkNotNull(javaClass.getResource("/screens/omp/live-2026-11-24-ask/$name")) { name }.readText()
 
     /**
-     * 2.2.7 (Bill: "not get stuck"): "Other" on Oh My Pi's Ask dialog takes typed text: the highlight
+     * 2.2.7 (the user: "not get stuck"): "Other" on Oh My Pi's Ask dialog takes typed text: the highlight
      * moves there (checked), the text is typed and Enter confirms it, each under the check of the read before it.
      */
     @Test fun ompOtherTakesTypedTextThenEnter() = fixture("omp", ompScreen("ask-open-first.ansi")) {
@@ -782,7 +882,7 @@ class SuccessiveCardAnswerTest {
         assertTrue(delivered)
     }
 
-    // 2.2.15 (Bill: "Draft kept, reopen the original terminal"): a reconnect makes a new client and connection for the
+    // 2.2.15 (the user: "Draft kept, reopen the original terminal"): a reconnect makes a new client and connection for the
     // same terminal: it is the same destination.
     @Test fun aReconnectIsTheSameChatAnswerDestination() = fixture("claude", robustClaude("second")) {
         val target = checkNotNull(vm.cardTarget("p1"))
@@ -1032,9 +1132,7 @@ class SuccessiveCardAnswerTest {
             assertTrue(delivered)
         }
 
-    // grok's review, finding 3: Chat's composer text on an untabbed "Type something." card (its field not
-    // yet read, claudeWriteIn null) takes the write-in route: move, the text, Enter on Claude's receipt.
-    @Test fun composerTextAnswersAnUntabbedTypeSomethingCardOnce() =
+    @Test fun composerWaitsForTheUntabbedTypeSomethingCardToBeAnswered() =
         fixture("claude", robustClaude("single-question")) {
             afterKeys = { keys -> when (keys) {
                 "down down down" -> robustClaude("single-focused")
@@ -1045,8 +1143,13 @@ class SuccessiveCardAnswerTest {
             val card = confirmedClaudeChatCard()
             assertNull(card.claudeWriteIn)
             val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, vm.paneTextTarget, terminalView = false)
-            assertEquals(AppViewModel.ComposerRoute.ANSWERING, route)
-            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(AppViewModel.ComposerRoute.QUEUED, route)
+            assertTrue(sent.isEmpty())
+            assertFalse(vm.answerInFlight("p1"))
+            assertEquals("purple", vm.queued.single().text)
+            var delivered = false
+            sendClaudeOtherDraft(card, "purple") { delivered = true }
+            assertTrue(delivered)
             assertEquals(listOf("down down down", "text:purple", "enter"), sent)
         }
 
@@ -1067,7 +1170,9 @@ class SuccessiveCardAnswerTest {
             var delivered = false
             sendClaudeOtherDraft(confirmedClaudeChatCard(), "purple") { delivered = true }
             assertEquals(listOf("down down down", "text:purple", "enter"), sent)
-            assertFalse("the old receipt is not this answer's", delivered)
+            // 2.3.1: Enter went, so the answer is spent all the same; only the note says that nothing confirmed it.
+            assertTrue(delivered)
+            assertEquals("the old receipt is not this answer's", CLAUDE_ANSWER_UNCONFIRMED, vm.notice)
         }
 
     @Test fun aNewReceiptBelowAnOlderMatchingOneConfirmsTheAnswerOnce() =
@@ -1465,7 +1570,7 @@ class SuccessiveCardAnswerTest {
         assertEquals("the digit and the text each went through the check", 2, pythonChecks + shellChecks)
     }
 
-    /** 2.2.7 (Bill: "the stop button in chat view doesn't work"): each agent's own interrupt, once. */
+    /** 2.2.7 (the user: "the stop button in chat view doesn't work"): each agent's own interrupt, once. */
     @Test fun stopSendsEachAgentsInterruptOnce() {
         val want = mapOf(
             "claude" to "esc", "codex" to "esc", "copilot" to "esc", "agy" to "esc", "vibe" to "esc", "pi" to "esc",
@@ -1501,7 +1606,7 @@ class SuccessiveCardAnswerTest {
         @Suppress("UNCHECKED_CAST") (field.get(vm) as androidx.compose.runtime.MutableState<Link>).value = Link.RECONNECTING
         vm.stopPane(checkNotNull(vm.pane("p1")))
         shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not stopped"))
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().startsWith("Not stopped"))
         (field.get(vm) as androidx.compose.runtime.MutableState<Link>).value = Link.CONNECTED
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue("not sent after the reconnect either", sent.isEmpty())
@@ -1535,7 +1640,7 @@ class SuccessiveCardAnswerTest {
     }
 
     /**
-     * 2.2.8 (Bill: "it said it couldn't read it although it looked like a fairly standard question"): when
+     * 2.2.8 (the user: "it said it couldn't read it although it looked like a fairly standard question"): when
      * the recent read can't prove the dialog, the live screen is read, and its proven dialog is the card.
      */
     @Test fun agyNativePickerUsesFreshViewportAndDiscardsStaleRecentCard() {
@@ -1667,7 +1772,7 @@ class SuccessiveCardAnswerTest {
     }
 
     /**
-     * 2.2.8 (Bill: "I can't send a message while a question card is open ... let me send it from the app
+     * 2.2.8 (the user: "I can't send a message while a question card is open ... let me send it from the app
      * at least"): a message sent while Oh My Pi's approval box is open waits in the app's queue; nothing is
      * typed into the box (where typing would deny the tool and steer).
      */
@@ -1885,7 +1990,7 @@ class SuccessiveCardAnswerTest {
         vm.answerCardKey(target, card, "enter", "generic Enter")
         vm.answerTyped(target, card, null, "draft") { error("Typed reply sent") }
         assertTrue(sent.isEmpty())
-        // 2.1.2 (Bill: "The alert should offer whatever options the question does"): the alert's
+        // 2.1.2 (the user: "The alert should offer whatever options the question does"): the alert's
         // option goes in after the strict re-read shows the same question; 2.2.15: as arrows and Enter, here
         // the highlighted first option, so Enter alone.
         recentResult = ExecResult(0, hermesClarify, "")
@@ -2005,7 +2110,7 @@ class SuccessiveCardAnswerTest {
         assertEquals(Status.NEEDS_YOU, vm.shownStatus(checkNotNull(vm.pane("p1"))))
     }
 
-    // 2.1.5 (Bill: "hermes thinks there is a question right now but there is not and so it is
+    // 2.1.5 (the user: "hermes thinks there is a question right now but there is not and so it is
     // stuck"): the live server1 screen, idle after a cross-server notice, while another stored
     // conversation (a Telegram turn on an open approval) waits on the gateway.
     @Test fun idleHermesPaneIsNotHeldByAnotherConversationsGatewayWait() = fixture("hermes", idleNoticeScreen) {
@@ -2340,7 +2445,7 @@ class SuccessiveCardAnswerTest {
         }
     }
 
-    // 2.1.2 (Bill, 2026-11-21): OpenCode 2.3.2's permission dialog while herdr says done.
+    // 2.1.2 (the user, 2026-11-21): OpenCode 2.3.2's permission dialog while herdr says done.
     @Test fun openCode232PermissionShowsItsCardWhileHerdrSaysDoneAndAnswersThroughTheSamePath() {
         val v232 = checkNotNull(javaClass.getResource("/screens/opencode/live-2026-11-21/permission-shell-2.3.2.txt")).readText()
         fun focused(focus: String) = listOf("Allow once", "Always allow", "Reject").fold(v232) { t, label ->
@@ -2371,7 +2476,7 @@ class SuccessiveCardAnswerTest {
         }
     }
 
-    // 2.2.19 (Bill: "Opencode permission didn't render in chat view please fix in 2.2.19"): real OpenCode
+    // 2.2.19 (the user: "Opencode permission didn't render in chat view please fix in 2.2.19"): real OpenCode
     // 2.5.1 dialogs, styled as herdr 0.9.5 sends them (CR LF row ends), through the Chat view's own card path.
     @Test fun openCode251PermissionShowsItsChatCardAndAnswers() {
         // OpenCode 2.3.2's (hd2215) first, as the control.
@@ -2461,7 +2566,7 @@ class SuccessiveCardAnswerTest {
     }
 
     /**
-     * 2.2.12 (Bill: on OpenCode every permission card had to be answered in the terminal): the spinner glyph,
+     * 2.2.12 (the user: on OpenCode every permission card had to be answered in the terminal): the spinner glyph,
      * the status footer and a sidebar counter redraw between the card's read and its send. Each choice still
      * sends its keys, through the chat view's own path (a tap, then the confirm for Always allow).
      */
@@ -2831,7 +2936,9 @@ class SuccessiveCardAnswerTest {
         vm.sendPaneDraft(draft)
         waitForDraftAction()
         assertTrue(sent.isEmpty())
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent: the draft changed"))
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent: the box now holds other text"))
+        // The reason is said once and not kept per pane.
+        assertTrue(vm.paneDraftAction.stopNote.isEmpty())
     }
 
     /** Review r1 B1: the computer's box check failing once on a draft that reads the same is read again, and one Enter goes. */
@@ -2839,24 +2946,71 @@ class SuccessiveCardAnswerTest {
         status(Status.IDLE)
         readSelectedPane()
         val draft = checkNotNull(vm.paneDraft)
-        refuseDraftChecks = 1
+        refuseDraftChecks = 2
         vm.sendPaneDraft(draft)
         waitForDraftAction()
         assertEquals(vm.notice.orEmpty(), 0, refuseDraftChecks.coerceAtLeast(0))
-        assertEquals(vm.notice.orEmpty(), 1, sent.count { it == "enter" })
+        // This computer never empties the box, so Enter goes once more and no further (2.2.32).
+        assertEquals(vm.notice.orEmpty(), 2, sent.count { it == "enter" })
         assertNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
-        // Refused on both reads: the unchanged-draft message, with the dialog (Show terminal only), and no Enter.
+        // Turned down on every read: it waits with no dialog and no Enter, and Cancel ends it (2.2.32).
         frame = hermesBox("❯ second draft")
         readSelectedPane()
         val second = checkNotNull(vm.paneDraft)
         sent.clear()
-        refuseDraftChecks = 2
+        refuseDraftChecks = 100
         vm.sendPaneDraft(second)
+        waitForDraftWait()
+        assertTrue(sent.isEmpty())
+        vm.cancelPaneDraft("p1")
+        waitForDraftAction()
+        refuseDraftChecks = 0
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
+        assertTrue("cancelled: never sent", sent.isEmpty())
+        assertNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
+    }
+
+    private fun Fixture.waitForDraftWait() {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (vm.paneDraftBusy("p1") != DRAFT_WAITS) {
+            if (System.nanoTime() > deadline) fail("The draft never waited: ${vm.paneDraftBusy("p1")} ${vm.notice}")
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
+            Thread.sleep(1)
+        }
+    }
+
+    /** 2.2.32: a busy pane is waited out after one tap; the reason shows only after a while, and Enter goes once. */
+    @Test fun sendDraftWaitsForABusyPaneAndSendsItOnce() = fixture("hermes", hermesBox("❯ first draft")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val draft = checkNotNull(vm.paneDraft)
+        status(Status.WORKING)
+        vm.sendPaneDraft(draft)
+        waitForDraftWait()
+        vm.sendPaneDraft(draft)
+        assertTrue(sent.isEmpty())
+        assertNull("no reason yet", vm.sendNoticeFor("p1"))
+        repeat(50) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3)); Thread.sleep(2) }
+        assertTrue(vm.sendNoticeFor("p1").orEmpty(), vm.sendNoticeFor("p1").orEmpty().startsWith("Waiting to send the draft: "))
+        status(Status.IDLE)
+        afterSend = hermesBox("❯ ")
+        waitForDraftAction()
+        assertEquals(listOf("enter"), sent)
+        assertNull("its note goes with it", vm.sendNoticeFor("p1"))
+    }
+
+    /** 2.2.32: a draft that waits is for the session you saw it in, never for the next one. */
+    @Test fun aWaitingDraftNeverGoesToAnotherSession() = fixture("hermes", hermesBox("❯ first draft")) {
+        status(Status.IDLE)
+        readSelectedPane()
+        val draft = checkNotNull(vm.paneDraft)
+        status(Status.WORKING)
+        vm.sendPaneDraft(draft)
+        waitForDraftWait()
+        terminal = "t2"
+        status(Status.IDLE)
         waitForDraftAction()
         assertTrue(sent.isEmpty())
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("the draft is unchanged"))
-        assertNull(checkNotNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask).onConfirm)
-        com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
     }
 
     @Test fun sendDraftRefusesAReplacementAtTheHostGuard() = fixture("hermes", hermesBox("❯ first draft")) {
@@ -2868,7 +3022,7 @@ class SuccessiveCardAnswerTest {
         waitForDraftAction()
         assertNull(beforeDraftCheck)
         assertTrue(sent.isEmpty())
-        assertTrue(vm.notice.orEmpty().startsWith("Not sent: the draft changed"))
+        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Not sent: the box now holds other text"))
     }
 
     @Test fun noDraftNoCardAndNoExtraRead() = fixture("hermes", hermesBox("❯ ")) {
@@ -3440,7 +3594,7 @@ class SuccessiveCardAnswerTest {
         }
 
     /**
-     * 2.2.11 (Bill: "in terminal view when I then hit Enter for that question it keeps the card there
+     * 2.2.11 (the user: "in terminal view when I then hit Enter for that question it keeps the card there
      * as if it still thinks there's a question"). After Enter on a permission, or after Reject, OpenCode
      * goes straight back to its in-session box (three bare rows over "Build · <model>", no "Ask
      * anything…" placeholder). That box is the proof the question is gone, as the home-screen one is.
@@ -4140,13 +4294,16 @@ class SuccessiveCardAnswerTest {
         fun appLock(on: Boolean) = state("appLock", on)
         fun locked(on: Boolean) = state("locked", on)
 
-        fun status(status: Status, scrollOffset: Int = 0, sessionId: String? = null) {
+        /** The write gate of [vm], to close a pane the way a confirmed close does. */
+        fun writeGate(): com.billmongan.herdrdroid.herdr.WriteGate = field("writeGate").get(vm) as com.billmongan.herdrdroid.herdr.WriteGate
+
+        fun status(status: Status, scrollOffset: Int = 0, sessionId: String? = null, tabLabel: String = "") {
             statusNow = status
             sessionNow = sessionId
             state("panes", listOf(
             // An agentless pane (2.2.15, the Hermes Telegram pane) has no agent, as herdr's JSON reads ("agent":"").
             Pane("p1", "tab", "w1", (liveAgent ?: agent).ifBlank { null }, status, if ((liveAgent ?: agent).isBlank()) agentlessTitle ?: "Hermes Telegram" else "", "/fixture",
-                sessionId = sessionId, scrollOffset = scrollOffset, terminalId = terminal)
+                sessionId = sessionId, scrollOffset = scrollOffset, terminalId = terminal, tabLabel = tabLabel)
             ))
         }
 
@@ -4184,7 +4341,7 @@ class SuccessiveCardAnswerTest {
             drainUntil { !vm.answerInFlight("p1") }
         }
 
-        fun alert(prompt: Prompt, originOverride: String? = null) {
+        fun alert(prompt: Prompt, originOverride: String? = null, moves: Boolean = false) {
             val choice = prompt.choices.first()
             val reads = guardedVisibleReads
             val h = field("herdr").get(vm) as Herdr
@@ -4193,7 +4350,9 @@ class SuccessiveCardAnswerTest {
                 options = com.billmongan.herdrdroid.notify.alertOptionsSig(prompt.choices),
                 identity = com.billmongan.herdrdroid.notify.alertIdentity(prompt)), h)
             assertTrue(AppBus.emit(if (originOverride == null) bound else bound.copy(origin = originOverride)))
-            drainUntil { guardedVisibleReads > reads && !vm.answerInFlight("p1") }
+            // An answer that moves first waits between its keys, so the looper's clock has to run.
+            if (moves) drainWithTime { guardedVisibleReads > reads && !vm.answerInFlight("p1") }
+            else drainUntil { guardedVisibleReads > reads && !vm.answerInFlight("p1") }
         }
 
         fun watchAnsweredSuccessor(nextFrame: String) {
@@ -4230,8 +4389,9 @@ class SuccessiveCardAnswerTest {
                 assertEquals(choice.label, nextLabel)
                 assertEquals(first.question, nextPrompt.question)
                 assertNotEquals(old.identity, com.billmongan.herdrdroid.notify.alertIdentity(nextPrompt))
-                drainWithTime { active().actions?.any { it.title.toString() == nextLabel } == true }
-                val next = active().actions.single { it.title.toString() == nextLabel }
+                // 2.2.20: it follows another question, so its alert only opens the app.
+                fun titles() = active().actions.orEmpty().map { it.title.toString() }
+                drainWithTime { titles() == listOf("Open") }
                 com.billmongan.herdrdroid.notify.ActionReceiver().onReceive(app, android.content.Intent()
                     .putExtra(notify.EXTRA_SERVER, server.id)
                     .putExtra(notify.EXTRA_PANE, "p1")
@@ -4239,8 +4399,8 @@ class SuccessiveCardAnswerTest {
                     .putExtra("keys", old.keys))
                 shadowOf(Looper.getMainLooper()).idle()
                 assertEquals(listOf("enter"), sent)
-                assertTrue(active().actions.any { it.title.toString() == nextLabel })
-                next.actionIntent.send()
+                assertEquals(listOf("Open"), titles())
+                answer(nextPrompt)
                 drainUntil { sent.size == 2 && !vm.answerInFlight("p1") }
                 assertEquals(listOf("enter", "enter"), sent)
             } finally {
@@ -4348,8 +4508,17 @@ class SuccessiveCardAnswerTest {
         var pythonChecks = 0
         var shellChecks = 0
 
+        /** 2.2.20: the next command with these words finds no free channel on the computer: it never runs. */
+        var noChannelFor: String? = null
+
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            // 2.2.33: the app reads each server's approval queue by itself; this computer has no such tool.
+            if (" ask-queue " in command) return ExecResult(127, "", "")
             if (expectedConnection != null) assertSame(connection, expectedConnection)
+            if (noChannelFor?.let { it in command } == true) {
+                noChannelFor = null
+                return ExecResult(com.billmongan.herdrdroid.herdr.NO_CHANNEL, "", "The computer is busy.")
+            }
             if (command == "'/fixture/herdr' 'plugin' 'list' '--json'")
                 return ExecResult(0, """{"result":{"plugins":[]}}""", "")
             // 2.2.15 integration: Send draft's input-box check (DRAFT_REGION_CHECK), as the computer would run it: the
@@ -4431,6 +4600,7 @@ class SuccessiveCardAnswerTest {
                     }
                     onPaneGet?.invoke(); ok("""{"result":{"pane":$pane}}""")
                 }
+                command.contains("'pane' 'read' 'p1' '--source' 'recent-unwrapped'") -> ok(ansiFrame())
                 command.contains("'pane' 'read' 'p1' '--source' 'recent'") -> {
                     recentReads++
                     suspendNextRecentRead?.let { gate -> suspendNextRecentRead = null; gate.await() }
@@ -4524,9 +4694,12 @@ class SuccessiveCardAnswerTest {
                 // a throw there reaches whichever test runs next in the same JVM as UncaughtExceptionsBeforeTest,
                 // so the shard split decided which test failed.
                 command.contains("'pane' 'list'") -> ExecResult(1, "", "fixture: no pane list")
+                // 2.3.2: Terminal view asks for earlier rows by itself when the screen fits: there are none here.
+                "pane.selection.read" in command -> ExecResult(1, "", "fixture: no history")
                 // The same for the background context and usage reports, which reach this fixture through
                 // the command seam since hd-flaky-stalestatus-1215 instead of dialing the fixture host.
-                command == com.billmongan.herdrdroid.herdr.CONTEXT_COMMAND || command.startsWith("PATH=\"\$HOME/.local/bin:\$PATH\" ") ->
+                command == com.billmongan.herdrdroid.herdr.CONTEXT_COMMAND ||
+                    command == com.billmongan.herdrdroid.herdr.SAVED_QUOTA_REPORT_COMMAND || command.startsWith("PATH=\"\$HOME/.local/bin:\$PATH\" ") ->
                     ExecResult(1, "", "fixture: no background report")
                 else -> throw AssertionError("Unexpected fixture command: $command")
             }

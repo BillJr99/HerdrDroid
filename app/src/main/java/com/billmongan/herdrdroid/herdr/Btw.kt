@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * Claude Code's /btw side question (2.1.4, Bill: "if I do something like /btw in an agent pane that
+ * Claude Code's /btw side question (2.1.4, the user: "if I do something like /btw in an agent pane that
  * supports it like Claude I think it opens the answer in some kind of pain so for her to Droid I'd
  * like it to close that pane and go back to regular view but also to read and render the BTW
  * response as well as the BTW query in chat in a nice native way").

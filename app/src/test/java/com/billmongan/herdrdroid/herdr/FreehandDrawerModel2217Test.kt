@@ -30,6 +30,25 @@ class FreehandDrawerModel2217Test {
         }
     }
 
+    /**
+     * hd2222-model-label: the 2.5 pane's Agents row names its concrete version, while the
+     * panes whose footers carry only the alias keep the alias as the unknown version.
+     */
+    @Test fun drawerDistinguishesLongCatConcreteFromAlias() {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        try {
+            val server = Server(name = "Sample", host = "example.invalid", port = 22, user = "editor", herdrPath = "herdr")
+            val free = Pane("w2:p1", "w2:t1", "w2", "freehand", Status.UNKNOWN, "freehand", "/home/user/work/freehand")
+            val oc = Pane("w2:p2", "w2:t2", "w2", "opencode", Status.UNKNOWN, "opencode", "/home/user/work/oc")
+            record(vm, server.id, free, "  longcat__LongCat-2.5 · high   ? for shortcuts", 1L)
+            record(vm, server.id, oc, "  ┃  Build · llmproxy LongCat llmproxy (local)", 2L)
+            assertEquals("LongCat-2.5 · high", vm.modelFor(server.id, free.id))
+            assertEquals("llmproxy LongCat llmproxy (local)", vm.modelFor(server.id, oc.id))
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
     private fun record(vm: AppViewModel, serverId: String, pane: Pane, screen: String, sequence: Long) {
         val m = AppViewModel::class.java.getDeclaredMethod("recordModelFooter", String::class.java, Pane::class.java,
             String::class.java, Long::class.javaPrimitiveType).apply { isAccessible = true }

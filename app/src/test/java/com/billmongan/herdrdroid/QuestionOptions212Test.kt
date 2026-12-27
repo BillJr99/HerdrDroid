@@ -35,7 +35,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.1.2 (Bill, 2026-11-21: "The alert should offer whatever options the question does, and chat
+ * 2.1.2 (the user, 2026-11-21: "The alert should offer whatever options the question does, and chat
  * mode should render the questions or alerts as question cards. Opencode was showing a question
  * card that said it could not be read before."). The alert offers the card's own options, every
  * agent's, up to Android's three buttons; OpenCode 2.3.2's question dialog is a real card, promoted

@@ -1,0 +1,15 @@
+  [0m[1mAsk [0m[1m[7m Harbor sweep ✔ [0m  Map area ✔   Tidal 1.7 ✔   Extras   Submit
+
+  [0m[2m│ [0mHarbor record check (harbor-sweep-1204): both ledgers match their checksums, but 28 of
+  [0m[2m│ [0mthe 42 reference links found in them are still unchecked. The supervised pass you
+  [0m[2m│ [0mapproved ended as blocked without giving a reason. How should I finish this item?
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[38;2;78;186;101mClose it (Recommended) ✔[0m
+       [0m[38;2;168;168;168mRecord the 28 links as unchecked and close the item. The ledgers stay as they are,[0m
+       [0m[38;2;168;168;168mand nothing is copied or written to Harbor.[0m
+   [0m[38;2;177;185;249m [0m[38;2;168;168;168m2. [0mI'll check the links
+       [0m[38;2;168;168;168mYou go through the 28 links yourself. The item is marked as waiting on you.[0m
+[0m[38;2;168;168;168m  ↓ 3. [0mTry one more run
+       [0m[38;2;168;168;168mOne more read-only run in the sample-reader pane. You may need to answer a[0m
+       [0m[38;2;168;168;168mpermission prompt there.[0m
+ [0m[38;2;255;193;7m↑ 1 more line [0m[38;2;168;168;168m· [0m[38;2;255;193;7m+1 more option[0m
+[0m[38;2;255;193;7m  [0m[38;2;168;168;168m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel[0m

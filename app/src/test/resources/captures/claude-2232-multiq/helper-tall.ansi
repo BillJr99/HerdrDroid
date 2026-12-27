@@ -1,0 +1,28 @@
+ [0m[2m│  [0mnavigate  enter select  escape/ctrl+c cancel")) + listOf(File("bare") to listOf(" ls",
+ [0m[2m│  [0m"", " → Yes", "   No"))
+ [0m[2m│   [0mfor (f in idle) { val r = plain(f); for (at in 0..r.size) { tried6++ } }
+ [0m[2m│   [0m// 7: a quoted prompt put at every row of every screen that holds no live dialog
+ [0m[2m│   [0mval quotes7 = listOf(File("short") to listOf(" ls", "", " → Yes", "   No", "", " ↑↓
+ [0m[2m│  [0mnavigate  enter select  escape/ctrl+c cancel")) + listOf(File("bare") to listOf(" ls",
+ [0m[2m│  [0m"", " → Yes", "   No"))
+ [0m[2m│   [0mfor (f in idle) { val r = plain(f); for (at in 0..r.size) { tried7++ } }
+ [0m[2m│   [0m// 8: a quoted prompt put at every row of every screen that holds no live dialog
+ [0m[2m│   [0mval quotes8 = listOf(File("short") to listOf(" ls", "", " → Yes", "   No", "", " ↑↓
+ [0m[2m│  [0mnavigate  enter select  escape/ctrl+c cancel")) + listOf(File("bare") to listOf(" ls",
+ [0m[2m│  [0m"", " → Yes", "   No"))
+ [0m[2m│   [0mfor (f in idle) { val r = plain(f); for (at in 0..r.size) { tried8++ } }
+ [0m[2m│ [0mEOT
+ [0m[2m│ [0mwc -l notes.txt > r2.txt; head -40 r2.txt
+ [0m[2m│ [0mgit clean -f -n
+[0m[38;2;80;80;80m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[0m
+
+ [0m[2m│ [0m[38;2;255;193;7mHook [0m[1m[38;2;255;193;7mPreToolUse:Bash [0m[38;2;255;193;7mrequires confirmation for this command:[0m
+ [0m[2m│ [0m[38;2;255;193;7msample policy: list 2: this sample command needs a yes from the user (it names a folder[0m
+ [0m[2m│ [0m[38;2;255;193;7mthat another command in the line could change; a dry run is not a run) [0m[38;2;168;168;168m[settings][0m
+[0m[38;2;168;168;168m settings.json to update hooks[0m
+
+ Do you want to proceed?
+ [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[38;2;177;185;249mYes[0m
+[0m[38;2;177;185;249m   [0m[38;2;168;168;168m2. [0mNo
+ [0m[38;2;255;193;7m↑ 36 more lines[0m
+ [0m[38;2;168;168;168mtab to amend · ctrl+x ctrl+k twice to stop background agents · esc to cancel[0m

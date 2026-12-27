@@ -40,21 +40,100 @@ internal fun clearableDraft(agent: String?, draft: ComposerDraft): Boolean {
 }
 
 /**
+ * 2.3.0: an automatic message the app typed itself, recognized by its whole text starting with one
+ * "[FROM:" tag, then "]" and a space. It is on its way, not the user's draft, so for the first
+ * [AUTOMATIC_NOTICE_MS] after the app first saw that exact text it is not reported at all; after that
+ * it is, with [ComposerDraft.automaticNotice] set so the card says an automatic message is still in
+ * the box. Any other text, or such a tag in the middle of a text, is an ordinary draft.
+ */
+private val AUTOMATIC_NOTICE = Regex("""^\[FROM:[^\]]+\] """)
+internal const val AUTOMATIC_NOTICE_MS = 20_000L
+
+/** A seen notice is forgotten this long after its window, so the map cannot grow without bound. */
+private const val AUTOMATIC_NOTICE_PRUNE_MS = 10 * 60_000L
+internal const val AUTOMATIC_NOTICE_STILL = "An automatic message is still in this box"
+
+/** The clock behind the notice window, so a test can move it without sleeping. */
+internal var automaticNoticeClock: () -> Long = { System.currentTimeMillis() }
+
+/** When the app first saw each exact notice text, so its first [AUTOMATIC_NOTICE_MS] can be told. */
+private val automaticNoticeAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+/** True when the whole of [text] is an automatic message on its way (one tag, then "]" and a space). */
+internal fun isAutomaticNotice(text: String?): Boolean = text != null && AUTOMATIC_NOTICE.containsMatchIn(text)
+
+/**
+ * True while [text], an automatic message, is inside its first [AUTOMATIC_NOTICE_MS] since the app
+ * first saw it. A first sighting is recorded here, so the window starts at the first report.
+ */
+internal fun automaticNoticeWaiting(text: String?, now: Long = automaticNoticeClock()): Boolean {
+    if (text == null || !isAutomaticNotice(text)) return false
+    automaticNoticeAt.entries.removeIf { now - it.value >= AUTOMATIC_NOTICE_PRUNE_MS }
+    val at = automaticNoticeAt[text] ?: now.also { automaticNoticeAt[text] = it }
+    return now - at < AUTOMATIC_NOTICE_MS
+}
+
+/** The automatic message [screen] holds in [agent]'s box, if any, without judging its window. */
+internal fun automaticNoticeIn(screen: String, agent: String?): String? =
+    paneDraftRead(screen, agent)?.text?.takeIf(::isAutomaticNotice)
+
+/** Test seam: forget every recorded sighting. */
+internal fun automaticNoticeReset() = automaticNoticeAt.clear()
+
+/**
  * 2.2.8: the draft in [agent]'s input box on [screen], for every agent the app reads: the glyph
  * composers ([composerDraftOf]), the boxes found by shape ([AgentComposers]: pi, Oh My Pi, Copilot)
  * and OpenCode's ([openCodeComposerDraft]). Null when the box is empty, shows only a placeholder, or
- * isn't found.
+ * isn't found. 2.3.0: an automatic message on its way is left out for its first [AUTOMATIC_NOTICE_MS].
  */
-internal fun paneDraftOf(screen: String, agent: String?): ComposerDraft? = when {
+internal fun paneDraftOf(screen: String, agent: String?): ComposerDraft? {
+    val draft = paneDraftRead(screen, agent) ?: return null
+    if (!isAutomaticNotice(draft.text)) return draft
+    return if (automaticNoticeWaiting(draft.text)) null else draft.copy(automaticNotice = true)
+}
+
+private fun paneDraftRead(screen: String, agent: String?): ComposerDraft? = when {
     // The chat's draft card is display only: Oh My Pi's muted suggestion is left out of it (2.2.13). Every send, hold
     // and clear decision reads the box with [inputLineOf] or [paneBoxEmpty], which count that suggestion as typed.
     AgentComposers.handles(agent) -> AgentComposers.line(screen, agent, display = true)
         ?.takeIf { it.isNotBlank() && it != AgentComposers.UNSURE_BLANK }
         ?.let { ComposerDraft(it, bounded = true, menu = false) } ?: piPartDraft(screen, agent)
-    isOpenCode(agent) -> openCodeComposerDraft(screen)?.let { ComposerDraft(it, bounded = true, menu = false) }
+    isOpenCode(agent) -> openCodeComposerDraft(screen)?.let { ComposerDraft(it, bounded = true, menu = false) } ?: shellModeDraft(screen, agent)
     agent.equals("vibe", true) -> vibePaneDraftOf(screen)
-    else -> composerDraftOf(screen, agent)
+    else -> composerDraftOf(screen, agent)?.let { d ->
+        if (museLiteralLabel(screen, agent, d)) d.copy(literalLabel = true) else d
+    } ?: shellModeDraft(screen, agent)
 }
+
+/**
+ * 2.2.20: the stand-in an agent draws for pasted text it keeps out of sight. The real text is not on the screen, so the
+ * app can show, save, retype or copy nothing but the label. Forms found in the installed agents (2026-12-18): Claude Code,
+ * Agy, Oh My Pi and Freehand "[Pasted text #1 +12 lines]" ("+1 line", "#2", "#3 900 chars"); Claude Code also
+ * "[...Truncated text #1 +40 lines...]" and "[✦ Team setup guide #2 +3 lines]"; Codex and Muse "[Pasted Content 1341 chars]"; pi
+ * "[paste #1 +4 lines]", "[paste #1 1341 chars]", "[paste #2]"; OpenCode "[Pasted ~12 lines]"; Vibe "[Pasted 1341
+ * characters]"; images "[Image #1]", Grok "[Image #1: path]" and OpenCode's "[Image 1]". Kiro, Junie and Grok text pastes are
+ * not confirmed. An agent may break a row inside a label, at a space or inside a word or number, so every match is made
+ * on the text with all whitespace removed, which is why [PASTE_LABEL_BODY] has none. The default for a stand-in not
+ * listed: a bracket holding a word of 3 to 30 letters, an optional ":", "+", "~" or "(", and then "#N" or a count (commas
+ * allowed) of chars, characters, lines or bytes holds the message, so a paste is not lost when this list ages. That also
+ * holds typed words such as "[Issue #12]"; only the named forms are called "a label the agent shows" ([isPasteLabelOnly]).
+ * "[todo]", "[v2]", "[PR #12]" and "[Image]" are not labels.
+ */
+internal fun hasPasteLabel(text: String?): Boolean = text != null && PASTE_LABEL_ANYWHERE.containsMatchIn(text.filterNot(Char::isWhitespace))
+
+/** The forms listed above, by name: these are what the card calls "a label the agent shows". */
+internal const val PASTE_LABEL_NAMED =
+    """\[(?:Pasted(?:text#\d+(?:\+\d+lines?|\d+chars)?|Content\d+chars|~\d+lines?|\d+characters?)""" +
+        """|paste#\d+(?:\+\d+lines?|\d+chars)?|Image#?\d+(?::[^\[\]]{1,200})?""" +
+        """|\.\.\.Truncatedtext#\d+\+\d+lines?\.\.\.|\u2726?Teamsetupguide#\d+(?:\+\d+lines?)?)\]"""
+/** The named forms plus the safe default: a word of 3 to 30 letters, an optional ":", "+", "~" or "(", then "#N" or a count. */
+internal val PASTE_LABEL_BODY =
+    PASTE_LABEL_NAMED.dropLast(3) + """|(?:\.\.\.)?[A-Za-z]{3,30}[:~+(]?(?:#\d+|\d[\d,]*(?:chars|characters|lines?|bytes))[^\[\]]{0,60})\]"""
+private val PASTE_LABEL_ANYWHERE = Regex(PASTE_LABEL_BODY)
+private val PASTE_LABEL_ONLY = Regex("^(?:$PASTE_LABEL_NAMED)+$")
+
+/** True when [text] is nothing but named paste labels (each possibly wrapped over rows). */
+internal fun isPasteLabelOnly(text: String?): Boolean = text != null && PASTE_LABEL_ONLY.matches(text.filterNot(Char::isWhitespace))
 
 /** 2.2.8: [agent]'s input box positively found empty on [screen] (a placeholder counts as empty). */
 internal fun paneBoxEmpty(screen: String?, agent: String?, display: Boolean = false): Boolean {
@@ -114,6 +193,8 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
         const val MAX_KEYS_PER_ROUND = 2_000
         private const val SETTLE_MS = 600L
         private const val CONFIRM_READS = 4
+        /** Reads Send on the card makes before it gives up on a pane that won't settle. */
+        private const val SEND_READS = 6
     }
 
     /** A read after a key went: a failure is "can't see", never a reason to try again. */
@@ -126,10 +207,10 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
     }
 
     // 2.2.15: the same agent in the same terminal ([sameKeyOccupant]); its folder or session moving is not a new occupant,
-    // and the box's own words are checked before the key goes. A proven stuck composer draft under a stale raw
-    // NEEDS_YOU (with no dialog signal) counts as IDLE on action as well as display.
+    // and the box's own words are checked before the key goes. A stale raw NEEDS_YOU ([isStaleBlockedStatus])
+    // counts as IDLE on action as well as display.
     private fun effectiveStatus(pane: Pane, visible: String?): Status {
-        if (isVibeStuckDraftStatusOverride(pane.agent, pane.status, visible)) return Status.IDLE
+        if (isStaleBlockedStatus(pane.agent, pane.status, visible)) return Status.IDLE
         return pane.status
     }
 
@@ -149,6 +230,15 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
 
     private fun emptyBox(pane: Pane, visible: String?, display: Boolean = false): Boolean = paneBoxEmpty(visible, pane.agent, display)
 
+    /** 2.2.32: why the last [sendOnTap] stopped, per pane, as the one sentence the chat says. */
+    val stopNote = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, String>()
+
+    /** 2.2.32: panes whose last [sendOnTap] stopped only for something that passes by itself, with nothing typed. */
+    val passing: MutableSet<Pair<String, String>> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** 2.2.32: the Send draft or Clear draft still trying, per pane, so Cancel can end it. */
+    val waits = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, kotlinx.coroutines.Job>()
+
     /** 2.2.15: what changed in the box, per pane, when the last action there said CHANGED (for its note). */
     val lastChange = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, String>()
 
@@ -158,10 +248,10 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
         return Outcome.CHANGED
     }
 
-    /** Presses Enter once, only if the box still holds [shownText]. */
-    suspend fun send(server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port): Outcome =
+    /** Presses Enter once, only if the box still holds [shownText]. [sent]: see [draftSendBlock]. */
+    suspend fun send(server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port, sent: String? = null): Outcome =
         guarded(server, shown, shownText, allowed, port) { fresh, draft, visibleBefore ->
-            if (draftSendBlock(draft, effectiveStatus(fresh, visibleBefore), fresh.agentName) != null) return@guarded Outcome.NOT_SENDABLE
+            if (draftSendBlock(draft, effectiveStatus(fresh, visibleBefore), fresh.agentName, sent) != null) return@guarded Outcome.NOT_SENDABLE
             // The permit re-checks [allowed] at the transport, right before the key goes.
             val permit = gate.open(server to shown.id, WritePermit(allowed)) ?: return@guarded Outcome.REFUSED
             try {
@@ -175,7 +265,7 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
                     ?: return@guarded if (emptyBox(current, last)) changed(server to shown.id, shownText, null) else Outcome.REFUSED
                 if (!still.bounded) return@guarded Outcome.REFUSED
                 if (!sameDraftText(still.text, shownText)) return@guarded changed(server to shown.id, shownText, still.text)
-                if (draftSendBlock(still, effectiveStatus(current, last), current.agentName) != null) return@guarded Outcome.NOT_SENDABLE
+                if (draftSendBlock(still, effectiveStatus(current, last), current.agentName, sent) != null) return@guarded Outcome.NOT_SENDABLE
                 if (!port.checkedKeys(shown.id, listOf("enter"), last, permit))
                     return@guarded changed(server to shown.id, shownText, readOrNull { port.viewport(shown.id) }?.let { draftOn(current, it)?.text })
             } catch (e: WriteRevoked) {
@@ -198,6 +288,172 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
             }
             Outcome.UNCERTAIN
         }
+
+    /**
+     * Send on the card (2.2.32): the tap does the checking and then sends. A read that is missing or still settling, or
+     * a key the computer's own check turned down, is read again. A harness suggestion is accepted first and seen as
+     * typed text before Enter; Enter goes once more only if the same text is still in the box. A stop that passes by
+     * itself is also in [passing], and the card's caller tries it again. It stops for good only when
+     * sending would be wrong (another agent, a question, an empty box, other text), and then [stopNote] holds the one
+     * sentence that says so. [send] stays the single guarded Enter of the lost-Enter watch.
+     */
+    suspend fun sendOnTap(server: String, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port): Outcome {
+        val key = server to shown.id
+        val name = shown.agentName
+        fun stop(outcome: Outcome, why: String): Outcome {
+            stopNote[key] = why
+            return outcome
+        }
+        fun pass(why: String): Outcome {
+            passing += key
+            return stop(Outcome.REFUSED, why)
+        }
+        passing -= key
+        val release = dispatch.tryAcquire(key) ?: return pass("another send to this pane is still running")
+        try {
+            stopNote.remove(key)
+            var outcome = Outcome.REFUSED
+            var why = "the pane didn't answer"
+            var passes = true
+            var accepted = false
+            // True once a stopping reason was read twice: one odd frame of a redraw never stops a send, and a pane that
+            // flickers still stops with that reason.
+            val seen = HashSet<String>()
+            fun twice(reason: String): Boolean = !seen.add(reason)
+            repeat(SEND_READS) { read ->
+                if (read > 0) port.pause(SETTLE_MS)
+                if (!allowed() || gate.isClosing(key)) return pass("the app left this pane or lost the connection")
+                val visible = readOrNull { port.viewport(shown.id) }
+                val pane = readOrNull { port.pane(shown.id) }
+                if (pane == null || visible.isNullOrBlank()) return@repeat
+                // A reason is named only once confirmed: one seen a single time leaves the default when the reads run out.
+                fun halt(to: Outcome, reason: String, soft: Boolean = false): Boolean {
+                    if (!twice(reason)) return false
+                    outcome = to
+                    why = reason
+                    passes = soft
+                    return true
+                }
+                if (!sameKeyOccupant(shown, pane)) {
+                    if (halt(Outcome.REFUSED, "Not sent: another agent is in this pane now, so open its chat instead.")) return stop(outcome, why)
+                    return@repeat
+                }
+                if ((pane.scrollOffset ?: 0) != 0) {
+                    halt(Outcome.REFUSED, "the pane is scrolled back at the computer", soft = true)
+                    return@repeat
+                }
+                val live = answerable(visible, pane.agent, shownText)
+                val status = effectiveStatus(pane, live)
+                if (status == Status.NEEDS_YOU || hasRealDialogSignal(live, pane.agent) || dismissibleUsageFrame(pane.agent, visible) != null ||
+                    detectPrompt(forPhone(live), false, pane.agent) != null
+                ) {
+                    if (halt(Outcome.REFUSED, "Not sent: $name is asking a question, so answer it first.")) return stop(outcome, why)
+                    return@repeat
+                }
+                val draft = paneDraftOf(visible, pane.agent)
+                if (draft == null) {
+                    if (emptyBox(pane, visible) && halt(Outcome.CHANGED, "Not sent: $name's input box is empty now, so there is nothing to send.")) return stop(outcome, why)
+                    return@repeat
+                }
+                if (!draft.bounded) {
+                    halt(Outcome.NOT_SENDABLE, "Not sent: the box holds more than the screen shows, so send it at the computer.")
+                    return@repeat
+                }
+                if (!sameShownDraft(shownText, draft.text)) {
+                    // The box's words are not repeated here: they may be a pasted secret, and the card shows them anyway.
+                    if (halt(Outcome.CHANGED, "Not sent: the box now holds other text than the card showed, so read it and tap Send again.")) return stop(outcome, why)
+                    return@repeat
+                }
+                // IDLE on purpose: this asks only what Enter would pick. Whether the agent may be sent to is checked next.
+                if (draftSendBlock(draft, Status.IDLE, name) != null) {
+                    return stop(Outcome.NOT_SENDABLE, "Not sent: Enter would pick a command or list entry in $name, so finish it at the computer.")
+                }
+                if (status != Status.IDLE && status != Status.DONE) {
+                    halt(Outcome.NOT_SENDABLE, "$name is busy", soft = true)
+                    return@repeat
+                }
+                val suggestion = harnessSuggestionShown(visible, pane.agent)
+                if (suggestion && accepted) return@repeat
+                val went = keyOnTap(key, shown, if (suggestion) "tab" else "enter", visible, allowed, port)
+                    ?: return if (!suggestion) Outcome.UNCERTAIN
+                    else stop(Outcome.UNCERTAIN, "Tab may have gone to $name, so check its input box before trying again.")
+                if (!went) {
+                    outcome = Outcome.REFUSED
+                    why = "the screen at the computer kept changing"
+                    passes = true
+                    return@repeat
+                }
+                if (suggestion) {
+                    accepted = true
+                    outcome = Outcome.REFUSED
+                    why = "Not sent: $name did not take its own suggestion as text, so press Tab at the computer."
+                    passes = false
+                    return@repeat
+                }
+                return confirmSent(key, shown, shownText, allowed, port)
+            }
+            return if (passes) pass(why) else stop(outcome, why)
+        } finally {
+            release()
+        }
+    }
+
+    /**
+     * The part of the screen where a key could answer a dialog. A Claude question held behind the very draft the card
+     * showed is drawn over the input box and opens only once the draft goes, so only what follows its cue counts.
+     */
+    private fun answerable(screen: String, agent: String?, shownText: String): String {
+        if (!agent.equals("claude", true) || !claudeQuestionBehindDraft(screen)) return screen
+        if (paneDraftOf(screen, agent)?.let { sameShownDraft(shownText, it.text) } != true) return screen
+        val rows = screen.lines()
+        return rows.drop(rows.indexOfLast { claudeQuestionBehindDraft(it) } + 1).joinToString("\n")
+    }
+
+    /** One checked key: true went, false nothing typed, null when it may have gone and can't be told. */
+    private suspend fun keyOnTap(
+        key: Pair<String, String>, shown: Pane, name: String, visible: String, allowed: () -> Boolean, port: Port,
+    ): Boolean? {
+        val permit = gate.open(key, WritePermit(allowed)) ?: return false
+        return try {
+            port.checkedKeys(shown.id, listOf(name), visible, permit)
+        } catch (c: CancellationException) {
+            if (permit.submitted) null else throw c
+        } catch (e: Exception) {
+            if (e is LinkDown) port.linkLost(e)
+            if (permit.submitted) null else false
+        } finally {
+            gate.finish(key, permit)
+        }
+    }
+
+    /** SENT once the box reads empty. The same text still there gets Enter once more, never a third. */
+    private suspend fun confirmSent(
+        key: Pair<String, String>, shown: Pane, shownText: String, allowed: () -> Boolean, port: Port,
+    ): Outcome {
+        repeat(2) { attempt ->
+            var still: Pair<Pane, String>? = null
+            repeat(CONFIRM_READS) {
+                port.pause(SETTLE_MS)
+                val after = readOrNull { port.viewport(shown.id) }
+                val read = readOrNull { port.pane(shown.id) }
+                if (emptyBox(read ?: shown, after, display = true)) return Outcome.SENT
+                // A second Enter needs the pane read too: without it nothing says who is there.
+                val pane = read ?: run { still = null; return@repeat }
+                still = after?.takeIf { screen ->
+                    val live = answerable(screen, pane.agent, shownText)
+                    sameKeyOccupant(shown, pane) && (pane.scrollOffset ?: 0) == 0 &&
+                        effectiveStatus(pane, live).let { it == Status.IDLE || it == Status.DONE } &&
+                        detectPrompt(forPhone(live), false, pane.agent) == null && !hasRealDialogSignal(live, pane.agent) &&
+                        dismissibleUsageFrame(pane.agent, screen) == null &&
+                        paneDraftOf(screen, pane.agent)?.let { it.bounded && !it.menu && sameShownDraft(shownText, it.text) } == true &&
+                        !harnessSuggestionShown(screen, pane.agent)
+                }?.let { pane to it }
+            }
+            val again = still
+            if (attempt > 0 || again == null || keyOnTap(key, shown, "enter", again.second, allowed, port) != true) return Outcome.UNCERTAIN
+        }
+        return Outcome.UNCERTAIN
+    }
 
     /**
      * Presses a few Backspaces ([CLEAR_PROBE]) and reads the box again, then as many as are left; up to
@@ -281,7 +537,7 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
     private suspend fun verifiedViewport(shown: Pane, expected: String, port: Port): String? {
         val last = port.viewport(shown.id) ?: return null
         if (hasRealDialogSignal(last, shown.agent)) return null
-        if (shown.status == Status.NEEDS_YOU && !isVibeStuckDraftStatusOverride(shown.agent, shown.status, last)) return null
+        if (shown.status == Status.NEEDS_YOU && !isStaleBlockedStatus(shown.agent, shown.status, last)) return null
         val still = draftOn(shown, last) ?: return null
         return last.takeIf { still.bounded && !still.menu && still.text.trimEnd() == expected.trimEnd() }
     }
@@ -353,6 +609,18 @@ internal class PaneDraftAction(private val dispatch: PaneDispatch, private val g
     }
 }
 
+/**
+ * True when a raw [Status.NEEDS_YOU] is left over and [visible] asks nothing. 2.3.0 (the user: "a command that won't send because
+ * it claims it is asking a question"): herdr can keep an OpenCode pane blocked after a dismissed or failed turn (and after
+ * /new). Its question and permission dialogs take the input box's place, so a box on screen, empty or typed in, means there
+ * is no question.
+ */
+internal fun isStaleBlockedStatus(agent: String?, status: Status?, visible: String?): Boolean =
+    isVibeStuckDraftStatusOverride(agent, status, visible) ||
+        status == Status.NEEDS_YOU && isOpenCode(agent) && !visible.isNullOrBlank() && !openCodeBackgroundDrawer(agent, visible) &&
+        (openCodeComposerEmpty(visible) || openCodeComposerDraft(visible) != null) &&
+        detectPrompt(forPhone(visible), true, agent) == null
+
 /** True when raw [Status.NEEDS_YOU] on a Vibe pane represents a proven stuck composer draft with no dialog/usage frame. */
 internal fun isVibeStuckDraftStatusOverride(agent: String?, status: Status?, visible: String?): Boolean =
     status == Status.NEEDS_YOU && agent.equals("vibe", ignoreCase = true) && !visible.isNullOrBlank() &&
@@ -360,6 +628,20 @@ internal fun isVibeStuckDraftStatusOverride(agent: String?, status: Status?, vis
         vibeComposerDraft(visible) != null &&
         detectPrompt(forPhone(visible), true, agent) == null &&
         dismissibleUsageFrame(agent, visible) == null
+
+/** The bottom edge of Grok's input box, both corners: a plain rule in the transcript is not one. */
+private val GROK_BOX_BOTTOM = Regex("""^\s*╰─.*╯\s*$""")
+private val GROK_SUGGESTION_FOOTER = Regex("""^\s*Tab/→:accept suggestion\b""")
+
+/**
+ * The box shows the harness's own suggested message, which Enter would not send until Tab accepts it. Only Grok says so:
+ * its footer, the last row, right under the input box, reads "Tab/→:accept suggestion" (typed text gets "Enter:send").
+ */
+internal fun harnessSuggestionShown(screen: String, agent: String?): Boolean {
+    if (!agent.equals("grok", true)) return false
+    val rows = stripAnsi(screen).lines().filter { it.isNotBlank() }
+    return rows.size > 1 && GROK_SUGGESTION_FOOTER.containsMatchIn(rows.last()) && GROK_BOX_BOTTOM.containsMatchIn(rows[rows.size - 2])
+}
 
 /** What the chat says after Send draft or Clear draft (2.1.0). */
 internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, clear: Boolean, change: String? = null): String = when (outcome) {
@@ -380,21 +662,24 @@ internal fun draftOutcomeText(outcome: PaneDraftAction.Outcome, agent: String, c
         else "Not sent: Enter could pick a highlighted command or suggestion instead, or $agent isn't idle. Nothing was typed."
     PaneDraftAction.Outcome.UNCERTAIN ->
         if (clear) "Backspace was pressed, but the app couldn't confirm that $agent's input box is empty. Enter was not pressed. Check Terminal."
-        else "Enter was pressed once, but the app couldn't confirm the draft went. Check the chat before trying again."
+        else "The app pressed Enter but couldn't confirm the draft went. Check the chat before trying again."
 }
 
 /**
  * Why Send draft is off for [draft] now, or null (2.1.0). Enter in a box that shows a command or
  * suggestion list, or whose draft starts a command ("/", "!") or ends in a "/" or "@" word, may
  * pick the highlighted entry (a /clear, say) rather than send the text. And only an idle agent
- * gets it, as with a relayed prompt.
+ * gets it, as with a relayed prompt. 2.2.20: the lost-Enter watch gives the text the app [sent]; a box that
+ * holds exactly that goes also when it ends in a path the app wrote ([LostEnter.typedPath]).
  */
-internal fun draftSendBlock(draft: ComposerDraft, status: Status?, agent: String): String? {
-    val text = draft.text.trim()
+internal fun draftSendBlock(draft: ComposerDraft, status: Status?, agent: String, sent: String? = null): String? {
+    val own = sent?.takeIf { LostEnter.typedPath(it) && LostEnter.same(it, draft.text) }
+    val text = (own ?: draft.text).trim()
     val last = text.split(Regex("""\s+""")).lastOrNull().orEmpty()
+    val path = own != null && "/.herdrdroid/" in last
     return when {
         draft.partial -> "Send draft is off: the box holds more rows than the screen shows. Send it or clear it at the computer."
-        draft.menu || text.startsWith("/") || text.startsWith("!") || last.startsWith("/") || last.startsWith("@") ->
+        draft.menu || !path && (text.startsWith("/") || text.startsWith("!") || last.startsWith("/") || last.startsWith("@")) ->
             "Send draft is off: Enter could pick a highlighted command or suggestion instead. Finish it or clear it at the computer."
         status != Status.IDLE && status != Status.DONE -> "Send draft is available when $agent is idle."
         else -> null

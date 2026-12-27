@@ -7,10 +7,19 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Delay
+import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.runBlocking
+import kotlin.coroutines.CoroutineContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -21,10 +30,68 @@ import org.junit.runner.RunWith
 class QuestionsFeedTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     private var now = 1_000_000L
+    private val READ_TIMEOUT = 777L
 
     private fun pane(id: String) = Pane(id, "tab-$id", "w1", "claude", Status.NEEDS_YOU, "", "/work", tabLabel = id, terminalId = "t-$id")
     private fun src(server: String, id: String) = QuestionSource(server, server, server == "open", pane(id))
     private fun prompt(q: String, vararg options: String) = Prompt(q, options.mapIndexed { i, o -> Choice(o, "${i + 1}", false) })
+
+    @Test fun openingReturningAndReconnectingCheckTheKeptQuestionInOneRound() = runBlocking {
+        var source = src("open", "p1").copy(connection = Any())
+        val kept = QuestionRead(prompt("Continue?", "Yes"), Any())
+        var live = kept
+        var reads = 0
+        val feed = QuestionsFeed(this, { listOf(source) }, { reads++; live }, { false }, cached = { kept }) { now }
+        try {
+            feed.show()
+            feed.refreshAfter()
+            assertEquals(1, reads)
+            assertEquals(EntryState.READY, feed.entries.single().state)
+            feed.hide()
+            feed.show()
+            feed.refreshAfter()
+            assertEquals(2, reads)
+            source = source.copy(connection = Any())
+            live = QuestionRead(null, null)
+            feed.refreshAfter()
+            assertEquals(3, reads)
+            assertEquals(EntryState.ANSWERED, feed.entries.single().state)
+        } finally {
+            feed.hide()
+        }
+    }
+
+    @Test fun aPaneThatStartedWorkingIsCheckedEvenIfItsLastReadWasJustNow() = runBlocking {
+        var source = src("open", "p1").copy(connection = Any())
+        val feed = QuestionsFeed(this, { listOf(source) }, {
+            QuestionRead(if (it.candidate) null else prompt("Continue?", "Yes"), Any())
+        }, { false }) { now }
+        feed.refreshNow()
+        source = source.copy(pane = source.pane.copy(status = Status.WORKING), candidate = true)
+        feed.refreshNow()
+        assertEquals(EntryState.ANSWERED, feed.entries.single().state)
+    }
+
+    @Test fun theTapThatFindsAnAnsweredQuestionRetiresOnlyThatGeneration() = runBlocking {
+        val source = src("open", "p1")
+        val first = prompt("Continue?", "Yes")
+        var live = first
+        val feed = QuestionsFeed(this, { listOf(source) }, { QuestionRead(live, Any()) }, { false }) { now }
+        feed.refreshNow()
+        val old = feed.entries.single()
+        val lateRead = feed.aggregator.beginRead(source.key)
+        feed.answered(old.key, old.generation)
+        assertEquals(EntryState.ANSWERED, feed.entries.single().state)
+        feed.aggregator.applyRead(source, QuestionRead(first, Any()), lateRead)
+        assertEquals(EntryState.ANSWERED, feed.aggregator.entry(source.key)?.state)
+        now += QuestionsAggregator.ANSWERED_SHOW_MS
+        feed.refreshNow()
+        live = prompt("Which one?", "Red", "Blue")
+        feed.refreshNow()
+        feed.answered(old.key, old.generation)
+        assertEquals(live, feed.entries.single().prompt)
+        assertEquals(EntryState.READY, feed.entries.single().state)
+    }
 
     @Test fun reopeningWaitsForTheCancelledReadBeforeRefreshing() = runBlocking {
         val started = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -52,6 +119,25 @@ class QuestionsFeedTest {
             release.complete(Unit)
             feed.hide()
         }
+    }
+
+    /** 2.3.0: a look for the review step must not be spent while a slow server's round is still running. */
+    @Test fun aRefreshThatNeedsItsOwnRoundWaitsForTheOneThatRuns() = runBlocking {
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val question = src("open", "p1")
+        var reads = 0
+        val feed = QuestionsFeed(this, { listOf(question) }, {
+            if (++reads == 1) release.await()
+            QuestionRead(prompt("Read $reads", "Yes"), Any())
+        }, { false }) { now }
+        val slow = launch { feed.refreshNow() }
+        while (reads == 0) kotlinx.coroutines.yield()
+        val looks = launch { feed.refreshAfter(); feed.reread(question.key); feed.refreshAfter() }
+        repeat(20) { kotlinx.coroutines.yield() }
+        assertFalse("it waits", looks.isCompleted)
+        release.complete(Unit)
+        kotlinx.coroutines.withTimeout(5_000) { looks.join(); slow.join() }
+        assertEquals("Read 2", feed.entries.single().prompt?.question)
     }
 
     @Test fun theFeedHoldsAnEntryWhileItsAnswerIsInFlight() = runBlocking {
@@ -176,5 +262,99 @@ class QuestionsFeedTest {
         val feed = QuestionsFeed(this, { listOf(s1) }, { kotlinx.coroutines.awaitCancellation() }, { false }, readTimeoutMs = 50) { now }
         feed.refreshNow()
         assertEquals(EntryState.UNREAD, feed.entries.single().state)
+    }
+
+    /**
+     * Runs everything inline and records each timeout the feed's loop asks for instead of waiting it out, so a test reads
+     * the fallback wait without sleeping in real time.
+     */
+    @OptIn(InternalCoroutinesApi::class)
+    private class WaitRecorder : CoroutineDispatcher(), Delay {
+        val waits = mutableListOf<Long>()
+        override fun isDispatchNeeded(context: CoroutineContext) = false
+        override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+        override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>) { waits += timeMillis }
+        override fun invokeOnTimeout(timeMillis: Long, block: Runnable, context: CoroutineContext): DisposableHandle {
+            waits += timeMillis
+            return DisposableHandle { }
+        }
+    }
+
+    @Test fun aThrowingReadShowsTheFailureThenReadsAgainAndTheFeedStaysAlive() = runBlocking {
+        val s1 = src("open", "p1")
+        var attempts = 0
+        val feed = QuestionsFeed(this, { listOf(s1) }, {
+            if (++attempts == 1) throw IllegalStateException("read blew up")
+            QuestionRead(prompt("Continue?", "Yes", "No"), "target")
+        }, { false }) { now }
+        val first = runCatching { feed.refreshNow() }
+        assertTrue("a read that throws must not break the round: ${first.exceptionOrNull()}", first.isSuccess)
+        assertEquals(1, attempts)
+        assertEquals(EntryState.UNREAD, feed.entries.single().state)
+        assertEquals(QuestionsAggregator.READ_FAILED_NOTE, feed.entries.single().note)
+        // The failure is not final: once the usual wait passes, the pane is read again and its question shows.
+        now += QuestionsFeed.REREAD_MS
+        feed.refreshNow()
+        assertEquals(2, attempts)
+        assertEquals(EntryState.READY, feed.entries.single().state)
+        assertEquals("Continue?", feed.entries.single().prompt?.question)
+        assertNull(feed.entries.single().note)
+    }
+
+    @Test fun anAnsweredEntryShortensTheFallbackWait() {
+        val recorder = WaitRecorder()
+        val scope = CoroutineScope(recorder + SupervisorJob())
+        var listed = listOf(src("open", "p1"))
+        val feed = QuestionsFeed(scope, { listed }, { QuestionRead(prompt("Run it?", "Yes"), null) }, { false }) { now }
+        runBlocking { feed.refreshNow() }
+        listed = emptyList()
+        runBlocking { feed.refreshNow() }
+        assertEquals(EntryState.ANSWERED, feed.entries.single().state)
+        try {
+            feed.show()
+            assertEquals(QuestionsAggregator.ANSWERED_SHOW_MS, recorder.waits.first())
+        } finally {
+            feed.hide()
+        }
+    }
+
+    @Test fun aListWithNothingAnsweredKeepsTheFullFallbackWait() {
+        val recorder = WaitRecorder()
+        val scope = CoroutineScope(recorder + SupervisorJob())
+        val feed = QuestionsFeed(scope, { listOf(src("open", "p1")) }, { QuestionRead(prompt("Run it?", "Yes"), null) }, { false }, readTimeoutMs = READ_TIMEOUT) { now }
+        try {
+            feed.show()
+            assertEquals(EntryState.READY, feed.entries.single().state)
+            // The read's own time limit is also a timeout the loop asks for; the loop's wait is the other one.
+            assertEquals(QuestionsFeed.POLL_MS, recorder.waits.first { it != READ_TIMEOUT })
+        } finally {
+            feed.hide()
+        }
+    }
+
+    @Test fun theFeedPublishesOnlyWhenTheEntriesChange() = runBlocking {
+        val s1 = src("open", "p1")
+        var question = "Run it?"
+        val calls = mutableListOf<Pair<List<QuestionEntry>, List<QuestionEntry>>>()
+        val feed = QuestionsFeed(this, { listOf(s1) }, { QuestionRead(prompt(question, "Yes", "No"), "target") }, { false },
+            onPublished = { before, after -> calls += before to after }) { now }
+        feed.refreshNow()
+        // The pane showing up, then its question read: two changes.
+        assertEquals(2, calls.size)
+        assertTrue(calls[0].first.isEmpty())
+        assertEquals(EntryState.READING, calls[0].second.single().state)
+        assertEquals(calls[0].second, calls[1].first)
+        assertEquals(EntryState.READY, calls[1].second.single().state)
+        assertEquals(feed.entries, calls[1].second)
+        // Nothing changed: a round that reads nothing and shows the same list publishes nothing.
+        feed.refreshNow()
+        assertEquals("an unchanged list must not be published again", 2, calls.size)
+        // A different question is.
+        question = "Delete it?"
+        now += QuestionsFeed.REREAD_MS
+        feed.refreshNow()
+        assertEquals(3, calls.size)
+        assertEquals("Run it?", calls[2].first.single().prompt?.question)
+        assertEquals("Delete it?", calls[2].second.single().prompt?.question)
     }
 }

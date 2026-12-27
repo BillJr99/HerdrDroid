@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.herdr.Pane
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,14 +30,18 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.herdr.isPasteLabelOnly
+import com.billmongan.herdrdroid.herdr.sameDraftText
+import com.billmongan.herdrdroid.herdr.sameKeyOccupant
+import com.billmongan.herdrdroid.herdr.sameShownDraft
 
 /**
- * A draft typed in the pane's input box at the computer (2.1.0, Bill: "show it in chat view and
+ * A draft typed in the pane's input box at the computer (2.1.0, the user: "show it in chat view and
  * give me the option to send or clear it there in the app"). Send draft presses Enter once; Clear
  * draft asks first, then presses only Backspace. Neither runs without a tap.
  *
- * [canAct] is false when the app can't see where the draft ends or who is in the pane: the text is
- * shown with the way to the terminal and no buttons that type. [canClear] is false for agents whose
+ * [canAct] is false when the app can't see where the draft ends or who is in the pane: Clear draft is off.
+ * Send draft stays on, since the tap reads the pane again and says why if it stops. [canClear] is false for agents whose
  * input box the app hasn't checked for a safe clear. [sendNote], when set, says why Send draft is off.
  *
  * The confirmation holds the [draft] as it was when Clear draft was tapped, shows its text, and is
@@ -54,17 +59,29 @@ internal fun <T> PaneDraftCard(
     onSend: (T) -> Unit,
     onClear: (T) -> Unit,
     onShowTerminal: () -> Unit,
+    /** 2.2.32: ends a send or a clear that waits to be tried again. */
+    onCancel: () -> Unit = {},
     holdNote: String? = null,
     blockedNote: String? = null,
     lastVerified: Boolean = false,
+    literalLabel: Boolean = false,
+    /** 2.3.0: an automatic message the app typed itself, still in the box after its first 20 seconds. */
+    automaticNotice: Boolean = false,
+    /** Whether two drafts are of the same pane, so an open Send question may send the newer one. */
+    sameTarget: (T, T) -> Boolean = { a, b -> a == b },
 ) {
     var confirmClear by remember { mutableStateOf<Pair<T, String>?>(null) }
     var confirmSend by remember { mutableStateOf<Pair<T, String>?>(null) }
-    val interact = canAct && draft != null && text != null && blockedNote == null && !lastVerified
+    val labelOnly = isPasteLabelOnly(text)
+    val canSend = draft != null && text != null && blockedNote == null && !lastVerified
+    val interact = canAct && canSend
     LaunchedEffect(draft, text, interact, canClear, sendNote) {
         if (!interact || !canClear || confirmClear?.let { it.first != draft || it.second != text } == true)
             confirmClear = null
-        if (!interact || sendNote != null || confirmSend?.let { it.first != draft || it.second != text } == true)
+        // A redraw that only wraps the same words again keeps the question open.
+        if (!canSend || sendNote != null || confirmSend?.let {
+                !sameConfirmed(it.second, text.orEmpty()) || draft == null || !sameTarget(it.first, draft)
+            } == true)
             confirmSend = null
     }
     Surface(
@@ -76,11 +93,21 @@ internal fun <T> PaneDraftCard(
             Text(
                 when {
                     text == null -> "There may be unsent text in $agent's input box at the computer."
+                    // 2.3.0: the app typed this itself; it is on its way, not something the user wrote.
+                    automaticNotice -> "${com.billmongan.herdrdroid.herdr.AUTOMATIC_NOTICE_STILL}. It was typed in $agent's input box at the computer and hasn't been sent. " +
+                        "Messages from the app wait until it is sent or cleared."
                     lastVerified -> "Last verified draft. The open question covers the input box."
                     else -> "Unsent text in the input box. This is typed in $agent's input box at the computer and hasn't been sent. " +
                         "Messages from the app wait until it is sent or cleared."
                 },
                 color = Palette.Muted, fontSize = 12.5.sp,
+            )
+            if (labelOnly) Text(
+                if (literalLabel) "These words were typed as plain text. They are not a real paste, so nothing pasted is behind them. " +
+                    (if (canClear) "Clear draft removes them. " else "") + "Messages from the app wait until it is sent or cleared."
+                else "$agent shows only a label for pasted content, so the app can't show or copy what is in it. " +
+                    "The label below is not the message. Messages from the app wait until it is sent or cleared.",
+                color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("pane-draft-note"),
             )
             if (holdNote != null) Text(holdNote, color = Palette.Muted, fontSize = 12.5.sp)
             if (text != null) {
@@ -96,17 +123,16 @@ internal fun <T> PaneDraftCard(
             }
             val reason = blockedNote ?: when {
                 draft == null || text == null -> "Waiting for a verified view of the draft."
-                !canAct -> "The app can't verify the complete draft or its pane occupant."
                 else -> null
             }
             if (reason != null) Text(reason, color = Palette.Muted, fontSize = 12.5.sp)
             if (sendNote != null && reason == null) Text(sendNote, color = Palette.Muted, fontSize = 12.5.sp)
-            if (!canClear && reason == null)
-                Text("Clear draft is unavailable because the app can't verify a safe clear for this draft.",
+            if ((!canClear || !canAct) && reason == null)
+                Text("Clear draft is off for this draft. Clear it at the computer.",
                     color = Palette.Muted, fontSize = 12.5.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { if (interact && sendNote == null && draft != null && text != null) confirmSend = draft to text },
-                    enabled = interact && sendNote == null && busy == null,
+                Button(onClick = { if (canSend && sendNote == null && draft != null && text != null) confirmSend = draft to text },
+                    enabled = canSend && sendNote == null && busy == null,
                     modifier = Modifier.testTag("pane-draft-send")) {
                     Text(if (busy == "send") "Sending…" else "Send draft")
                 }
@@ -114,6 +140,10 @@ internal fun <T> PaneDraftCard(
                     enabled = interact && canClear && busy == null, modifier = Modifier.testTag("pane-draft-clear")) {
                     Text(if (busy == "clear") "Clearing…" else "Clear draft")
                 }
+            }
+            if (busy == com.billmongan.herdrdroid.DRAFT_WAITS) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Waiting for the pane. It goes by itself.", color = Palette.Muted, fontSize = 12.5.sp)
+                TextButton(onClick = onCancel, modifier = Modifier.testTag("pane-draft-cancel")) { Text("Cancel") }
             }
             TextButton(onClick = onShowTerminal, modifier = Modifier.testTag("pane-draft-terminal")) { Text("Show terminal") }
         }
@@ -124,7 +154,8 @@ internal fun <T> PaneDraftCard(
             title = { Text("Clear the draft?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This deletes this text from $agent's input box at the computer. The app can't bring it back. Enter is not pressed.")
+                    Text(if (labelOnly && !literalLabel) "This deletes what is in $agent's input box at the computer, which the app can't show or copy. The app can't bring it back. Enter is not pressed."
+                        else "This deletes this text from $agent's input box at the computer. The app can't bring it back. Enter is not pressed.")
                     Text(
                         capturedText, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
                         modifier = Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()).testTag("pane-draft-confirm-text"),
@@ -137,13 +168,16 @@ internal fun <T> PaneDraftCard(
             dismissButton = { TextButton(onClick = { confirmClear = null }) { Text("Keep it") } },
         )
     }
-    confirmSend?.takeIf { interact && sendNote == null && it.first == draft && it.second == text }?.let { (captured, capturedText) ->
+    confirmSend?.takeIf {
+        canSend && sendNote == null && sameConfirmed(it.second, text.orEmpty()) && draft != null && sameTarget(it.first, draft)
+    }?.let { (_, capturedText) ->
         AlertDialog(
             onDismissRequest = { confirmSend = null },
             title = { Text("Send the draft?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This presses Enter once to send this text from $agent's input box at the computer.")
+                    Text(if (labelOnly && !literalLabel) "This presses Enter once to send what is in $agent's input box at the computer. The app can't show it; $agent draws only this label for it."
+                        else "This presses Enter once to send this text from $agent's input box at the computer.")
                     Text(
                         capturedText, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
                         modifier = Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()).testTag("pane-draft-confirm-send-text"),
@@ -151,9 +185,39 @@ internal fun <T> PaneDraftCard(
                 }
             },
             confirmButton = {
-                Button(onClick = { confirmSend = null; onSend(captured) }, modifier = Modifier.testTag("pane-draft-confirm-send")) { Text("Send draft") }
+                Button(onClick = { confirmSend = null; draft?.let(onSend) }, modifier = Modifier.testTag("pane-draft-confirm-send")) { Text("Send draft") }
             },
             dismissButton = { TextButton(onClick = { confirmSend = null }) { Text("Cancel") } },
         )
     }
+}
+
+/** Whether a draft now on the card is of the pane, and the agent in it, that an open Send question was asked about. */
+internal fun sameDraftPane(serverA: String, a: Pane, serverB: String, b: Pane): Boolean =
+    serverA == serverB && a.id == b.id && sameKeyOccupant(a, b)
+
+/** The draft still says what the open Send question shows: a redraw may wrap it, but no typed character may differ. */
+private fun sameConfirmed(shown: String, now: String): Boolean = sameDraftText(shown, now) && sameShownDraft(shown, now)
+
+/**
+ * 2.2.20: Force send on Oh My Pi or Copilot presses Ctrl+U first, which would delete a folded paste in the box. This asks
+ * first and names the loss; Send anyway goes on, Keep it holds the message.
+ */
+@Composable
+internal fun ForcePasteLossHost(vm: com.billmongan.herdrdroid.AppViewModel, paneId: String, agent: String) {
+    // The question belongs to this chat: leaving it closes the question (2.2.20, review M1).
+    androidx.compose.runtime.DisposableEffect(paneId) { onDispose { vm.cancelForceLoss() } }
+    if (vm.forceLossConfirm?.isFor(vm.current?.id, paneId) != true) return
+    val onSend = { vm.confirmForceLoss() }
+    val onKeep = { vm.cancelForceLoss() }
+    AlertDialog(
+        onDismissRequest = onKeep,
+        title = { Text("Send over the pasted text?") },
+        text = {
+            Text("$agent's input box holds pasted content that the app can't show or copy. Sending now clears the box first, " +
+                "so that pasted content is lost and the app can't bring it back.")
+        },
+        confirmButton = { Button(onClick = onSend, modifier = Modifier.testTag("force-paste-loss-send")) { Text("Send anyway") } },
+        dismissButton = { TextButton(onClick = onKeep, modifier = Modifier.testTag("force-paste-loss-keep")) { Text("Keep it") } },
+    )
 }

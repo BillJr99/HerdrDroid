@@ -1,7 +1,16 @@
 package com.billmongan.herdrdroid.herdr
 
 /** One usage limit, normalized to the percent used. */
-data class QuotaItem(val label: String, val usedPercent: Double, val resets: String?)
+data class QuotaItem(val label: String, val usedPercent: Double, val resets: String?,
+    /** The model group whose allowance this window belongs to (Antigravity: "gemini-shared", "claude-gpt-shared"), or null. */
+    val group: String? = null,
+    /** 2.3.0: this window was estimated between two readings; [realPercent] keeps the last real figure for holds. */
+    val estimated: Boolean = false,
+    val realPercent: Double? = null,
+    /** 2.3.1: a percent of a limit the user set ([ManualLimit]); [realPercent] is 0 unless that limit may hold a pane. */
+    val manual: Boolean = false,
+    /** 2.3.5 (hd235-usage): the window's length in seconds, when the reading or the label says it. Needed for pace. */
+    val durationSeconds: Long? = null)
 
 /** The model and reasoning effort read from an agent's own screen; either may be unknown. */
 data class PaneInfo(val model: String?, val effort: String?)
@@ -29,25 +38,132 @@ private inline fun <T, R : Any> List<T>.lastNotNullOfOrNull(f: (T) -> R?): R? {
 }
 
 /** What one agent reported, and when. */
-data class QuotaReading(val at: Long, val items: List<QuotaItem>) {
+data class QuotaReading(val at: Long, val items: List<QuotaItem>,
+    /** Only a last known reading (2.2.32, [lastKnown]): it shows with its age, and neither holds a pane nor skips one. */
+    val past: Boolean = false,
+    /** The server it was read on when that isn't the pane's own (2.2.32): shown with that name, never as the pane's own figure. */
+    val from: String? = null,
+    /** The server it was read on can't be reached now, so it shows its age however new it is (2.2.32). */
+    val offline: Boolean = false,
+    /** 2.3.0: this figure was estimated between two real readings; shown italic and never used to hold a pane. */
+    val estimated: Boolean = false) {
+    /** It says what this pane's account has used now, so it can hold the pane or skip it. */
+    internal val own: Boolean get() = !past && from == null
+
     /** The limit closest to running out, which is the one worth showing on a card. */
     val tightest: QuotaItem? get() = items.filterNot { it.isContextGauge() }.maxByOrNull { it.usedPercent }
 
     /**
      * The percent the server list shows: the highest of the agent's *real* usage windows (weekly,
-     * daily, hourly, per-model, credits), never a session or context figure (Bill, 2026-12-15).
-     * "Current session" is this session's spend, not a plan limit, and a per-pane context gauge is
+     * daily, hourly, per-model, credits), never a session or context figure (the user, 2026-12-15).
+     * "Current session" with no reset is this session's spend, not a plan limit (with one it is the 5-hour limit, 2.2.33), and a per-pane context gauge is
      * not the account's quota at all; both would make two panes of one account disagree.
      *
-     * The filter is English-label and known-shape only: a row labelled exactly "Current session" or "This session", a label carrying
+     * The filter is English-label and known-shape only: a row labelled exactly "Current session" (with no reset) or "This session", a label carrying
      * "context", or a token gauge ("9.8k/202k"), is dropped. Any other real window, whatever it is
      * called, is kept and the highest wins; a window worded in another language is therefore read
      * as-is rather than silently dropped.
      */
-    // Only the exact session-row labels are dropped (Bill, 2026-12-15): "Current session" (Claude's screen) and "This session".
+    // Only the exact session-row labels are dropped (the user, 2026-12-15): "Current session" (Claude's screen) and "This session".
     // A broader match would also drop a real window that merely mentions the word; widen SESSION_LABELS only for a real screen.
     val plan: QuotaItem?
-        get() = items.filterNot { it.isContextGauge() || isSessionLabel(it.label) }.maxByOrNull { it.usedPercent }
+        get() = pickPlan(items.filterNot { it.isContextGauge() || it.isSessionSpend() }, { it.group }, { it.usedPercent })
+
+    /** Each model group's fullest window, for a provider with more than one group; empty otherwise (2.2.20). */
+    val groupPercents: Map<String, Double>
+        get() = groupMaxima(items.filterNot { it.isContextGauge() || it.isSessionSpend() }, { it.group }, { it.usedPercent })
+
+    /**
+     * What this reading still says at [nowMs] (2.2.20): a limit whose reset has passed since is unknown again, and
+     * after two days the whole reading is, whatever it was. Null when nothing is left.
+     */
+    internal fun current(nowMs: Long): QuotaReading? {
+        if (nowMs - at > READING_MAX_AGE_MS) return null
+        val seen = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
+        val left = items.filterNot { i -> i.resets?.let { resetTime(it, seen) }?.let { it.toInstant().toEpochMilli() <= nowMs } == true }
+        return copy(items = left, past = false).takeIf { left.isNotEmpty() }
+    }
+
+    /** [current], else the plan last read, marked [past]; null when there was none or it is over two weeks old. */
+    internal fun lastKnown(nowMs: Long): QuotaReading? =
+        current(nowMs) ?: copy(past = true).takeIf { plan != null && nowMs - at <= LAST_KNOWN_MAX_AGE_MS }
+}
+
+/** The last real percent behind an estimate, for every hold, alert and notice comparison (2.3.0). */
+internal fun QuotaItem.realUsedPercent(): Double = if (estimated || manual) realPercent ?: usedPercent else usedPercent
+
+/** This reading with every estimated window put back to its last real percent, for holds and notices (2.3.0). */
+internal fun QuotaReading.real(): QuotaReading = copy(
+    items = items.map { i -> if (i.estimated || i.manual) i.copy(usedPercent = i.realUsedPercent(), estimated = false, realPercent = null, manual = false) else i },
+    estimated = false,
+)
+
+/** Whether two reset texts name the same window: parsed times within ten minutes (the wording can differ by seconds, 2.3.0). */
+internal fun sameResetTime(left: String?, atLeft: Long, right: String?, atRight: Long): Boolean {
+    if (left == null || right == null) return left == right
+    val a = resetMillis(left, atLeft) ?: return left == right
+    val b = resetMillis(right, atRight) ?: return left == right
+    return kotlin.math.abs(a - b) <= 10 * 60_000L
+}
+
+internal fun resetMillis(reset: String, at: Long): Long? =
+    runCatching { java.time.Instant.parse(reset).toEpochMilli() }.getOrNull()
+        ?: resetTime(reset, java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()))?.toInstant()?.toEpochMilli()
+
+/** Some providers are read once a day, so one missed reading still shows (with its age) and a second does not. */
+private const val READING_MAX_AGE_MS = 48 * 3_600_000L
+
+/** Older than this a figure says nothing, even with its age: it is what a version long replaced once saved. */
+private const val LAST_KNOWN_MAX_AGE_MS = 14 * 86_400_000L
+
+/** What these readings still say at [nowMs] ([QuotaReading.current]); an agent with nothing left is dropped. */
+internal fun Map<String, QuotaReading>.current(nowMs: Long): Map<String, QuotaReading> =
+    mapNotNull { (key, r) -> r.current(nowMs)?.let { key to it } }.toMap()
+
+/** What was last read of each agent ([QuotaReading.lastKnown]). */
+internal fun Map<String, QuotaReading>.lastKnown(nowMs: Long): Map<String, QuotaReading> =
+    mapNotNull { (key, r) -> r.lastKnown(nowMs)?.let { key to it } }.toMap()
+
+/** A session or context gauge cannot supersede a usable plan window, even if read later. */
+internal fun QuotaReading.supersedes(previous: QuotaReading?, nowMs: Long): Boolean {
+    if (previous == null || previous.at > nowMs + 5 * 60_000L) return true
+    val hasPlan = current(nowMs)?.plan != null
+    val hadPlan = previous.current(nowMs)?.plan != null
+    return if (hasPlan != hadPlan) hasPlan else at > previous.at
+}
+
+internal fun Map<String, QuotaReading>.withNewest(new: Map<String, QuotaReading>, nowMs: Long): Map<String, QuotaReading> =
+    this + new.filter { (key, r) -> r.supersedes(this[key], nowMs) }
+
+/**
+ * The same reading with the computer's zone ([offsetMinutes] east of UTC, null when not known) added to a reset that
+ * names a date and a time but no zone ("December 22, 12:44"): the computer wrote it in its own time, not the phone's.
+ */
+internal fun QuotaReading.resetsInZone(offsetMinutes: Int?): QuotaReading = if (offsetMinutes == null) this else copy(items = items.map { i ->
+    val named = i.resets?.trim()?.takeIf { it.matches(DATE_AND_TIME) } ?: return@map i
+    i.copy(resets = "$named (GMT${java.time.ZoneOffset.ofTotalSeconds(offsetMinutes * 60).id.removeSuffix("Z")})")
+})
+
+private val DATE_AND_TIME = Regex("""[A-Za-z]{3,9} \d{1,2},? \d{1,2}:\d{2}""")
+
+/** Short name of the window a limit's label tells of ("week", "5h", "Gemini week"); null when it doesn't say. */
+internal fun quotaWindowName(label: String): String? {
+    fun has(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(label)
+    val days = Regex("\\b(\\d+)[ -]?days?\\b", RegexOption.IGNORE_CASE).find(label)?.groupValues?.get(1)
+    val length = when {
+        has("week|\\b7[ -]?day") -> "week"
+        has("\\b5[ -]?h|five[ -]hour") || isFiveHourLabel(label) -> "5h"
+        has("month") -> "month"
+        days != null && days != "1" -> "$days days"
+        days == "1" || has("\\b(day|daily)\\b") -> "day"
+        has("window$") -> "window"
+        else -> return null
+    }
+    val models = when {
+        has("claude") && has("gpt") -> "Claude/GPT"
+        else -> Regex("\\b(gemini|opus|sonnet|haiku|fable)\\b", RegexOption.IGNORE_CASE).find(label)?.value?.replaceFirstChar { it.uppercase() }
+    }
+    return listOfNotNull(models, length).joinToString(" ")
 }
 
 /** A context-window figure or token gauge: never a usage limit, so it neither shows nor holds a pane. */
@@ -60,7 +176,79 @@ private val SESSION_LABELS = setOf("current session", "this session")
  */
 private fun isSessionLabel(label: String): Boolean = label.substringAfterLast(" · ").trim().lowercase() in SESSION_LABELS
 
+/**
+ * 2.2.33: on a plan with a 5-hour limit, Claude's "Current session" row is that limit, and it says when it resets.
+ * Without a reset it is only what this session spent.
+ */
+private fun isFiveHourLabel(label: String): Boolean = label.substringAfterLast(" · ").trim().equals("current session", true)
+
+private fun QuotaItem.isSessionSpend() = isSessionLabel(label) && !(isFiveHourLabel(label) && resets != null)
+
+/** A real plan window that can be estimated between two readings; a context gauge or session spend never is (2.3.0). */
+internal fun QuotaItem.isEstimableWindow() = !isContextGauge() && !isSessionSpend()
+
 private fun QuotaItem.isContextGauge() = isContextGaugeLabel(label)
+
+/**
+ * Windows that share an allowance form a group; a provider can have several (Antigravity: Gemini, and Claude with GPT).
+ * Each group is as full as its fullest window, and the provider is as full as the group with the most room, since the
+ * agent can switch to a model there. A window with no group counts in every group. One group, or none: the fullest window.
+ */
+internal fun <T> groupMaxima(windows: List<T>, group: (T) -> String?, percent: (T) -> Double): Map<String, Double> {
+    val names = windows.mapNotNull(group).distinct()
+    if (names.size < 2) return emptyMap()
+    val shared = windows.filter { group(it) == null }
+    return names.associateWith { g -> (windows.filter { group(it) == g } + shared).maxOf(percent) }
+}
+
+/** The window that stands for the provider: the fullest one in its roomiest group, else the fullest of all. */
+internal fun <T> pickPlan(windows: List<T>, group: (T) -> String?, percent: (T) -> Double): T? {
+    val maxima = groupMaxima(windows, group, percent)
+    if (maxima.isEmpty()) return windows.maxByOrNull(percent)
+    val roomiest = maxima.minByOrNull { it.value }!!.key
+    return windows.filter { group(it) == roomiest || group(it) == null }.maxByOrNull(percent)
+}
+
+/**
+ * The window the title bar and the agent lists show for a pane on [model] (2.2.20): with several model groups, the fullest
+ * window of that model's group (null when the model is unknown); with one group or none, the same as [QuotaReading.plan].
+ */
+internal fun QuotaReading.planForModel(model: String?): QuotaItem? {
+    if (groupPercents.isEmpty()) return plan
+    val group = quotaGroupOfModel(model) ?: return null
+    return items.filterNot { it.isContextGauge() || it.isSessionSpend() }
+        .filter { it.group == group || it.group == null }.maxByOrNull { it.usedPercent }
+}
+
+/** "Gemini" for "gemini-shared", "Claude and GPT" for "claude-gpt-shared"; any other group by its own name. */
+internal fun quotaGroupName(group: String): String = when (group) {
+    "gemini-shared" -> "Gemini"
+    "claude-gpt-shared" -> "Claude and GPT"
+    else -> group.removeSuffix("-shared").replace('-', ' ').replaceFirstChar { it.uppercase() }
+}
+
+/** The group the model named on an agent's screen belongs to ("Gemini 4 Neon", "Claude Sonnet 5.5", "GPT-6"), or null. */
+internal fun quotaGroupOfModel(model: String?): String? = when (model?.trim()?.lowercase()?.takeWhile { it.isLetter() }) {
+    "gemini", "orchestrator" -> "gemini-shared"
+    "claude", "gpt" -> "claude-gpt-shared"
+    else -> null
+}
+
+/**
+ * When a model group is full while another has room, which one is full and which has room (2.2.20). With [model], only
+ * when that model is in a full group; null when the provider has one group, none is full, or none has room.
+ */
+internal fun quotaGroupNote(reading: QuotaReading?, model: String? = null, threshold: Double = CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()): String? {
+    val groups = reading?.takeIf { it.own }?.groupPercents?.takeIf { it.isNotEmpty() } ?: return null
+    val room = groups.entries.filter { it.value < threshold }.sortedBy { it.value }
+    val full = groups.entries.filter { it.value >= threshold }.sortedByDescending { it.value }
+    if (room.isEmpty() || full.isEmpty()) return null
+    val mine = quotaGroupOfModel(model)
+    if (mine != null && full.none { it.key == mine }) return null
+    val on = full.firstOrNull { it.key == mine } ?: full.first()
+    val has = room.joinToString(", ") { "${quotaGroupName(it.key)} (${it.value.toInt()}% used)" }
+    return "${quotaGroupName(on.key)} is full (${on.value.toInt()}% used); $has has room."
+}
 
 /**
  * The one predicate for "this label is a context gauge", shared by [QuotaReading] and [parseQuota].
@@ -71,15 +259,6 @@ private fun QuotaItem.isContextGauge() = isContextGaugeLabel(label)
 internal fun isContextGaugeLabel(label: String): Boolean = CONTEXT_GAUGE.containsMatchIn(label) || TOKEN_GAUGE.containsMatchIn(label)
 
 private val CONTEXT_GAUGE = Regex("""(?i)^\s*(?:current\s+)?context(?:\s+(?:window|used|left|usage|length|remaining))?\s*:?\s*$|\bcontext\s+(?:window|used|left|usage|length)\b|\bctx\b""")
-
-/** The percent text the server list shows for one reading ("70"), or null when nothing was read. */
-internal fun planPercent(r: QuotaReading?): Int? = planPercentExact(r)?.toInt()
-
-/**
- * The same percent with the reading's own precision, for a surface that renders a decimal (the
- * session drawer's "Quota 97.3%"). Null when the reading has no real window to show.
- */
-internal fun planPercentExact(r: QuotaReading?): Double? = r?.plan?.usedPercent
 
 /**
  * How one kind of agent reports its usage limits without a model call: a slash command its own
@@ -120,12 +299,55 @@ data class QuotaProfile(
     val cliCommand: String? = null,
     val parseCli: ((String) -> List<QuotaItem>)? = null,
     /**
+     * The provider this agent's account is listed under in the server's saved quota report (2.2.20). The report is
+     * read when the agent has no source of its own ([cliCommand], [screenUsage]) or that one gave nothing.
+     */
+    val reportProvider: String? = null,
+    /**
+     * The account has several model groups whose figures differ (Antigravity). With no known model
+     * such an account shows nothing rather than another group's figure.
+     */
+    val groupedModels: Boolean = false,
+    /**
      * Usage the agent always shows on its own screen (Mistral Vibe's footer gauge). When set, the
      * pane's screen is only read, nothing is typed, and the agent's status doesn't matter.
      */
     val screenUsage: ((String) -> List<QuotaItem>)? = null,
 ) {
-    internal val hasPassiveSource: Boolean get() = (cliCommand != null && parseCli != null) || screenUsage != null
+    /** The account's figure can only have come from the server's saved quota report. */
+    internal val reportOnly: Boolean get() = reportProvider != null && cliCommand == null && screenUsage == null
+    internal val hasPassiveSource: Boolean get() = (cliCommand != null && parseCli != null) || screenUsage != null || reportProvider != null
+
+    /**
+     * How long a reading stands. With the app [inFront], an agent with a quick source of its own beside the report
+     * (Muse's command, Vibe's footer) is asked every minute (2.2.32), as the report itself is.
+     */
+    internal fun everyMs(inFront: Boolean): Long = (if (inFront && reportProvider != null && !reportOnly) 1 else everyMinutes) * 60_000L
+}
+
+internal suspend fun Herdr.withReportFallback(profile: QuotaProfile, live: QuotaReading?): QuotaReading? {
+    val provider = profile.reportProvider ?: return live
+    if (live != null && provider != "vibe") return live
+    val saved = try {
+        savedReport()?.let { com.billmongan.herdrdroid.quota.savedReportReading(it, provider) }
+    } catch (e: HerdrError) {
+        if (live == null) throw e
+        null
+    }
+    return live?.withVibeReset(saved) ?: saved
+}
+
+/** Vibe's live gauge has no clock. Use only a recent reset for the same plan. */
+internal fun QuotaReading.withVibeReset(saved: QuotaReading?): QuotaReading {
+    val gauge = items.singleOrNull() ?: return this
+    if (gauge.label != "Vibe usage" || gauge.resets != null || saved == null ||
+        at - saved.at !in 0L..com.billmongan.herdrdroid.quota.QUOTA_REPORT_MAX_AGE_MS) return this
+    val window = saved.items.singleOrNull() ?: return this
+    if (!window.label.startsWith("Vibe ") || gauge.usedPercent < window.usedPercent) return this
+    val reset = window.resets ?: return this
+    val until = runCatching { java.time.Instant.parse(reset) }.getOrNull() ?: return this
+    if (!until.isAfter(java.time.Instant.ofEpochMilli(at))) return this
+    return copy(items = listOf(gauge.copy(resets = reset)))
 }
 
 /**
@@ -160,28 +382,13 @@ fun museUsage(json: String): List<QuotaItem> {
         val used = w.optDouble("usedPercent")
         if (used.isNaN()) continue
         val resets = w.optLong("resetsAtMs", 0L).takeIf { it > 0 }?.let { java.time.Instant.ofEpochMilli(it).toString() }
-        out += QuotaItem(label, used.coerceIn(0.0, 100.0), resets)
+        // The weekly allowance is a week; the other window's length is not in the JSON, so it carries none (2.3.5).
+        out += QuotaItem(label, used.coerceIn(0.0, 100.0), resets, durationSeconds = if (key == "weekly") 604_800L else null)
     }
     return out
 }
 
 internal const val SAVED_QUOTA_REPORT_COMMAND = "python3 -B ~/.hermes/scripts/subscription_quota_entrypoint.py --report"
-
-/**
- * The Claude account's usage windows from the saved quota report (`providers.claude.windows[]`, each with
- * `used_percent` and `reset_at` in epoch seconds). This is the account's plan usage, never a session's context.
- */
-fun claudeReportUsage(json: String): List<QuotaItem> {
-    val root = try { org.json.JSONObject(json.trim()) } catch (_: org.json.JSONException) { return emptyList() }
-    val windows = root.optJSONObject("providers")?.optJSONObject("claude")?.optJSONArray("windows") ?: return emptyList()
-    return (0 until windows.length()).mapNotNull { i ->
-        val w = windows.optJSONObject(i) ?: return@mapNotNull null
-        val used = w.optDouble("used_percent", Double.NaN).takeIf { it.isFinite() && it >= 0.0 } ?: return@mapNotNull null
-        val label = if (w.optDouble("duration_seconds", 0.0) == 604800.0) "Claude weekly" else "Claude usage"
-        val resets = w.optDouble("reset_at", 0.0).takeIf { it > 0 }?.let { java.time.Instant.ofEpochSecond(it.toLong()).toString() }
-        QuotaItem(label, used.coerceAtMost(100.0), resets)
-    }
-}
 
 /**
  * `omp usage --json`: `{reports: [{provider, limits: [{label, window: {label, resetLabel, resetsAt},
@@ -393,6 +600,14 @@ fun QuotaProfile.screenOpen(screen: String): Boolean {
 }
 
 object QuotaProfiles {
+    /** Agents on free model routes: they have no plan of their own, so a pane's figure is never their quota (2.2.20). */
+    internal val NO_PLAN = setOf("pi", "omp", "opencode", "freehand")
+
+    internal fun noPlan(agent: String?): Boolean {
+        val base = agent?.let { canonicalAgent(NUMBER_SUFFIX.replace(it.trim().lowercase(), "")) } ?: return false
+        return ruleAgent(base) in NO_PLAN
+    }
+
     /**
      * Agents checked on the computer this was built against. pi and OpenCode have no usage limit
      * to read (OpenCode's /stats is a token history), so they have no profile and are skipped.
@@ -411,23 +626,26 @@ object QuotaProfiles {
             // Kept to recognize a model picker; never typed or closed by a usage check.
             parseInfo = ::claudeModelScreen,
             everyMinutes = 10,
-            // 2.2.19 (Bill: "each Claude shows a different quota"): Claude's account usage comes from the
+            // 2.2.19 (the user: "each Claude shows a different quota"): Claude's account usage comes from the
             // server's saved quota report, read without touching any pane, so every Claude pane on the
             // server shows the same account figure. A server without the report shows no Claude usage.
-            cliCommand = SAVED_QUOTA_REPORT_COMMAND, parseCli = ::claudeReportUsage,
+            // 2.2.20: so does every other agent's with no source of its own. Until then nothing had
+            // replaced the figure an old version typed /status or /usage for.
+            reportProvider = "claude",
         ),
-        QuotaProfile(setOf("codex"), "/status", emptyList(), 2_500),
-        QuotaProfile(setOf("copilot"), "/usage", emptyList(), 3_000),
+        QuotaProfile(setOf("codex"), "/status", emptyList(), 2_500, everyMinutes = 10, reportProvider = "codex"),
+        QuotaProfile(setOf("copilot"), "/usage", emptyList(), 3_000, everyMinutes = 10, reportProvider = "copilot"),
         // Grok's /usage opens a session/usage dialog over the chat that only Esc closes; while it is
         // open, typed text goes nowhere (2026-11-21). The app types this only when you send it from
         // the composer, and then closes it and checks that it closed ([closeUsageAndVerify]).
         QuotaProfile(
             setOf("grok"), "/usage", listOf("esc"), 3_000,
-            openMarker = Regex("Esc close", RegexOption.IGNORE_CASE), everyMinutes = 15,
+            openMarker = Regex("Esc close", RegexOption.IGNORE_CASE), everyMinutes = 10, reportProvider = "grok",
         ),
         QuotaProfile(
             setOf("agy", "antigravity"), "/usage", listOf("esc"), 3_500,
-            bareMeansLeft = true, openMarker = Regex("esc Close", RegexOption.IGNORE_CASE), everyMinutes = 15,
+            bareMeansLeft = true, openMarker = Regex("esc Close", RegexOption.IGNORE_CASE), everyMinutes = 10,
+            reportProvider = "gemini", groupedModels = true,
         ),
         QuotaProfile(
             setOf("omp"), "", emptyList(), 0,
@@ -437,16 +655,17 @@ object QuotaProfiles {
         // percentage) that closes with Esc; its hint is "esc to close". Checked 2026-11-13.
         QuotaProfile(
             setOf("kiro"), "/usage", listOf("esc"), 3_000,
-            openMarker = Regex("esc to close", RegexOption.IGNORE_CASE), everyMinutes = 30,
+            openMarker = Regex("esc to close", RegexOption.IGNORE_CASE), everyMinutes = 10, reportProvider = "kiro",
         ),
         // Muse Code (1.4.5): `muse usage --json` reports the plan's window and weekly allowance
         // without a model turn and without touching the pane. The launcher's update check is off for it.
         QuotaProfile(
             setOf("muse"), "", emptyList(), 0,
             cliCommand = "MUSE_NO_AUTO_UPDATE=1 muse usage --json", parseCli = ::museUsage, everyMinutes = 15,
+            reportProvider = "muse",
         ),
         // Vibe keeps its usage gauge in the footer, so it is read off the screen, never typed for.
-        QuotaProfile(setOf("vibe"), "", emptyList(), 0, screenUsage = ::vibeFooterUsage, everyMinutes = 10),
+        QuotaProfile(setOf("vibe"), "", emptyList(), 0, screenUsage = ::vibeFooterUsage, everyMinutes = 10, reportProvider = "vibe"),
         QuotaProfile(
             setOf("hermes"), "/usage", emptyList(), 2_500,
             infoCommand = "/reasoning",
@@ -459,16 +678,43 @@ object QuotaProfiles {
     fun key(agent: String?): String? = forAgent(agent)?.agents?.first()
 
     fun forAgent(agent: String?): QuotaProfile? {
-        val a = agent?.lowercase()?.trim() ?: return null
-        return builtIn.firstOrNull { a in it.agents }
+        val a = agent?.trim()?.lowercase() ?: return null
+        val kind = canonicalAgent(a)
+        builtIn.firstOrNull { kind in it.agents }?.let { return it }
+        // A temporary herdr tab reports "claude-tmp2"; the program behind it is still claude.
+        val base = canonicalAgent(NUMBER_SUFFIX.replace(kind, ""))
+        if (base == "claude code" || base.substringAfterLast('/') in setOf("claude", "claude-code", "claude_code", "claudecode")) {
+            return builtIn.first { "claude" in it.agents }
+        }
+        if (base != kind) builtIn.firstOrNull { base in it.agents }?.let { return it }
+        return null
     }
 }
+
+/** What a temporary or numbered pane adds to its agent's name: "claude-tmp2", "claude2", "claude-3". */
+private val NUMBER_SUFFIX = Regex("[-_]?(tmp)?\\d+$")
 
 private const val SEP = "│┃"
 private val BOX = "│┃|┌┐└┘╭╮╰╯├┤═║"
 private val BAR = Regex("[█░▓▒■□▤▦▩▏▎▍▌▋▊▉━]")
 private val PERCENT = Regex("""(\d{1,3}(?:\.\d+)?)\s*%""")
 private val RESET_INLINE = Regex("""resets?:?\s+(?:in\s+)?([^)·•│┃]+)""", RegexOption.IGNORE_CASE)
+
+internal val WINDOW_FIVE_HOUR = Regex("(?i)five[ -]?hour|5[ -]?hour|5h")
+internal val WINDOW_WEEK = Regex("(?i)week")
+internal val WINDOW_MONTH = Regex("(?i)month")
+internal val WINDOW_DAY = Regex("(?i)day|24[ -]?hour|daily")
+internal val WINDOW_HOUR = Regex("(?i)hour")
+
+/** A window's length in seconds from its label, or null when the label does not say (2.3.5 pace). */
+internal fun durationOf(label: String): Long? = when {
+    WINDOW_FIVE_HOUR.containsMatchIn(label) -> 18_000L
+    WINDOW_WEEK.containsMatchIn(label) -> 604_800L
+    WINDOW_MONTH.containsMatchIn(label) -> 2_592_000L
+    WINDOW_DAY.containsMatchIn(label) -> 86_400L
+    WINDOW_HOUR.containsMatchIn(label) -> 3_600L
+    else -> null
+}
 
 private fun clean(line: String) = line.trim().trim { it in BOX || it.isWhitespace() }
 
@@ -572,7 +818,7 @@ fun parseQuota(text: String, bareMeansLeft: Boolean = false): List<QuotaItem> {
 
         val sec = section
         val full = if (sec != null && !label.contains(sec, true)) "${titleCase(sec)} · $label" else label
-        found[full] = QuotaItem(full, used, reset?.substringBefore(" (")?.trimEnd('.', ' ', ',')?.ifBlank { null })
+        found[full] = QuotaItem(full, used, reset?.substringBefore(" (")?.trimEnd('.', ' ', ',')?.ifBlank { null }, durationSeconds = durationOf(full))
         }
     }
     return found.values.toList()
@@ -635,7 +881,7 @@ fun footerModel(agent: String?, screen: String): String? {
     // 2.2.15: Vibe's model is on the rule above its input box, which a long draft pushes up past the last 12 rows.
     val lines = screen.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(if (ruleAgent(agent) == "vibe") 48 else 12)
     fun lastMatch(r: Regex) = lines.asReversed().firstNotNullOfOrNull { r.find(it)?.groupValues?.get(1)?.trim() }
-    val found = when (footerAgent(agent)) {
+    val found = when (if (isPiFooterAgent(agent)) "pi" else footerAgent(agent)) {
         // Explicit Claude model status or the completed switch acknowledgement, never the picker's highlight.
         "claude" -> lastMatch(Regex("""^\s*(?:(?:⏵{1,2}|⏸)[^·]*·\s*)?Model:\s*((?:Opus|Sonnet|Haiku|Fable)\s+\d+(?:\.\d+)?(?:\s+\(1M(?: context)?\))?)\s*(?:·.*)?$""", RegexOption.IGNORE_CASE))
             ?: lastMatch(Regex("""^\s*⎿[\s\p{Zs}]+Set model to\s+((?:Opus|Sonnet|Haiku|Fable)\s+\d+(?:\.\d+)?(?:\s+\(1M(?: context)?\))?)(?:\s+for this session only)?(?:\s+with (?:low|medium|high|xhigh|max) effort)?\s*[.!]?\s*$""", RegexOption.IGNORE_CASE))
@@ -648,17 +894,21 @@ fun footerModel(agent: String?, screen: String): String? {
             // A footer with the model alone: "? for shortcuts            Gemini 4 Argon"
             ?: lastMatch(Regex("""for shortcuts\s{3,}(\S.*?)\s*$"""))
         // "╰────── Grok 4.7 (high) ─╯"
+        // 2.2.32: "╰── Weekly limit left: 5% · Grok 4.7 (high) · auto-review ─╯" names more than the model.
         "grok" -> lastMatch(Regex("""─\s+([^─│]+?)\s+─+╯"""))
+            ?.let { tidyHeaderModel("grok", it.replace(Regex("""^[^·]*\d%\s+·\s+"""), "")) }
         // "☤ gpt-6.1-sol │ ~124K/500K │ ..." (older) or "☤ gpt-6.1-sol · ctx -- · [░░░] -- · ..." (2026-11-12)
         "hermes" -> lastMatch(Regex("""☤\s+([^│·\s][^│·]*?)\s+[│·]"""))
         // "... / commands · tab next tab        GPT-5.6 Terra"
+        // 2.2.32: a narrower pane cuts the hints short: "· Manual Approval · / comman… Claude Sonnet 5.5".
         "copilot" -> lines.lastOrNull { it.contains("/ commands") }
-            ?.let { Regex("""\s{3,}(\S.*?)\s*$""").find(it)?.groupValues?.get(1) }
+            ?.let { Regex("""\s{3,}(\S[^·…]*?)\s*$""").find(it)?.groupValues?.get(1) }
+            ?: lastMatch(Regex("""·\s+(?:Interactive|Plan|Autopilot|Shell)\s+·.*…\s+(\S[^·…]*?)\s*$"""))
         // OpenCode appends the provider and configuration after the selected model.
         "opencode" -> lastMatch(Regex("""^\s*[┃│]\s+[^·│]+?\s+·\s+([^│]+?)\s*$"""))
-            ?.substringBefore(" (default)")?.trim()?.take(48)
+            ?.substringBefore(" (default)")?.trim()
         // " π > ⬢ llmproxy/flagship > 📁 ~/agents/omp ▶───41%───"
-        // 2.2.15 (Bill: the drawer said only "omp"): Oh My Pi 19.4 draws a context gauge before the model, not
+        // 2.2.15 (the user: the drawer said only "omp"): Oh My Pi 19.4 draws a context gauge before the model, not
         // "⬢": " π > ◑ llmproxy/flagship__free > 📁 ~/panes/omp ▶───49%───", and while it works the spinner
         // and time take the "π" ("⠸ 2m > ◑ llmproxy/flagship__free > 📁 …"). The model is the segment before
         // the folder, whatever glyph comes first.
@@ -666,7 +916,7 @@ fun footerModel(agent: String?, screen: String): String? {
             ?: lastMatch(Regex("""(?:^|\s)>\s+(?:\S\s+)?([A-Za-z0-9][\w.:@+/-]*)\s+>\s+📁"""))
         // "0.0%/128k (auto)          (compat-llmproxy) llmproxy/flagship__free"; 2.2.15 (pi 1.7):
         // "0.0%/128k (auto)          llmproxy/flagship__free • medium" (the model, then its thinking level).
-        "pi" -> lines.asReversed().firstNotNullOfOrNull { PI_FOOTER_MODEL.find(it) }
+        "pi" -> lines.asReversed().firstNotNullOfOrNull { PI_FOOTER_MODEL.find(stripAnsi(it).trimEnd()) }
             ?.let { m -> m.groupValues[1] + (m.groupValues[2].takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "") }
             ?: lastMatch(Regex("""\)\s+(\S+/\S+)\s*$""")) ?: lastMatch(Regex("""%/\S+.*\s{3,}(\S+)\s*$"""))
         // Kiro shows the selected model (or Auto) next to the agent name and context usage.
@@ -679,18 +929,31 @@ fun footerModel(agent: String?, screen: String): String? {
         "muse" -> lastMatch(Regex("""^\s*(\S+\s+·\s+(?:none|minimal|low|medium|high|xhigh|max|ultra))\s+·\s+[~/]"""))
             ?: lastMatch(Regex("""^\s*(muse-[\w.-]+)\s+·"""))
         // Freehand 0.1.5: "  llmproxy/flagship__free · high   ? for shortcuts".
+        // 2.2.22: "  longcat__LongCat-2.5 · high   ? for shortcuts".
         "freehand" -> lastMatch(Regex("""^\s*(\S+\s+·\s+(?:none|low|medium|high|xhigh|max))\s+\?\s+for shortcuts"""))
         // Junie 26.12.1: "~ junie   ⚑ Brave auto ctrl + b   ⌘ Junie Lite JetBrains AI   3% context used".
         // The chip is the text after the ⌘ glyph, without the context gauge.
         "junie" -> lastMatch(Regex("""⌘\s+(.+?)(?:\s+\d+% context used)?\s*$"""))
         else -> null
     }
-    return found?.takeIf { it.length in 2..48 }
+    return found?.let(::concreteModel)?.takeIf { it.length in 2..128 }
 }
 
+/** A versioned upstream ID may follow the proxy prefix in any agent's footer. */
+private fun concreteModel(found: String): String {
+    val model = found.substringBefore(' ')
+    val upstream = model.substringAfterLast("__", "")
+    if (upstream.none(Char::isDigit)) return found
+    return upstream + found.removePrefix(model)
+}
 
 /** pi's footer row: the context use, then the model (after an optional "(provider)") and its thinking level. */
-private val PI_FOOTER_MODEL = Regex("""%/\S+.*?\s{3,}(?:\([^)]*\)\s+)?(\S+/\S+?)(?:\s+•\s+(none|off|minimal|low|medium|high|xhigh|max))?\s*$""")
+private val PI_FOOTER_MODEL = Regex("""%/\S+\s+(?:\(auto\)\s+)?(?:\([^)]*\)\s+)?([\w.:@+-]+(?:/|__)[\w.:@+/-]+)(?:\s+[•·]\s+(none|off|minimal|low|medium|high|xhigh|max))?\s*$""")
+
+// Temporary tab labels are display hints only. They never grant Pi's input controls.
+private val PI_TEMP_LABEL = Regex("""pi-tmp[0-9]+""", RegexOption.IGNORE_CASE)
+internal fun isPiFooterAgent(agent: String?) =
+    agent != null && (canonicalAgent(agent) == "pi" || PI_TEMP_LABEL.matches(agent))
 
 private val LIMIT_WORDS = Regex("""(?i)week|session|day|hour|month|limit|model|opus|sonnet|fable|haiku|token|request|credit|premium|quota|usage|context|plan|all models""")
 
@@ -735,30 +998,32 @@ fun screenShape(text: String): String {
  * honoured and shown in the phone's own zone. Anything unreadable is returned as it was.
  */
 fun shortReset(raw: String, now: java.time.ZonedDateTime = java.time.ZonedDateTime.now()): String {
-    val here = now.zone
+    val local = resetTime(raw, now)?.withZoneSameInstant(now.zone) ?: return raw
+    val day = local.format(java.time.format.DateTimeFormatter.ofPattern("EEE M/d", java.util.Locale.US))
+    if (java.time.Duration.between(now, local).toHours() >= 24 || local.isBefore(now)) return day
+    return local.format(java.time.format.DateTimeFormatter.ofPattern("h:mm", java.util.Locale.US)) + if (local.hour < 12) "a" else "p"
+}
+
+/** The time [raw] names, as read at [now]; null when it can't be read. */
+internal fun resetTime(raw: String, now: java.time.ZonedDateTime): java.time.ZonedDateTime? {
     var s = raw.trim().removePrefix("Resets").removePrefix("resets").trim().removePrefix(":").removePrefix("at").trim()
-    var zone: java.time.ZoneId = here
+    var zone: java.time.ZoneId = now.zone
     Regex("""\(([^)]+)\)""").find(s)?.let { m ->
         runCatching { java.time.ZoneId.of(m.groupValues[1].trim()) }.getOrNull()?.let { zone = it }
         s = s.removeRange(m.range).trim()
     }
-    fun out(t: java.time.ZonedDateTime): String {
-        val local = t.withZoneSameInstant(here)
-        val day = local.format(java.time.format.DateTimeFormatter.ofPattern("EEE M/d", java.util.Locale.US))
-        if (java.time.Duration.between(now, local).toHours() >= 24 || local.isBefore(now)) return day
-        return local.format(java.time.format.DateTimeFormatter.ofPattern("h:mm", java.util.Locale.US)) + if (local.hour < 12) "a" else "p"
-    }
     // "in 4h 12m", "in 2 days", "3d 4h"
-    Regex("""^(?:in\s+)?((?:\d+\s*(?:d|days?|h|hrs?|hours?|m|mins?|minutes?)\s*)+)$""", RegexOption.IGNORE_CASE).find(s)?.let { m ->
+    Regex("""^(?:in\s+)?((?:\d{1,6}\s*(?:d|days?|h|hrs?|hours?|m|mins?|minutes?)\s*)+)$""", RegexOption.IGNORE_CASE).find(s)?.let { m ->
         var secs = 0L
         Regex("""(\d+)\s*([a-z]+)""", RegexOption.IGNORE_CASE).findAll(m.groupValues[1]).forEach { p ->
             val n = p.groupValues[1].toLong()
             secs += when (p.groupValues[2].lowercase().first()) { 'd' -> n * 86400; 'h' -> n * 3600; else -> n * 60 }
         }
-        return out(now.plusSeconds(secs))
+        return now.plusSeconds(secs)
     }
-    runCatching { return out(java.time.ZonedDateTime.parse(s)) }
-    runCatching { return out(java.time.OffsetDateTime.parse(s).toZonedDateTime()) }
+    runCatching { return java.time.ZonedDateTime.parse(s) }
+    runCatching { return java.time.OffsetDateTime.parse(s).toZonedDateTime() }
+    runCatching { return java.time.LocalDate.parse(s).atStartOfDay(zone) }
     // A time of day: "7:59am", "3pm", "12:44", "15:00".
     fun time(t: String): java.time.LocalTime? {
         val m = Regex("""^(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?$""", RegexOption.IGNORE_CASE).find(t.trim()) ?: return null
@@ -780,16 +1045,16 @@ fun shortReset(raw: String, now: java.time.ZonedDateTime = java.time.ZonedDateTi
             if (date != null) {
                 if (m.groupValues[3].isEmpty() && date.isBefore(today.minusDays(30))) date = date.plusYears(1)
                 val t = m.groupValues[4].takeIf { it.isNotBlank() }?.let(::time) ?: java.time.LocalTime.MIDNIGHT
-                return out(java.time.ZonedDateTime.of(date, t, zone))
+                return java.time.ZonedDateTime.of(date, t, zone)
             }
         }
     }
     time(s)?.let { t ->
         var at = java.time.ZonedDateTime.of(now.withZoneSameInstant(zone).toLocalDate(), t, zone)
         if (at.isBefore(now)) at = at.plusDays(1)
-        return out(at)
+        return at
     }
-    return raw
+    return null
 }
 
 /**
@@ -798,13 +1063,21 @@ fun shortReset(raw: String, now: java.time.ZonedDateTime = java.time.ZonedDateTi
  * the pane is below the hold. The hold is the coordinator's rule too, so a pane marked "(held)" in
  * the coordinator's pane list shows the badge here.
  */
-fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime): String? {
+fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: PaneQuotaHold? = null, model: String? = null): String? {
+    if (hold != null && hold.active(now.toInstant())) {
+        val age = ago(hold.observed.toEpochMilli(), now.toInstant().toEpochMilli()).takeIf { hold.old(now.toInstant()) }
+        return (hold.until?.let { "Held until ${shortReset(it.toString(), now)}" } ?: "Held") + age?.let { " · $it" }.orEmpty()
+    }
     // The same window the list percent shows, so the badge and the number agree (a session or a
     // context gauge never holds a pane), and its reset text belongs to that window.
-    val tightest = reading?.plan ?: return null
+    // Holds compare the real figure: an estimate between two readings never holds or releases a pane.
+    val tightest = reading?.real()?.takeIf { it.own }?.let { it.planForModel(model) ?: it.plan } ?: return null
     if (tightest.usedPercent < CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()) return null
+    // Until its reset a window only fills, so an old reading still holds; once the reset has passed it doesn't.
+    val resetAt = tightest.resets?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+    if (resetAt != null && !resetAt.isAfter(now.toInstant())) return null
     val reset = tightest.resets?.takeIf { it.isNotBlank() }?.let { shortReset(it, now) }?.takeIf { it.isNotBlank() }
-    return reset?.let { "Held until $it" } ?: "Held"
+    return (reset?.let { "Held until $it" } ?: "Held") + if (reading.offline) " · " + ago(reading.at, now.toInstant().toEpochMilli()) else ""
 }
 
 /** What changed between two readings of one limit, for alerts: a line it crossed, a reset, or nothing. */

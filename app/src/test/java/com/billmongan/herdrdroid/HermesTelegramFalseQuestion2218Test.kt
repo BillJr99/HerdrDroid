@@ -13,7 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.18 (Bill, 2026-12-15: "Hermes telegram reports a question but there isn't one please fix in 2.2.18"):
+ * 2.2.18 (the user, 2026-12-15: "Hermes telegram reports a question but there isn't one please fix in 2.2.18"):
  * the Hermes Telegram pane must report a question or waiting state only for a live pending block,
  * never when the block was settled, answered elsewhere, or followed by a new user/hermes turn.
  */

@@ -10,7 +10,7 @@ import java.util.Base64
 import org.json.JSONObject
 
 /**
- * 2.1.5 (Bill: "we will get rid of the listen for agent proposal menu and just replace it with
+ * 2.1.5 (the user: "we will get rid of the listen for agent proposal menu and just replace it with
  * when I ask you to do a cross server send then you reply with a code that I will reply with right
  * there in the chat and that's how we'll confirm"). The agent picks a short code itself and
  * renders this frame in its chat:
@@ -66,16 +66,27 @@ internal fun crossServerFrames(output: String): List<CrossServerFrame> {
 /** Frames require evidence from an agent reply. Screen decorations alone do not prove authorship. */
 internal fun crossServerProposalFrames(output: String, agent: String?, items: List<Item>): List<CrossServerFrame> {
     val rows = output.takeLast(65_536).lines().map(String::trimEnd)
-    val candidates = crossServerFrames(output)
-    if (candidates.isEmpty()) return emptyList()
-    val lastUser = items.indexOfLast { it is UserItem }
-    val replies = items.drop(lastUser + 1).filterIsInstance<TextItem>().flatMap { reply ->
+    // 2.2.20: the agent's own reply is evidence too, wherever it sits in the
+    // transcript. A frame the screen no longer shows, or one a later user
+    // message follows, still proposes within its lifetime; the transcript
+    // filter below keeps non-reply items (tool output, thinking, notes,
+    // images) and user text out, and a code with two different contents
+    // anywhere stays ambiguous. A frame quoted inside a reply still parses
+    // (pre-existing); the conflict guard and the standalone check hold it
+    // for a Deliver tap instead of auto-sending.
+    val replyFrames = items.filterIsInstance<TextItem>().flatMap { reply ->
         val lines = reply.text.lines().map { it.trim(' ') }
         lines.mapIndexedNotNull { i, row ->
             row.takeIf { it.startsWith("HDMSG2 ") }
                 ?.let { parseFrame(lines, i, it.removePrefix("HDMSG2 "))?.first }
         }
     }
+    val conflicted = (crossServerFrames(output) + replyFrames).groupBy { it.code }
+        .filterValues { frames -> frames.distinct().size > 1 }.keys
+    val candidates = (crossServerFrames(output) + replyFrames).distinct()
+        .filter { it.code !in conflicted }
+    if (candidates.isEmpty()) return emptyList()
+    val replies = replyFrames
     val marker = when (agent?.lowercase()) {
         "claude" -> "⏺●"
         "codex" -> "•"

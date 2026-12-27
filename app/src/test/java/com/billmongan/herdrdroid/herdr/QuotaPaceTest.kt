@@ -1,0 +1,97 @@
+package com.billmongan.herdrdroid.herdr
+
+import com.billmongan.herdrdroid.ui.paceStatus
+import com.billmongan.herdrdroid.ui.quotaStatus
+import com.billmongan.herdrdroid.ui.quotaStatusDetail
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+
+/** 2.3.5 (hd235-usage): the status is the worst window's pace against the part of it that has passed. */
+class QuotaPaceTest {
+    private val now = Instant.parse("2026-12-25T12:00:00Z")
+
+    /** A window of [durationSec] seconds whose reset leaves [elapsedFraction] of it still to come. */
+    private fun item(label: String, used: Double, durationSec: Long, elapsedFraction: Double): QuotaItem {
+        val reset = now.plusSeconds((durationSec.toDouble() * (1.0 - elapsedFraction)).toLong())
+        return QuotaItem(label, used, reset.toString(), durationSeconds = durationSec)
+    }
+
+    private fun status(items: List<QuotaItem>, used: Double = items.maxOf { it.usedPercent }): String {
+        val figure = PaneQuotaReading(used, now)
+        return quotaStatus(figure, QuotaReading(now.toEpochMilli(), items), held = null, now = now)
+    }
+
+    @Test fun claudeCaseIsAbovePaceForTheWeek() {
+        // 35% of the week with 17% gone, and 23% of 5 hours with 77% gone: the week is the worse window.
+        val week = item("Claude weekly", 35.0, 604_800L, 0.17)
+        val five = item("Claude 5-hour", 23.0, 18_000L, 0.77)
+        val pace = paceStatus(listOf(week, five), now.toEpochMilli())!!
+        assertEquals("Above pace", pace.word)
+        assertEquals("Claude weekly", pace.window)
+        assertEquals("Above pace (week)", status(listOf(week, five)))
+    }
+
+    @Test fun onPaceAndAtLimit() {
+        assertEquals("On pace", paceStatus(listOf(item("Claude weekly", 20.0, 604_800L, 0.5)), now.toEpochMilli())!!.word)
+        assertEquals("At limit", paceStatus(listOf(item("Claude weekly", 95.0, 604_800L, 0.5)), now.toEpochMilli())!!.word)
+        assertEquals("At limit", paceStatus(listOf(item("Claude 5-hour", 100.0, 18_000L, 0.1)), now.toEpochMilli())!!.word)
+    }
+
+    @Test fun noResetOrNoDurationSaysNoPace() {
+        assertNull(paceStatus(listOf(QuotaItem("Claude weekly", 35.0, null, durationSeconds = 604_800L)), now.toEpochMilli()))
+        assertNull(paceStatus(listOf(QuotaItem("Claude weekly", 35.0, now.plusSeconds(100).toString())), now.toEpochMilli()))
+        // Only the figure, no pace word.
+        assertEquals("35% used", status(listOf(QuotaItem("Claude weekly", 35.0, null, durationSeconds = 604_800L))))
+    }
+
+    @Test fun firstTwoPercentAndPassedResetAreLeftOut() {
+        assertNull(paceStatus(listOf(item("Claude weekly", 90.0, 604_800L, 0.01)), now.toEpochMilli()))
+        val passed = QuotaItem("Claude weekly", 90.0, now.minusSeconds(100).toString(), durationSeconds = 604_800L)
+        assertNull(paceStatus(listOf(passed), now.toEpochMilli()))
+    }
+
+    @Test fun oldFigureSaysWhatWasSo() {
+        val old = PaneQuotaReading(35.0, now.minusSeconds(3 * 3_600))
+        val reading = QuotaReading(now.toEpochMilli(), listOf(item("Claude weekly", 35.0, 604_800L, 0.17)))
+        val status = quotaStatus(old, reading, held = null, now = now)
+        assertEquals("Was above pace", status)
+    }
+
+    @Test fun estimatedSaysSo() {
+        val figure = PaneQuotaReading(35.0, now, estimated = true, realPercent = 20.0)
+        val reading = QuotaReading(now.toEpochMilli(), listOf(item("Claude weekly", 35.0, 604_800L, 0.17)), estimated = true)
+        assertEquals("Above pace (week) (estimated)", quotaStatus(figure, reading, held = null, now = now))
+    }
+
+    @Test fun museWeeklyAndTheUsersOwnLimitCarryTheirLength() {
+        val json = """{"allowance":{"window":{"resetsAtMs":1735000000,"usedPercent":5},"weekly":{"resetsAtMs":1735000000,"usedPercent":9}}}"""
+        val items = museUsage(json)
+        assertEquals(604_800L, items.first { it.label == "Muse weekly" }.durationSeconds)
+        assertNull(items.first { it.label == "Muse window" }.durationSeconds)
+        val limit = ManualLimit("id", LimitTarget(), 100.0, LimitUnit.REQUESTS, every = 2, period = LimitPeriod.WEEKS)
+        assertEquals(1_209_600L, limit.durationSeconds())
+    }
+
+    @Test fun theDetailLineIsOrangeForAbovePaceAndAtLimitWhenFresh() {
+        val fresh = QuotaReading(now.toEpochMilli(), listOf(item("Claude weekly", 35.0, 604_800L, 0.17)))
+        val atLimit = QuotaReading(now.toEpochMilli(), listOf(item("Claude weekly", 96.0, 604_800L, 0.5)))
+        val onPace = QuotaReading(now.toEpochMilli(), listOf(item("Claude weekly", 20.0, 604_800L, 0.5)))
+        val stale = QuotaReading(now.toEpochMilli() - 3 * 3_600_000L, listOf(item("Claude weekly", 35.0, 604_800L, 0.17)))
+        val a = checkNotNull(quotaStatusDetail(fresh, now))
+        assertEquals("Above pace this week, 35% used, 17% of the time gone", a.text)
+        assertTrue(a.highlight)
+        val l = checkNotNull(quotaStatusDetail(atLimit, now))
+        assertEquals("At limit this week, 96% used, 50% of the time gone", l.text)
+        assertTrue(l.highlight)
+        val b = checkNotNull(quotaStatusDetail(onPace, now))
+        assertEquals("On pace this week, 20% used, 50% of the time gone", b.text)
+        assertFalse(b.highlight)
+        val c = checkNotNull(quotaStatusDetail(stale, now))
+        assertEquals("Was above pace this week, 35% used, 17% of the time gone", c.text)
+        assertFalse(c.highlight)
+    }
+}

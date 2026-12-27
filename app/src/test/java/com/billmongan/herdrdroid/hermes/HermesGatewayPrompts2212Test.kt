@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.12 (Bill, 2026-11-28): a Telegram conversation of Hermes waited on an approval ("choices: once,
+ * 2.2.12 (the user, 2026-11-28): a Telegram conversation of Hermes waited on an approval ("choices: once,
  * deny, session, always") while the Hermes pane sat idle, and the app showed it nowhere. The prompts of
  * Hermes's messaging conversations are read from the gateway as the herdr Telegram pane reads them and
  * answered only through the reviewed path: bridge gate, fresh attach, same prompt, mark, respond, unmark
@@ -79,6 +79,16 @@ class HermesGatewayPrompts2212Test {
 
     private fun shownApproval(): GatewayPrompt = runBlocking {
         readGatewayPrompts(gateway(), HermesLiveState.fromResult(activeList)).single()
+    }
+
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun cancelledResumeIsNotAnAnswerFailure() = runBlocking {
+        val gw = Fake { method, _ ->
+            check(method == "session.resume")
+            throw kotlinx.coroutines.CancellationException("resume cancelled")
+        }
+        answerGatewayPrompt(gw, shownApproval(), "deny")
+        Unit
     }
 
     @Test fun theLiveListSaysWhichMessagingConversationWaits() {
@@ -177,6 +187,18 @@ class HermesGatewayPrompts2212Test {
         }
     }
 
+    /** 2.3.4: a prompt that differs says in plain words what is different. */
+    @Test fun aChangedPromptSaysWhatIsDifferent() {
+        val shown = shownApproval()
+        fun note(vararg now: GatewayPrompt) = gatewayChangedNote(shown, now.toList())
+        val again = "Nothing was sent. Read it again."
+        assertEquals("The command is different now. $again", note(shown.copy(command = "rm -r demo")))
+        assertEquals("The question is different now. $again", note(shown.copy(description = "Other.")))
+        assertEquals("The options are different now. $again", note(shown.copy(choices = listOf("once"))))
+        for (now in listOf(emptyArray(), arrayOf(shown.copy(generation = 8)), arrayOf(shown.copy(promptId = "p-2", command = "ls"))))
+            assertEquals(GatewayAnswer.CHANGED.note, note(*now))
+    }
+
     @Test fun aFirstTapConnectsAnswersAndClosesWithNoOpenChat() = runBlocking {
         val gw = gateway().apply { open = false }
         assertEquals(GatewayAnswer.RESOLVED, answerGatewayPromptFromCard(gw, shownApproval(), "deny", null, null) { true })
@@ -250,7 +272,7 @@ class HermesGatewayPrompts2212Test {
         assertEquals("answer", gw.requests.first { it.first == BRIDGE_MARK }.second.getString("choice"))
     }
 
-    // Bill (2.2.12: "Yes, in 2.2.12"): multi-select questions are answered from the card too. Hermes
+    // The user (2.2.12: "Yes, in 2.2.12"): multi-select questions are answered from the card too. Hermes
     // decodes a multi-select answer as a JSON array of the chosen labels (tools/clarify_tool.py
     // _clean_answer); typed text is one item, wrapped so text that looks like an array stays one answer.
     private fun multiClarify() = JSONObject().put("kind", "clarify").put("prompt_id", "q-2").put("execution_generation", 7)

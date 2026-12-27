@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "handles all agent updates robustly by asking the user and executing the update and
+ * 2.2.15 (the user, 2026-12-04: "handles all agent updates robustly by asking the user and executing the update and
  * restarting when approved"): from Codex's own update card, Update now goes as the card's guarded keys, the app
  * follows the update, restarts Codex on its own session once the update said it worked and the pane is at its shell
  * prompt, and confirms Codex is back. A failure shows its lines and Retry, and nothing more is typed until Retry.

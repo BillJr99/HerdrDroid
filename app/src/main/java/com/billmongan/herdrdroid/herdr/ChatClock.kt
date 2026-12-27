@@ -10,7 +10,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 
 /**
- * The time Grok draws at the right end of each message's first row (2.1.4, Bill: "grok isn't
+ * The time Grok draws at the right end of each message's first row (2.1.4, the user: "grok isn't
  * showing timestamps"). Grok 1.0.92 draws "4:05 PM" (its 12-hour form), "16:05" (24-hour), or a
  * date with the time for an older message ("Nov 20, 4:05pm"). The chat reads it off the row, shows
  * it as the message's time, and keeps it out of the message's text.

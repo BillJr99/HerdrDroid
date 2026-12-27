@@ -218,13 +218,18 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                 onQuote = { q -> chat.clearSendBlocked(); message = q.lines().joinToString("\n") { "> $it" } + "\n\n" },
             ),
             state = state,
+            mark = vm.readMark("hermes|${vm.current?.id}|${chat.openId}", null, settled = rows.isNotEmpty(),
+                cardUp = if (external == null) chat.asks.isNotEmpty() else chat.externalPrompts.isNotEmpty()),
             footer = {
                 if (external == null) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         chat.asks.forEach { a ->
-                            when (a) {
-                                is Ask.Approval -> ApprovalCard(a, onChoice = { chat.approve(a, it) })
-                                is Ask.Clarify -> ClarifyCard(a, onSubmit = { chat.answer(a, it) }, onCancel = { chat.cancelAsk(a) })
+                            // 2.2.20: its own slot, so a press held while it goes never answers the next question.
+                            key(a.id) {
+                                when (a) {
+                                    is Ask.Approval -> ApprovalCard(a, onChoice = { chat.approve(a, it) })
+                                    is Ask.Clarify -> ClarifyCard(a, onSubmit = { chat.answer(a, it) }, onCancel = { chat.cancelAsk(a) })
+                                }
                             }
                         }
                     }
@@ -247,7 +252,7 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                             }
                         }
                         if (chat.externalPrompts.isEmpty()) {
-                            chat.latestNativePromptStatus?.let { Text(it.displayText(), color = Palette.Muted) }
+                            chat.latestNativePromptStatus?.let { Text(it.displayText(), color = Palette.Muted); ReportButton(it.displayText()) }
                         }
                     }
                 }
@@ -311,6 +316,7 @@ private fun SendBlockedNotice(chat: HermesChat, message: String, onReturnToPane:
     chat.sendBlocked?.let { reason ->
         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
             Text(reason, color = Palette.OrangeInk, fontSize = 13.sp)
+            ReportButton(reason, known = true)
             Row {
                 TextButton(onClick = { if (chat.send(message.trim())) onSent() }, enabled = !submitting) { Text("Try again") }
                 TextButton(onClick = onReturnToPane) { Text("Open terminal") }
@@ -336,7 +342,12 @@ private fun approvalLabel(c: String) = when (c) {
 }
 
 @Composable
-private fun ApprovalCard(a: Ask.Approval, onChoice: (String) -> Unit) {
+internal fun ApprovalCard(a: Ask.Approval, onChoice: (String) -> Unit) {
+    var confirming by remember(a) { mutableStateOf(false) }
+    fun choose(choice: String) {
+        confirming = choice == "always"
+        if (!confirming) onChoice(choice)
+    }
     Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -344,22 +355,29 @@ private fun ApprovalCard(a: Ask.Approval, onChoice: (String) -> Unit) {
                 Text("HERMES WANTS TO RUN", color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
             if (a.description.isNotBlank()) Text(a.description, color = Palette.Ink, fontSize = 15.sp)
-            if (a.command.isNotBlank()) CodeBlock(a.command, "sh", 13f)
+            if (a.command.isNotBlank()) CodeBlock(a.command, "sh", 13f, offersRun = false)
             val choices = a.choices.filter { it != "deny" }
             choices.forEachIndexed { i, c ->
                 if (i == 0) {
                     Button(
-                        onClick = { onChoice(c) }, shape = RoundedCornerShape(14.dp),
+                        onClick = { choose(c) }, shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) { Text(approvalLabel(c), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
                 } else {
-                    OutlinedButton(onClick = { onChoice(c) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    OutlinedButton(onClick = { choose(c) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(approvalLabel(c), color = Palette.Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
             }
-            TextButton(onClick = { onChoice("deny") }, modifier = Modifier.fillMaxWidth()) { Text("Deny", color = Palette.OrangeInk) }
+            TextButton(onClick = { choose("deny") }, modifier = Modifier.fillMaxWidth()) { Text("Deny", color = Palette.OrangeInk) }
+            if (confirming) {
+                ApprovalConfirmation("always", a, com.billmongan.herdrdroid.hermes.gatewayChoiceWarning("always", ""),
+                    canAnswer = true, onCancel = { confirming = false }) {
+                    confirming = false
+                    onChoice("always")
+                }
+            }
         }
     }
 }

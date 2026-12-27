@@ -109,7 +109,7 @@ internal fun vibeAnsweredAsks(plain: String): String {
 
 
 /**
- * 2.2.15 (Bill, 2026-12-05: Grok showed "blocked" with no way to clear it): Grok's usage-limit dialog ("You hit your
+ * 2.2.15 (the user, 2026-12-05: Grok showed "blocked" with no way to clear it): Grok's usage-limit dialog ("You hit your
  * weekly limit." with "Upgrade tier / Buy more credits / Try Again" and the footer "Shift+x:dismiss") is a notice, not
  * a question. Its one card action is Dismiss, which sends Shift+x. Upgrade, Buy and Try Again are never offered, so
  * their digits are never sent; Esc and Ctrl+C do not close it.
@@ -144,7 +144,7 @@ internal fun grokLimitOffersShown(plain: String): Boolean = grokOffersOnScreen(g
 private const val WINDOW_ZERO_LEFT = """(?:\b\d+h(?:\s+limit)?|\bweek(?:ly)?(?:\s+limit)?)\s*:?\s*(?:\[[^\]]*]\s*)?\b0% left\b"""
 
 /**
- * 2.2.15 (Bill: the app sent Grok a notice while it was out of credits and the dialog reopened): the screen of an
+ * 2.2.15 (the user: the app sent Grok a notice while it was out of credits and the dialog reopened): the screen of an
  * agent that has run out of usage, from the markers in the fixtures (Grok's "Weekly limit left: 0%" status or limit
  * dialog, Kiro's monthly limit, Muse's "usage limit was reached" or "0% left", Claude's and Codex's banners). The
  * label names it. Only the last rows are read, so history above the box does not count.

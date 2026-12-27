@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.12 (Bill, 2026-11-28: approving Oh My Pi's tool approval from the card "says question updated or
+ * 2.2.12 (the user, 2026-11-28: approving Oh My Pi's tool approval from the card "says question updated or
  * already sent" and goes through only after several tries): the approval box read whole, by its own rows.
  *
  *   ╭─ Allow tool: bash ─────────────╮
@@ -27,6 +27,30 @@ private val OMP_APPROVAL_OPTION = Regex("""^(❯ |  )(\S.*)$""")
 /** The words Oh My Pi's approval options start with; a command's own indented rows never do. */
 private val OMP_APPROVAL_LABEL = Regex("""^(Approve|Deny|Allow|Reject|Always|Never)\b.*$""")
 
+private val OMP_TOOL_OUTPUT = Regex("""^├─+ Output ─+┤$""")
+private val OMP_TOOL_FOOT = Regex("""^╰─+ .*(⏱|\bexecute\b).*╯$""")
+
+/**
+ * 2.2.32: [plain] with the rows of Oh My Pi's tool boxes left blank. A box with an "Output" rule or a
+ * running or finished tool footer ("⏱", "execute") shows a tool at work: its "▶" marks the command that
+ * is running, which read as a highlighted option made a question card (and its alert) out of nothing.
+ * The approval box and the Ask box have neither, so they stay.
+ */
+internal fun ompWithoutToolBoxes(plain: String): String {
+    val rows = plain.lines().toMutableList()
+    var from = -1
+    for (i in rows.indices) {
+        val t = rows[i].trim()
+        if (t.startsWith("╭") || (from < 0 && (t.startsWith("│") || t.startsWith("├")))) from = i
+        else if (t.startsWith("╰") && from >= 0) {
+            if (OMP_TOOL_FOOT.matches(t) || (from..i).any { OMP_TOOL_OUTPUT.matches(rows[it].trim()) })
+                for (j in from..i) rows[j] = ""
+            from = -1
+        } else if (!t.startsWith("│") && !t.startsWith("├")) from = -1
+    }
+    return rows.joinToString("\n")
+}
+
 /** A box row's text without its frame: "│ ❯ Approve   │" is "❯ Approve" (its leading spaces kept). */
 private fun ompBoxText(row: String): String? {
     val t = row.trim()
@@ -40,6 +64,11 @@ internal fun ompApprovalOptionLabel(row: String): String? {
     val m = OMP_APPROVAL_OPTION.matchEntire(t) ?: return null
     return m.groupValues[2].trim().takeIf { OMP_APPROVAL_LABEL.matches(it) }
 }
+
+private const val OMP_TYPE_HINT = "type to deny and steer"
+/** Whether the hint row [row] says that typed text denies the tool: the hint whole, or (2.3.1) cut by the box's width after "type to deny". */
+private fun saysTypeToDeny(row: String): Boolean = OMP_TYPE_HINT in row || row.endsWith("…") &&
+    row.removeSuffix("…").substringAfterLast(" · ").trimEnd().let { it.startsWith("type to deny") && OMP_TYPE_HINT.startsWith(it) }
 
 /** Oh My Pi's approval box on [plain] as a card, or null when it isn't there whole and live. */
 internal fun ompToolApproval(plain: String): Prompt? {
@@ -66,7 +95,7 @@ internal fun ompToolApproval(plain: String): Prompt? {
     if (highlighted.size > 1) return null
     val labels = options.map { it.drop(2).trim() }
     val choices = labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) } +
-        (if (footer.any { it.contains("type to deny and steer") }) listOf(Choice(OMP_STEER_LABEL, OMP_STEER, false)) else emptyList())
+        (if (footer.any(::saysTypeToDeny)) listOf(Choice(OMP_STEER_LABEL, OMP_STEER, false)) else emptyList())
     val question = asked.joinToString(" ") { it.trim() }.ifEmpty { "Allow tool: $tool" }
     val parts = questionParts(listOf(QLine("Allow tool: $tool")) + asked.map { QLine(it.trim()) })
     return Prompt(question, choices, selected = highlighted.singleOrNull()?.let { (it + 1).toString() }, parts = parts,
@@ -82,3 +111,50 @@ internal fun ompToolApproval(plain: String): Prompt? {
  * dialog either (their write-in rows are typed into, never tapped).
  */
 internal fun cardMayTypeChoice(p: Prompt, c: Choice): Boolean = !p.ompApproval && !p.copilotAsk && !p.grokAsk
+
+/**
+ * hd235: the one line when the whole prompt could not be found. When it was found, nothing is said about it: the card
+ * simply holds the whole command, question and options.
+ */
+internal const val OMP_PART_NOTE = "Part of this is hidden. Open Terminal to see it all."
+
+/**
+ * 2.2.33: the rows of an approval box that hides a part of what it asks (omp 19.6): text over eight rows scrolls beside a
+ * bar, and a command is drawn as its first line, cut at the box's width, with "…". Null when the box shows all of it.
+ */
+private fun ompCutRows(card: Prompt): Pair<List<String>, Boolean>? {
+    val d = card.dialogRows?.takeIf { card.ompApproval } ?: return null
+    val rows = d.rows.subList(1, d.options.firstOrNull() ?: return null).map { ompBoxText(it) ?: return null }
+    val bars = rows.size >= 8 && rows.any { it.endsWith("█") } && rows.all { it.endsWith("█") || it.endsWith("│") }
+    if (bars) return rows.map { it.dropLast(1).trimEnd() } to true
+    return (rows to false).takeIf { rows.any { it.endsWith("…") || OMP_MORE_SEGMENTS.containsMatchIn(it) } }
+}
+private val OMP_MORE_SEGMENTS = Regex("""… \(\d+ (?:more|allowed) segments?\)""")
+
+internal fun isOmpCut(card: Prompt?): Boolean = card != null && ompCutRows(card) != null
+
+/** [card], when its box hides a part, with the whole command when exactly one of [calls] is the one on the screen. The answers stay. */
+internal fun withOmpLog(card: Prompt?, calls: List<PiCall>): Prompt? {
+    if (card == null) return null
+    val (rows, bars) = ompCutRows(card) ?: return card
+    fun bare(s: String) = s.filterNot { it.isWhitespace() }
+    val seen = bare(rows.joinToString(""))
+    val from = seen.indexOf("Command:")
+    val text = if (from >= 0) seen.substring(from) else seen
+    val call = calls.filter { c ->
+        val whole = "Command:" + bare(c.command)
+        // One row is the first line, cut by the box's width too. Its start alone can fit two calls, and then neither is taken.
+        if (!bars) from >= 0 && text.endsWith("…") && ("Command:" + bare(c.command.trim().lineSequence().first())).startsWith(text.removeSuffix("…"))
+        else if (from >= 0) whole.startsWith(text) else text.length >= 40 && text in whole
+    }.takeIf { card.dialogRows!!.rows[0].contains("Allow tool: bash ") }?.singleOrNull()?.takeIf {
+        bars || text.length > "Command:".length + 24 || text.removeSuffix("…") == "Command:" + bare(it.command.trim().lineSequence().first())
+    }
+    val parts = card.shownParts()
+    if (call == null) return card.copy(parts = parts.copy(blocks = parts.blocks + QBlock(QKind.TEXT, OMP_PART_NOTE))).withSpanOf(card)
+    val reason = rows.takeWhile { !it.trimStart().startsWith("Command:") }.joinToString(" ") { it.trim() }.trim().takeIf { from > 0 }
+    return card.copy(question = "Command: ${call.command}", ompRecovered = true,
+        parts = QuestionParts(emptyList(), listOfNotNull(
+            QBlock(QKind.HEADING, "Allow tool: bash"), reason?.let { QBlock(QKind.TEXT, it) },
+            QBlock(QKind.COMMAND, call.command)))).withSpanOf(card)
+}
+internal val Prompt.ompFromLog: Boolean get() = ompRecovered

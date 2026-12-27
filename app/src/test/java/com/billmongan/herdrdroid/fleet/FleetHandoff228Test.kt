@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.store.Server
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -37,8 +38,86 @@ class FleetHandoff228Test {
             return ExecResult(0, """{"terminals":[]}""", "")
         }
 
-        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult =
-            error("Unexpected immediate command")
+        var write: (suspend (String) -> Unit)? = null
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            check(connection === expectedConnection)
+            checkNotNull(write)(command)
+            return ExecResult(0, "", "")
+        }
+    }
+
+    @Test fun tenSwitchesShareReadsAndOnePendingSend() = runBlocking {
+        val endpoints = listOf(FakeEndpoint("east"), FakeEndpoint("west"))
+        val fleet = Fleet(this, { error("Watcher started a second sign-in") }, { null }, {})
+        val links = fleet.links
+        var signIns = 0
+        fun open(e: FakeEndpoint) = links.acquire(e.server) { signIns++; e.ssh }.also { it.client = e.herdr }
+        var current = open(endpoints[0])
+        val other = open(endpoints[1])
+        fleet.watch(listOf(endpoints[1].server))
+        other.release()
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val delivered = mutableListOf<String>()
+        val sending = current.ssh
+        val source = endpoints.first()
+        source.write = { command ->
+            started.complete(Unit)
+            resume.await()
+            check(!sending.isClosed)
+            delivered += command
+        }
+        val send = launch {
+            sending.beginSend()
+            try { source.herdr.sendText("test-pane", "message", source.connection) }
+            finally { sending.endSend() }
+        }
+        try {
+            started.await()
+            repeat(10) { n ->
+                val next = endpoints[(n + 1) % 2]
+                val previous = endpoints[n % 2]
+                val opening = links.acquire(next.server) { error("Duplicate open") }
+                assertSame(next.herdr, fleet.take(next.server.id)?.second)
+                links.reload(endpoints.map { it.server.copy(name = "Renamed") })
+                current.release()
+                val check = links.acquire(previous.server) { error("Duplicate health check") }
+                check.client!!.panes()
+                check.release()
+                fleet.watch(listOf(previous.server))
+                assertSame(previous.herdr, fleet.herdr(previous.server.id))
+                assertSame(next.ssh, opening.ssh)
+                current = opening
+                yield()
+            }
+            resume.complete(Unit)
+            send.join()
+            assertEquals(true, "test-pane" in delivered.single())
+            assertEquals(2, signIns)
+            assertEquals(true, endpoints.all { it.reads >= 5 && !it.ssh.isClosed })
+        } finally {
+            resume.complete(Unit)
+            fleet.stop()
+            links.reload(emptyList())
+        }
+    }
+
+    @Test fun changedLoginRetiresOnlyAfterTheSend() = runBlocking {
+        val endpoint = FakeEndpoint("changed")
+        val initial = endpoint.server
+        for (replacement in listOf(initial.copy(user = "new"), initial.copy(host = "other.invalid"),
+            initial.copy(fingerprint = "new"), initial.copy(useKey = true))) {
+            val owner = ServerLinks(this)
+            val old = owner.acquire(initial) { FakeEndpoint("old").ssh }
+            old.ssh.beginSend()
+            val next = owner.acquire(replacement) { FakeEndpoint("new").ssh }
+            assertEquals(false, old.current)
+            assertEquals(false, old.ssh.isClosed)
+            old.ssh.endSend()
+            assertEquals(true, old.ssh.isClosed)
+            assertEquals(true, next.current)
+            next.release(park = false)
+        }
     }
 
     @Test fun aSlowWatcherDoesNotBlockAnotherServerEvenOnLaterPolls() = runBlocking {

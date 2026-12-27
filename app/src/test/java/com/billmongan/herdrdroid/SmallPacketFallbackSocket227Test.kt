@@ -102,7 +102,7 @@ class SmallPacketFallbackSocket227Test {
         val ep = fallbackWaitsThen { e ->
             HerdrSsh::class.java.getDeclaredField("client").apply { isAccessible = true }.set(e.ssh, newer)
         }
-        assertSame("the newer socket is still there", newer, ep.ssh.connectionIdentity)
+        assertSame("the newer socket is still there", newer, ep.ssh.socketIdentity)
         assertEquals(Link.CONNECTED, vm.link)
         assertTrue(DiagLog.text(), DiagLog.text().contains("fallback-reconnect skipped reason=connection-replaced"))
     }

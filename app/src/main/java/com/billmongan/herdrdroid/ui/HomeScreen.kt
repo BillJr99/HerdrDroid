@@ -36,8 +36,10 @@ fun HomeScreen(vm: AppViewModel) {
             IconButton(onClick = { vm.drawerOpen = true }) {
                 Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink)
             }
-            Text("HerdrDroid", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
+            BarTitle("HerdrDroid", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 10.dp))
+            HomeChatTools(vm)
         }
+        ScreenToast()
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if (vm.current == null) "No server is open" else "No agent is open", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)

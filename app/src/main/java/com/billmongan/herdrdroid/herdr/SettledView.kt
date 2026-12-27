@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * When a pane just opened shows its freshly read screen (2.2.0, Bill: "hold on refreshing the pane
+ * When a pane just opened shows its freshly read screen (2.2.0, the user: "hold on refreshing the pane
  * view until that settles ... don't do it by time but do it by ... when you actually have the right
  * data"). Switching panes used to draw the first screen read at once; a read taken while the agent
  * was redrawing, or the terminal-parsed view of an agent whose chat log had not loaded yet, showed
@@ -76,10 +76,11 @@ internal fun urgentRead(needsYou: Boolean, working: Boolean, question: Boolean, 
  * visit, the screen view would show for a moment and then be replaced, so it waits. It shows when
  * the agent has no reader, the reader answered this visit (with the chat, or saying there is no
  * log), or [gaveUp] (the reader failed to run [TRANSCRIPT_READER_FAILURES] times this visit, or one
- * read of it ran through [TRANSCRIPT_SLOW_READS] settled screen reads). Reopening the pane whose log
- * already answered in this app run counts as answered.
+ * read has run for [TRANSCRIPT_WAIT_MS]).
+ * Reopening the pane whose log already answered in this app run counts as answered. Since 2.2.32 a
+ * slow read is waited for, and "no log" counts once said [TRANSCRIPT_MISSING_ANSWERS] times.
  *
- * 2.2.2 (Bill: "a similar little rendering blip when I change panes where it kind of renders whatever
+ * 2.2.2 (the user: "a similar little rendering blip when I change panes where it kind of renders whatever
  * is in the terminal before snapping to the proper chat"): a log that answered in an earlier visit no
  * longer counts, and settled screen reads no longer end the wait (six of them came before a slow log
  * answered, and the terminal view showed, then the chat). Meanwhile the pane's cached chat shows, or
@@ -91,5 +92,8 @@ internal fun screenViewAllowed(hasReader: Boolean, transcriptAnswered: Boolean, 
 /** How many times this visit the chat log reader may fail to run before the screen view shows instead (2.2.2). */
 internal const val TRANSCRIPT_READER_FAILURES = 3
 
-/** How many settled screen reads a running chat log read may take before the screen view shows instead (2.2.2). */
-internal const val TRANSCRIPT_SLOW_READS = 8
+/** How many times in a row the reader must say there is no log before the screen view shows (2.2.32). */
+internal const val TRANSCRIPT_MISSING_ANSWERS = 2
+
+/** How long one log read is waited for before the screen view shows; the read itself goes on (2.2.32). */
+internal const val TRANSCRIPT_WAIT_MS = 10_000L

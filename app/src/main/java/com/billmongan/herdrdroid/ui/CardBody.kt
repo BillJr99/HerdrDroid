@@ -1,6 +1,9 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,9 +21,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,9 +39,10 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.herdr.QuestionParts
+import kotlinx.coroutines.launch
 
 /**
- * 2.2.8 (Bill: "make sure all the question text is visible and well formatted especially code"):
+ * 2.2.8 (the user: "make sure all the question text is visible and well formatted especially code"):
  * the most a question's body takes of the window's height before it scrolls inside the card, so a
  * long question never pushes its answers off the screen and nothing of it is folded away.
  */
@@ -45,6 +52,37 @@ internal const val CARD_BODY_MAX_FRACTION = 0.6f
 private fun cardBodyMax(): androidx.compose.ui.unit.Dp {
     val window = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
     return (window * CARD_BODY_MAX_FRACTION).coerceAtLeast(160.dp)
+}
+
+/** Whether the text is taller than its room; false too before it has been measured. */
+private val ScrollState.scrolls get() = maxValue in 1 until Int.MAX_VALUE
+
+/**
+ * 2.2.33 (reported: "had a long question and the full text didn't render in the question card"; it was there, but
+ * nothing said that it scrolls): under a text taller than its room, whether there is more, and a tap for the next part.
+ * It stays at the end too, so that nothing below it moves.
+ */
+@Composable
+private fun ScrollCue(scroll: ScrollState, onTap: () -> Unit) {
+    if (!scroll.scrolls) return
+    val scope = rememberCoroutineScope()
+    val more = scroll.canScrollForward
+    TextButton(onClick = { onTap(); scope.launch { if (more) scroll.animateScrollBy(scroll.viewportSize * 0.85f) else scroll.animateScrollTo(0) } },
+        modifier = Modifier.fillMaxWidth().testTag("card-body-more")) {
+        Text(if (more) "More of the question below ↓" else "End of the question. Back to its start ↑", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** What a card's body shows, and whether the user has scrolled it since that question came. */
+private class Opened {
+    var words = ""
+        private set
+    var byHand = false
+    /** Another question starts afresh; more of the same one does not. */
+    fun shows(now: String) {
+        if (now !in words && words !in now) byHand = false
+        words = now
+    }
 }
 
 /**
@@ -58,14 +96,22 @@ internal fun CardBody(parts: QuestionParts, screen: String?) {
     var raw by remember(parts) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // 2.2.8: the whole question, every line of it; a long one scrolls inside the card.
-        SelectionContainer(Modifier.heightIn(max = cardBodyMax()).verticalScroll(rememberScrollState()).testTag("card-body-scroll")) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 2.3.0: it opens at its end, next to the answers, and stays there as more of it is read, until he scrolls.
+        val scroll = rememberScrollState(Int.MAX_VALUE)
+        val opened = remember { Opened() }
+        opened.shows(parts.blocks.joinToString("\n") { it.text })
+        LaunchedEffect(scroll) { scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) opened.byHand = true } }
+        LaunchedEffect(opened.words, scroll.maxValue) { if (!opened.byHand && scroll.maxValue < Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue) }
+        SelectionContainer(Modifier.heightIn(max = cardBodyMax()).scrollMark(scroll).verticalScroll(scroll).testTag("card-body-scroll")) {
+            Column(Modifier.fillMaxWidth()
+                .padding(end = if (scroll.scrolls) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (raw) parts.blocks.forEach { b ->
                     Text(b.text, fontFamily = Fonts.Mono, fontSize = 13.sp, lineHeight = 18.sp, color = Palette.Ink,
                         modifier = Modifier.testTag("card-raw"))
                 } else blocks.forEachIndexed { i, b -> CardBlockView(b, first = i == 0) }
             }
         }
+        ScrollCue(scroll) { opened.byHand = true }
         TextButton(onClick = { raw = !raw }, modifier = Modifier.testTag("card-raw-toggle")) {
             Text(if (raw) "Show formatted" else "Show raw", fontSize = 12.5.sp)
         }
@@ -99,6 +145,9 @@ internal fun CardBlockView(b: CardBlock, first: Boolean) {
     }
 }
 
+/** A script too long to stand whole in the card: its box has a scroll of its own. */
+private val CardBlock.scrollsInside get() = this is CardBlock.Code && lines.size > 16
+
 private enum class DiffKind { ADD, DEL, HUNK, NONE }
 
 private fun diffKind(line: String): DiffKind {
@@ -112,7 +161,7 @@ private fun diffKind(line: String): DiffKind {
 }
 
 /**
- * A command, path or diff: monospace on the code background. 2.2.8 (Bill: "make sure all the
+ * A command, path or diff: monospace on the code background. 2.2.8 (the user: "make sure all the
  * question text is visible and well formatted especially code"): every line shows, none folded
  * away, and no line wraps: each keeps its indentation and the box scrolls sideways, a one-line
  * command or path as well as a script.
@@ -138,9 +187,8 @@ internal fun CardCode(b: CardBlock.Code) {
                     }
                 }
             }
-            val vScroll = if (b.lines.size > 16) {
-                Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())
-            } else Modifier
+            val rows = rememberScrollState()
+            val vScroll = if (b.scrollsInside) Modifier.heightIn(max = 320.dp).scrollMark(rows).verticalScroll(rows) else Modifier
             Text(text, fontFamily = Fonts.Mono, fontSize = 13.sp, lineHeight = 19.sp, color = Palette.Ink, softWrap = false,
                 modifier = Modifier.fillMaxWidth().then(vScroll).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp))
         }
@@ -165,7 +213,7 @@ internal fun optionLabel(label: String, quiet: Color, keys: String? = null): Ann
 /**
  * 2.2.2: prose with its inline code ("run `make test` first") in monospace on the code
  * background, without the backticks; text with no code is returned as it is.
- * 2.2.18 (Bill: the Codex "Update now" command "renders as black on black"): on a button, pass its
+ * 2.2.18 (the user: the Codex "Update now" command "renders as black on black"): on a button, pass its
  * [ink]; the code then sits on a light tint of that ink instead of the page's code background, so
  * it reads on the highlighted button in either theme.
  */

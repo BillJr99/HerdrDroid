@@ -1,0 +1,28 @@
+   [0m[38;2;168;168;168m├ [0m[1mhelper 5[0m
+[0m[38;2;168;168;168m   ├ [0m[1mhelper 6[0m
+[0m[1m   [0m[38;2;168;168;168m└ [0m[1mhelper 7[0m
+
+[0m[38;2;168;168;168m● [0mSleeping 120 seconds in foreground [0m[38;2;168;168;168m· 35s[0m
+[0m[38;2;168;168;168m  ⎿  $ python3 -c "import time; time.sleep(120)" (35s)[0m
+[0m[38;2;168;168;168m     (ctrl+b to run in background)[0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ third test, one: reply only DELTA[0m[48;2;50;50;50m                                                          [0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ third test, two: reply only EPSILON[0m[48;2;50;50;50m                                                        [0m
+[0m[38;2;168;168;168m  ⎿  Queued · ctrl+enter to send now[0m
+
+[0m[38;2;215;119;87m· [0m[38;2;228;144;112mHullaballooing…[0m[38;2;230;149;117m [0m[38;2;168;168;168m(43s · ↓ 1.4k tokens)[0m
+[0m[38;2;168;168;168m  ⎿  Tip: Use /color and /rename to tell your sessions apart[0m
+
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;168;168;168m❯ [0m[2mPress up to edit queued messages[0m
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;136;136;136m  [0m[38;2;255;193;7m⏵⏵ auto mode on [0m[38;2;168;168;168m· [0m[38;2;0;204;204m11 background tasks [0m[38;2;168;168;168m· esc to interrupt · ↓ to manage[0m
+
+  [0m[1m● main[0m
+[0m[1m  [0m[38;2;168;168;168m◯ general-purpose  Sleeping 150 seconds in foreground             1m 41s · ↓ 51.6k tokens[0m
+  [0m[38;2;168;168;168m◯ general-purpose  Running 150-second Python sleep command        1m 41s · ↓ 51.7k tokens[0m
+[0m[38;2;168;168;168m  ◯ general-purpose  Running 170-second foreground sleep command       36s · ↓ 52.0k tokens[0m
+[0m[38;2;168;168;168m  ◯ general-purpose  Running 170-second Python sleep command           36s · ↓ 52.1k tokens[0m
+[0m[1m  [0m[38;2;168;168;168m◯ general-purpose  Running 170-second sleep command                  36s · ↓ 52.1k tokens[0m
+[0m[38;2;168;168;168m  ↓ 4 more[0m
