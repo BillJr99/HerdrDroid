@@ -13838,7 +13838,7 @@ class AppViewModel internal constructor(
                 val done = kotlinx.coroutines.CompletableDeferred<Unit>()
                 claudeTaskKey(p.id, o.sendKey, { true }, queuedOnly = true, expect = p,
                     ask = ClaudeSendNowAsk(p.id, server, connection, p, queue, o.sendKey, o.queued.size),
-                    tell = { said -> com.billmongan.herdrdroid.herdr.claudeKeyShown(said)?.let(::say); done.complete(Unit) })
+                    tell = { said -> com.billmongan.herdrdroid.herdr.claudeKeyShown(said)?.let { say(it) }; done.complete(Unit) })
                 done.await()
             }
             when {
