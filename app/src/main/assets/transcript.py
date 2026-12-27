@@ -2820,6 +2820,17 @@ def list_sessions(agent, cwd):
 
     def files(fs):
         for f in fs:
+            if os.path.islink(f):
+                continue
+            d = os.path.dirname(f)
+            linked = False
+            while d.startswith(HOME + os.sep):
+                if os.path.islink(d):
+                    linked = True
+                    break
+                d = os.path.dirname(d)
+            if linked:
+                continue
             try:
                 st = os.stat(f)
             except Exception:

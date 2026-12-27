@@ -71,6 +71,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -371,7 +372,8 @@ fun TranscriptChat(
         stick = false
         state.scrollToItem(idx + 1)
         androidx.compose.runtime.withFrameNanos { }
-        val shown = state.layoutInfo.visibleItemsInfo.any { it.key == idx + 1 }
+        val key = rows[idx].key
+        val shown = state.layoutInfo.visibleItemsInfo.any { it.key == key }
         if (!shown) {
             state.scrollToItem(0)
             androidx.compose.runtime.withFrameNanos { }

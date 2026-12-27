@@ -158,13 +158,13 @@ private suspend fun AppViewModel.searchServer(s: Server, q: String) {
                     if (listed.isEmpty()) FoundChats(emptyList()) else client.findChats(q, listed, transcriptScript, past = true)
                 }
                 val first = foundFrom(s, listed, today)
-                val more = past?.let { foundFrom(s, listed, it, fromPast = true) }
-                chatSearch.found = chatSearch.found + (s.id to first.copy(
-                    rows = first.rows + more.orEmpty().rows,
-                    older = first.older + more.orEmpty().older,
-                    unread = first.unread + more.orEmpty().unread,
-                    capped = first.capped,
-                    past = past?.past))
+                // An old server script ignores "past" and answers without the new fields: keep today's results only.
+                val more = past?.takeIf { it.past != null }?.let { foundFrom(s, listed, it, fromPast = true) }
+                chatSearch.found = chatSearch.found + (s.id to if (more == null) first else first.copy(
+                    rows = first.rows + more.rows,
+                    older = first.older + more.older,
+                    unread = first.unread + more.unread,
+                    past = more.past))
                 return
             }
             problem = "didn't answer in ${SEARCH_WAIT_MS / 1000} seconds"

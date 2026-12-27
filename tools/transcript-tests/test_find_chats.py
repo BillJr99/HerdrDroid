@@ -376,7 +376,7 @@ class FindPastChats(unittest.TestCase):
                 fh.write(json.dumps({"type": "user", "message": {"role": "user", "content": "beacon %d" % i}}) + "\n")
         os.utime(live, None)
         self.t.TAIL_BYTES = 400
-        r = self.past("beacon", bytes=10_000_000, pages=8)
+        r = self.past("beacon", bytes=10_000_000, pages=8, seconds=60)
         self.assertEqual(10, len([h for h in r["hits"] if h["ref"].endswith("many.jsonl")]))
         self.assertEqual(self.t.FIND_PAGES, 8)
 
@@ -401,6 +401,22 @@ class FindPastChats(unittest.TestCase):
         self.assertEqual(1, len(today["hits"]))
         self.assertNotIn("past", today)
         self.assertNotIn("ref", today["hits"][0])
+
+    def test_folder_symlinks_are_skipped(self):
+        good = fake_store(self.t, "claude", "/w/a", "good beacon", "good", when=2_000)
+        fake_store(self.t, "claude", "/w/a", "nothing here", "live", when=5_000)
+        outside = tempfile.mkdtemp()
+        try:
+            with open(os.path.join(outside, "s1.jsonl"), "w") as fh:
+                fh.write(json.dumps(said("user", "symlink beacon")) + "\n")
+            d = os.path.join(self.home, ".claude", "projects", "-w-a")
+            os.symlink(outside, os.path.join(d, "link-dir"))
+            os.symlink(os.path.join(outside, "s1.jsonl"), os.path.join(d, "link-file.jsonl"))
+            r = self.past("beacon")
+            self.assertEqual([good], [h["ref"] for h in r["hits"]], r)
+        finally:
+            import shutil
+            shutil.rmtree(outside)
 
     def test_secrets_are_masked_in_past_hits_and_nothing_is_written(self):
         secret = "sk-" + "A1b2C3d4E5f6G7h8I9j0" * 3
