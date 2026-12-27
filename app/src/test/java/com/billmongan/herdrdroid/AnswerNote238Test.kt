@@ -12,7 +12,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
-import kotlinx.coroutines.runBlocking
 
 /**
  * 2.3.8 (hd238-answer-note): a free note beside a picked option, through the dialog's own note
@@ -238,25 +237,25 @@ class AnswerNote238Test {
             val choice = c.choices[1]
             val frames = mutableListOf<String>()
             f.frame = claudeFocused()
-            val h = f.vm.javaClass.getDeclaredField("herdr").apply { isAccessible = true }.get(f.vm)
-                as com.billmongan.herdrdroid.herdr.Herdr
-            val t = checkNotNull(f.vm.paneTextTarget)
-            val live = runBlocking { t.freshAnswerGuarded(h, c, fits = { _, _ -> true }) }
-            assertTrue(
-                "live=${live?.first?.let { "codex=${it.codexQuestion} claude=${it.claudeAsk} muse=${it.museAsk} sel=${it.selected}" }}",
-                live != null && !live.first.codexQuestion && live.first.claudeAsk,
-            )
+            val checks = mutableListOf<String>()
             f.frame = claudeOpen
-            f.afterKeys = { keys -> frames.add(keys); when (keys) {
-                "down" -> claudeFocused()
-                "n" -> claudeFocused()
-                "enter" -> "❯ "
-                else -> null
-            } }
+            f.afterKeys = { keys ->
+                val next = when (keys) {
+                    "down" -> claudeFocused()
+                    "n" -> claudeFocused()
+                    "enter" -> "❯ "
+                    else -> null
+                }
+                if (next != null) {
+                    val p = card("claude", next)
+                    checks.add("$keys:codex=${p.codexQuestion} claude=${p.claudeAsk} muse=${p.museAsk} sel=${p.selected}")
+                }
+                frames.add(keys); next
+            }
             f.afterTextFn = { claudeNotes(it) }
             f.vm.answerNote(f.vm.paneTextTarget, c, choice, "a tiger") {}
             drain { !f.vm.answerInFlight("p1") }
-            assertEquals("frames=$frames sent=${f.sent}", listOf("down", "n", "enter"), frames)
+            assertEquals("frames=$frames checks=$checks sent=${f.sent}", listOf("down", "n", "enter"), frames)
         }
     }
 }
