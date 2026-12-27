@@ -62,7 +62,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w320dp-h1400dp")
-class ChangesScreen231UiTest {
+open class ChangesScreen231UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     // Effects resume on the test's own thread, as they resume on the main thread in the app. By default they go on where the
     // reply was read, and a state written there while the first frame is still drawn can be missed: the list never appeared.
