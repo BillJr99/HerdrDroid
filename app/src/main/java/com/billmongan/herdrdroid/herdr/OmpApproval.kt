@@ -178,3 +178,20 @@ internal fun Prompt.keepOmpCommand(previous: Prompt?): Prompt {
     if (ompFromLog || previous?.ompFromLog != true || !sameOmpBox(previous, this)) return this
     return copy(question = previous.question, parts = previous.parts, ompCallId = previous.ompCallId).withSpanOf(this)
 }
+
+/**
+ * 2.3.6 (hd236-gone-elsewhere, point 10): herdr can keep an omp pane blocked after its answer
+ * went through elsewhere, while a tool keeps running and no box is on screen. Settled means a
+ * live tool mark (an output rule, a running or finished tool footer) with no approval box, whole
+ * or half-drawn, and no prompt the app knows: a later screen with a real question promotes again,
+ * so a wrong call lasts only until the next change.
+ */
+internal fun ompStaleBlockedScreen(raw: String): Boolean {
+    if (raw.isBlank()) return false
+    val plain = stripAnsi(raw)
+    val rows = plain.lines()
+    if (rows.any { OMP_APPROVAL_TOP.matches(it.trim()) }) return false
+    if (ompToolApproval(plain) != null) return false
+    if (detectPrompt(forPhone(plain), true, "omp") != null) return false
+    return rows.any { OMP_TOOL_OUTPUT.matches(it.trim()) || OMP_TOOL_FOOT.matches(it.trim()) }
+}

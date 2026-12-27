@@ -164,6 +164,8 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
 
     private fun paneOf(row: AskRow): Pane? = vm.sessions().filter { it.server.id == row.serverId && row.item.namesPane(it.pane) }
         .let { s -> s.singleOrNull() ?: s.firstOrNull { it.pane.agent.equals(row.item.agent, ignoreCase = true) } }?.pane
+    /** The pane [row] asks on, if it names one the app lists (hd236-gone-elsewhere). */
+    internal fun paneFor(row: AskRow): Pane? = paneOf(row)
     fun nameOf(row: AskRow): String = paneOf(row)?.tabName ?: inertLine(row.agentName)
 
     internal fun afterRound() {

@@ -100,6 +100,17 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             val update = (if (p.agent == "codex") codexNeedsYouReason(t) else vibeNeedsYouReason(t)) == UPDATE_PROMPT_OPEN
             return@map if (update) p.copy(updatePrompt = true) else p
         }
+        // 2.3.6 (hd236-gone-elsewhere, point 10): an answer went through elsewhere while herdr
+        // still says blocked. A settled screen with no question stands the card, the count and
+        // the alert down until the next change; the status stays herdr's for the send route.
+        if (p.status == Status.NEEDS_YOU && (p.scrollOffset ?: 0) == 0 && p.agent.equals("omp", true)) {
+            tails[p.id]?.takeIf { it.isNotBlank() }?.let { t ->
+                if (ompStaleBlockedScreen(t)) {
+                    com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: herdr says blocked, but omp shows a running tool and no approval box; showing it as stale, sends unchanged")
+                    return@map p.copy(staleBlocked = true)
+                }
+            }
+        }
         val tail = tails[p.id]?.takeIf { p.id in askable }
         if (p.agent.equals("freehand", true)) {
             val t = tail ?: return@map p

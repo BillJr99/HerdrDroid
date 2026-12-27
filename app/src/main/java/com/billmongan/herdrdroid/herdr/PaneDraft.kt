@@ -623,7 +623,10 @@ internal fun isStaleBlockedStatus(agent: String?, status: Status?, visible: Stri
     isVibeStuckDraftStatusOverride(agent, status, visible) ||
         status == Status.NEEDS_YOU && isOpenCode(agent) && !visible.isNullOrBlank() && !openCodeBackgroundDrawer(agent, visible) &&
         (openCodeComposerEmpty(visible) || openCodeComposerDraft(visible) != null) &&
-        detectPrompt(forPhone(visible), true, agent) == null
+        detectPrompt(forPhone(visible), true, agent) == null ||
+        // 2.3.6 (hd236-gone-elsewhere, point 10): omp answered elsewhere, its tool at work, no box.
+        status == Status.NEEDS_YOU && agent.equals("omp", true) && !visible.isNullOrBlank() &&
+        ompStaleBlockedScreen(visible)
 
 /** True when raw [Status.NEEDS_YOU] on a Vibe pane represents a proven stuck composer draft with no dialog/usage frame. */
 internal fun isVibeStuckDraftStatusOverride(agent: String?, status: Status?, visible: String?): Boolean =

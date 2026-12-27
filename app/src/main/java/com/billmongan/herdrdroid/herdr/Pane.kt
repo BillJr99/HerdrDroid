@@ -36,6 +36,13 @@ data class Pane(
      * send keeps its guards; only the display shows the pane as idle ([com.billmongan.herdrdroid.AppViewModel.shownStatus]).
      */
     val openCodeStaleBlock: Boolean = false,
+    /**
+     * 2.3.6 (hd236-gone-elsewhere, point 10): herdr calls this pane blocked, but its settled
+     * screen shows no question (an answer went through elsewhere). [status] stays herdr's, so
+     * every send keeps its guards; only the display, the card, the count and the alert stand down
+     * until the next change promotes again.
+     */
+    val staleBlocked: Boolean = false,
     val quotaReading: PaneQuotaReading? = null,
     /** 2.2.32: the server listed its holds with this pane, so no [quotaHold] means it has none. */
     val holdsRead: Boolean = false,
