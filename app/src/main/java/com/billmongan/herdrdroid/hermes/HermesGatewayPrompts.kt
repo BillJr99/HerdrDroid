@@ -209,7 +209,7 @@ internal suspend fun readGatewayPrompts(gw: HermesGatewayPort, states: List<Herm
         val sid = s.id ?: continue
         val snap = runCatching {
             gw.request("session.resume", JSONObject().put("session_id", sid).put("omit_messages", true), timeoutMs = 60_000)
-        }.getOrNull() ?: continue
+        }.getOrElse { if (it is CancellationException) throw it; null } ?: continue
         try {
             gatewayPromptsFromSnapshot(snap, sid, s.source.orEmpty())?.let { out += it }
         } finally {
@@ -334,7 +334,8 @@ internal suspend fun answerGatewayPrompt(
         val same = now.singleOrNull { it.promptId == shown.promptId } ?: return GatewayAnswer.CHANGED
         if (ids.count { it == shown.promptId } != 1 || same.generation != shown.generation ||
             same.digest != shown.digest) return GatewayAnswer.CHANGED
-        val status = runCatching { gw.request(BRIDGE_STATUS, JSONObject(), timeoutMs = 15_000) }.getOrNull()
+        val status = runCatching { gw.request(BRIDGE_STATUS, JSONObject(), timeoutMs = 15_000) }
+            .getOrElse { if (it is CancellationException) throw it; null }
         if (!stillCurrent()) return GatewayAnswer.REFUSED
         if (!bridgeAllowsAnswers(status)) return GatewayAnswer.NO_BRIDGE
         val markChoice = if (shown.isApproval) choice else "answer"
@@ -343,7 +344,8 @@ internal suspend fun answerGatewayPrompt(
             .put("execution_generation", shown.generation)
         currentCoroutineContext().ensureActive()
         markAttempted = true
-        val marked = runCatching { gw.request(BRIDGE_MARK, mark, timeoutMs = 15_000) }.getOrNull()
+        val marked = runCatching { gw.request(BRIDGE_MARK, mark, timeoutMs = 15_000) }
+            .getOrElse { if (it is CancellationException) throw it; null }
         if (marked?.opt("marked") != true || marked?.opt("token") != token || !stillCurrent()) {
             return GatewayAnswer.REFUSED
         }
@@ -361,7 +363,10 @@ internal suspend fun answerGatewayPrompt(
                     else -> GatewayAnswer.UNCONFIRMED
                 } else GatewayAnswer.UNCONFIRMED
             },
-            onFailure = { e -> if ((e as? HermesError)?.errorKind == "stale_generation") GatewayAnswer.ALREADY else GatewayAnswer.UNCONFIRMED },
+            onFailure = { e ->
+                if (e is CancellationException) throw e
+                if ((e as? HermesError)?.errorKind == "stale_generation") GatewayAnswer.ALREADY else GatewayAnswer.UNCONFIRMED
+            },
         )
         resolved = outcome == GatewayAnswer.RESOLVED
         return outcome
