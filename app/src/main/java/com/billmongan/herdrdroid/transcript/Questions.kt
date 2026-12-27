@@ -513,8 +513,13 @@ object QuestionLog {
     /** Text with case and runs of spaces ignored, for comparing option labels. */
     private fun space(s: String) = s.trim().replace(Regex("\\s+"), " ").lowercase()
 
-    /** A row the agent adds below the options ("Type something.", "Chat about this"). */
-    private fun isAgentRow(label: String) = norm(label).let { it.isEmpty() || it == "typesomething" || it == "chataboutthis" }
+    /**
+     * A row the agent adds below the options ("Type something.", "Chat about this"). 2.3.6 (the user: a Claude chat "shows
+     * questions and answers twice"): Claude Code now writes "Type something else"; it counted as an option of the screen's
+     * question that the log's call did not have, so the two never paired and both showed.
+     */
+    private fun isAgentRow(label: String) = norm(label).let { it.isEmpty() || it in AGENT_ROWS }
+    private val AGENT_ROWS = setOf("typesomething", "typesomethingelse", "chataboutthis")
 
     /**
      * 2.2.13 (the user: "still doesn't parse some questions in chat view"): a card seen on screen ([partsOf]) keeps
@@ -556,8 +561,8 @@ object QuestionLog {
     }
 
     /** A part's own options, without the rows an agent adds ("Type something.", "Chat about this"). */
-    private fun partOpts(p: QPart) = p.options.map(::norm).filter { it.isNotEmpty() && it != "typesomething" && it != "chataboutthis" }.toSet()
-    private fun opts(q: QuestionItem) = q.parts.map { p -> p.options.map(::norm).filter { it.isNotEmpty() && it != "typesomething" }.toSet() }.filter { it.size >= 2 }
+    private fun partOpts(p: QPart) = p.options.filterNot(::isAgentRow).map(::norm).toSet()
+    private fun opts(q: QuestionItem) = q.parts.map { p -> partOpts(p) }.filter { it.size >= 2 }
 
     /** Letters and digits a card's text needs to match as part of the log's text when no options confirm it. */
     private const val MIN_CONTAINED = 40
@@ -565,9 +570,9 @@ object QuestionLog {
     /** A log question merged with the recorded one: the log's text, and each answer from whichever has it. */
     private fun merge(log: QuestionItem, mine: QuestionItem): QuestionItem {
         val parts = log.parts.map { p ->
-            val po = p.options.map(::norm).toSet()
+            val po = partOpts(p)
             val m = mine.parts.firstOrNull { (p.title != null && it.title == p.title) || norm(it.question) == norm(p.question) }
-                ?: mine.parts.firstOrNull { po.size >= 2 && it.options.map(::norm).filter { o -> o != "typesomething" }.toSet() == po }
+                ?: mine.parts.firstOrNull { po.size >= 2 && partOpts(it) == po }
                 ?: mine.parts.singleOrNull()?.takeIf { log.parts.size == 1 }
             p.copy(answer = p.answer ?: m?.answer, details = p.details.ifEmpty { m?.details.orEmpty() }, command = p.command ?: m?.command)
         }
