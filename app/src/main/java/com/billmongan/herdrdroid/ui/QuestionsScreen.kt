@@ -2,6 +2,8 @@ package com.billmongan.herdrdroid.ui
 
 import com.billmongan.herdrdroid.herdr.reminderQuestion
 
+import com.billmongan.herdrdroid.TickDisplay
+import com.billmongan.herdrdroid.tickDisplay
 import com.billmongan.herdrdroid.wholeQuestionFor
 import com.billmongan.herdrdroid.scanTallClaudeAskForQuestion
 import androidx.activity.compose.BackHandler
@@ -225,6 +227,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         policyProposer = { sid -> vm.policyProposerFor(sid) },
         policyCard = { sid, paneLabel -> vm.activeCardForPane(sid, paneLabel) },
         sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
+        ticks = { e, p -> vm.tickDisplay(e.source.serverId, e.source.pane.id, p) },
         held = { vm.heldCard(it.source.serverId, it.source.pane.id) },
         canWait = { e, p -> vm.canWaitForLink(e.source.serverId, e.source.pane.id, p) },
         onReconnect = { vm.reconnectServer(it) },
@@ -469,6 +472,7 @@ internal fun QuestionsList(
     nothingText: String = NOTHING_WAITS,
     /** 2.3.1: under a row's card, "Remind me later" ([RemindRow]). */
     remind: @Composable (Waiting) -> Unit = {},
+    ticks: (QuestionEntry, Prompt) -> TickDisplay? = { _, _ -> null },
 ) {
     val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && asks.isEmpty() && messages.isEmpty() && prose.isEmpty()
     if (nothing) {
@@ -518,7 +522,7 @@ internal fun QuestionsList(
             }
             add(Slot(w.key) { when (w) {
                 is Waiting.Question -> KeepGuard { w.entry.let { e -> entryScope(e.source.serverId, e.source.pane.id) {
-                    QuestionEntryCard(e, now, sending(e),
+                    QuestionEntryCard(e, now, sending(e), ticks = e.prompt?.let { ticks(e, it) },
                         cardScreen = cachedCard(e)?.takeIf { it.prompt == e.prompt }?.screen,
                         whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
                         carried = carriedAnswer(e), carriedChange = carriedChange(),
@@ -692,6 +696,7 @@ private fun QuestionEntryCard(
     onKeepWaiting: (() -> Unit)? = null,
     held: HeldCard? = null,
     canWait: (Prompt) -> Boolean = { true },
+    ticks: TickDisplay? = null,
 ) {
     val pane = e.source.pane
     Surface(
@@ -746,7 +751,7 @@ private fun QuestionEntryCard(
                         optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
                         autoExpand = !p.terminalReview && pane.agent.equals("grok", true) && p.clipped,
                         carried = carried, carriedChange = carriedChange,
-                        held = held,
+                        held = held, ticks = ticks,
                         scanningTallAsk = scanningTallAsk,
                         onScanTallAsk = if (canRescan) onScanTallAsk else null,
                         onChoice = { c -> onChoice(p, c) },

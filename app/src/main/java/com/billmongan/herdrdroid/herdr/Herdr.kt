@@ -4123,7 +4123,7 @@ internal val Prompt.movesThenConfirms: Boolean get() = loneCheckbox || junieDial
 
 /** Whether [live] is the dialog [shown] with the focus on [choice]. A long Freehand list scrolls as the focus moves. */
 internal fun chosenRowFocused(shown: Prompt, live: Prompt, choice: Choice): Boolean =
-    if (shown.loneCheckbox) live.selected == choice.keys && choice in live.answerRows() && claudeChatAnswerFits(shown, live)
+    if (shown.loneCheckbox || shown.hasNativeClaudeChatAnswer()) live.selected == choice.keys && choice in live.answerRows() && claudeChatAnswerFits(shown, live)
     else live.selected == choice.keys && choice in live.choices &&
         (cardAnswerStillFits(shown, live) || shown.freehandPicker && cardAnswerStillFits(shown.copy(choices = live.choices), live))
 
