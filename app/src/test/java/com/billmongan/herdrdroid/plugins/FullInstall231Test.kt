@@ -166,7 +166,8 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
         val p = AppPlugin.LOOP
         install(p).ok()
         at(p, "loop.py").appendText("\n# edited\n")
-        File(home, "loop-state").writeText("not a folder")
+        // A directory in place of the lock file makes shutdown fail before it changes any state.
+        assertTrue(File(home, "loop-state/state.lock").mkdirs())
         val before = tree()
         val error = switchPlugin(p, PluginAct.REMOVE, herdr, connection)
         assertTrue(error.orEmpty(), "may still" in error.orEmpty())
