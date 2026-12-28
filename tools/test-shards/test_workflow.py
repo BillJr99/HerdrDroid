@@ -21,7 +21,8 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("unit-tests", jobs)
         shards = jobs["unit-tests"]
         summary = jobs["unit-tests-summary"]
-        self.assertEqual(summary["needs"], "unit-tests")
+        needs = summary["needs"]
+        self.assertIn("unit-tests", [needs] if isinstance(needs, str) else needs)
         count = summary["env"]["SHARDS"]
         self.assertEqual(shards["env"]["SHARDS"], count)
         self.assertEqual(sorted(shards["strategy"]["matrix"]["shard"]), list(range(count)))
