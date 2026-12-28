@@ -16,7 +16,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.4.1"
+VERSION = "1.4.2"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -804,7 +804,7 @@ def advisors(panes, doc, holds, mode, pull=False):
     shared = {p["agent"] for p in panes.values() if p["tab"] in held} - {"agy", "gemini"}
     start = order.index(lead) + 1 if lead in order else 0
     for name in dict.fromkeys([lead] + order[start:] + order[:start]):
-        if name in public or name in held or name.startswith("-"):
+        if name in public or name in held or name.startswith("-") or (name != lead and name == doc.get("previous")):
             continue
         targets = [p for p in panes.values() if p["tab"] == name]
         if len(targets) != 1:
@@ -874,7 +874,7 @@ def answered(item, routes=None):
 
 def policy_key(cfg, setup, doc, holds):
     # Coordinator heartbeat timestamps can change between a scan and a pull.
-    policy = {k: doc.get(k) for k in ("coordinator", "pane_id", "settings", "paused", "version")} if doc else {}
+    policy = {k: doc.get(k) for k in ("coordinator", "previous", "pane_id", "settings", "paused", "version")} if doc else {}
     return digest(json.dumps([cfg, setup, policy, holds], sort_keys=True))
 
 

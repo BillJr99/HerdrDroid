@@ -4,7 +4,7 @@ Install **Coordinator recommendations** on the server from the Plugins page. Her
 the worker when it loads the plugin. The coordinator can then suggest answers while your
 phone is off. You decide whether to send an answer.
 
-Update the plugin to 1.4.1 on the Plugins page for permission recommendations.
+Update the plugin to 1.4.2 on the Plugins page for permission recommendations.
 With 1.3.0 the app can still show advice on ordinary questions. For a permission
 dialog, keep the phone connected. The phone matches the command and choices to
 the current agent, terminal or session, and the open request in the question list,
@@ -90,7 +90,7 @@ worker waits. Repair the file on the server, then tap **Try again**. The other k
 The worker reads the current coordinator and order from `~/.herdrdroid/coordinator.json`.
 It skips public-only recipients and checks for holds, drafts and dialogs. A coordinator
 can suggest an answer to its own request or prose question. If a dialog blocks it,
-the worker tries the next eligible advisor. Without a safe destination it waits.
+the worker tries the next eligible advisor. After a handoff, it skips the previous coordinator on new requests and retries. Without a safe destination it waits.
 
 ## Commands
 
