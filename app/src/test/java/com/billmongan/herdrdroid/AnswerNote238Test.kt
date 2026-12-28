@@ -4,7 +4,6 @@ import android.os.Looper
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.detectPrompt
@@ -314,10 +313,13 @@ class AnswerNote238Test {
         }
         rule.onNodeWithTag("question-add-note").performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("question-note-option-2").performScrollTo().performClick()
+        // The note options sit in a Row with no scrollable ancestor, and PromptCard is composed
+        // directly here, so performScrollTo would fail with "no parent layout with a Scroll
+        // SemanticsAction" (run 52197769952). Both controls fit the small fixture card.
+        rule.onNodeWithTag("question-note-option-2").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Note for \"Green\"", substring = true).assertExists()
-        rule.onNodeWithTag("question-note-send").performScrollTo().performClick()
+        rule.onNodeWithTag("question-note-send").performClick()
         rule.waitForIdle()
         assertEquals(listOf(p.choices[1] to "a tiger"), got)
     }
