@@ -109,7 +109,13 @@ class NewTask232Test {
             vm.splitRecipient(row.serverId, requireNotNull(connection), pane.id, requireNotNull(row.splitLabel), requireNotNull(pane.agent))
         }
         assertTrue("recipient changed", fresh.sameCardOccupant(pane))
-        assertTrue("local hold", !vm.adviceQuotaHold(row.serverId, pane))
+        // A fresh remote read alone must not override a hold still displayed in the local list.
+        val held = com.billmongan.herdrdroid.herdr.PaneQuotaHold(null, java.time.Instant.now())
+        state("panes", listOf(pane.copy(quotaHold = held)))
+        tryDelivery()
+        assertEquals("local hold still applies", 0, admitted)
+        state("panes", listOf(fresh))
+        assertTrue("fresh hold", !vm.adviceQuotaHold(row.serverId, requireNotNull(vm.pane(pane.id))))
         assertTrue("local privacy", vm.paneIsPrivate(row.serverId, pane) != true)
         tryDelivery()
         assertEquals("live=${vm.pane(pane.id)?.id} note=${vm.queuedById(row.id)?.note}", 1, admitted)
