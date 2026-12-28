@@ -1,9 +1,14 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.detectPrompt
@@ -307,19 +312,20 @@ class AnswerNote238Test {
         val p = card("codex", codexOpen)
         val got = mutableListOf<Pair<Choice, String>>()
         rule.setContent {
-            PromptCard(p, "Codex", noteChoice = p.choices[0], noteDraft = { "a tiger" },
-                onNoteDraft = { _, _ -> }, onSendNote = { c -> got += c to "a tiger" },
-                onChoice = {}, onKey = {}, onTypeAnswer = {})
+            // The card is taller than the test screen; a scroll column gives the picker and the send
+            // button a Scroll SemanticsAction parent, as they have on the real screen.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PromptCard(p, "Codex", noteChoice = p.choices[0], noteDraft = { "a tiger" },
+                    onNoteDraft = { _, _ -> }, onSendNote = { c -> got += c to "a tiger" },
+                    onChoice = {}, onKey = {}, onTypeAnswer = {})
+            }
         }
         rule.onNodeWithTag("question-add-note").performClick()
         rule.waitForIdle()
-        // The note options sit in a Row with no scrollable ancestor, and PromptCard is composed
-        // directly here, so performScrollTo would fail with "no parent layout with a Scroll
-        // SemanticsAction" (run 52197769952). Both controls fit the small fixture card.
-        rule.onNodeWithTag("question-note-option-2").performClick()
+        rule.onNodeWithTag("question-note-option-2").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Note for \"Green\"", substring = true).assertExists()
-        rule.onNodeWithTag("question-note-send").performClick()
+        rule.onNodeWithTag("question-note-send").performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals(listOf(p.choices[1] to "a tiger"), got)
     }
