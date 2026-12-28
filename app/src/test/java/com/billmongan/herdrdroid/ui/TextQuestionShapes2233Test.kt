@@ -5,10 +5,19 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 2.2.33: the shapes of questions an agent ends a message with. Every message here is invented. */
+/** 2.2.33: the shapes of questions an agent ends a message with. */
 class TextQuestionShapes2233Test {
     private fun of(vararg paragraphs: String) = TextQuestion.of(paragraphs.joinToString("\n\n"))
     private fun labels(q: TextQuestion?) = q?.choices?.map { it.label }
+
+    @Test fun ompProbeNarrationDoesNotAskTheReader() {
+        val probe = "The turn still doesn't end. Let me probe directly: is the worker running, and does  _loud_at  advance?"
+        assertNull(TextQuestion.of(probe, "omp"))
+        assertNull(TextQuestion.of(probe.replace(": ", ":\n"), "omp"))
+        assertNotNull(TextQuestion.of("Is the worker running?", "omp"))
+        assertNotNull(TextQuestion.of("Let me probe directly: can you check the worker?", "omp"))
+        assertNotNull(TextQuestion.of("Let me probe directly: is it running? Should I restart it?", "omp"))
+    }
 
     @Test fun `a list of decisions is one card with every question`() {
         val q = of("Both beds are dug.", "**Your decisions:**\n1. Pull the old stakes?\n2. Keep the net, since it is small?\n3. Water the seedlings? The can is full.")
