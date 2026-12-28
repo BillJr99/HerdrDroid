@@ -41,9 +41,29 @@ class HermesPromptFeed2212Test {
         assertEquals(listOf("session.active_list", "session.resume"), gateway.calls.map { it.first })
     }
 
+    @Test fun telegramTextComesFromTheCurrentSnapshotAndNeverEntersAlerts() = runBlocking {
+        val gateway = Gateway()
+        val feed = listGatewayQuestions(gateway)
+        val card = mergeHermesPromptCards("one", feed, null, emptyList(), emptyList(), 42).single()
+        assertEquals("printf sample", card.preview?.text)
+        assertTrue(card.native == null)
+        assertFalse(card.summary.contains("printf"))
+        assertFalse(card.toString().contains("printf"))
+        assertFalse(feed.toString().contains("printf"))
+        assertTrue(mergeHermesPromptCards("one", emptyList(), null, emptyList(), listOf(card), 43).isEmpty())
+        gateway.kind = "clarify"
+        val next = listGatewayQuestions(gateway).single()
+        assertEquals("Which garden?\n• North\n• South", next.preview?.text)
+        gateway.clipped = true
+        gateway.kind = "approval"
+        assertTrue(listGatewayQuestions(gateway).single().preview == null)
+    }
+
     private class Gateway : HermesGatewayPort {
         override var open = true
         override val frames = MutableSharedFlow<JSONObject>()
+        var kind = "approval"
+        var clipped = false
         var returned = "gateway-session"
         var subscription = "subscription"
         val calls = mutableListOf<Pair<String, JSONObject>>()
@@ -63,7 +83,8 @@ class HermesPromptFeed2212Test {
                 "session.resume" -> JSONObject().put("session_id", returned)
                     .put("subscription_id", subscription).put("execution_generation", 8)
                     .put("prompts", JSONArray()
-                        .put(prompt("approval", 8))
+                        .put(prompt(kind, 8).put("command", "printf sample").put("truncated", clipped)
+                            .put("question", "Which garden?").put("choices", JSONArray(listOf("North", "South"))))
                         .put(prompt("clarify", 7))
                         .put(prompt("sudo", 8)))
                 "session.detach" -> JSONObject()

@@ -29,6 +29,7 @@ internal data class HermesPromptCard(
     val since: Long,
     /** The whole prompt, when the app's chat is attached to its conversation; null for a summary. */
     val native: HermesNativePrompt? = null,
+    val preview: HermesPreview? = null,
 ) {
     val id: String get() = "$serverId|${key.sessionId}|${key.promptId}|${key.generation}"
     val sourceLabel: String get() = hermesSessionSourceLabel(session.source)
@@ -72,7 +73,7 @@ internal fun mergeHermesPromptCards(
             attached, p.kind == HermesNativePromptKind.APPROVAL, 0L, p)
     }
     val summaries = feed.filter { it.key.sessionId != attached?.id }
-        .map { HermesPromptCard(serverId, it.key, it.session, it.approval, 0L) }
+        .map { HermesPromptCard(serverId, it.key, it.session, it.approval, 0L, preview = it.preview) }
     return (whole + summaries).distinctBy { it.id }.map { it.copy(since = since[it.id] ?: now) }
         .sortedWith(compareBy({ it.since }, { it.id }))
 }

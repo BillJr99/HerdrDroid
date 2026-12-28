@@ -23,12 +23,7 @@ import com.billmongan.herdrdroid.hermes.HermesNativePromptStatus
 import com.billmongan.herdrdroid.questions.HermesPromptActivity
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 
-/**
- * 2.2.12: a Hermes messaging prompt in the Questions view. A summary names only the source and the
- * kind, with Show question (the app's Hermes chat attaches to that conversation and reads it). Once
- * attached, the whole prompt shows with the same answer controls as the conversation's own view
- * ([ExternalHermesApproval], [ExternalHermesClarify]), and [answer] is the chat's reviewed answer path.
- */
+/** Telegram previews are read-only. Only the attached chat can offer answer controls. */
 @Composable
 internal fun HermesQuestionCard(
     card: HermesPromptCard,
@@ -55,9 +50,14 @@ internal fun HermesQuestionCard(
             }
             val p = card.native
             if (p == null) {
-                Text(card.summary, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("hermes-question-summary"))
+                Text(card.preview?.text ?: card.summary, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("hermes-question-summary"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onShow, modifier = Modifier.testTag("hermes-question-show")) { Text("Show question") }
+                    OutlinedButton(onClick = onShow, modifier = Modifier.testTag("hermes-question-show")) { Text(when {
+                        card.sourceLabel != "Telegram" -> "Show question"
+                        card.preview == null -> "Retry loading"
+                        card.approval -> "Review options"
+                        else -> "Reply"
+                    }) }
                     TextButton(onClick = onOpen) { Text("Open conversation") }
                 }
             } else {
