@@ -330,4 +330,15 @@ $holds""").panes.single()
         rule.setContent { SessionDrawer(vm) }
         rule.onNodeWithText("Quota week 97.3", substring = true).assertIsDisplayed()
     }
+
+    @Test fun claudeAgentRowShowsPaceEvenWithAHold() {
+        val reading = quotas(99.0, nextReset).getValue("claude")
+        rule.setContent {
+            androidx.compose.foundation.layout.Column {
+                AgentQuota(PaneQuotaReading(99.0, Instant.ofEpochMilli(reading.at)), reading, null, null, "claude", withServer = false)
+            }
+        }
+        rule.onNodeWithText("Ahead of pace (week)").assertIsDisplayed()
+        rule.onNodeWithText("Held until", substring = true).assertIsDisplayed()
+    }
 }

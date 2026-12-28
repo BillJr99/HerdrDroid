@@ -110,4 +110,14 @@ class QuotaPaceTest {
         assertEquals("Was above pace this week, 35% used, 17% of the time gone", c.text)
         assertFalse(c.highlight)
     }
+
+    @Test fun relativeResetsStayAnchoredToTheReadingAcrossAgents() {
+        val at = now.minusSeconds(86400).toEpochMilli()
+        for (agent in listOf("Claude", "Codex", "Gemini", "Muse", "Copilot")) {
+            val item = QuotaItem("$agent weekly", 50.0, "in 4 days")
+            val reading = QuotaReading(at, listOf(item))
+            assertEquals("Behind pace (week)", quotaStatus(PaneQuotaReading(50.0, now), reading, null, now))
+            assertEquals("50% used", quotaStatus(PaneQuotaReading(50.0, now), reading.copy(at = now.minusSeconds(5 * 86400L).toEpochMilli()), null, now))
+        }
+    }
 }
