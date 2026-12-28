@@ -60,7 +60,7 @@ internal fun ReleaseDashboard(
                                 loading = false
                             }
                         }
-                    }) { Text(if (loading) "Checking…" else "Check $repo on GitHub") }
+                    }) { Text(if (loading) "Checking…" else "Check GitHub") }
                     Text("Latest release: ${evidence.release ?: "Unknown"}", color = Palette.Ink)
                     Text("CI: ${evidence.ci ?: "Unknown"}", color = Palette.Ink)
                     Text("The latest workflow run may cover a different change.", color = Palette.Muted)
