@@ -21,6 +21,17 @@ class QuestionsAggregatorTest {
         p: Pane = pane(id)) = QuestionSource(server, label, current, p)
     private fun prompt(q: String, vararg options: String) = Prompt(q, options.mapIndexed { i, o -> Choice(o, "${i + 1}", false) })
 
+    @Test fun rereadDuringRevealSupersedesTheCollapsedIndicator() {
+        val source = src("open", "p1")
+        agg.update(listOf(source))
+        val old = agg.beginRead(source.key)
+        agg.reread(source.key)
+        agg.applyRead(source, QuestionRead(prompt("Queued"), null), old)
+        assertEquals(listOf(source), agg.due(5_000))
+        agg.applyRead(source, QuestionRead(prompt("Proceed?", "Yes"), Any()))
+        assertEquals("Proceed?", agg.entries().single().prompt?.question)
+    }
+
     @Test fun anUnreadCandidatePromotedToBlockedIsReadImmediately() {
         val candidate = src("open", "p1").copy(candidate = true)
         agg.update(listOf(candidate))

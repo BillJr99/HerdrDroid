@@ -173,7 +173,13 @@ class QuestionsAggregator internal constructor(
     fun clearNote(key: String) { byKey[key]?.let { byKey[key] = it.copy(note = null) } }
 
     /** Marks [key] due for an immediate re-read on the next round without dropping its wait time. */
-    fun reread(key: String) { byKey[key]?.let { byKey[key] = it.copy(readAt = 0L) } }
+    fun reread(key: String) {
+        val entry = byKey[key] ?: return
+        // A picker can open before the read of its collapsed indicator returns.
+        // That older result must not clear this request for a fresh viewport.
+        applied[key] = issued[key] ?: 0L
+        byKey[key] = entry.copy(readAt = 0L)
+    }
 
     /** Test seam: backdate [key]'s wait, so a timed-default test can make it due. */
     fun backdateForTest(key: String, since: Long) { byKey[key]?.let { byKey[key] = it.copy(since = since) } }
