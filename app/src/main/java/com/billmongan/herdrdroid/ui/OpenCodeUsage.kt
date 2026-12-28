@@ -51,7 +51,6 @@ import com.billmongan.herdrdroid.herdr.ago
 import com.billmongan.herdrdroid.herdr.amountText
 import com.billmongan.herdrdroid.herdr.isOpenCode
 import com.billmongan.herdrdroid.herdr.limitUse
-import com.billmongan.herdrdroid.herdr.shortReset
 import com.billmongan.herdrdroid.herdr.spendLimitHit
 import com.billmongan.herdrdroid.herdr.useAmount
 import com.billmongan.herdrdroid.herdr.usePlot
@@ -188,7 +187,7 @@ internal fun limitTargets(use: OpenCodeUse, panes: List<Pane>): List<Pair<LimitT
 private fun AccountUse(use: OpenCodeUse, account: LimitTarget, rows: List<UseRow>, settings: UseSettings, now: Long) {
     Text(account.name, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     spendLimitHit(use, account.anyModel(), null, settings, now)?.let { hit ->
-        Small("At limit: the provider said so ${ago(hit.at)}." + hit.until?.let { " It ends at the latest ${shortReset(Instant.ofEpochMilli(it).toString())}." }.orEmpty(), warn = true)
+        Small("At limit: the provider said so ${ago(hit.at)}." + hit.until?.let { " It ends at the latest ${quotaResetText(Instant.ofEpochMilli(it).toString())}." }.orEmpty(), warn = true)
     }
     val tokens = useAmount(rows, LimitUnit.TOKENS, settings)
     val requests = useAmount(rows, LimitUnit.REQUESTS, settings)
@@ -207,16 +206,18 @@ private fun AccountUse(use: OpenCodeUse, account: LimitTarget, rows: List<UseRow
 
 @Composable
 private fun Dollars(rows: List<UseRow>, settings: UseSettings) {
+    val costs = LocalCosts.current
+    fun price(amount: Double) = costs.estimate(amount, "USD") ?: amountText(amount, LimitUnit.DOLLARS)
     val d = useDollars(rows, settings)
     if (d.known) {
         val kinds = d.kinds?.let { k ->
-            " (input ${amountText(k.input, LimitUnit.DOLLARS)}, cached input ${amountText(k.cachedInput, LimitUnit.DOLLARS)}" +
-                ", cache write ${amountText(k.cacheWrite, LimitUnit.DOLLARS)}, output ${amountText(k.output, LimitUnit.DOLLARS)})"
+            " (input ${price(k.input)}, cached input ${price(k.cachedInput)}" +
+                ", cache write ${price(k.cacheWrite)}, output ${price(k.output)})"
         }.orEmpty()
         val note = if (d.missing) " Some prices are not known, so the real cost is higher." else ""
         Small(
             (if (d.estimated) "Estimated cost in 24 hours: " else "Cost in 24 hours: ") +
-                amountText(d.total, LimitUnit.DOLLARS) + kinds + note,
+                price(d.total) + kinds + note,
             estimated = d.estimated,
         )
     } else {
@@ -228,8 +229,12 @@ private fun Dollars(rows: List<UseRow>, settings: UseSettings) {
 private fun LimitRow(use: OpenCodeUse?, limit: ManualLimit, settings: UseSettings, now: Long, superseded: Boolean, edit: () -> Unit, remove: () -> Unit) {
     val at = limitUse(limit, use, settings, now)
     val sum = at.used
+    val costs = LocalCosts.current
+    fun shown(amount: Double) = (if (limit.unit == LimitUnit.DOLLARS) costs.estimate(amount, "USD") else null)
+        ?: amountText(amount, limit.unit)
+    val label = shown(limit.amount) + limit.label.removePrefix(amountText(limit.amount, limit.unit))
     Column(Modifier.fillMaxWidth().testTag("limit-row"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(limit.label, color = Palette.Ink, fontSize = 14.sp)
+        Text(label, color = Palette.Ink, fontSize = 14.sp)
         Small("Limit set by you" + if (limit.hold) " · holds the panes it covers at 95%" else "")
         if (superseded) Small("OpenCode now reports its own limit, and that one is used. You can remove yours.")
         else {
@@ -237,16 +242,16 @@ private fun LimitRow(use: OpenCodeUse?, limit: ManualLimit, settings: UseSetting
             when {
                 sum == null -> Small("Use not read yet")
                 percent == null -> Small("Use in dollars unknown")
-                else -> Small("${quotaPercent(percent)} used: ${amountText(sum.value, limit.unit)}" + if (sum.estimated) " (estimated)" else "", sum.estimated, warn = percent >= 80)
+                else -> Small("${quotaPercent(percent)} used: ${shown(sum.value)}" + if (sum.estimated) " (estimated)" else "", sum.estimated, warn = percent >= 80)
             }
             sum?.unpriced?.takeIf { it.isNotEmpty() }?.let { Small("No price for ${it.joinToString(", ")}, so its use is not counted. Set it under Prices.", warn = true) }
-            Small(limit.resetsAt(now)?.let { "Resets ${shortReset(Instant.ofEpochMilli(it).toString())}" } ?: "Rolling: use stops counting when it is ${periodText(limit)} old")
+            Small(limit.resetsAt(now)?.let { "Resets ${quotaResetText(Instant.ofEpochMilli(it).toString())}" } ?: "Rolling: use stops counting when it is ${periodText(limit)} old")
             val points = remember(use, limit, settings) { use?.let { usePlot(it, limit.target, limit, limit.unit, settings) }.orEmpty() }
             if (percent != null && points.size >= 2) UseChart(points, reset = limit.resetsAt(now), start = limit.startsAt(now))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!superseded) TextButton(onClick = edit, modifier = Modifier.semantics { contentDescription = "Edit ${limit.label}" }) { Text("Edit") }
-            TextButton(onClick = remove, modifier = Modifier.semantics { contentDescription = "Remove ${limit.label}" }) { Text(if (superseded) "Remove my limit" else "Remove") }
+            if (!superseded) TextButton(onClick = edit, modifier = Modifier.semantics { contentDescription = "Edit $label" }) { Text("Edit") }
+            TextButton(onClick = remove, modifier = Modifier.semantics { contentDescription = "Remove $label" }) { Text(if (superseded) "Remove my limit" else "Remove") }
         }
     }
 }

@@ -37,11 +37,16 @@ internal fun AgentUseLine(summary: AgentUseSummary, modifier: Modifier = Modifie
     // right, broken letter by letter; one text wraps at the words.
     val tokens = "Tokens today ${amountText(summary.today.toDouble(), LimitUnit.TOKENS)} · 7 days ${amountText(summary.week.toDouble(), LimitUnit.TOKENS)}"
     val d = summary.dollars
+    val conversion = d?.takeIf { it.known }?.let { LocalCosts.current.estimate(it.total, "USD") }
     val text = buildAnnotatedString {
         append(tokens)
         when {
             summary.counting -> append(" so far · still counting")
             d == null || !d.known -> append(" · price not known")
+            conversion != null -> {
+                append(" · ")
+                withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(conversion) }
+            }
             d.total == 0.0 -> append(" · $0")
             d.estimated -> {
                 append(" · ")

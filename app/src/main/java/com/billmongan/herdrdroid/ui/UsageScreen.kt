@@ -83,7 +83,8 @@ fun UsageScreen(vm: AppViewModel) {
         ScreenToast()
         val openCode = vm.openCodeServers()
         val unread = vm.unreadAgents(all)
-        val providers = vm.providerUsageSections()
+        val costs = LocalCosts.current
+        val providers = vm.providerUsageSections(costs)
         val agentTokens = vm.agentUseEntries()
         PullRefresh(
             onRefresh = { vm.refreshUsageServers(UsageRequest.PULL); vm.refreshProviderUsage(UsageRequest.PULL) },
@@ -201,7 +202,7 @@ fun UsageScreen(vm: AppViewModel) {
                 item(key = "export-$server") {
                     Text("Usage on " + (vm.servers.firstOrNull { it.id == server }?.label ?: server))
                     ReportActions(vm, server) {
-                        val sections = providerSections(listOfNotNull(vm.providerUsages[server]), System.currentTimeMillis(), vm.shownProviders())
+                        val sections = providerSections(listOfNotNull(vm.providerUsages[server]), System.currentTimeMillis(), vm.shownProviders(), costs)
                         PhoneReport("usage", buildString {
                             appendLine("HerdrDroid usage")
                             for (entry in agentTokens.filter { it.serverId == server && it.summary.read }) {

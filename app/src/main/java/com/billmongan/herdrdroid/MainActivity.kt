@@ -237,7 +237,9 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(HandsFreeService.problem) {
                     HandsFreeService.problem?.let { android.widget.Toast.makeText(this@MainActivity, it, android.widget.Toast.LENGTH_LONG).show() }
                 }
-                CompositionLocalProvider(LocalVoiceUi provides VoiceUi(
+                CompositionLocalProvider(
+                    com.billmongan.herdrdroid.ui.LocalCosts provides com.billmongan.herdrdroid.ui.currentCosts(vm),
+                    LocalVoiceUi provides VoiceUi(
                     voiceEnabled, ::changeVoiceEnabled, ::requestHandsFree, ::stopHandsFree, command, selectedVoiceRoute, ::chooseVoiceRoute,
                 )) {
                     com.billmongan.herdrdroid.ui.WithReports(vm) { AppScreens(vm) }

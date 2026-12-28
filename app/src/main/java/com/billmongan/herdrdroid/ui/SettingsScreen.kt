@@ -174,6 +174,7 @@ private fun AppearanceSettings(vm: AppViewModel) {
             SettingChoice("24-hour (15:05)", vm.prefs.quotaClock24) { vm.prefs.quotaClock24 = true }
         }
     }
+    CurrencySettings(vm)
     Section("Theme") { Column(Modifier.selectableGroup()) { ThemeMode.entries.forEach { m -> key(m) { SettingChoice(m.label, vm.themeMode == m) { vm.setTheme(m) } } } } }
     // Only the palettes for the look in use now (with Match phone, whichever the phone shows).
     Section("Palette") {

@@ -21,8 +21,8 @@ internal fun AppViewModel.shownProviders(): Set<String> =
     QuotaProfiles.builtIn.mapNotNull { it.reportProvider }.toSet()
 
 /** The Usage screen's Providers part: every server's file merged, a provider's newest snapshot shown once. */
-internal fun AppViewModel.providerUsageSections(): List<ProviderSection> =
-    providerSections(providerUsages.values.toList(), System.currentTimeMillis(), shownProviders())
+internal fun AppViewModel.providerUsageSections(costs: com.billmongan.herdrdroid.providerusage.CostDisplay = com.billmongan.herdrdroid.providerusage.CostDisplay()): List<ProviderSection> =
+    providerSections(providerUsages.values.toList(), System.currentTimeMillis(), shownProviders(), costs)
 
 /**
  * 2.3.5: reads each connected server's provider-usage file when due. The other servers are read even

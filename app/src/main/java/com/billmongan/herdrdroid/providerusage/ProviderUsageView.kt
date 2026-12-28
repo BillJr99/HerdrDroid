@@ -134,6 +134,7 @@ internal fun providerSections(
     sources: List<SourcedUsage>,
     nowMs: Long,
     shownProviders: Set<String> = emptySet(),
+    costs: CostDisplay = CostDisplay(),
 ): List<ProviderSection> {
     // One snapshot per provider: the newest envelope wins, so the same file on two servers is shown once.
     val rowsByProvider = mutableMapOf<String, MutableList<Pair<SourcedUsage, ProviderRow>>>()
@@ -163,7 +164,7 @@ internal fun providerSections(
             val kept = if (id in shownProviders) rows.filter { it.metric != "used_percent" } else rows
             if (kept.isEmpty()) continue
             val overlap = kept.any { it.overlapGroup in flagged }
-            val lines = buildLines(kept, nowMs)
+            val lines = buildLines(kept, nowMs, costs)
             val card = ProviderCard(
                 providerId = id,
                 name = providerName(id),
@@ -214,10 +215,10 @@ private fun flaggedGroups(rows: List<ProviderRow>): Set<String> {
 }
 
 /** The card's lines: one per metric, priced and unpriced merged, in a fixed useful order. */
-private fun buildLines(rows: List<ProviderRow>, nowMs: Long): List<ProviderLine> {
+private fun buildLines(rows: List<ProviderRow>, nowMs: Long, costs: CostDisplay): List<ProviderLine> {
     val priced = rows.filter { it.metric == "priced_rows" || it.metric == "unpriced_rows" }
     val rest = rows.filter { it.metric != "priced_rows" && it.metric != "unpriced_rows" }
-    val lines = rest.map { line(it, nowMs) }.toMutableList()
+    val lines = rest.map { line(it, nowMs, costs) }.toMutableList()
     if (priced.any { it.value != null }) {
         val p = priced.firstOrNull { it.metric == "priced_rows" }?.value?.toLong() ?: 0L
         val u = priced.firstOrNull { it.metric == "unpriced_rows" }?.value?.toLong() ?: 0L
@@ -248,7 +249,7 @@ private fun order(metric: String): Int = when (metric) {
     else -> 8
 }
 
-private fun line(row: ProviderRow, nowMs: Long): ProviderLine {
+private fun line(row: ProviderRow, nowMs: Long, costs: CostDisplay): ProviderLine {
     val age = row.observedAtSec?.takeIf { nowMs - it * 1000 > STALE_MS }?.let { ago(it * 1000, nowMs) }
     val reset = row.resetAtSec?.let {
         val ms = it * 1000
@@ -257,7 +258,7 @@ private fun line(row: ProviderRow, nowMs: Long): ProviderLine {
     return ProviderLine(
         label = label(row),
         scope = scopeText(row.scope),
-        valueText = row.value?.let { formatValue(it, row.unit) },
+        valueText = row.value?.let { costs.estimate(it, row.unit) ?: formatValue(it, row.unit) },
         unavailableReason = reason(row),
         estimated = row.metric == "estimated_cost" || row.coverageNote in setOf("priced_only", "partial"),
         age = age,
