@@ -64,10 +64,11 @@ def main():
         sources[version] = Path(path)
 
     a.workdir.mkdir(parents=True, exist_ok=True)
-    release = json.load(urllib.request.urlopen(
+    request = urllib.request.Request(
         f"https://api.github.com/repos/{REPO}/releases/tags/v{a.version}",
         headers={"User-Agent": "HerdrDroid-update-verifier"},
-    ))
+    )
+    release = json.load(urllib.request.urlopen(request))
     assets = {x["name"]: x for x in release.get("assets", [])}
     metadata_name = f"HerdrDroid-{a.version}-updates.json"
     if metadata_name not in assets:
