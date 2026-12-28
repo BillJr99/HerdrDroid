@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.PaneReader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -156,6 +157,18 @@ class HermesTelegramPrompt2215Test {
         assertEquals(open, refresh(open, text))
         assertEquals(open, markScreenNeedsYou(listOf(open), emptyMap()).single())
         assertEquals(Status.NEEDS_YOU, refresh(pane.copy(status = Status.NEEDS_YOU), "No pending approvals or questions.").status)
+    }
+
+    @Test fun aNewerStreamStatusClearsTheTelegramHeadingWithTheBadge() {
+        val open = Pane("p9", "w1:t9", "w1", null, Status.NEEDS_YOU, "Hermes Telegram", "/fixture",
+            terminalId = "t1", screenNeedsYouFrom = Status.UNKNOWN, telegramHeading = "Hermes Telegram approval #1")
+        val reader = PaneReader()
+        reader.noteTurn("server", PaneScreen("p9", "t1", "", "idle", "", emptyList(), emptyList(), null, at = 1000))
+        val idle = reader.newest("server", listOf(open), begun = 900).single()
+        assertEquals(Status.IDLE, idle.status)
+        assertNull(idle.screenNeedsYouFrom)
+        assertNull(idle.telegramHeading)
+        assertEquals(open, reader.newest("server", listOf(open), begun = 1100).single())
     }
 
     // ---- Final review of 2.2.15 (codex finding 6): hard wraps at narrow panes ---------------------------------------
