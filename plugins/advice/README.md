@@ -4,7 +4,7 @@ Install **Coordinator recommendations** on the server from the Plugins page. Her
 the worker when it loads the plugin. The coordinator can then suggest answers while your
 phone is off. You decide whether to send an answer.
 
-Update the plugin to 1.4.2 on the Plugins page for permission recommendations.
+Update the plugin to 1.5.0 on the Plugins page for permission recommendations and the automatic-answer settings below.
 With 1.3.0 the app can still show advice on ordinary questions. For a permission
 dialog, keep the phone connected. The phone matches the command and choices to
 the current agent, terminal or session, and the open request in the question list,
@@ -145,6 +145,21 @@ For example, this setting allows advice while the coordinator is idle.
 
 The other modes are `always` and `never`. Only a coordinator that accepts messages
 during a turn can receive them while working.
+
+Version 1.5.0 adds two per-server settings, both off unless `true`:
+
+```json
+{"mode":"always","auto_answer_questions":true,"auto_answer_approvals":true}
+```
+
+With `auto_answer_questions`, the worker may answer an ordinary question with
+the coordinator's recommended option. With `auto_answer_approvals`, it may
+approve a command the coordinator recommends. The app asks for confirmation
+before turning either on, with a separate warning for command approvals.
+Neither answers the coordinator's own request, a request that needs your code,
+a masked or cut command, a queue-tool request, or a question without exact
+options. The worker records the choice; automatic sending lands in a later
+slice, so these settings change nothing by themselves yet.
 
 ## Removal
 

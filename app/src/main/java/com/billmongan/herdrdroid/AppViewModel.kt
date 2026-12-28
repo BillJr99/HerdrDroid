@@ -417,6 +417,25 @@ class AppViewModel internal constructor(
         pluginChecks.recommendations.refresh(server, true)
     }
 
+    /** 2.3.10: hd238-auto-answer slice 1, settings only. Both toggles start off on every server. */
+    var autoAnswerQuestions by mutableStateOf(prefs.autoAnswerQuestions)
+        private set
+
+    var autoAnswerApprovals by mutableStateOf(prefs.autoAnswerApprovals)
+        private set
+
+    fun changeAutoAnswerQuestions(server: String, on: Boolean) {
+        autoAnswerQuestions = if (on) autoAnswerQuestions + server else autoAnswerQuestions - server
+        prefs.autoAnswerQuestions = autoAnswerQuestions
+        pluginChecks.recommendations.refresh(server, true)
+    }
+
+    fun changeAutoAnswerApprovals(server: String, on: Boolean) {
+        autoAnswerApprovals = if (on) autoAnswerApprovals + server else autoAnswerApprovals - server
+        prefs.autoAnswerApprovals = autoAnswerApprovals
+        pluginChecks.recommendations.refresh(server, true)
+    }
+
     /** 2.2.33: "Tell agents how you answer", the servers where it is on. Installing the Approvals plugin turns it on. */
     var approvalNoticeServers by mutableStateOf(prefs.approvalNoticeServers)
         private set

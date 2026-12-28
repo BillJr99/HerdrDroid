@@ -1,6 +1,6 @@
 id = "herdrdroid.advice"
 name = "Coordinator recommendations"
-version = "1.4.2"
+version = "1.5.0"
 runs = "herdr"
 description = "Asks the coordinator for recommendations even while the phone is off."
 min_herdr_version = "0.9.5"
@@ -18,7 +18,7 @@ check = "info"
 
 [[files]]
 path = "advice.py"
-sha256 = "317c544068cce2045f66047f991d8d593b9acc920a5e3d1ab3e055979f646f3d"
+sha256 = "f692297e40e40ef74063d54771949ac2f98f89ae40de29ca141959d76368b593"
 
 [[files]]
 path = "private_panes.py"
@@ -26,16 +26,28 @@ sha256 = "f2d448364fca0fa4e0c0e1cffd350f04a8bf37dbf835460ccec4c3f944c1b793"
 
 [[files]]
 path = "herdr-plugin.toml"
-sha256 = "7d2dac071f2d8574e249e55c9fcfbac42e83c8ba6d0e538469861f611bcbc374"
+sha256 = "7040f4d002cba088403c286ce4bb956030d8aee7e4619e9ab344e2a3aa077edc"
 
 [[files]]
 path = "README.md"
-sha256 = "1bfb2f8cac855c4f259ec1e7762b696041f0b369807749dd3f0103dc7aa97ed3"
+sha256 = "78feeeeaf37b4e5199acd471dcec19ddd6d939baae7228142b7ce3203cb366a9"
 
 [[settings]]
 key = "coordinator-advice"
 label = "Ask the coordinator for a recommendation"
 text = "The coordinator can suggest answers to approval requests and open questions. You decide what to send."
+scope = "per-server"
+
+[[settings]]
+key = "auto-answer-questions"
+label = "Answer ordinary questions automatically"
+text = "The server sends the coordinator's recommended answer without asking you again. Both start off."
+scope = "per-server"
+
+[[settings]]
+key = "auto-answer-approvals"
+label = "Approve commands automatically"
+text = "The server approves a command the coordinator recommends without asking you again. Both start off."
 scope = "per-server"
 
 [[leaves]]

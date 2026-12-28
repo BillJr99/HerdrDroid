@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -276,8 +277,48 @@ internal fun CoordinatorAdviceSettings(vm: AppViewModel, servers: List<Server>) 
             else -> "To get recommendations while the phone is off, install and start Coordinator recommendations in Plugins."
         })
         if (s.id !in vm.coordinatorSync.files) SettingNote("No coordinator is known there yet.", "coordinator-advice-none-${s.id}")
+        AutoAnswerSettings(vm, s.id)
     } }
     SettingNote(setting.does)
+}
+
+/** 2.3.10: hd238-auto-answer slice 1. Both toggles start off; turning one on needs its confirmation, and Cancel leaves it off. */
+internal const val AUTO_ANSWER_QUESTIONS_CONFIRM =
+    "Answer ordinary questions on this server automatically? The server sends the answer the coordinator " +
+        "recommends without asking you again. Requests that need your code will still wait for you."
+
+/** Bill's approved words for the command-approval confirmation (discussion-2310). */
+internal const val AUTO_ANSWER_APPROVALS_WARNING =
+    "Allow automatic command approvals on this server? The server can approve a command the coordinator " +
+        "recommends without asking you again. A mistaken approval could delete files or publish work. " +
+        "Requests that need your code will still wait for you."
+
+@Composable
+internal fun AutoAnswerSettings(vm: AppViewModel, serverId: String) {
+    if (!vm.pluginChecks.recommendations.autoAnswerSupported(serverId)) return
+    val questions = PluginSetting.AUTO_ANSWER_QUESTIONS
+    val approvals = PluginSetting.AUTO_ANSWER_APPROVALS
+    var pending by remember(serverId) { mutableStateOf<String?>(null) }
+    SettingSwitch(questions.label, serverId in vm.autoAnswerQuestions, tag = "${questions.key}-$serverId") {
+        if (it) pending = questions.key else vm.changeAutoAnswerQuestions(serverId, false)
+    }
+    SettingSwitch(approvals.label, serverId in vm.autoAnswerApprovals, tag = "${approvals.key}-$serverId") {
+        if (it) pending = approvals.key else vm.changeAutoAnswerApprovals(serverId, false)
+    }
+    SettingNote("Both start off. An automatic answer needs the coordinator's recommendation; requests that need your code always wait for you.")
+    if (pending != null) AlertDialog(
+        onDismissRequest = { pending = null },
+        modifier = Modifier.testTag("auto-answer-confirm-$serverId"),
+        text = { Text(if (pending == questions.key) AUTO_ANSWER_QUESTIONS_CONFIRM else AUTO_ANSWER_APPROVALS_WARNING) },
+        confirmButton = {
+            TextButton(onClick = {
+                if (pending == questions.key) vm.changeAutoAnswerQuestions(serverId, true)
+                else vm.changeAutoAnswerApprovals(serverId, true)
+                pending = null
+            }) { Text("Turn on") }
+        },
+        dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } },
+    )
 }
 
 /** On the Coordinator screen, for every server at once: hold automatic messages for a while. */
