@@ -333,4 +333,33 @@ class AnswerNote238Test {
             assertNotNull(said)
         }
     }
+
+    @Test fun theRecordedAnswerNamesThePickedOptionAndTheNote() {
+        fixture("codex", codexOpen) { f ->
+            val c = card("codex", f.frame)
+            val choice = c.choices[1]
+            f.afterKeys = { keys -> when (keys) {
+                "down" -> codexGreen
+                "tab" -> codexNotesOpen
+                "enter" -> "• Questions 1/1 answered\n  • Which color do you prefer?\n    answer: Green\n\n❯ "
+                else -> null
+            } }
+            f.afterTextFn = { codexNotesOpen.replace("› Add notes", "› $it") }
+            f.vm.answerNote(f.vm.paneTextTarget, c, choice, "a tiger") {}
+            drain { !f.vm.answerInFlight("p1") }
+            val answers = checkNotNull(f.vm.loadedQuestions("fixture", "p1")).flatMap { it.parts }.mapNotNull { it.answer }
+            assertTrue("answers=$answers", answers.any { "Green" in it && "a tiger" in it })
+        }
+    }
+
+    @Test fun aDialogWithNoNoteSaysSoInsteadOfReturningSilently() {
+        fixture("codex", codexOpen) { f ->
+            val c = card("codex", f.frame).copy(noteWithChoice = false)
+            var said: String? = null
+            f.vm.answerNote(f.vm.paneTextTarget, c, c.choices[1], "a tiger", { said = it }) {}
+            drain { !f.vm.answerInFlight("p1") }
+            assertNotNull("no feedback for a dialog with no note", said)
+            assertTrue(f.sent.isEmpty())
+        }
+    }
 }
