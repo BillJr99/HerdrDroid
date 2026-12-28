@@ -68,8 +68,17 @@ class NewTask232Test {
         assertEquals(3, rows.size)
         val prefs = vm.getApplication<android.app.Application>().getSharedPreferences("test-split-queue", 0)
         val store = QueuedPromptStore(prefs)
-        assertTrue(store.save(rows))
-        val restored = store.load()
+        val seal = DraftSeal.seal
+        val open = DraftSeal.open
+        val restored = try {
+            DraftSeal.seal = { it }
+            DraftSeal.open = { it }
+            assertTrue(store.save(rows))
+            store.load()
+        } finally {
+            DraftSeal.seal = seal
+            DraftSeal.open = open
+        }
         assertEquals(rows.map { it.splitLabel }, restored.map { it.splitLabel })
         assertTrue(restored.all { it.needsTap && it.occupant != null })
         state("panes", emptyList<com.billmongan.herdrdroid.herdr.Pane>())
@@ -87,7 +96,8 @@ class NewTask232Test {
         state("panes", listOf(pane))
         var admitted = 0
         fun tryDelivery() {
-            vm.updateQueued(row.id) { it.copy(leaving = true, sending = true) }
+            vm.updateQueued(row.id) { it.copy(leaving = true, sending = true, sendingSince = System.currentTimeMillis()) }
+            assertTrue(vm.queuedById(row.id)?.leaving == true)
             vm.checkSplitDelivery(row, pane) { admitted++ }
             repeat(4) { idle() }
         }
@@ -96,7 +106,7 @@ class NewTask232Test {
         assertEquals(0, admitted)
         holdReply = """{"another":null}"""
         tryDelivery()
-        assertEquals(1, admitted)
+        assertEquals("live=${vm.pane(pane.id)?.id} note=${vm.queuedById(row.id)?.note}", 1, admitted)
         holdReply = ""
         tryDelivery()
         assertEquals("A cached unrelated hold cannot prove the recipient is available", 1, admitted)
