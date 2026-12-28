@@ -143,6 +143,12 @@ class QuestionsScreen228UiTest {
         rule.onNodeWithText("Open pane").assertDoesNotExist()
     }
 
+    @Test fun samePaneOnTwoServersNamesTheAnswerDestination() {
+        rule.setContent { list(listOf(entry("laptop", "garden", true), entry("desk", "garden", false))) }
+        rule.onNodeWithText("Reply to garden on Laptop").assertExists()
+        rule.onNodeWithText("Reply to garden on Desk").assertExists()
+    }
+
     @Test fun entriesShowServerBadgeLabels() {
         rule.setContent { list(listOf(entry("laptop", "a", true), entry("desk", "b", false, target = null))) }
         rule.onNodeWithText("LAPTOP").assertIsDisplayed()
