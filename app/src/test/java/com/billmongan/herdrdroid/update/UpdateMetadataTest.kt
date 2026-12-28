@@ -52,7 +52,7 @@ class UpdateMetadataTest {
         assertNull(parseUpdateMetadata("""{"version":"2.3.10","apk":{"name":"x","size":0,"sha256":"$sha"}}"""))
         assertNull(parseUpdateMetadata("""{"version":"2.3.10","apk":{"name":"x","size":1,"sha256":"zz"}}"""))
         assertNull(parseUpdateMetadata(json(apkSha = "a".repeat(63))))
-        assertNull(parseUpdateMetadata(json(patchSha = "a".repeat(64)).replace(otherSha, "A".repeat(64))))
+        assertNull(parseUpdateMetadata(json(apkSha = "A".repeat(64))))
     }
 
     @Test fun aPatchFromAnotherHostIsRejected() {

@@ -6,6 +6,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -85,7 +86,11 @@ class UpdaterTest {
     private val cache by lazy { tmp.newFolder("cache") }
     /** Cancelled after each test so no download or check outlives it. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    private var updater = Updater(prefs, http, platform, scope, cache, io = Dispatchers.Unconfined)
+    private lateinit var updater: Updater
+
+    @Before fun newUpdater() {
+        updater = Updater(prefs, http, platform, scope, cache, io = Dispatchers.Unconfined)
+    }
 
     /** A reconstructor that writes a fixed target, so the patch path can be tested without the
      *  native library. [declared] is the frame's recorded content size. */
@@ -222,7 +227,7 @@ class UpdaterTest {
         http.body = releaseJson()
         updater.check(manual = true)
         assertTrue(updater.dialog is UpdateDialogState.Available)
-        updater.update()
+        if (doUpdate) updater.update()
     }
 
     // 2.3.2: once Android's installer is on screen, the app's own dialog has nothing more to say.
@@ -403,6 +408,7 @@ class UpdaterTest {
             apkSha = sha(target), patchSha = sha(patch), sourceSha = sha(source),
         ),
         version: String = "2.1.5",
+        doUpdate: Boolean = true,
     ) {
         val sourceFile = tmp.newFile("installed.apk").apply { writeBytes(source) }
         platform.installedApk = sourceFile
@@ -504,8 +510,9 @@ class UpdaterTest {
     }
 
     @Test fun anInterruptedRebuildMarkerForcesTheFullApk() = runBlocking {
+        offerPatch(FakeReconstructor(ByteArray(1000) { 2 }), doUpdate = false)
         File(cache, "updates").apply { mkdirs() }.resolve("patch-attempt").writeText("leftover")
-        offerPatch(FakeReconstructor(ByteArray(1000) { 2 }))
+        updater.update()
         assertFalse(http.downloads.any { it.endsWith(".zst") })
         assertEquals(listOf("https://github.com/BillJr99/HerdrDroid/releases/download/v2.1.5/HerdrDroid-2.1.5.apk"), http.downloads)
         assertEquals(listOf("HerdrDroid-2.1.5.apk"), platform.installed)
