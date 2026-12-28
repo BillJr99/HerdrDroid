@@ -2462,7 +2462,8 @@ class AppViewModel internal constructor(
         val begun = android.os.SystemClock.elapsedRealtime()
         val readServer = current?.id
         val quotaCommand = current?.paneQuotaCommand
-        val result = quietly(allowBackground, LinkDiag.Stage.LIST_READ) { it.paneSnapshot(if (deferQuota) null else quotaCommand) }
+        val quotasLater = deferQuota || pending != null
+        val result = quietly(allowBackground, LinkDiag.Stage.LIST_READ) { it.paneSnapshot(if (quotasLater) null else quotaCommand) }
         if (result == null) pending?.complete(null)
         result?.let { snapshot ->
             val fresh0 = if (quotaCommand == current?.paneQuotaCommand && client?.connectionIdentity === readConnection)
@@ -2484,7 +2485,7 @@ class AppViewModel internal constructor(
                 if (readConnection != null && client?.connectionIdentity === readConnection) switchCache.finishInventory(snapshot.panes) else pending.complete(null)
             }
             if (complete && seenServer != null) coordinatorSync.refresh(seenServer)
-            if (deferQuota && complete && client != null && seenServer != null && quotaCommand != null) {
+            if (quotasLater && complete && client != null && seenServer != null && quotaCommand != null) {
                 // Queue behind opening the chat. Never restore an older inventory or its statuses.
                 viewModelScope.launch(Dispatchers.Main) {
                     fun currentRead() = herdr === client && client.connectionIdentity === readConnection &&
@@ -5703,7 +5704,7 @@ class AppViewModel internal constructor(
             refuseBound(bound ?: BoundSend(pane, text), origin)
             noteSendProblem(origin, pane.id, why)
             failed?.invoke(why, false)
-        }) { sendMessage(pane, text, force, failed, bound, onHold, delivered) }) return
+        }, retryRead = true) { sendMessage(pane, text, force, failed, bound, onHold, delivered) }) return
         // 2.2.8: a bound message whose pane has another occupant already is never sent (see [BoundSend]).
         if (bound != null && !bound.occupant.sameCardOccupant(pane)) { refuseBound(bound, current?.id); return }
         if (refuseUnconfirmedSend(pane.id, text)) {
