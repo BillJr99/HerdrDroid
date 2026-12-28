@@ -105,7 +105,7 @@ internal class NewTaskRig : Herdr.Commands {
         if (splitServer && command.endsWith(" - probe")) return ok(
             """{"ok":true,"launcher":true,"agents":[{"name":"claude"},{"name":"codex"},{"name":"pi"}],"private":[],"tmp":[]}"""
         )
-        if (splitServer && "board.py" in command && "list" in command) return ok("""{"ok":true,"cards":[]}""")
+        if (splitServer && "board.py" in command && "list" in command) return ok("""{"ok":true,"rev":"r1","cards":[]}""")
         if (!command.contains("board.py") || !command.contains("create")) return ExecResult(3, """{"ok":false}""", "")
         writes += "card"
         cards += String(input)
