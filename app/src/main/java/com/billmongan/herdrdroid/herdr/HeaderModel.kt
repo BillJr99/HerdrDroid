@@ -100,10 +100,16 @@ internal fun forgetLogModels(server: String, panes: Collection<Pane>) {
  * "LongCat-2.5 · medium · via llmproxy/longcat".
  */
 internal fun withAnsweredModel(server: String, pane: Pane?, model: String?): String? {
+    if (model != null && pane != null && (isOpenCode(pane.agent) || footerAgent(pane.agent) in setOf("agy", "antigravity"))) {
+        return tidyHeaderModel(pane.agent, model)
+    }
     val reply = pane?.let { readLogModels[logKey(server, it)]?.answered } ?: return model
     val route = model?.substringBefore(" · ")
     return if (route != reply.asked || route == reply.answered) model else "${reply.answered}${model.removePrefix(route)} · via $route"
 }
+
+internal val AGY_FOOTER_CHIPS = Regex("""\s+·\s+(?:\d+\s+task(?:\(s\)|s?)\s+·\s+/tasks|⚑\s+\d+\s+needs? you\s+·\s+alt\+\[ agents)(?:\s+·.*)?$""")
+private val PROXY_NAME = Regex("""(?i)\bllmproxy\b""")
 
 /**
  * Grok's composer footer carries its approval mode after the model ("Grok 4.7 (high) ·
@@ -111,7 +117,9 @@ internal fun withAnsweredModel(server: String, pane: Pane?, model: String?): Str
  */
 fun tidyHeaderModel(agent: String?, model: String): String {
     val m = model.trim()
-    return when (agent?.lowercase()) {
+    return when (footerAgent(agent)) {
+        "agy", "antigravity" -> m.replace(AGY_FOOTER_CHIPS, "")
+        "opencode" -> if (PROXY_NAME.containsMatchIn(m)) m.removeSuffix(" (local)") else m
         "grok" -> m.replace(Regex("""\s+·\s+(?!(?:none|minimal|low|medium|high|xhigh|max)$)[A-Za-z][\w -]*$""", RegexOption.IGNORE_CASE), "").trim()
         else -> m
     }

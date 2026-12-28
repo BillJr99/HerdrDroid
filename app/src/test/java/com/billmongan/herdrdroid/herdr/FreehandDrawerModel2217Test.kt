@@ -43,7 +43,7 @@ class FreehandDrawerModel2217Test {
             record(vm, server.id, free, "  longcat__LongCat-2.5 · high   ? for shortcuts", 1L)
             record(vm, server.id, oc, "  ┃  Build · llmproxy LongCat llmproxy (local)", 2L)
             assertEquals("LongCat-2.5 · high", vm.modelFor(server.id, free.id))
-            assertEquals("llmproxy LongCat llmproxy (local)", vm.modelFor(server.id, oc.id))
+            assertEquals("llmproxy LongCat llmproxy", vm.modelFor(server.id, oc.id))
         } finally {
             vm.clearForTest()
         }

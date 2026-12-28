@@ -884,7 +884,9 @@ fun prettyClaudeModel(id: String): String {
 
 fun footerModel(agent: String?, screen: String): String? {
     // 2.2.15: Vibe's model is on the rule above its input box, which a long draft pushes up past the last 12 rows.
+    val agy = footerAgent(agent) in setOf("agy", "antigravity")
     val lines = screen.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(if (ruleAgent(agent) == "vibe") 48 else 12)
+        .let { rows -> if (agy) rows.map { it.replace(AGY_FOOTER_CHIPS, "") } else rows }
     fun lastMatch(r: Regex) = lines.asReversed().firstNotNullOfOrNull { r.find(it)?.groupValues?.get(1)?.trim() }
     val found = when (if (isPiFooterAgent(agent)) "pi" else footerAgent(agent)) {
         // Explicit Claude model status or the completed switch acknowledgement, never the picker's highlight.
@@ -911,7 +913,7 @@ fun footerModel(agent: String?, screen: String): String? {
             ?: lastMatch(Regex("""·\s+(?:Interactive|Plan|Autopilot|Shell)\s+·.*…\s+(\S[^·…]*?)\s*$"""))
         // OpenCode appends the provider and configuration after the selected model.
         "opencode" -> lastMatch(Regex("""^\s*[┃│]\s+[^·│]+?\s+·\s+([^│]+?)\s*$"""))
-            ?.substringBefore(" (default)")?.trim()
+            ?.substringBefore(" (default)")?.let { tidyHeaderModel(agent, it) }
         // " π > ⬢ llmproxy/flagship > 📁 ~/agents/omp ▶───41%───"
         // 2.2.15 (the user: the drawer said only "omp"): Oh My Pi 19.4 draws a context gauge before the model, not
         // "⬢": " π > ◑ llmproxy/flagship__free > 📁 ~/panes/omp ▶───49%───", and while it works the spinner

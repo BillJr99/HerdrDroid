@@ -489,7 +489,7 @@ If the same agent asks again while your answer waits, the app checks the live ca
 
 - **Usage limits.** Readings appear on each agent's card and the **Usage** screen, read without spending a model call. See [Usage limits](#usage-limits) for which agents are read automatically.
 - **Queued Codex questions (2.3.9).** Open **Waiting on you** to see questions from a running Codex pane on the current server. The app opens the current picker and shows one question at a time. You choose an answer or skip it. Opening the list never selects an answer.
-- **Quota pace (2.3.9).** The left menu compares the percentage used with the percentage of time elapsed in the quota window. **Ahead of pace** appears in red and **Behind pace** in green. Within one percentage point, the label reads **On pace**. The most restrictive window takes priority. A hold or limit still appears separately. Older readings use the past tense. If the app cannot determine the reset time or window length, it shows **Pace unavailable**. Usage shows the percentages behind the comparison.
+- **Quota pace (2.3.9).** The Agents list and the left menu compare the percentage used with the percentage of time elapsed in the quota window. **Ahead of pace** appears in red and **Behind pace** in green. Within one percentage point, the label reads **On pace**. The most restrictive window takes priority. A hold or limit still appears separately. Older readings use the past tense. If the app cannot determine the reset time or window length, it shows **Pace unavailable**. Usage shows the percentages behind the comparison.
 - **Token costs.** OpenCode's token rows are priced in one order: a price you set under **Prices**, else the cost OpenCode itself recorded, else one table in the app (`PriceTable`), dated 2026-12-25. The line shows input, cached input, cache write and output when every counted row's kinds are known, and only the total otherwise; a kind that has tokens but no price, or a model with no price, adds "Some prices are not known, so the real cost is higher." A recorded cost is exact; a table or user price is estimated, and free local models are $0.
 - **Agent token totals (2.3.5).** For Claude Code, Codex, Pi and Oh My Pi, the agent card and **Usage** show tokens for today and the last seven days, including today. The cost covers the same seven days. An estimate appears in italics. If the app cannot price the tokens, it says "price not known". If it cannot read the log, it leaves the totals off the card.
   - **Still counting** means the totals so far cover only part of the log. The app checks again after 20 seconds on the next refresh. Once the count finishes, it returns to the usual five-minute interval. The reader returns numbers and model names and keeps its place in each log under `~/.herdrdroid/usage-state/` on the server.
@@ -1708,8 +1708,10 @@ To keep a new test class safe:
 
 ### 2.3.9
 
+- **Agent names and pace.** Agy keeps the model and effort without its task count or `/tasks` shortcut. OpenCode drops `(local)` for llmproxy routes. Local model labels stay unchanged. Claude and other agents with a known quota window show pace even during a hold. Relative reset times count from the original reading. If the reset or window length is missing, the app says **Pace unavailable**.
+
 - **Queued Codex questions.** Open **Waiting on you** to answer or skip each question from a running Codex pane on the current server. Opening the list leaves the choice to you.
-- **Quota pace.** The left menu shows **Ahead of pace** in red and **Behind pace** in green. **On pace** means your usage is within one percentage point of the time elapsed in the quota window.
+- **Quota pace.** The Agents list and the left menu show **Ahead of pace** in red and **Behind pace** in green. **On pace** means your usage is within one percentage point of the time elapsed in the quota window.
 - **Watching for questions.** The server now checks visible panes together every two seconds. Servers without a compatible text matcher keep checking each pane separately.
 
 ### 2.3.8
