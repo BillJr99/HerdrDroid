@@ -325,9 +325,9 @@ class Herdr internal constructor(
         // sees the result (2.3.5 review 2 A).
         // 2.2.0: an OpenCode pane herdr calls blocked is read too, to tell a real dialog from a stale block.
         val askable = screenAskable(list) + list.filter { isOpenCode(it.agent) && it.status == Status.NEEDS_YOU } +
-            // 2.3.6: an omp pane herdr calls blocked is read too,
-            // to tell a settled running screen from a real approval box.
-            list.filter { it.agent.equals("omp", true) && it.status == Status.NEEDS_YOU } +
+            // Check for a stale blocked status after an answer on another device.
+            list.filter { it.status == Status.NEEDS_YOU && (it.agent.equals("omp", true) ||
+                it.agent.equals("muse", true) && !it.isProbe && (it.scrollOffset ?: 0) == 0) } +
             updateReadable(list)
         val tails = if (askable.isEmpty()) emptyMap() else {
             cancelPropagating({ previews(askable.map { it.id }, CLAUDE_STATUS_READ_LINES) }, { emptyMap() })
