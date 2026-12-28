@@ -248,10 +248,11 @@ fun ChatComposer(
         val showSplit = working && value.isNotBlank() &&
             (onStop != null || onSteer != null || onQueue != null)
         Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
-        // While the agent works, a message steers it: the send button says so itself.
-        if (showSplit) {
+        // Keep the same right-hand click target under a finger across status changes.
+        // Options appear on its left, so a press cannot land on the menu instead.
+        if (showSplit || (value.isNotBlank() && sendLabel == null)) {
             // The menu closes with its button, and does not open again by itself at the next turn.
-            androidx.compose.runtime.DisposableEffect(Unit) { onDispose { sendOptions = false } }
+            if (showSplit) androidx.compose.runtime.DisposableEffect(Unit) { onDispose { sendOptions = false } }
             Box {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -259,27 +260,30 @@ fun ChatComposer(
                     contentColor = if (canSend) Palette.OnBlue else Palette.Muted,
                 ) {
                     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (showSplit) {
+                            Box(
+                                // Stop must stay reachable even when Send itself cannot go right now.
+                                Modifier.size(48.dp).clickable(enabled = canSend || onStop != null, role = androidx.compose.ui.semantics.Role.Button,
+                                    onClick = { menuSteer = onSteer != null; menuQueue = onQueue != null; menuStop = onStop != null; sendOptions = true }),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Send options", modifier = Modifier.size(20.dp))
+                            }
+                            Box(Modifier.width(1.dp).height(24.dp).background(Palette.OnBlue.copy(alpha = 0.35f)))
+                        }
                         Box(
                             Modifier.fillMaxHeight().clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button,
                                 onClickLabel = announced, onClick = onSend).padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                        }
-                        Box(Modifier.width(1.dp).height(24.dp).background(Palette.OnBlue.copy(alpha = 0.35f)))
-                        Box(
-                            // Stop must stay reachable even when Send itself cannot go right now.
-                            Modifier.size(48.dp).clickable(enabled = canSend || onStop != null, role = androidx.compose.ui.semantics.Role.Button,
-                                onClick = { menuSteer = onSteer != null; menuQueue = onQueue != null; menuStop = onStop != null; sendOptions = true }),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Send options", modifier = Modifier.size(20.dp))
+                            if (showSplit) Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            else Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Send")
                         }
                     }
                 }
                 // Leave window focus with the composer so opening the menu does not hide the IME.
                 androidx.compose.material3.DropdownMenu(
-                    expanded = sendOptions,
+                    expanded = showSplit && sendOptions,
                     onDismissRequest = { sendOptions = false },
                     properties = androidx.compose.ui.window.PopupProperties(focusable = false),
                 ) {

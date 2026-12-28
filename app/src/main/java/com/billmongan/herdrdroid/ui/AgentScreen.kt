@@ -572,6 +572,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (rawArmed && status != Status.NEEDS_YOU && prompt == null && !promptLike) vm.disarmRawAnswer(paneId)
     }
     fun send(steer: Boolean = false) {
+        if (draftServer != vm.current?.id) return
+        if (!fullTerminal && answerDraft == null && message != normalMessage) return
         if (fullTerminal) {
             val text = terminalDraft
             if (text.isBlank() || pane == null || pastingTerminal) return
@@ -1659,7 +1661,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onSend = { send(steer = steers && vm.steersNow(pane, message)) },
                 working = status == Status.WORKING,
                 onStop = pane?.let { p -> { vm.stopPane(p) } },
-                steerLabel = if (waits && !fullTerminal && !steers) "Queue" else null,
                 onSteer = if (waits && !steers) ({ send(steer = true) }) else null,
                 onQueue = if (steers) ({ vm.queueFromMenu(pane, message, draftServer) }) else null,
                 onAttach = { uri -> vm.attach(uri, paneId) },
