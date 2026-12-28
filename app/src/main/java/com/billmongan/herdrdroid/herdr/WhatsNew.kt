@@ -27,7 +27,8 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.10",
         listOf(
-            WhatsNewItem("Update Coordinator recommendations to 1.4.2 to skip the previous coordinator after a handoff.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Update Coordinator recommendations to 1.5.0 to skip the previous coordinator after a handoff.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Each server can answer simple preferences or approve a command once after a wait. Both switches start off and need separate confirmation.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("The agent menu shows the number of a pending Hermes Telegram approval or question.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Muse clears stale question badges with either empty prompt marker."),
         ),
