@@ -172,6 +172,30 @@ class NewTaskSheet232Test {
         rule.onNodeWithText("Check job-99999999-999").assertDoesNotExist()
     }
 
+    @Test fun anAgentProposalOnlyFillsEditableRowsAndCannotConfirmIndependence() {
+        rule.setContent { if (shown) SessionDrawer(rig.vm, opening = false) }
+        tap("＋ New task")
+        rule.onNodeWithText("Goal").performScrollTo().performTextInput("Original goal")
+        settle()
+        val proposal = listOf("one", "two", "three").mapIndexed { i, agent ->
+            "Task $i | $agent | src/$i | Deliverable $i | Check $i"
+        }.joinToString("\n")
+        rule.onNodeWithText("Agent proposal").performScrollTo().performTextInput(proposal)
+        rule.onNodeWithText("Review split").performScrollTo().performClick()
+        settle()
+        val draft = requireNotNull(rig.vm.newTask.split)
+        assertEquals(false, draft.independent)
+        assertEquals(null, draft.review)
+        assertEquals(listOf("one", "two", "three"), draft.parts.map { it.agent })
+        assertEquals("src/1", draft.parts[1].paths)
+        assertEquals("Deliverable 2", draft.parts[2].deliverable)
+        rule.onNodeWithText("Task 0").performScrollTo().performTextInput(" revised")
+        tap("Keep as one job")
+        assertEquals("Original goal", rig.vm.newTask.goal)
+        assertEquals(null, rig.vm.newTask.split)
+        assertEquals(emptyList<String>(), rig.writes)
+    }
+
     @Test fun fromTheDrawerToOneStartedTaskKeepingTheGoalAcrossARebuild() {
         rule.setContent { if (shown) SessionDrawer(rig.vm, opening = false) }
         tap("＋ New task")
