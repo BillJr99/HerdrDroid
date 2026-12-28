@@ -97,7 +97,10 @@ internal enum class AppPlugin(
     /** What it can do without, but then does less: the row says so. */
     val better: PluginNeed? get() = spec.better
     /** Those of [settings] that an install turns on and a removal turns off. */
-    val switches: List<PluginSetting> get() = settings.filter { it.perServer && it != PluginSetting.COORDINATOR_ADVICE }
+    val switches: List<PluginSetting> get() = settings.filter {
+        it.perServer && it != PluginSetting.COORDINATOR_ADVICE &&
+            it != PluginSetting.AUTO_ANSWER_QUESTIONS && it != PluginSetting.AUTO_ANSWER_APPROVALS
+    }
     /** The folder in this repository. */
     val source: String get() = "plugins/$key"
     /** The files that decide which version a copy is: all but the README. */

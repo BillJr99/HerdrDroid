@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginSetting
 import com.billmongan.herdrdroid.plugins.adviceSettings
 import com.billmongan.herdrdroid.plugins.supportsAutoAnswer
@@ -71,6 +72,12 @@ class AutoAnswer238Test {
     @Test fun manifestKeysExist() {
         assertEquals("auto-answer-questions", PluginSetting.AUTO_ANSWER_QUESTIONS.key)
         assertEquals("auto-answer-approvals", PluginSetting.AUTO_ANSWER_APPROVALS.key)
+    }
+
+    @Test fun masterSwitchNeverTouchesAutomaticAnswers() {
+        val switches = AppPlugin.ADVICE.switches
+        assertTrue(PluginSetting.AUTO_ANSWER_QUESTIONS !in switches)
+        assertTrue(PluginSetting.AUTO_ANSWER_APPROVALS !in switches)
     }
 
     @Test fun approvalWarningUsesBillsWords() {

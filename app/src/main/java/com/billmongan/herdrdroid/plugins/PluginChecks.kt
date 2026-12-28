@@ -152,6 +152,8 @@ internal class PluginChecks(private val vm: AppViewModel) {
         PluginSetting.APPROVAL_NOTICE -> server in vm.approvalNoticeServers
         PluginSetting.COORDINATOR_ADVICE -> vm.coordinatorAdviceEnabled(server)
         PluginSetting.MESSAGE_PAUSE -> CogloadPrefs.quiet(vm.getApplication())
+        PluginSetting.AUTO_ANSWER_QUESTIONS -> server in vm.autoAnswerQuestions
+        PluginSetting.AUTO_ANSWER_APPROVALS -> server in vm.autoAnswerApprovals
     }
 
     /** Turns the settings of [plugin] on or off for [server], and gives the names of those that this changed. */
@@ -159,6 +161,9 @@ internal class PluginChecks(private val vm: AppViewModel) {
         when (it) {
             PluginSetting.APPROVAL_NOTICE -> vm.changeApprovalNotice(server, on)
             PluginSetting.COORDINATOR_ADVICE, PluginSetting.MESSAGE_PAUSE -> Unit
+            // Unreachable: neither is in switches. The master switch never touches an automatic
+            // answer; each needs its own confirmation, and turning the plugin off and on keeps them.
+            PluginSetting.AUTO_ANSWER_QUESTIONS, PluginSetting.AUTO_ANSWER_APPROVALS -> Unit
         }
     }.map { it.label }
 
