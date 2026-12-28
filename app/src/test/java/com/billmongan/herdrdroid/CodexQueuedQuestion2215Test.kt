@@ -111,6 +111,21 @@ class CodexQueuedQuestion2215Test {
         }
     }
 
+    @Test fun repeatedWordingNeedsEvidenceOfProgressAfterAnswerOrSkip() {
+        val first = res("multi-1.txt")
+        val second = res("multi-2.txt").replace("Choose a size?", "Choose a color?")
+        for (skip in listOf(false, true)) for (next in listOf(first, second)) autoFixture(first) {
+            val card = chat()
+            val key = if (skip) "ctrl+]" else "enter"
+            afterKeys = { if (it == key) next else null }
+            vm.answerChoice("p1", card, if (skip) card.choices.last() else card.choices.first(), target = checkNotNull(vm.paneTextTarget))
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf(key), sent)
+            if (next == first) assertEquals(CODEX_ANSWER_UNCONFIRMED, vm.notice)
+            else assertNotEquals(CODEX_ANSWER_UNCONFIRMED, vm.notice)
+        }
+    }
+
     @Test fun changedPositionRejectsOldChoiceAndSkipEvenWhenWordsRepeat() {
         for (next in listOf("2", "3")) for (skip in listOf(false, true)) autoFixture(res("multi-1.txt")) {
             val card = chat()
