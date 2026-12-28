@@ -648,6 +648,29 @@ class CodexQueuedQuestion2215Test {
     /** The whole indicator with its "? " question block removed: the one screen a reveal may open. */
     private fun hidden() = res("queued.txt").lines().filterNot { it.startsWith("? ") }.joinToString("\n")
 
+    @Test fun waitingListRevealsPairWithoutOpeningChatOrAnswering() {
+        for (status in listOf(Status.WORKING, Status.NEEDS_YOU)) checkWaitingPair(status)
+    }
+
+    private fun checkWaitingPair(status: Status) {
+        val f = SuccessiveCardAnswerTest.Fixture("codex", hidden().replace("? 1 question", "? 2 questions"))
+        try {
+            f.status(status)
+            f.vm.screen = Screen.Questions
+            f.afterKeys = { if (it == "shift+left") res("multi-1.txt").replace("1 of 3", "1 of 2") else null }
+            runBlocking { f.vm.questionsFeed.refreshNow() }
+            f.drainWithTime { f.sent.isNotEmpty() && !f.vm.answerInFlight("p1") }
+            runBlocking { f.vm.questionsFeed.refreshNow() }
+            val prompt = checkNotNull(f.vm.questionsFeed.entries.single { it.source.pane.id == "p1" }.prompt)
+            assertEquals("1 of 2", prompt.codexQueuePosition)
+            assertTrue(prompt.choices.isNotEmpty())
+            assertEquals(listOf("shift+left"), f.sent)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
     private fun autoFixture(screen: String, failAfterSend: Boolean = false, revealed: String? = null, body: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture("codex", screen)
         try {

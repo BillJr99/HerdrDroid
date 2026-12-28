@@ -7896,11 +7896,7 @@ class AppViewModel internal constructor(
     internal fun questionTargetFor(src: com.billmongan.herdrdroid.questions.QuestionSource): CardTarget? =
         questionsCardTarget(src.pane.id, src.serverId)?.takeIf { it.pane.sameCardOccupant(src.pane) }
 
-    /**
-     * The panes needing you now, on the open server and the watched ones, as the drawer lists them;
-     * and, as candidates, Oh My Pi and pi panes herdr calls working, whose approval or Ask dialog
-     * waits while herdr says so (the pane's card shows them whatever herdr reports).
-     */
+    /** Include agents that can ask while still working. Only confirmed questions appear. */
     internal fun questionSources(): List<com.billmongan.herdrdroid.questions.QuestionSource> =
         sessions().filterNot { it.pane.isProbe }.mapNotNull {
             val waiting = it.waitsOnTerminal()
@@ -8045,7 +8041,10 @@ class AppViewModel internal constructor(
                 val v = gate.decide("questions", com.billmongan.herdrdroid.herdr.questionRead(parseText, parsed, agent, version, blocked))
                 if (v.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD) {
                     rememberCard(src.serverId, fresh, parsed, plain)
-                    if (session.current) autoReadOmpAsk(target, parsed) { listOnScreen }
+                    if (session.current) {
+                        autoReadOmpAsk(target, parsed) { listOnScreen }
+                        if (listOnScreen) autoOpenCodexQueued(target, parsed, plain)
+                    }
                     return QuestionRead(parsed, target.takeUnless { parsed.historyReviewOnly })
                 }
             }

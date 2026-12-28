@@ -25,10 +25,15 @@ import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model: String?, hold: PaneQuotaHold?, agent: String? = null, withServer: Boolean = true) {
-    val now by produceState(java.time.Instant.now(), figure) {
+internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model: String?, hold: PaneQuotaHold?, agent: String? = null, withServer: Boolean = true, drawer: Boolean = false) {
+    val now by produceState(java.time.Instant.now(), figure, drawer) {
         value = java.time.Instant.now()
-        if (figure != null) {
+        if (drawer && figure != null) {
+            while (true) {
+                delay(30_000)
+                value = java.time.Instant.now()
+            }
+        } else if (figure != null) {
             val expires = figure.observedAt.toEpochMilli() + com.billmongan.herdrdroid.quota.QUOTA_REPORT_MAX_AGE_MS
             delay((expires - System.currentTimeMillis()).coerceAtLeast(0) + 1)
             value = java.time.Instant.now()
@@ -36,11 +41,24 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
     }
     figure?.let { PaneQuotaText(it, withServer) }
     val held = liveHold(reading, model, hold)
+    if (drawer && figure != null) {
+        val pace = reading?.let { paceStatus(it.itemsForModel(model), now.toEpochMilli(), it.estimated) }
+        val label = drawerPace(pace, quotaAge(figure, now) != null)
+        val color = when {
+            label.startsWith("Ahead") -> Palette.Red
+            label.startsWith("Behind") -> Palette.Green
+            else -> Palette.Muted
+        }
+        Text(label, color = color, fontSize = 12.sp)
+    }
     if (held == null) {
         val status = quotaStatus(figure, reading, held, now, agent, hold, model)
-        // Above pace is orange, never red; held comes first and stays as it is (2.3.5).
-        val above = status.startsWith("Above pace") || status.startsWith("Was above pace")
-        Text(status, color = if (above) Palette.OrangeInk else Palette.Muted, fontSize = 12.sp)
+        // Keep hold, remote account and limit notices alongside the drawer's pace.
+        if (!drawer || figure == null || reading?.from != null || reading?.plan == null ||
+            figure.usedPercent >= QUOTA_HOLD_PERCENT || status.startsWith("At limit") || status == "Was at limit") {
+            val above = status.startsWith("Above pace") || status.startsWith("Was above pace")
+            Text(status, color = if (above) Palette.OrangeInk else Palette.Muted, fontSize = 12.sp)
+        }
     } else {
         if (figure == null && !QuotaProfiles.noPlan(agent)) Text(quotaMissing(reading, agent), color = Palette.Muted, fontSize = 12.sp)
         HeldText(held)
@@ -53,24 +71,33 @@ internal data class PaceStatus(
     val word: String, val window: String, val usedPercent: Double, val elapsedPercent: Double, val estimated: Boolean,
 )
 
-/**
- * 2.3.5 (hd235-usage): for every window with a reset and a duration, elapsed = 1 - (reset - now) / duration.
- * used >= 95 is "At limit"; used > elapsed + 1 point is "Above pace"; else "On pace". The worst window decides.
- * A window with no reset, no duration, still in its first 2%, or already reset is left out; null when none can be read,
- * so the caller shows only the figure and no pace word.
- */
+internal fun drawerPace(pace: PaceStatus?, stale: Boolean): String {
+    if (pace == null) return "Pace unavailable"
+    val label = paceDirection(pace.usedPercent, pace.elapsedPercent)
+    val prefix = if (stale) "Was " + label.lowercase() else label
+    return "$prefix (${paceWindow(pace.window)})" + if (pace.estimated) " (estimated)" else ""
+}
+
+private fun paceDirection(used: Double, elapsed: Double) = when {
+    used > elapsed + 1.0 -> "Ahead of pace"
+    used < elapsed - 1.0 -> "Behind pace"
+    else -> "On pace"
+}
+
+/** Compare use to elapsed time within one percentage point. A limit takes priority. */
 internal fun paceStatus(items: List<QuotaItem>, nowMs: Long, estimated: Boolean = false): PaceStatus? {
     var worst: PaceStatus? = null
     for (item in items) {
         val reset = item.resets?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: continue
-        val duration = item.durationSeconds ?: continue
+        val duration = item.durationSeconds ?: com.billmongan.herdrdroid.herdr.durationOf(item.label) ?: continue
         if (duration <= 0L || reset <= nowMs) continue
         val elapsed = 1.0 - (reset - nowMs).toDouble() / (duration * 1000.0)
-        if (elapsed < 0.02) continue
+        if (elapsed < 0.0) continue
+        val direction = paceDirection(item.usedPercent, elapsed * 100.0)
         val word = when {
             item.usedPercent >= QUOTA_HOLD_PERCENT -> "At limit"
-            item.usedPercent > elapsed * 100.0 + 1.0 -> "Above pace"
-            else -> "On pace"
+            direction == "Ahead of pace" -> "Above pace"
+            else -> direction
         }
         if (worst == null || paceRank(word) > paceRank(worst.word)) {
             worst = PaceStatus(word, item.label, item.usedPercent, elapsed * 100.0, estimated || item.estimated)
@@ -82,7 +109,8 @@ internal fun paceStatus(items: List<QuotaItem>, nowMs: Long, estimated: Boolean 
 private fun paceRank(word: String): Int = when (word) {
     "At limit" -> 3
     "Above pace" -> 2
-    else -> 1
+    "On pace" -> 1
+    else -> 0
 }
 
 /** "week", "5h", "month": the window's short name for the menu form. */
@@ -128,12 +156,14 @@ internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held
         return when (pace.word) {
             "At limit" -> "Was at limit"
             "Above pace" -> "Was above pace"
+            "Behind pace" -> "Was behind pace"
             else -> "Was on pace"
         } + est
     }
     return when (pace.word) {
         "At limit" -> "At limit" + est
         "Above pace" -> "Above pace (${paceWindow(pace.window)})" + est
+        "Behind pace" -> "Behind pace (${paceWindow(pace.window)})" + est
         else -> "On pace (${paceWindow(pace.window)})" + est
     }
 }
@@ -152,6 +182,7 @@ internal fun quotaStatusDetail(reading: QuotaReading?, now: java.time.Instant = 
     val word = if (stale) when (pace.word) {
         "At limit" -> "Was at limit"
         "Above pace" -> "Was above pace"
+        "Behind pace" -> "Was behind pace"
         else -> "Was on pace"
     } else pace.word
     return PaceDetail(

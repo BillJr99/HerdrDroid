@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.ui.drawerPace
 import com.billmongan.herdrdroid.ui.paceStatus
 import com.billmongan.herdrdroid.ui.quotaStatus
 import com.billmongan.herdrdroid.ui.quotaStatusDetail
@@ -36,22 +37,37 @@ class QuotaPaceTest {
     }
 
     @Test fun onPaceAndAtLimit() {
-        assertEquals("On pace", paceStatus(listOf(item("Claude weekly", 20.0, 604_800L, 0.5)), now.toEpochMilli())!!.word)
+        assertEquals("Behind pace", paceStatus(listOf(item("Claude weekly", 20.0, 604_800L, 0.5)), now.toEpochMilli())!!.word)
         assertEquals("At limit", paceStatus(listOf(item("Claude weekly", 95.0, 604_800L, 0.5)), now.toEpochMilli())!!.word)
         assertEquals("At limit", paceStatus(listOf(item("Claude 5-hour", 100.0, 18_000L, 0.1)), now.toEpochMilli())!!.word)
     }
 
     @Test fun noResetOrNoDurationSaysNoPace() {
         assertNull(paceStatus(listOf(QuotaItem("Claude weekly", 35.0, null, durationSeconds = 604_800L)), now.toEpochMilli()))
-        assertNull(paceStatus(listOf(QuotaItem("Claude weekly", 35.0, now.plusSeconds(100).toString())), now.toEpochMilli()))
+        assertNull(paceStatus(listOf(QuotaItem("Unknown", 35.0, now.plusSeconds(100).toString())), now.toEpochMilli()))
         // Only the figure, no pace word.
         assertEquals("35% used", status(listOf(QuotaItem("Claude weekly", 35.0, null, durationSeconds = 604_800L))))
     }
 
-    @Test fun firstTwoPercentAndPassedResetAreLeftOut() {
-        assertNull(paceStatus(listOf(item("Claude weekly", 90.0, 604_800L, 0.01)), now.toEpochMilli()))
+    @Test fun earlyWindowHasPaceButPassedResetIsLeftOut() {
+        assertEquals("Above pace (week)", status(listOf(item("Claude weekly", 90.0, 604_800L, 0.01))))
+        assertEquals("Behind pace (week)", status(listOf(item("Claude weekly", 14.0, 604_800L, 0.5))))
+        assertEquals("On pace (week)", status(listOf(item("Claude weekly", 50.0, 604_800L, 0.5))))
         val passed = QuotaItem("Claude weekly", 90.0, now.minusSeconds(100).toString(), durationSeconds = 604_800L)
         assertNull(paceStatus(listOf(passed), now.toEpochMilli()))
+    }
+
+    @Test fun drawerShowsBothDirectionsAndKeepsStaleAndUnknownDistinct() {
+        fun label(used: Double, stale: Boolean = false): String {
+            val week = item("Claude weekly", used, 604_800L, 0.5).copy(durationSeconds = null)
+            return drawerPace(paceStatus(listOf(week), now.toEpochMilli()), stale)
+        }
+        assertEquals("Ahead of pace (week)", label(80.0))
+        assertEquals("Ahead of pace (week)", label(96.0))
+        assertEquals("Behind pace (week)", label(25.0))
+        assertEquals("On pace (week)", label(51.0))
+        assertEquals("Was behind pace (week)", label(25.0, true))
+        assertEquals("Pace unavailable", drawerPace(null, false))
     }
 
     @Test fun oldFigureSaysWhatWasSo() {
@@ -88,7 +104,7 @@ class QuotaPaceTest {
         assertEquals("At limit this week, 96% used, 50% of the time gone", l.text)
         assertTrue(l.highlight)
         val b = checkNotNull(quotaStatusDetail(onPace, now))
-        assertEquals("On pace this week, 20% used, 50% of the time gone", b.text)
+        assertEquals("Behind pace this week, 20% used, 50% of the time gone", b.text)
         assertFalse(b.highlight)
         val c = checkNotNull(quotaStatusDetail(stale, now))
         assertEquals("Was above pace this week, 35% used, 17% of the time gone", c.text)
