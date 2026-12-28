@@ -53,6 +53,9 @@ internal fun UseChart(
     val dayFirst = LocalDayFirst.current
     // A reading taken a moment after [now] was asked for still belongs on the chart.
     val axis = chartAxis(points.first().at, maxOf(now, points.last().at), reset, start, zone)
+    val paceColor = Palette.Purple
+    val pace = if (ofLimit && start != null && axis.reset != null && axis.from == start && start <= axis.now)
+        100.0 * (axis.now - start) / (axis.end - start) else null
     val t0 = axis.from
     val shown = points.filter { it.at >= t0 }
     val estimated = shown.any { it.estimated }
@@ -80,6 +83,13 @@ internal fun UseChart(
                     close()
                 }
                 drawPath(area, fill)
+            }
+            if (pace != null) {
+                drawLine(paceColor, Offset(0f, y(0.0)), Offset(w, y(100.0)), 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx())))
+                drawCircle(paceColor, 3.dp.toPx(), Offset(x(axis.now), y(pace)))
+            }
+            if (shown.size >= 2) {
                 // One path for each run of the same kind, so the dashes go on from point to point.
                 var from = 0
                 while (from < shown.lastIndex) {
@@ -108,6 +118,7 @@ internal fun UseChart(
             Text(Instant.ofEpochMilli(t0).atZone(zone).format(fmt), color = Palette.Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
             Text(if (ofLimit) "80% and 95% dashed" else topLabel.orEmpty(), color = Palette.Muted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
         }
+        if (pace != null) Text("Pro rata now ${quotaPercent(pace)} · dotted line", color = paceColor, fontSize = 12.sp)
         if (estimated) Text("The dashed part of the blue line is estimated.", color = Palette.Muted, fontSize = 11.sp, fontStyle = FontStyle.Italic)
     }
 }
