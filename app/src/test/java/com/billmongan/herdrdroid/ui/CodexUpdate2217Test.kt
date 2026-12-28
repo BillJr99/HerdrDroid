@@ -14,7 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.17 (Bill, 2026-12-12: "codex update card says runs and then does black background text in the card please fix
+ * 2.2.17 (the user, 2026-12-12: "codex update card says runs and then does black background text in the card please fix
  * so it is appropriate to the color scheme and readable on the chat view"). Codex's resume-directory picker after an
  * update is a real question card, and the update's own output keeps its theme colors.
  *

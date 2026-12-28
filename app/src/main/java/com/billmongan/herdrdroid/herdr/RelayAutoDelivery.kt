@@ -22,6 +22,27 @@ internal object RelayText {
         return "[Relay from $from] " + text.split(BREAK).map { plain(it).trim() }.filter { it.isNotEmpty() }.joinToString(" \u23CE ")
     }
 
+    /** Whether [text] has anything to show once framed: a body of only invisible characters has none. */
+    fun hasBody(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            i += Character.charCount(cp)
+            if (shows(cp)) return true
+        }
+        return false
+    }
+
+    /** A code point that draws something: not a space, control, format, tag or combining mark, and not one of the blank fillers. */
+    private fun shows(cp: Int): Boolean = when (Character.getType(cp)) {
+        Character.CONTROL.toInt(), Character.FORMAT.toInt(), Character.LINE_SEPARATOR.toInt(), Character.PARAGRAPH_SEPARATOR.toInt(),
+        Character.SPACE_SEPARATOR.toInt(), Character.SURROGATE.toInt(), Character.NON_SPACING_MARK.toInt(),
+        Character.ENCLOSING_MARK.toInt() -> false
+        else -> cp !in BLANK_FILLERS
+    }
+
+    private val BLANK_FILLERS = setOf(0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800)
+
     private fun plain(s: String) = s.map { c -> if (c.isISOControl() || c.category in UNPRINTED) ' ' else c }.joinToString("")
 }
 
@@ -33,6 +54,10 @@ internal object RelaySecretScan {
     private val RUN = Regex("""(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{32,}={0,2}""")
     private val COMMIT = Regex("""(?<![A-Za-z0-9])[0-9a-f]{7,40}(?![A-Za-z0-9])""")
     private val WORD = Regex("""[A-Z]?[a-z]+|[A-Z]+|[0-9]+""")
+
+    /** [text] without its long random runs: keys with no label, as in the path of a web address. */
+    fun withoutRandom(text: String): String = RUN.replace(text) { if (!HEX.matches(it.value) && random(it.value)) "[long value redacted]" else it.value }
+    private val HEX = Regex("[0-9a-fA-F]+")
 
     fun found(text: String): Boolean = Redact.holdsSecret(text) || bare(text) || split(text)
 
@@ -55,15 +80,48 @@ internal object RelaySecretScan {
         return pieces.sum() >= 24 && pieces.sum() < 3 * pieces.size
     }
 
-    /** A key or token broken over lines, or one with a known prefix broken by spaces. */
-    private fun split(text: String): Boolean {
+    /**
+     * A key or token broken over lines, or one with a known prefix broken by spaces.
+     * speed-f79e585824: every offset is searched in one concatenation with a matcher region,
+     * instead of rebuilding the suffix as a new string each time (quadratic on a large paste).
+     */
+    internal fun split(text: String): Boolean {
         val lines = text.lines().map(String::trim)
-        if ((0 until lines.size - 1).any { bare(lines.drop(it).joinToString("")) }) return true
-        val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
-        return (0 until words.size - 1).any { i ->
-            val joined = words.drop(i).joinToString("")
-            Redact.TOKENS.any { (re, _) -> re.find(joined)?.let { it.range.first < words[i].length } == true }
+        if (lines.size > 1) {
+            val all = lines.joinToString("")
+            val at = offsets(lines)
+            for (i in 0 until lines.size - 1) if (suffixBare(all, at[i])) return true
         }
+        val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.size > 1) {
+            val all = words.joinToString("")
+            val at = offsets(words)
+            for (i in 0 until words.size - 1) if (suffixTokenHit(all, at[i], words[i].length)) return true
+        }
+        return false
+    }
+
+    private fun offsets(parts: List<String>): IntArray {
+        val at = IntArray(parts.size)
+        var p = 0
+        for (i in parts.indices) { at[i] = p; p += parts[i].length }
+        return at
+    }
+
+    private fun suffixBare(all: String, start: Int): Boolean {
+        val m = RUN.toPattern().matcher(all)
+        m.region(start, all.length)
+        while (m.find()) if (random(m.group())) return true
+        return false
+    }
+
+    private fun suffixTokenHit(all: String, start: Int, firstLen: Int): Boolean {
+        for ((re, _) in Redact.TOKENS) {
+            val m = re.toPattern().matcher(all)
+            m.region(start, all.length)
+            if (m.find() && m.start() < start + firstLen) return true
+        }
+        return false
     }
 }
 

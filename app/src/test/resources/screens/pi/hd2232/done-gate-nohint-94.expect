@@ -1,0 +1,5 @@
+card: options
+blocked: false
+heading: Run this shell command? (needs User: core list 2: root on the host (a bind mount of the Docker socket, or a privileged container))
+options: Yes | No
+source: pi permission gate capture without its footer hint, from the hd2232 fixtures, read from the screen.

@@ -8,7 +8,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.13 (Bill: "[an] OpenCode [pane] has a question and it says wait for a verified read of the terminal when I try
+ * 2.2.13 (the user: "[an] OpenCode [pane] has a question and it says wait for a verified read of the terminal when I try
  * to arrow key. It also doesn't render in chat view"; "antigravity doesn't show blocked in herdrdroid when it has a
  * question and the question doesn't render in chat view"). Real screens from throwaway probe tabs (vanilla
  * OpenCode 2.4.3 and Antigravity CLI 1.5.22, 133 x 47, sanitized with same-length replacements):
@@ -22,6 +22,12 @@ class OpenCodeAgyQuestion2213Test {
 
     private val labels = listOf("Stop and report (Recommended)", "Clean them up")
     private val question = "The release check found 3 stale branches on the build server. What should I do next?"
+
+    @Test fun anUnknownOpenCodeFrameDoesNotTakePlainYesNoKeys() {
+        val framed = "┃  Questions\n┃\n┃  Continue? (y/n)\n┃  ↑↓ select  enter confirm  esc dismiss"
+        assertNull(detectPrompt(framed, true, "opencode"))
+        assertEquals(listOf("y", "n"), detectPrompt("Continue? (y/n)", true, "opencode")?.choices?.map { it.keys })
+    }
 
     @Test fun openCodeQuestionIsAnAnswerableCardWithDigitsAndItsOwnAnswerRow() {
         for (name in listOf("question", "question-down", "question-own")) {

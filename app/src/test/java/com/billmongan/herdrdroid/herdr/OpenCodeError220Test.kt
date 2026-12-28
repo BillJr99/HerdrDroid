@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.0 (Bill, 2026-11-22: "open code has some kind of problem in its terminal view that is
+ * 2.2.0 (the user, 2026-11-22: "open code has some kind of problem in its terminal view that is
  * showing up as a question that cannot be rendered or answered in chat"). OpenCode's turn failed
  * because llmproxy had no free model for its tier. OpenCode drew the error in its transcript,
  * above an empty input box, and herdr kept the pane "blocked". The app took "blocked" for a

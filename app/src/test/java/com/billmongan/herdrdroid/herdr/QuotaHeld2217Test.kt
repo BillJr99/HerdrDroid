@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * 2.2.17 (Bill, 2026-12-10): a pane at or over its quota hold shows a "Held until <reset>" badge in
+ * 2.2.17 (the user, 2026-12-10): a pane at or over its quota hold shows a "Held until <reset>" badge in
  * the session drawer and the server list. The hold is the same rule the coordinator marks "(held)"
  * with in its pane list: used percent at or above CrossServerNotice.DEFAULT_QUOTA_THRESHOLD
  * (per-pane overrides live server-side, so the app uses the default it already parses).
@@ -17,6 +17,20 @@ class QuotaHeld2217Test {
 
     private fun reading(percent: Double, reset: String?) =
         QuotaReading(at = 0L, items = listOf(QuotaItem("Current week", percent, reset)))
+
+    @Test fun vibeKeepsItsLivePercentAndUsesOnlyACurrentPlanReset() {
+        val at = now.toInstant().toEpochMilli()
+        val live = QuotaReading(at, vibeFooterUsage("usage █ 98% · ctx 120k/200k"))
+        val reset = now.plusHours(2).toInstant().toString()
+        val saved = QuotaReading(at - 1000, listOf(QuotaItem("Vibe usage", 97.0, reset)))
+        val combined = live.withVibeReset(saved)
+        assertEquals(98.0, combined.plan!!.usedPercent, 0.0)
+        assertEquals("Held until 11:00a", quotaHeldLabel(combined, now))
+        assertEquals("Held", quotaHeldLabel(live.withVibeReset(null), now))
+        assertEquals(live, live.withVibeReset(saved.copy(at = at - 8_000_000)))
+        assertEquals(live, live.withVibeReset(saved.copy(items = listOf(QuotaItem("Vibe usage", 97.0, now.toInstant().toString())))))
+        assertEquals(live, live.withVibeReset(saved.copy(items = listOf(QuotaItem("Vibe usage", 99.0, reset)))))
+    }
 
     @Test fun heldWithAResetSaysWhenItLifts() {
         assertEquals("Held until Thu 11/19", quotaHeldLabel(reading(97.3, "Nov 19, 7:59am (UTC)"), now))

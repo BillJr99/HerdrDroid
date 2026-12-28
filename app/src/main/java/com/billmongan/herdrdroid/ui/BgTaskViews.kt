@@ -54,7 +54,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
- * 2.2.15 (Bill, 2026-12-04): each background shell row shows its command, and a tap opens a read-only terminal
+ * 2.2.15 (the user, 2026-12-04): each background shell row shows its command, and a tap opens a read-only terminal
  * view of its output that follows the end while it runs and says how it ended.
  */
 
@@ -108,6 +108,17 @@ internal fun TaskRow(t: TaskInfo, onClick: () -> Unit) {
     }
 }
 
+/** A poll tick that must not die because one refresh failed; cancellation still propagates. */
+internal suspend fun guardedPollTick(block: suspend () -> Unit) {
+    try {
+        block()
+    } catch (c: kotlinx.coroutines.CancellationException) {
+        throw c
+    } catch (_: Exception) {
+        // The next tick tries again.
+    }
+}
+
 /**
  * A background shell's or task's output, read-only: monospace, scrollable, following the end while it runs
  * (like tail -f), with earlier output a page at a time and how it ended once it has. Only a Claude task
@@ -150,7 +161,8 @@ internal fun BgTaskOutputView(vm: AppViewModel, s: Screen.Work) {
                 }.onFailure { problem = it.message }
             }
             // The task's state (running, how it ended) comes with the pane's work list.
-            if (tick++ % 2 == 0) vm.refreshWork(s.paneId)
+            // races-ab5ce462f5 @153: a throw here used to skip the delay and kill the poll for good.
+            if (tick++ % 2 == 0) guardedPollTick { vm.refreshWork(s.paneId) }
             delay(2_000)
         }
     }

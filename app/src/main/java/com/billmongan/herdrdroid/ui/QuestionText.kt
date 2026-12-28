@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 /**
- * 2.2.2 (Bill: "Claude is still showing like the greater than sign that it shows as the little
+ * 2.2.2 (the user: "Claude is still showing like the greater than sign that it shows as the little
  * arrow for choices and questions ... the rendering could be a little bit nicer on question text"):
  * the last cleanup of question text before it is shown, wherever it is shown (the question card's
  * body, each choice and its description, the question pills, the needs-you alert, the question

@@ -18,7 +18,7 @@ internal data class TmpSendRequest(
     val text: String,
     val agent: String,
     val model: String? = null,
-    val owner: String = "bill",
+    val owner: String = "user",
     val card: String = "-",
     val workspace: String? = null,
 )

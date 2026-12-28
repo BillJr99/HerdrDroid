@@ -88,10 +88,18 @@ class Split(unittest.TestCase):
         self.assertIn("5 classes in 4 files; shard sizes 3 2", out.getvalue())
 
     def test_real_tree_check(self):
-        """The repository's own test sources split cleanly into four shards."""
-        found, parts, problems = shards.check(shards.ROOT, 4)
+        """The repository's own test sources split cleanly into eight shards, and seconds.txt names only real classes."""
+        found, parts, problems = shards.check(shards.ROOT, 8)
         self.assertEqual(problems, [])
         self.assertGreater(len(found), 0)
+        slow = shards.seconds()
+        self.assertEqual(sorted(set(slow) - set(found)), [], "remove or rename these in seconds.txt")
+        load = [sum(slow.get(c, 1) for c in p) for p in parts]
+        self.assertLessEqual(max(load) - min(load), 30)
+
+    def test_split_shares_out_the_time(self):
+        names = ["Big", "Mid", "a", "b", "c", "d"]
+        self.assertEqual(shards.split(names, 2, {"Big": 10, "Mid": 6}), [["Big"], ["Mid", "a", "b", "c", "d"]])
 
 
 class Aggregate(unittest.TestCase):
@@ -108,6 +116,13 @@ class Aggregate(unittest.TestCase):
         self.assertEqual(rc, 0, lines)
         self.assertEqual(lines[-1], "TESTS total=5 failures=0 errors=0 skipped=1 shards=2 classes=2")
         self.assertEqual(lines[0], "shard 0: tests=3 failures=0 errors=0 skipped=1 classes=1")
+
+    def test_measure_lists_classes_of_two_seconds_or_more(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, took in (("a.Slow", "12.6"), ("a.Quick", "0.4")):
+                with open(os.path.join(d, f"TEST-{name}.xml"), "w", encoding="utf-8") as f:
+                    f.write(f'<testsuite name="{name}" tests="1" time="{took}"/>')
+            self.assertEqual(shards.measured(d), {"a.Slow": 13})
 
     def test_failures_missing_shard_duplicate_and_empty(self):
         d = self.results({0: [("a.A", suite("a.A", 3, failures=1, errors=1))], 1: [("a.B", suite("a.B", 2))]})

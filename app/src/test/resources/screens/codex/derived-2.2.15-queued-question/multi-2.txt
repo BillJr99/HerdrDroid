@@ -1,0 +1,10 @@
+• Queued follow-up inputs
+
+  2 of 3
+  Choose a size?
+
+  › 1. First
+    2. Second
+    3. Other
+
+  enter submit   ^] skip   shift+→ prev question   shift+← next question

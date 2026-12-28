@@ -36,14 +36,16 @@ class ReleaseAcceptanceTest(unittest.TestCase):
             check=False,
         )
 
-    def publish(self, receipt_commit=TARGET, reject_target=False):
+    def publish(self, added=None, reject_target=False):
+        """Run the workflow's Create releases step. [added]: the commit that git log names as
+        the one that added the APK; the dispatch commit is GITHUB_SHA."""
         workflow = (ROOT / ".github/workflows/release-apk.yml").read_text()
         yaml_script = workflow.split("      - name: Create releases\n", 1)[1].split("        run: |\n", 1)[1]
         script = re.sub(r"^          ", "", yaml_script, flags=re.MULTILINE)
         return self.bash(
             '''
 git() {
-    if [[ "$1" == log ]]; then printf '%s\n' "$TARGET"; else cat "$FILES"; fi
+    if [[ "$1" == log ]]; then printf '%s\n' "$ADDED"; else cat "$FILES"; fi
 }
 gh() {
     if [[ "$*" == "release view "* ]]; then return 1; fi
@@ -57,15 +59,18 @@ gh() {
         return 0
     fi
     if [[ "$*" == "release create "* ]]; then
-        printf '%s\n' "${*#* --target }" | head -n 1 >> release-attempts
+        local s="$*"
+        s="${s#*--target }"
+        printf '%s\n' "${s%% *}" >> release-attempts
         [[ " $* " != *" --target $TARGET "* || "$REJECT_TARGET" != true ]]
         return
     fi
     return 1
 }
 ''' + script,
-            FILES=APK, TARGET=TARGET, GITHUB_SHA=DISPATCH, GITHUB_EVENT_NAME="workflow_dispatch",
-            RECEIPT_COMMIT=receipt_commit, DIGEST=DIGEST, REJECT_TARGET=str(reject_target).lower(),
+            FILES=APK, ADDED=added or TARGET, TARGET=TARGET, GITHUB_SHA=DISPATCH,
+            GITHUB_EVENT_NAME="workflow_dispatch", DIGEST=DIGEST,
+            REJECT_TARGET=str(reject_target).lower(),
         )
 
     def test_dispatch_uses_receipt_from_apk_commit_and_tags_that_commit(self):
@@ -73,17 +78,20 @@ gh() {
         self.assertEqual(0, result.returncode, result.stdout)
         self.assertIn(TARGET, (self.workspace / "release-attempts").read_text())
 
-    def test_receipt_from_dispatch_commit_is_rejected(self):
-        result = self.publish(receipt_commit=DISPATCH)
-        self.assertNotEqual(0, result.returncode, result.stdout)
-        self.assertFalse((self.workspace / "release-attempts").exists())
+    def test_apk_added_by_the_dispatch_commit_tags_that_commit(self):
+        # The APK was added by this run's own commit: there is no earlier receipt commit to pin,
+        # and the release is made on the dispatch commit it already has.
+        result = self.publish(added=DISPATCH)
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertIn(DISPATCH, (self.workspace / "release-attempts").read_text())
 
-    def test_rejected_exact_target_never_falls_back_to_dispatch_commit(self):
+    def test_refused_receipt_target_falls_back_to_the_dispatch_commit(self):
+        # GitHub refuses a tag on some old commits (403 on the integration); the documented
+        # fallback tags the run's own commit, which still carries the same committed APK.
         result = self.publish(reject_target=True)
-        self.assertNotEqual(0, result.returncode, result.stdout)
+        self.assertEqual(0, result.returncode, result.stdout)
         attempts = (self.workspace / "release-attempts").read_text().splitlines()
-        self.assertEqual(1, len(attempts))
-        self.assertIn(TARGET, attempts[0])
+        self.assertEqual([TARGET, DISPATCH], attempts)
 
     def run_replay(self, status, instrumentation):
         (self.workspace / "release-acceptance-cases.txt").write_text(f"{status} Recorded directory picker\n")

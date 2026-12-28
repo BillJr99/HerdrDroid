@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.17 (Bill, 2026-12-10: "stuck-status detector"): a pane herdr calls working whose screen has not
+ * 2.2.17 (the user, 2026-12-10: "stuck-status detector"): a pane herdr calls working whose screen has not
  * changed for [STALE_AFTER_MS] is marked stale, so a pane that says working while nothing moves reads
  * as stuck. The marker is display only: the pane's herdr [Status] is left unchanged, and a hash change
  * or a status change clears it. Idle, done and unknown panes are never stale.

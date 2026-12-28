@@ -127,7 +127,7 @@ class SmallPacketFallbackVm226Test {
         assertFalse("not the open connection", vm.maybeSmallPacketFallback(LinkDown(java.io.IOException("x")), other))
         assertFalse(vm.maybeSmallPacketFallback(LinkDown(java.io.IOException("x")), null))
         assertNull(other.activeMss)
-        // 2.2.7 (Bill: "kick in anytime we are disconnected"): no window; a drop much later falls back, once.
+        // 2.2.7 (the user: "kick in anytime we are disconnected"): no window; a drop much later falls back, once.
         now += 10 * 60_000
         assertTrue(vm.maybeSmallPacketFallback(LinkDown(java.io.IOException("late")), ssh))
         assertEquals(1200, ssh.activeMss)
@@ -330,15 +330,18 @@ class SmallPacketFallbackVm226Test {
         vm.sendMessage(claude, "HD226_MESSAGE")
     }
 
-    /** Grok's re-review: the guard read succeeds, then the link goes before the write's exec: queued once, not undelivered. */
-    @Test fun aGuardReadThenADropBeforeTheWriteIsQueued() {
+    @Test fun aDropAfterTheGuardButBeforeTheWriteWaitsOnceForTheOriginalAgent() {
         val ep = Endpoint(a)
         ep.dropAfterStart = false
         sendTo(ep)
         idle(200)
         assertEquals(1, ep.sends.size)
-        assertEquals(1, vm.queuedCount)
-        assertFalse(vm.pendingSends.single().undelivered)
+        assertEquals(0, vm.queuedCount)
+        val row = vm.pendingSends.single()
+        assertTrue(row.waiting)
+        assertEquals(LINK_HOLD, row.held)
+        assertEquals(claude, row.bound?.occupant)
+        assertFalse(row.undelivered)
     }
 
     @Test fun aGuardReadThenADropAfterTheWriteIsUndeliveredNotQueued() {

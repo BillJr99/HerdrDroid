@@ -22,7 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 2.2.18 (hd2218-enter-newline; Bill, 2026-12-16: "the keyboard turned enter newline into send, I
+ * 2.2.18 (hd2218-enter-newline; the user, 2026-12-16: "the keyboard turned enter newline into send, I
  * want the keyboard enter to be a line break in 2.2.18"). 2.2.17 (`c391ef672`) gave the composer
  * `ImeAction.Send` with `KeyboardActions(onSend)`, so the soft keyboard's Enter sent the message.
  * The keyboard's Enter must insert a line break in every composer layout (the one-row compact box of
@@ -60,8 +60,7 @@ class ChatComposerEnterNewline2218UiTest {
                     canSend = draft.isNotBlank(),
                     onSend = { sent += draft },
                     working = layout.working,
-                    steerLabel = if (layout.working) "Steer" else null,
-                    onQueueWhenIdle = if (layout.working) ({ }) else null,
+                    onSteer = if (layout.working) ({ }) else null,
                     compact = layout.compact,
                 )
             }
@@ -100,7 +99,7 @@ class ChatComposerEnterNewline2218UiTest {
     @Test fun theSendButtonStillSendsTheWholeMultiLineMessage() {
         eachLayout { layout, sent, _ ->
             rule.onNodeWithText("Message").performTextInput("line one\nline two")
-            val button = if (layout.working) rule.onNodeWithText("Steer") else rule.onNodeWithContentDescription("Send")
+            val button = if (layout.working) rule.onNodeWithText("Send") else rule.onNodeWithContentDescription("Send")
             button.performClick()
             rule.waitForIdle()
             assertEquals("${layout.name}: Send sends both lines once", listOf("line one\nline two"), sent)

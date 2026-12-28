@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Make sure 2.2.15 handles all agent updates robustly by asking the user and executing the
+ * 2.2.15 (the user, 2026-12-04: "Make sure 2.2.15 handles all agent updates robustly by asking the user and executing the
  * update and restarting when approved"). The offers come from the harnesses' own captures (codex-0.172-update.ansi,
  * Vibe's release dialog); the outcomes are text fixtures in the shape Codex prints them, including the real failure
  * of 2026-12-04 ("Error: `sh -c '...install.sh...'` failed with status exit status: 77"), sanitized.
@@ -75,6 +75,24 @@ class AgentUpdates2215Test {
         assertTrue(o.atShell)
         assertEquals("0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", o.sessionId)
         assertTrue(o.lines.any { it.contains("Update ran successfully") })
+    }
+
+    /** 2.3.0 (the user: "saying codex update failed but it succeeded"): 0.180's longer command takes two rows. */
+    @Test fun aCommandThatTakesTwoRowsIsStillTheStartOfTheUpdate() {
+        val whole = codex("success-0.180-wrapped")
+        val o = AgentUpdates.outcome(codexSpec, whole)
+        assertTrue("$o", o is AgentUpdates.Outcome.Succeeded && o.atShell)
+        val running = whole.lines().takeWhile { !it.startsWith("==> Installing") }.joinToString("\n")
+        assertSame(AgentUpdates.Outcome.Pending, AgentUpdates.outcome(codexSpec, running))
+        val failed = whole.replace(Regex("(?m)^🎉.*$")) { "Error: `sh -c 's=\$(curl -fsSL https://chatgpt.com/codex/install.sh) && CODEX_NON_\nINTERACTIVE=1 eval \"\$s\"'` failed with status exit status: 77" }
+        assertTrue(AgentUpdates.outcome(codexSpec, failed) is AgentUpdates.Outcome.Failed)
+    }
+
+    @Test fun aSuccessWhoseStartScrolledAwayCountsOnlyRightAboveThePrompt() {
+        val rows = codex("success-0.180-wrapped").trimEnd().lines()
+        assertTrue(AgentUpdates.outcome(codexSpec, rows.takeLast(6).joinToString("\n")) is AgentUpdates.Outcome.Succeeded)
+        val older = rows + List(4) { "something else $it" } + rows.last()
+        assertTrue(AgentUpdates.outcome(codexSpec, older.takeLast(10).joinToString("\n")) is AgentUpdates.Outcome.Failed)
     }
 
     @Test fun codexQuittingWithoutAnyResultIsAFailureNeverASilentWait() {

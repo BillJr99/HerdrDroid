@@ -218,6 +218,49 @@ class JunieReader(unittest.TestCase):
             t4 = load(home)
             self.assertIn("other project prompt", [i.get("text") for i in t4.junie(OTHER, {})["items"]])
 
+    def test_first_user_title_stops_at_the_first_prompt(self):
+        import builtins
+        with tempfile.TemporaryDirectory() as home:
+            t = load(home)
+            path = os.path.join(home, "transcript.md")
+            with open(path, "w") as fh:
+                fh.write("## User\n\nHello title\n")
+                fh.write("padding line\n" * 200000)
+            real_open = builtins.open
+            taken = [0]
+
+            class CountingReader:
+                def __init__(self, fh):
+                    self._fh = fh
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    return self._fh.__exit__(*args)
+                def __iter__(self):
+                    return self
+                def __next__(self):
+                    line = next(self._fh)
+                    taken[0] += len(line.encode())
+                    return line
+                def read(self):
+                    data = self._fh.read()
+                    taken[0] += len(data.encode())
+                    return data
+
+            def counting(pathname, *args, **kwargs):
+                fh = real_open(pathname, *args, **kwargs)
+                if os.path.realpath(pathname) == os.path.realpath(path):
+                    return CountingReader(fh)
+                return fh
+
+            builtins.open = counting
+            try:
+                title = t.junie_first_user(path)
+            finally:
+                builtins.open = real_open
+            self.assertEqual(title, "Hello title")
+            self.assertLess(taken[0], 10000)
+
 
 if __name__ == "__main__":
     unittest.main()

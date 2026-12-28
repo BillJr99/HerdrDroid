@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.19 (hd2219-pi-phantom-draft, Bill 2026-12-17: "Phantom draft reported in pi pane please fix in 2.2.19").
+ * 2.2.19 (hd2219-pi-phantom-draft, the user 2026-12-17: "Phantom draft reported in pi pane please fix in 2.2.19").
  * The reported screen itself, read again later, reads as no draft; these are the ways found that an empty box did
  * read as one. Captures from pi 1.10.0 in a throwaway pane
  * (captures/hd2219-pi-draft): scrolled back with the "Jump to latest message" hint, busy, compacting, and real

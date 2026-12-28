@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Hermes Telegram question #2
+options: main | dev | Skip
+source: Hermes Telegram live question block, read from the screen.

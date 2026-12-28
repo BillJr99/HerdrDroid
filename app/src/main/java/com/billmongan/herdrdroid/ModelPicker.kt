@@ -56,6 +56,8 @@ internal class ModelPicker(
         val after = if (text != null) shown else footerModel(pane.agent, vm.paneText)
         val r = ModelSwitch.readBack(requested, before, after)
         modelResult(paneId, ModelSwitch.readBackNote(pane.agentName, requested, r, after))
+        // 2.2.33: a name the agent didn't know can leave its own list open (pi): it is closed.
+        if (r != ModelSwitch.ReadBack.CONFIRMED) vm.closeAgentMenu(paneId)
     }
 
     /** 2.2.17: a typed model name for an agent whose /model takes one: sent, then read back. */
@@ -99,7 +101,8 @@ internal class ModelPicker(
         val before = vm.models[paneId]
         vm.viewModelScope.launch {
             suspend fun frame(): TerminalFrame? { vm.readTerminalPane(paneId); return vm.terminalFrame(paneId) }
-            val open = frame()
+            var open = frame()
+            for (i in 0 until 5) if (open == null) { delay(400); open = frame() }
             if (open == null) {
                 modelResult(paneId, "Not sent: OpenCode's screen could not be read, so the model list's state is unknown. Nothing was selected."); return@launch
             }

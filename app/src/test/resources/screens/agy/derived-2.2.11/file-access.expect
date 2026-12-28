@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Allow access to this file?
+options: Yes, allow access | Yes, and always allow non-workspace access | No, deny access | Cancel
+source: Antigravity file-read approval, derived from the 2.2.11 fixture layout, read from the screen.

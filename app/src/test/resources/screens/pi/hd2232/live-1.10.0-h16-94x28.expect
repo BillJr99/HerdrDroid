@@ -1,0 +1,5 @@
+card: options
+blocked: false
+heading: Run this shell command? (needs User: test shape 16)
+options: Yes | No
+source: pi clipped permission gate fixture, read from the screen.

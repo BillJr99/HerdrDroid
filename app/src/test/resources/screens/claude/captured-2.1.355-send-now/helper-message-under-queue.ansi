@@ -1,0 +1,28 @@
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mTest only. In ONE message make four parallel Bash foreground calls, timeout 200000: [0m[48;2;50;50;50m       [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mpython3 -c "import time; time.sleep(90)" and python3 -c "import time; time.sleep(91)" and [0m[48;2;50;50;50m [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mpython3 -c "import time; time.sleep(92)" and python3 -c "import time; time.sleep(93)". [0m[48;2;50;50;50m    [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mWhen all end reply only DONE.[0m[48;2;50;50;50m                                                              [0m
+
+[0m[38;2;168;168;168m●[0m Sleeping 90 seconds in foreground [0m[38;2;168;168;168m· 15s[0m
+  [0m[38;2;168;168;168m⎿  $ python3 -c "import time; time.sleep(90)" (15s)[0m
+[0m[38;2;168;168;168m     (ctrl+b to run in background)[0m
+
+[0m[38;2;168;168;168m› Message from @general-purpose (ctrl+o to expand)[0m
+[0m[38;2;168;168;168m› Message from @general-purpose (ctrl+o to expand)[0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ fifth test, one: reply only THETA[0m[48;2;50;50;50m                                                          [0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ fifth test, two: reply only IOTA[0m[48;2;50;50;50m                                                           [0m
+[0m[38;2;168;168;168m› Message from @general-purpose (ctrl+o to expand)[0m
+[0m[38;2;168;168;168m  ctrl+enter to send now[0m
+
+[0m[38;2;215;119;87m· [0m[38;2;223;134;102mRoosting…[0m[38;2;233;154;122m [0m[38;2;168;168;168m(18s · ↓ 479 tokens)[0m
+
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;168;168;168m❯ [0m[2mPress up to edit queued messages[0m
+[0m[38;2;136;136;136m─────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;136;136;136m  [0m[38;2;255;193;7m⏵⏵ auto mode on [0m[38;2;168;168;168m· [0m[38;2;0;204;204m4 background tasks [0m[38;2;168;168;168m· /tasks to see subagents · esc to interrupt · ↓ to…[0m
+
+  [0m[1m● main[0m
+[0m[38;2;168;168;168m  ◯ general-purpose  Waiting on background sleep output              3m 4s · ↓ 64.6k tokens[0m

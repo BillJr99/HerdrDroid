@@ -20,6 +20,20 @@ class AgyCreateFile2213Test {
         assertTrue(prompt.choices.toString(), prompt.choices.isEmpty())
     }
 
+    @Test fun tasksChipCanStandAloneOrPrecedeNeedsYou() {
+        val footer = "esc to cancel   Gemini Neon · high · 1 task(s) · /tasks"
+        for (screen in listOf(create, access)) {
+            val body = screen.substringBeforeLast("esc to cancel").replace("/home/user/scratch/probe-other", "/work/example")
+            for (tail in listOf("", " · ⚑ 1 needs you · alt+[ agents")) {
+                val p = checkNotNull(detectPrompt(body + footer + tail, true, "agy"))
+                assertEquals(listOf("1", "2", "3", "esc"), p.choices.map { it.keys })
+                assertFalse(p.terminalReview)
+            }
+            assertTerminalFileReview(body + footer.dropLast(1))
+            assertTerminalFileReview(body + footer + " from a quoted dialog")
+        }
+    }
+
     @Test fun createFileDialogHasThreeOptionsAndKeys() {
         val prompt = checkNotNull(detectPrompt(create, true, "agy"))
         assertEquals("Allow creation of this file?", prompt.question)
@@ -93,6 +107,52 @@ class AgyCreateFile2213Test {
         assertTerminalFileReview(create.lineSequence().filterNot { "3. No, deny creation" in it }.joinToString("\n"))
     }
 
+    private fun twoRowCreateScreen() = """
+        Create file
+        ────────────────────────────────
+
+        Reason: sample policy text
+        /data/demo/work/notes/sample.json  +1
+          1  +  {"a": 1, "b":
+                "wrapped row"}
+
+        Allow creation of this file?
+        > 1. Yes, allow creation
+          2. No, deny creation
+
+          ↑/↓ Navigate · f full diff
+        esc to cancel                    Gemini Neon · high · ⚑ 1 needs you · alt+[ agents
+    """.trimIndent()
+
+    /**
+     * hd236-agy-file cause 1: the two-row form (first and last label only) is a real card,
+     * with the digits from its rows: No is 2 here, 3 there.
+     */
+    @Test fun twoRowCreateDialogIsACardWithDigitKeys() {
+        val card = checkNotNull(agyFileAccess(twoRowCreateScreen()))
+        assertFalse(card.terminalReview)
+        assertEquals("Allow creation of this file?", card.question)
+        assertEquals(listOf("Yes, allow creation", "No, deny creation", "Cancel"), card.choices.map { it.label })
+        assertEquals(listOf("1", "2", "esc"), card.choices.map { it.keys })
+        assertEquals("1", card.selected)
+        assertEquals(listOf("1"), menuKeys(card, card.choices[0]))
+        assertEquals(listOf("2"), menuKeys(card, card.choices[1]))
+        assertEquals(listOf("esc"), menuKeys(card, card.choices[2]))
+    }
+
+    /**
+     * hd236-agy-file cause 3: herdr may report agy as done or idle while the two-row box
+     * waits (title says 1 needs you). The card shows then, with working buttons.
+     */
+    @Test fun twoRowCreateDialogShowsNeedsYouWhateverHerdrSays() {
+        for (st in listOf(Status.DONE, Status.IDLE, Status.WORKING)) {
+            val shown = markScreenNeedsYou(listOf(pane(st)), mapOf("p1" to twoRowCreateScreen())).single()
+            assertEquals(Status.NEEDS_YOU, shown.status)
+            assertEquals(st, shown.sendStatus)
+            assertTrue(checkNotNull(detectPrompt(twoRowCreateScreen(), true, "agy")).choices.isNotEmpty())
+        }
+    }
+
     @Test fun allThreeChoiceLabelsClippedStillStaysInTerminalReview() {
         val clippedCreate = create.replace("Yes, allow creation", "Yes, al")
             .replace("Yes, and always allow non-workspace access", "Yes, and al")
@@ -106,6 +166,25 @@ class AgyCreateFile2213Test {
         val prompt = checkNotNull(detectPrompt(clippedCreate, true, "agy"))
         assertTrue(prompt.agyFileAccess)
         assertTrue(prompt.choices.isEmpty())
+    }
+
+    /**
+     * hd236-agy-file cause 4: after No, agy prints the declined screen. That is NOT a
+     * question: no card, no recommendation request.
+     */
+    @Test fun declinedCreateScreenIsNotAQuestion() {
+        val declined = """
+            Create file
+              ⎿  User declined the tool call
+
+              ⎿  Interrupted · What should Antigravity CLI do instead?
+            ────────────────────────────────────────────────────────────────────────────────
+            >
+            ────────────────────────────────────────────────────────────────────────────────
+            ? for shortcuts   Gemini Neon · high
+        """.trimIndent()
+        assertNull(agyFileAccess(declined))
+        assertNull(detectPrompt(declined, true, "agy"))
     }
 
     @Test fun captureWithoutTheLiveStatusChipOrFocusRowHasNoAnswerButtons() {
@@ -178,9 +257,10 @@ class AgyCreateFile2213Test {
     }
 
     @Test fun wakeRegexCoversTheCreateQuestion() {
-        val rx = Regex(checkNotNull(extraScreenWakeRegex("agy")))
+        val rx = WakePattern("agy")
         assertTrue(rx.containsMatchIn("Allow creation of this file?"))
         assertTrue(rx.containsMatchIn("Allow access to this file?"))
         assertEquals("a file access or create approval is open", extraScreenNeedsYouReason(create, "agy"))
+        assertEquals("a file access or create approval is open", extraScreenNeedsYouReason(twoRowCreateScreen(), "agy"))
     }
 }

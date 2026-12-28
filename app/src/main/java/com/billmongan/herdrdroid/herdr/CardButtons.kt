@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Herdrdroid is doing a terrible job letting me hit question card buttons ... please fix
+ * 2.2.15 (the user, 2026-12-04: "Herdrdroid is doing a terrible job letting me hit question card buttons ... please fix
  * for all agents"): which of a card's buttons is the primary (blue) one, and which are shown but cannot be sent, with
  * the reason. The card ([com.billmongan.herdrdroid.ui.PromptCard]) and the answer path
  * ([com.billmongan.herdrdroid.AppViewModel.answerChoice]) use the same rules, so a button never looks live and then
@@ -33,9 +33,10 @@ internal fun hasUnansweredSubmitQuestions(p: Prompt): Boolean {
  * said "Not sent".
  */
 fun cardChoiceBlockedReason(p: Prompt, c: Choice): String? = blockedChoiceReason(c) ?: when {
-    // delta2 N1: a row naming Upgrade or Buy is never pressed, whichever parser made it.
+    // delta2 N1: a row naming Upgrade tier or Buy more credits is never pressed, whichever parser made it.
     Regex("""(?i)^(upgrade tier|buy more credits)\b""").containsMatchIn(c.label.trim()) -> LIMIT_NOTICE_REASON
-    p.limitNotice && c.keys != "X" -> LIMIT_NOTICE_REASON
+    // 2.3.8: on a usage-limit notice, only Grok's Dismiss ("X") or Antigravity's whole-label Switch model / Not now may be pressed.
+    p.limitNotice && c.keys != "X" && !isAgyLimitSafeLabel(c.label) -> LIMIT_NOTICE_REASON
     c.label.trim().equals("Submit answers", ignoreCase = true) && hasUnansweredSubmitQuestions(p) -> UNANSWERED_SUBMIT_REASON
     p.copilotAsk && p.copilotOtherInput != null && !isCopilotOtherRow(p, c) -> TYPED_BOX_OPEN_REASON
     p.grokAsk && p.grokWriteIn != null && !isCardTypedRow(p, c) -> TYPED_BOX_OPEN_REASON
@@ -61,3 +62,34 @@ fun cardPrimaryChoice(p: Prompt, rows: List<Choice> = shownChoices(p.answerRows(
 private fun isPermissionDialog(p: Prompt, rows: List<Choice>): Boolean =
     !p.claudeAsk && !p.hermesClarify && !p.copilotAsk && !p.grokAsk && p.ompAsk == null && !p.codexQuestion &&
         rows.any { isRefusalLabel(it.label) }
+
+internal enum class ApprovalScope { REFUSAL, ONCE, STANDING, UNKNOWN }
+
+// Only affirmative rows known to authorize the displayed operation. A prefix such as "Yes" is not enough.
+private val SINGLE_APPROVALS = setOf(
+    "yes", "yes, proceed", "yes, proceed (y)", "yes, just once", "yes, just this once (y)",
+    "yes, allow this time (y)", "yes · (this once)", "yes, single permission", "yes, run command",
+    "yes, allow access", "yes, allow creation", "yes, restore these files", "run this command outside of the sandbox",
+    "allow", "allow once", "allow once (y)", "allow this stage once (y)", "approve", "approve once",
+    "approve once (ctrl+k)", "approve once  -  reload now",
+)
+
+private val WIDER_SCOPE = Regex(
+    """approve everything|never allow:|deny rule|in the future|for this turn|use auto mode|autopilot execution mode|forever|don['’]?t ask (me )?again""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** The action of a tapped row. Typed replies and raw keys are checked separately. */
+internal fun Choice.approvalScope(): ApprovalScope {
+    if (approvesFromNowOn(this) || WIDER_SCOPE.containsMatchIn(label) ||
+        description?.let { grantsStandingPermission(it) || WIDER_SCOPE.containsMatchIn(it) } == true)
+        return ApprovalScope.STANDING
+    val text = label.lowercase()
+    return when {
+        text.startsWith("no - ") || text == "no, start implementing now" -> ApprovalScope.UNKNOWN
+        isRefusalLabel(label) || text == "abort the entire command (esc)" ||
+            text == "keep untrusted" || text.startsWith("do not trust") -> ApprovalScope.REFUSAL
+        text in SINGLE_APPROVALS -> ApprovalScope.ONCE
+        else -> ApprovalScope.UNKNOWN
+    }
+}

@@ -1,0 +1,15 @@
+
+  [0m[2m│ [0mWhich of these extras should go into the next Meadow version? Each one is small and
+  [0m[2m│ [0mhas been checked on its own. Choose any number of them now.
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[ ] [0m[38;2;177;185;249m5-minute display limit[0m
+           [0m[38;2;168;168;168mTurns the display off after five minutes without a key press. It is one new[0m
+           [0m[38;2;168;168;168msetting and is on by default.[0m
+[0m[38;2;168;168;168m    2. [0m[ ] Louder sample sound
+           [0m[38;2;168;168;168mRaises the level of the sample sound by a small step. The change was checked[0m
+           [0m[38;2;168;168;168mwith recorded sounds only, not by ear.[0m
+[0m[38;2;168;168;168m  ↓ 3. [0m[ ] Longer names in lists
+           [0m[38;2;168;168;168mShows up to twenty letters of a name in each list instead of twelve. Longer[0m
+           [0m[38;2;168;168;168mnames are cut with a mark at the end, as before.[0m
+       [0m[1mNext[0m
+[0m[1m [0m[38;2;255;193;7m↑ 2 more lines [0m[38;2;168;168;168m· [0m[38;2;255;193;7m+2 more options[0m
+[0m[38;2;255;193;7m  [0m[38;2;168;168;168m↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel[0m

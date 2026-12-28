@@ -9,6 +9,8 @@ internal interface PromptRelayPort {
     suspend fun pane(id: String, connection: Any): Pane?
     suspend fun hasWork(pane: Pane, connection: Any): Boolean
     suspend fun viewport(id: String, connection: Any): String
+    /** 2.3.0: [viewport] as the guards judge it ([Herdr.withoutProvenSuggestion]). */
+    suspend fun settled(pane: Pane, viewport: String, connection: Any, allowed: () -> Boolean): String = viewport
     suspend fun send(pane: Pane, text: String, connection: Any)
     suspend fun noticeHistory(pane: Pane, cursor: String, connection: Any):
         com.billmongan.herdrdroid.transcript.TranscriptRead? = null
@@ -72,13 +74,13 @@ internal enum class RelayResult(val feedback: String) {
 }
 
 /**
- * 2.2.1: why a relayed message was not sent, so the card can say which check failed (Bill: "it pops
+ * 2.2.1: why a relayed message was not sent, so the card can say which check failed (the user: "it pops
  * up a card saying that the message was not sent and nothing happens"). Nothing was typed in any of
  * these cases. [transient] refusals can pass on a later try (the destination busy, a link down);
  * the others cannot pass for this proposal (a different session in a pane, a bad message).
  */
 internal enum class RelayRefusal(val why: String, val transient: Boolean) {
-    TEXT("the message is empty or holds control characters", false),
+    TEXT("the message is empty or holds no visible text", false),
     STOPPED("the send was stopped before it went (the chat, the app or the approval changed)", true),
     LINK("the connection to that server changed or is not ready", true),
     CLOSING("that pane is being closed", true),
@@ -143,7 +145,7 @@ internal fun idleForRelay(p: Pane): Boolean =
     else p.status == Status.IDLE || p.status == Status.DONE
 
 /**
- * 2.2.15 (Bill: "Background task gets refused too ... no refusals allowed, always fix and proceed"): the
+ * 2.2.15 (the user: "Background task gets refused too ... no refusals allowed, always fix and proceed"): the
  * status a send, a menu action or a queued message is judged by. herdr calls the pane idle and only the
  * app's work sweep ([withBusy]) made it Working because a background task, shell or helper runs; in an
  * agent whose composer stays live meanwhile ([takesInputDuringBackgroundWork], Claude Code) that pane is
@@ -151,6 +153,16 @@ internal fun idleForRelay(p: Pane): Boolean =
  */
 internal fun inputStatus(p: Pane): Status =
     if (p.backgroundBusy && takesInputDuringBackgroundWork(p.agent)) Status.IDLE else p.status
+
+/**
+ * 2.2.20: [inputStatus] by a [screen] read just now. herdr calls Claude Code working while only its background agents run,
+ * and its title can be late or have no mark: its input box and its running turn on the screen decide.
+ */
+internal fun inputStatus(p: Pane, screen: String): Status = when {
+    p.status != Status.WORKING || !takesInputDuringBackgroundWork(p.agent) || claudeBoxRegion(screen) == null -> inputStatus(p)
+    claudeBusy(screen) -> Status.WORKING
+    else -> Status.IDLE
+}
 
 /** 2.2.15: [inputStatus] is idle or done: the pane takes a message, a command or a queued send now. */
 internal fun idleForInput(p: Pane): Boolean = inputStatus(p).let { it == Status.IDLE || it == Status.DONE }
@@ -200,6 +212,8 @@ internal class PromptRelay(
     suspend fun send(
         target: Target, text: String, authorizedWrite: WritePermit = WritePermit(),
         refused: (RelayRefusal) -> Unit = {}, force: Boolean = false, from: String? = null,
+        /** 2.3.5: given the screen read right before the write: what to type over it, or null for nothing. */
+        atScreen: (suspend (String, Pane) -> String?)? = null,
         allowed: () -> Boolean,
     ): RelayResult {
         val key = target.server to target.pane.id
@@ -218,7 +232,7 @@ internal class PromptRelay(
             return if (why == RelayRefusal.DRAFT) RelayResult.DRAFT else RelayResult.REFUSED
         }
         val clean = text.isNotBlank() && text.none { it != '\n' && it != '\t' && it.isISOControl() }
-        if (!clean) return refuse(RelayRefusal.TEXT)
+        if (!clean || (from != null && !RelayText.hasBody(text))) return refuse(RelayRefusal.TEXT)
         val text = if (from == null) text else RelayText.framed(from, text)
         invalid()?.let { return refuse(it) }
         val release = dispatch.tryAcquire(key) ?: return refuse(RelayRefusal.IN_FLIGHT)
@@ -268,6 +282,8 @@ internal class PromptRelay(
                 if (force && (showsQuestionDialog(stripAnsi(viewport)) || claudePermissionFooterAtBottom(viewport))) return RelayRefusal.QUESTION
                 // 2.2.1: the screen says a turn is running ("esc to interrupt" under the box), whatever herdr says.
                 if (!force && composerFooterSaysWorking(viewport, agent)) return RelayRefusal.WORKING
+                // 2.2.20: behind a "!", empty or not, the agent's shell would run the message.
+                if (shellModeText(viewport, agent) != null) return RelayRefusal.DRAFT
                 // 2.2.7: a blank Oh My Pi or Copilot box counts as empty: the prompt clears it first ([Herdr.sendMessage]).
                 val line = inputLineOf(viewport, agent, menuWrite = true)
                 // A draft of several rows whose first row is empty is a draft too.
@@ -281,9 +297,13 @@ internal class PromptRelay(
             invalid()?.let { return refuse(it) }
             if (waitsForBackground && port.hasWork(fresh, target.connection)) return refuse(RelayRefusal.BACKGROUND)
             invalid()?.let { return refuse(it) }
-            val viewport = port.viewport(fresh.id, target.connection)
+            val viewport = port.viewport(fresh.id, target.connection).let {
+                invalid()?.let { why -> return refuse(why) }
+                port.settled(fresh, it, target.connection) { invalid() == null }
+            }
             invalid()?.let { return refuse(it) }
             screenRefusal(viewport, fresh.agent)?.let { return refuse(it) }
+            var last = viewport
             // This recheck narrows, but does not eliminate, the server-side read/write race.
             val ready = idlePane() ?: return refuse(notIdle)
             invalid()?.let { return refuse(it) }
@@ -293,10 +313,17 @@ internal class PromptRelay(
                 val again = port.viewport(ready.id, target.connection)
                 invalid()?.let { return refuse(it) }
                 screenRefusal(again, ready.agent)?.let { return refuse(it) }
-                if (from != null) port.sendRelayed(ready, outgoing, target.connection, permit, force = true)
-                else port.sendForced(ready, outgoing, target.connection, permit)
-            } else if (from != null) port.sendRelayed(ready, outgoing, target.connection, permit, force = false)
-            else port.send(ready, outgoing, target.connection, permit)
+                last = again
+            }
+            // A long text went as a file, whose one line stays as it is.
+            val typed = if (atScreen == null) outgoing else (atScreen(last, ready) ?: return refuse(RelayRefusal.STOPPED)).let { if (it == text) outgoing else it }
+            // [atScreen] may have read the agent's log.
+            if (atScreen != null) invalid()?.let { return refuse(it) }
+            if (force) {
+                if (from != null) port.sendRelayed(ready, typed, target.connection, permit, force = true)
+                else port.sendForced(ready, typed, target.connection, permit)
+            } else if (from != null) port.sendRelayed(ready, typed, target.connection, permit, force = false)
+            else port.send(ready, typed, target.connection, permit)
             return RelayResult.SENT
         } catch (c: CancellationException) {
             // Cancelled after the write started: it may have arrived, so it is reported and never

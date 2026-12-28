@@ -27,6 +27,17 @@ class PaneWarningCards2211UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
+    @Test fun mainPaneWarningOffersItsOwnTerminal() {
+        rule.setContent {
+            PaneWarningCards(AppViewModel.PaneWarningReview("pane",
+                listOf(AppViewModel.PaneWarningDetail("Sample warning", false))),
+                {}, {}, {}, {}, {}, {})
+        }
+        rule.onNodeWithText("Startup warnings from a temporary Codex pane", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Show in terminal").assertExists()
+        rule.onNodeWithText("Dismiss").assertExists()
+    }
+
     @Test fun badgeOpensItsWarningAndDismissReducesTheCount() {
         val warning = "A diagnostic record could not be written."
         val details = mutableStateOf(emptyList<AppViewModel.PaneWarningDetail>())
@@ -165,6 +176,27 @@ class PaneWarningCards2211UiTest {
         rule.onNodeWithText("Restart pane").performClick()
         rule.onNodeWithText("Continue in terminal").performClick()
         rule.runOnIdle { assertEquals(1, restarts) }
+    }
+
+    /** 2.2.20: Hide warnings is the header control, and a wait that gave up offers Try again. */
+    @Test fun hideAndRetryControlsAreOffered() {
+        var hidden = 0
+        var retried = 0
+        rule.setContent {
+            PaneWarningCards(
+                AppViewModel.PaneWarningReview("pane", retry = true,
+                    issue = "The pane is still working. Tap Try again to read the warnings."),
+                onClose = {}, onTerminal = {}, onCopy = {}, onDismiss = {},
+                onDiagnose = {}, onRestart = {},
+                onHide = { hidden++ }, onRetry = { retried++ },
+            )
+        }
+        rule.onNodeWithText("Hide warnings").performClick()
+        rule.onNodeWithText("Try again").performClick()
+        rule.runOnIdle {
+            assertEquals(1, hidden)
+            assertEquals(1, retried)
+        }
     }
 
     @Test fun codexWarningSummaryCardShowsCountAndOpensWarningsPanel() {

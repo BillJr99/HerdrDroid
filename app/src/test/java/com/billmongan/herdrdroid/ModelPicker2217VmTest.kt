@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.17 (Bill, 2026-12-08: "It won't let me do models and model picker isn't in the three dot menu"): "/models" typed in
+ * 2.2.17 (the user, 2026-12-08: "It won't let me do models and model picker isn't in the three dot menu"): "/models" typed in
  * the chat reaches OpenCode, its list is read into the model dialog, and a pick is typed, checked, entered and read back.
  * Screens are the live OpenCode 2.4.3 captures (idle and the model list).
  */

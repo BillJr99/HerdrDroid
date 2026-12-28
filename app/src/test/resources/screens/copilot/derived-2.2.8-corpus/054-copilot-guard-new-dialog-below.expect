@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Do you want to edit src/app.py?
+options: Yes | No, and tell Copilot what to do differently (Esc to stop)
+source: agy's adversarial corpus for 2.2.8 (corpus-2.2.8/INDEX.md)
