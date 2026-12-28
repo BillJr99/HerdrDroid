@@ -448,7 +448,7 @@ class UpdaterTest {
             http.downloads.clear()
             platform.installed.clear()
             offerPatch(FakeReconstructor(target), metadata = metadata)
-            assertFalse(http.downloads.any { it.endsWith(".zst") }, metadata)
+            assertFalse(http.downloads.any { it.endsWith(".zst") })
         }
     }
 
