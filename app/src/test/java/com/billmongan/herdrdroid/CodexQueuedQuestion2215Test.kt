@@ -41,8 +41,7 @@ class CodexQueuedQuestion2215Test {
         "and rebuild that cache for the remaining checks?"
     private val options = listOf("Rotate the Ferrite cache (Recommended)", "Keep the cache and pause the remaining checks at the disk limit")
 
-    @Test fun textOnlyQueuedQuestionHasAGuardedWriteIn() {
-        val raw = """
+    private val textOnly = """
             ? Which host should I use?
               Give the name only.
 
@@ -58,6 +57,8 @@ class CodexQueuedQuestion2215Test {
 
               enter submit   ^] skip   shift+→ main prompt
         """.trimIndent()
+    @Test fun textOnlyQueuedQuestionHasAGuardedWriteIn() {
+        val raw = textOnly
         val prompt = checkNotNull(detectPrompt(raw, true, "codex"))
         assertTrue(prompt.codexPickerOpen && prompt.codexQueued && !prompt.terminalReview)
         assertEquals("Which host should I use? Give the name only.", prompt.question)
@@ -68,6 +69,20 @@ class CodexQueuedQuestion2215Test {
         assertNull(CodexQueuedQuestion.pickerRegion(filled, "other answer"))
         assertNotNull(CodexQueuedQuestion.pickerRegion(filled, "existing draft"))
         assertNull(CodexQueuedQuestion.picker(raw.substringBefore("enter submit")))
+    }
+
+    @Test fun typedAnswerFromTheComposerSendsOnceWithoutNavigatingRows() = autoFixture(textOnly) {
+        val card = chat()
+        val target = checkNotNull(vm.paneTextTarget)
+        val draft = AppViewModel.ChatAnswerDraft(target, card, card.choices.first(), "build-host")
+        vm.setChatAnswerDraft(target.server, "p1", draft)
+        afterText = textOnly.replace("Type your answer", "build-host")
+        afterKeys = { if (it == "enter") res("after.txt") else null }
+        vm.sendChatAnswerDraft(target, card, draft) {}
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("text:build-host", "enter"), sent)
+        assertNull(vm.chatAnswerDraft(target.server, "p1"))
+        assertTrue(vm.queued.isEmpty())
     }
 
     // ---- detection ----
