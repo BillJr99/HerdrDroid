@@ -147,7 +147,7 @@ internal fun AppViewModel.startSplit(plans: List<NewTaskPlan>) {
                 }
             }
             check(splitCurrent(draft, plans)) { "The assignments or connection changed. Review again." }
-            t.problem = "No work started. Split launch is not available yet."
+            launchParts(draft, plans)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
