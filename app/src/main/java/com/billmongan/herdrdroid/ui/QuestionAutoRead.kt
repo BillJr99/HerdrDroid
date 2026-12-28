@@ -45,7 +45,7 @@ internal object QuestionAutoRead {
 
     /** The cards the app reads again by itself: anything that is not yet a whole, answerable question. */
     fun wanted(p: Prompt): Boolean =
-        p.terminalReview || p.readingQuestion || p.unreadQuestion ||
+        p.logChecking || p.terminalReview || p.readingQuestion || p.unreadQuestion ||
             (p.choices.isEmpty() && p.region == listOf(UNREAD_SCREEN))
 
     /**
