@@ -19,6 +19,17 @@ internal fun parseWake(out: String): Herdr.Wake? {
     return Herdr.Wake(line.substring(6).trim(), line.startsWith("@@scr "))
 }
 
+// GNU grep needs a whole record (-z) for multiline footers and explicit Unicode properties.
+// Probe the actual tools on this host. A Mac with BSD grep can use Perl instead.
+internal const val SCREEN_GREP = "matcher=(env LC_ALL=C grep -Pz --); prefix='(*UTF)(*UCP)'"
+internal const val SCREEN_PERL = "matcher=(perl -CSA -0777 -e 'my \$re=shift; exit(<STDIN> =~ /\$re/ ? 0 : 1)'); prefix=''"
+
+internal fun screenMatchCommand(regex: String): String =
+    "\"\${matcher[@]}\" \"\$prefix\"" + shq(regex.replace("\\d", "\\p{Nd}")) + " >/dev/null"
+
+private val probe = screenMatchCommand("""(?im)^↑\s+\d (?:ok)$""") + " <<< 'first\n↑\u00a0١ OK'"
+internal val SCREEN_MATCHER = "{ $SCREEN_GREP; $probe || { $SCREEN_PERL; $probe; }; } 2>/dev/null"
+
 /**
  * The footer a Claude or OpenCode dialog shows, for herdr's `pane wait-output` (Rust regex syntax),
  * or null for other agents (2.1.4). Loose on purpose: a match only reads the list again, where

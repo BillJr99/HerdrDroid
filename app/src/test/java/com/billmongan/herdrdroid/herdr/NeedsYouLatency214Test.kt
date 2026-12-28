@@ -99,6 +99,10 @@ class NeedsYouLatency214Test {
         assertEquals(listOf("c1", "o1", "x1"), screens.map { it.id }.sorted())
         val script = checkNotNull(f.client.waitScript(shown, 25_000, screens))
         assertEquals(3, Regex("agent wait").findAll(script).count())
+        assertEquals(1, Regex("while :; do").findAll(script).count())
+        assertEquals(1, Regex("sleep 2;").findAll(script).count())
+        for (id in listOf("c1", "o1", "x1")) assertTrue(script, "'pane' 'read' '$id' '--source' 'visible'" in script)
+        // The old waits are available only on servers without a compatible matcher.
         assertEquals(3, Regex("'wait-output'").findAll(script).count())
         assertTrue(script, "'--source' 'visible' '--timeout' '25000' 'c1'" in script)
         assertTrue(script, "'--source' 'visible' '--timeout' '25000' 'o1'" in script)
@@ -121,14 +125,13 @@ class NeedsYouLatency214Test {
     }
 
     @Test fun theScreenFootersMatchTheCapturedDialogsAndNotAComposer() {
-        // Java reads these inline flags and classes the way herdr's Rust regex does.
-        val claude = Regex(screenWakeRegex("claude")!!)
-        val openCode = Regex(screenWakeRegex("opencode")!!)
+        val claude = WakePattern("claude")
+        val openCode = WakePattern("opencode")
         assertTrue(claude.containsMatchIn(claudeQuestion))
         assertTrue(openCode.containsMatchIn(openCodePermission))
         assertFalse(claude.containsMatchIn("❯ \n  ? for shortcuts"))
         assertFalse(openCode.containsMatchIn("┃  Build  claude-opus  \n  ~/dir  12K (6%)  ctrl+p commands"))
-        val codex = Regex(checkNotNull(screenWakeRegex("codex")))
+        val codex = WakePattern("codex")
         assertTrue(codex.containsMatchIn("Press enter to confirm or esc to cancel"))
         assertFalse(codex.containsMatchIn("› Type your next request"))
     }
@@ -388,10 +391,10 @@ class NeedsYouLatency214Test {
             }
             clock.t += r.delayMs
         }
-        val after = starts(f, "wait-output")
+        val after = starts(f, "agent wait")
         // Before this change every round was 2 s: 15 rounds x 8 panes = 120 starts in 30 s.
-        assertTrue("wait-output starts in 30 s: $after (before: 120)", after in 1 until 120)
-        assertTrue("wait-output starts in 30 s: $after", after <= 80)
+        assertTrue("agent waits in 30 s: $after (before: 120)", after in 1 until 120)
+        assertTrue("agent waits in 30 s: $after", after <= 80)
     }
 
     @Test fun aRealQuestionAfterTenEmptyWakesIsWaitedWithinFourSeconds() = runBlocking {

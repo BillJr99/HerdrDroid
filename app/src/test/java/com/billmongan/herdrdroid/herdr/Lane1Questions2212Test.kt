@@ -159,8 +159,8 @@ class Lane1Questions2212Test {
         assertEquals(Status.DONE, marked[2].screenNeedsYouFrom)
         assertEquals(Status.DONE, marked[3].status)
 
-        val claudeWake = Regex(checkNotNull(screenWakeRegex("claude")))
-        val codexWake = Regex(checkNotNull(screenWakeRegex("codex")))
+        val claudeWake = WakePattern("claude")
+        val codexWake = WakePattern("codex")
         assertTrue(claudeWake.containsMatchIn(tails.getValue("c1")))
         assertTrue(claudeWake.containsMatchIn(tails.getValue("c2")))
         assertTrue(codexWake.containsMatchIn(tails.getValue("x1")))

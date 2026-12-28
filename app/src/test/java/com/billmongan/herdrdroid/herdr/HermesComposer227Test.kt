@@ -146,7 +146,7 @@ class HermesComposer227Test {
     }
 
     @Test fun theScreenWaitWakesOnHermesPromptsOnly() {
-        val wake = Regex(requireNotNull(screenWakeRegex("hermes")))
+        val wake = WakePattern("hermes")
         assertTrue(wake.containsMatchIn(approval))
         assertTrue(wake.containsMatchIn(hidden))
         assertTrue(wake.containsMatchIn(confirm))

@@ -43,7 +43,7 @@ class DialogSafety2220Test {
         }
         val pane = Pane("p", "t", "w", agent, Status.IDLE, agent, "/home/user", terminalId = "t1")
         assertEquals("$name is not shown as needing you", Status.NEEDS_YOU, markScreenNeedsYou(listOf(pane), mapOf("p" to text)).single().status)
-        assertTrue("$name does not wake the status watcher", Regex(requireNotNull(extraScreenWakeRegex(agent))).containsMatchIn(stripAnsi(text)))
+        assertTrue("$name does not wake the status watcher", WakePattern(agent).containsMatchIn(stripAnsi(text)))
     }
 
     // ---- Junie H1: the command is part of the question.
@@ -414,7 +414,7 @@ $rows
             val p = answerable(row, models(row), "freehand")
             assertTrue(row, p.freehandPicker)
             assertEquals(row, (1..10).map { "model-$it" }, labels(p))
-            assertTrue("$row does not wake the status watcher", Regex(requireNotNull(extraScreenWakeRegex("freehand"))).containsMatchIn(models(row)))
+            assertTrue("$row does not wake the status watcher", WakePattern("freehand").containsMatchIn(models(row)))
         }
         assertNull(detectPrompt(models("↑↓ move · enter select · esc back · type to filter"), false, "freehand")?.takeIf { it.freehandPicker })
         onlyInTerminal("trust at 16 columns", """ Do you trust…

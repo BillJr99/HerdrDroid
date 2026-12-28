@@ -77,7 +77,7 @@ class CardSubmit2215Test {
             assertEquals("back to herdr's status once the dialog is gone", st, gone.status)
         }
         assertNotNull(screenWakeRegex("vibe"))
-        assertTrue(Regex(screenWakeRegex("vibe")!!.removePrefix("(?m)"), RegexOption.MULTILINE).containsMatchIn(stripAnsi(screen("live-dialog-1"))))
+        assertTrue(WakePattern("vibe").containsMatchIn(stripAnsi(screen("live-dialog-1"))))
     }
 
     // An answered dialog left above newer output is not open.
@@ -91,7 +91,7 @@ class CardSubmit2215Test {
     @Test fun ompApprovalBoxShowsAsNeedingYou() {
         val box = checkNotNull(javaClass.getResource("/screens/omp/live-2026-11-28-approval/lab-bash-approval.ansi")).readText()
         assertEquals("a tool approval is open", extraScreenNeedsYouReason(box, "omp"))
-        assertTrue(Regex(screenWakeRegex("omp")!!.removePrefix("(?m)"), RegexOption.MULTILINE).containsMatchIn(stripAnsi(box)))
+        assertTrue(WakePattern("omp").containsMatchIn(stripAnsi(box)))
         val pane = Pane("w1:p2", "w1:t2", "w1", "omp", Status.WORKING, "omp", "/w")
         val marked = markScreenNeedsYou(listOf(pane), mapOf(pane.id to box)).single()
         assertEquals(Status.NEEDS_YOU, marked.status)
