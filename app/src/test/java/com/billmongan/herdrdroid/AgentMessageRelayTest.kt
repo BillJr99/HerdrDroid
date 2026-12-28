@@ -323,6 +323,15 @@ class AgentMessageRelayTest {
         assertEquals(listOf(prompt), destination.writes)
     }
 
+    @Test fun queuedApprovalSurvivesChangingOnlyTheTextSize() = runBlocking {
+        queueOffline()
+        state(vm, "servers", listOf(source.server, destination.server.copy(textSize = 21f)))
+        destinationStatus(Status.IDLE)
+        vm.readPane("p1")
+        assertEquals(CrossServerState.SENT, settle().state)
+        assertEquals(listOf(prompt), destination.writes)
+    }
+
     @Test fun queuedApprovalCannotFollowAReplacementServerWithTheSameLabel() = runBlocking {
         vm.changeAgentMessaging(true)
         state(fleet, "states", emptyMap<String, FleetState>())

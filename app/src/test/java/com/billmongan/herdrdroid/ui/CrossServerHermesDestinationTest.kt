@@ -204,6 +204,18 @@ class CrossServerHermesDestinationTest {
         assertTrue(server1.writes.isEmpty())
     }
 
+    @Test fun refusedDeliveryRestoresRetryWithoutOpeningTheDialogAgain() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        val original = runBlocking { frame("Hermes on server1") }
+        vm.crossServerCards = listOf(original.copy(tapped = true,
+            refusal = com.billmongan.herdrdroid.herdr.RelayRefusal.WORKING))
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        rule.onNodeWithText("Retry").performScrollTo().assertIsEnabled()
+        rule.onNodeWithContentDescription("Approve cross-server message").assertDoesNotExist()
+        assertTrue(server1.writes.isEmpty())
+    }
+
     @Test fun offlineDestinationStillAcceptsApprovalAndHidesTheCard() {
         vm.changeAskBeforeAgentMessages(true)
         vm.changeAgentMessaging(true)
