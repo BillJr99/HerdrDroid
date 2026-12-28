@@ -97,6 +97,12 @@ internal fun questionRead(text: String, p: Prompt, agent: String?, version: Stri
     // 2.2.33: OpenCode's form with no key hint row runs off the terminal, or is still being drawn: it counts as such.
     if (p.openCodeQuestionFrame != null && p.shownParts().blocks.any { it.text == OPENCODE_BELOW_SCREEN_NOTE })
         return QuestionRead(p, topped = true, complete = false)
+    // Telegram uses a numbered block, not a terminal menu. Confirm only the newest complete
+    // block on this read. The usual two matching reads and the live answer guard still apply.
+    if (p.hermesTelegram) {
+        val matches = HermesTelegramPrompt.detect(text)?.forCard() == p.forCard()
+        return QuestionRead(p, topped = matches, complete = matches, refused = !matches)
+    }
     if (!needsConfirmation(p) || selfFramed(p) || framed) return QuestionRead(p, topped = true, complete = true)
     // 2.2.19: the rows [detectPrompt] drops or redraws (status notices, the agent list, the permission hint row).
     @Suppress("NAME_SHADOWING") val text = emptyBlankRows(text, agent).let { t -> if (!agent.equals("claude", true) || isVerifiedTallAsk(t)) t else claudeDialogText(t) }

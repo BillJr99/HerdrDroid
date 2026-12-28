@@ -32,6 +32,17 @@ class HermesTelegramPrompt2215Test {
         for (prefix in listOf("", "> ", "Lab phone chat about> ")) assertTrue(prefix, card(prefix + block) != null)
     }
 
+    @Test fun aChangedOrSettledTelegramBlockCannotConfirmThePreviousCard() {
+        val live = "== question #4 ==\nChoose a color?\n  #1 Blue\n(/answer @4 TEXT or #K, /skip @4)"
+        val prompt = checkNotNull(card(live))
+        fun read(text: String) = questionRead(text, prompt, null, null, blocked = false)
+        assertTrue(read(live).complete)
+        for (screen in listOf(live.replace("Blue", "Green"), live.replace("@4", "@5"),
+            live.substringBefore("(/answer"), live + "\nclarify answered: Blue")) {
+            assertTrue(read(screen).refused)
+        }
+    }
+
     @Test fun theNewestQuestionUnderItsPromptIsACard() {
         val c = checkNotNull(card(screen("captured-2.2.12-render/pending-134.txt")))
         assertTrue(c.hermesTelegram)
