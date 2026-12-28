@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.cardGuardScreen
 import com.billmongan.herdrdroid.herdr.cardGuardScreenMatches
 import com.billmongan.herdrdroid.herdr.detectPrompt
+import com.billmongan.herdrdroid.herdr.sameRows
 import com.billmongan.herdrdroid.herdr.menuKeys
 import com.billmongan.herdrdroid.herdr.replacePreviewRow
 import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
@@ -119,6 +120,27 @@ class HermesApproval236Test {
         }
         val c = checkNotNull(card(wrapped(cutFour(liveText()), long)))
         assertEquals(listOf("Deny", "Allow once"), c.choices.map { it.label })
+    }
+
+    private fun shortRule() = liveText().lines().joinToString("\n") {
+        if (it.startsWith("── ⠼")) "── ⠇ thinking... · 6m · ↓ 8.2k tok ── Example session #3 ─" else it
+    }
+
+    @Test fun aLongSessionTitleLeavesOnlyFiveRuleMarks() {
+        assertEquals(card(liveText()), checkNotNull(card(shortRule())))
+        assertEquals(card(cutFour(liveText())), checkNotNull(card(cutFour(shortRule()))))
+    }
+
+    @Test fun aHeldKeySurvivesOnlyClockAndSpinnerChangesOnTheSameApproval() {
+        val shown = cutFour(shortRule())
+        val tick = shown.replace("⠇", "⠏").replace("(86286s)", "(86279s)").replace("27m", "28m")
+        val height = shown.trimEnd().lines().size
+        assertTrue(sameRows(shown, tick, height))
+        assertFalse(sameRows(shown, tick, height + 1))
+        assertFalse(sameRows(shown, tick.replace("rg -i", "other"), height))
+        assertFalse(sameRows(shown, cursorAt(tick, 4, fourOptions), height))
+        assertFalse(sameRows(shown, tick.replace("⚠ ❯", "⚠ ❯ draft"), height))
+        assertFalse(sameRows(shown, tick.replace("#3", "#4"), height))
     }
 
     @Test fun aTickedCountdownDoesNotInvalidateTheCutCard() {
