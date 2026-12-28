@@ -1718,7 +1718,7 @@ To keep a new test class safe:
 - **Coordinator handoffs.** Update Coordinator recommendations to 1.5.0. After a handoff, the phone and plugin skip the previous coordinator when selecting a backup. The plugin rechecks routing and privacy before sending.
 - **Automatic answers.** Each server can follow the coordinator’s recommendation after a wait, even while your phone is offline. Simple preferences and one-time command approvals have separate switches. Both start off. Tap **Keep waiting** to stop a countdown while connected.
 - **Hermes Telegram.** The agent menu labels approvals and questions by number. A fresh screen clears a settled badge, and scrolling back does not reopen it.
-- **Muse.** The agent menu recognizes both empty prompt markers when clearing a stale question badge.
+- **Muse.** The agent menu clears the question badge when Muse shows either empty prompt marker and no dialog is open.
 
 ### 2.3.9
 

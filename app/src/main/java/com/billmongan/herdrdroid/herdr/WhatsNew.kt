@@ -30,7 +30,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Update Coordinator recommendations to 1.5.0 to skip the previous coordinator after a handoff.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("Each server can answer simple preferences or approve a command once after a wait. Both switches start off and need separate confirmation.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("The agent menu shows the number of a pending Hermes Telegram approval or question.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Muse clears stale question badges with either empty prompt marker."),
+            WhatsNewItem("The agent menu clears the Muse question badge when either empty prompt marker appears and no dialog is open."),
         ),
     ),
     WhatsNewVersion(
@@ -38,7 +38,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
         listOf(
             WhatsNewItem("Cards close as soon as you answer and return if delivery fails or needs checking.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Hermes approvals stay visible with long session titles.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("The agent menu clears stale Muse badges when the input box is empty and no dialog is open."),
+            WhatsNewItem("The agent menu clears the Muse question badge when the input box is empty and no dialog is open."),
             WhatsNewItem("If Agy redraws an edit before your tap goes through, the app checks the edit again.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Open Waiting on you to answer or skip queued Codex questions one at a time.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Tap Send once if the same Codex question opens while you type.", WhatsNewTarget.QUESTIONS),
