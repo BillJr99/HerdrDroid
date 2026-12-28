@@ -748,7 +748,7 @@ internal fun AppViewModel.crossServerDialogForImpl(paneId: String, keep: String?
     if (!askBeforeAgentMessages) return null
     val now = crossServerClock()
     val open = crossServerCardsFor(paneId).filter {
-        it.state == CrossServerState.PENDING && it.choice != null && !it.held && it.id !in crossServerDeferred &&
+        it.state == CrossServerState.PENDING && it.choice != null && !it.tapped && !it.held && it.id !in crossServerDeferred &&
             now < it.deadline && crossServerSourceCurrent(it.source)
     }
     return open.firstOrNull { it.id == keep } ?: open.lastOrNull()

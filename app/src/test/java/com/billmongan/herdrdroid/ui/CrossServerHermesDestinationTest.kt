@@ -148,11 +148,20 @@ class CrossServerHermesDestinationTest {
         rule.onNodeWithText("Yes, send").assertIsDisplayed()
         rule.onNodeWithText("No").assertIsDisplayed()
         assertTrue(server1.writes.isEmpty())
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        server1.beforeWrite = gate
         rule.onNodeWithText("Yes, send").performClick()
+        try {
+            rule.onNodeWithContentDescription("Approve cross-server message").assertDoesNotExist()
+            rule.onNodeWithText(exact).assertDoesNotExist()
+            assertTrue(server1.writes.isEmpty())
+        } finally {
+            gate.complete(Unit)
+        }
         rule.waitUntil(5_000) { vm.crossServerCardsFor("p1").single().state == AppViewModel.CrossServerState.SENT }
         rule.onNodeWithContentDescription("Approve cross-server message").assertDoesNotExist()
-        rule.onNodeWithText(RelayResult.SENT.feedback).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Close").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(RelayResult.SENT.feedback).assertDoesNotExist()
+        rule.onNodeWithText("Close").assertDoesNotExist()
         assertEquals(1, server1.writes.size)
         assertTrue(server1.writes.single().contains("'agent' 'prompt' 'w2:p9'"))
         assertFalse(server1.writes.single().contains(code))
@@ -181,6 +190,7 @@ class CrossServerHermesDestinationTest {
         rule.onNodeWithContentDescription("Approve cross-server message").assertDoesNotExist()
         rule.onNodeWithText("Cancel").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Approve").performScrollTo().performClick()
+        rule.onNodeWithText(exact).assertDoesNotExist()
         rule.waitUntil(5_000) { vm.crossServerCardsFor("p1").single().state == AppViewModel.CrossServerState.SENT }
         assertEquals(1, server1.writes.size)
         assertTrue(source.writes.isEmpty())
@@ -332,6 +342,7 @@ class CrossServerHermesDestinationTest {
         val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         val client = Herdr(ssh, server.herdrPath, Backend.TUI, null, this)
         override var connection: Any? = Any()
+        var beforeWrite: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         val writes = mutableListOf<String>()
         override suspend fun bulk(command: String): ExecResult =
             if ("'pane' 'list'" in command) ExecResult(0, """{"id":"cli:pane:list","result":{"panes":[$CLAUDE,$HERMES]}}
@@ -343,7 +354,7 @@ class CrossServerHermesDestinationTest {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = when {
             command.endsWith("'pane' 'get' 'w2:p9'") -> ExecResult(0, """{"id":"cli:pane:get","result":{"pane":$HERMES,"type":"pane_info"}}""", "")
             "'--source' 'visible'" in command -> ExecResult(0, "❯ ", "")
-            "'agent' 'prompt'" in command -> { writes += command; ExecResult(0, "", "") }
+            "'agent' 'prompt'" in command -> { beforeWrite?.await(); writes += command; ExecResult(0, "", "") }
             else -> error("Unexpected server1 command: $command")
         }
 
