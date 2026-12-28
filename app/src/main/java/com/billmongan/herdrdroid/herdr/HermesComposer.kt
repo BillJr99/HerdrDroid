@@ -53,6 +53,8 @@ private const val HERMES_LOOK_BACK = 16
 private const val HERMES_MAX_INPUT_ROWS = 8
 
 private fun hermesTopRule(row: String): Boolean =
+    // A long session title can leave just the spinner prefix, separator and final stroke.
+    (HERMES_SPINNING_TOP.containsMatchIn(row) && " ── " in row && row.endsWith(" ─")) ||
     (row.startsWith("──") && row.endsWith("─") && row.count { it == '─' } >= 10) ||
         // 2.2.12 (the agent lab's long clarify): a status too long for the rule (the question itself, while
         // a clarify waits) is cut with "..." and the rule loses its right end.
@@ -112,3 +114,22 @@ internal fun hermesScreenWorking(screen: String): Boolean = hermesComposer(scree
 
 /** Hermes's own composer shows a prompt waiting for you (approval, confirm, clarify, password). */
 internal fun hermesScreenWaiting(screen: String): Boolean = hermesComposer(screen)?.waiting == true
+
+/** Keep the entire approval, cursor, session title and input. Only live clock fields and the spinner may tick. */
+internal fun hermesApprovalRows(rows: List<String>): List<String>? {
+    val screen = rows.joinToString("\n")
+    val composer = hermesComposer(screen) ?: return null
+    val top = composer.chromeStart
+    if (!composer.spinning || !HERMES_EMPTY_INPUT.matches(composer.input) || top < 1 ||
+        !HERMES_APPROVAL_FOOTER.matches(rows[top - 1].trim()) ||
+        !HERMES_SPINNING_TOP.containsMatchIn(rows[top]) || !rows[top + 2].matches(HERMES_PURE_RULE) ||
+        rows.size != top + 4 || !rows.last().trimStart().startsWith("☤ ")) return null
+    val panel = hermesWaitingScreen(screen) ?: return null
+    if (detectHermesCommandPreview(panel)?.approvalIdentity == null) return null
+    return rows.toMutableList().apply {
+        this[top - 1] = this[top - 1].replace(Regex("""\(\d+s\)$"""), "(clock)")
+        this[top] = this[top].replaceRange(3, 4, "*")
+            .replace(Regex("""(?<= · )\d+[smh](?= · ↓ )"""), "clock")
+        this[lastIndex] = last().replace(Regex("""(● live |◷ |⏱ )\d+(?:\.\d+)?[smh]\b"""), "$1clock")
+    }
+}

@@ -128,6 +128,9 @@ class HermesApproval236Test {
 
     @Test fun aLongSessionTitleLeavesOnlyFiveRuleMarks() {
         assertEquals(card(liveText()), checkNotNull(card(shortRule())))
+        val preview = hidden(shortRule(), row2)
+        assertEquals(listOf("Deny", "Show full command"), checkNotNull(card(preview)).choices.map { it.label })
+        assertTrue(sameRows(preview, preview.replace("⠇", "⠏"), preview.trimEnd().lines().size, "hermes"))
         assertEquals(card(cutFour(liveText())), checkNotNull(card(cutFour(shortRule()))))
     }
 
@@ -135,12 +138,13 @@ class HermesApproval236Test {
         val shown = cutFour(shortRule())
         val tick = shown.replace("⠇", "⠏").replace("(86286s)", "(86279s)").replace("27m", "28m")
         val height = shown.trimEnd().lines().size
-        assertTrue(sameRows(shown, tick, height))
-        assertFalse(sameRows(shown, tick, height + 1))
-        assertFalse(sameRows(shown, tick.replace("rg -i", "other"), height))
-        assertFalse(sameRows(shown, cursorAt(tick, 4, fourOptions), height))
-        assertFalse(sameRows(shown, tick.replace("⚠ ❯", "⚠ ❯ draft"), height))
-        assertFalse(sameRows(shown, tick.replace("#3", "#4"), height))
+        assertFalse(sameRows(shown, tick, height, "other"))
+        assertTrue(sameRows(shown, tick, height, "hermes"))
+        assertFalse(sameRows(shown, tick, height + 1, "hermes"))
+        assertFalse(sameRows(shown, tick.replace("rg -i", "other"), height, "hermes"))
+        assertFalse(sameRows(shown, cursorAt(tick, 4, fourOptions), height, "hermes"))
+        assertFalse(sameRows(shown, tick.replace("⚠ ❯", "⚠ ❯ draft"), height, "hermes"))
+        assertFalse(sameRows(shown, tick.replace("#3", "#4"), height, "hermes"))
     }
 
     @Test fun aTickedCountdownDoesNotInvalidateTheCutCard() {

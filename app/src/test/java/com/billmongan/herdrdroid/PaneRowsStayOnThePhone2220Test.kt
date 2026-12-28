@@ -48,7 +48,7 @@ class PaneRowsStayOnThePhone2220Test {
         val uses = store.substringAfter("{").lines().map(String::trim).filter { "shown" in it && !it.startsWith("//") }
         assertEquals("counted and compared, nothing else", listOf(
             "val least = screenHeight(sid, paneId) ?: shown.lines().size",
-            "if (frame != null && com.billmongan.herdrdroid.herdr.sameRows(shown, frame.text, least)) {",
+            "if (frame != null && com.billmongan.herdrdroid.herdr.sameRows(shown, frame.text, least, frame.live.agent)) {",
         ), uses)
         assertTrue(drawn.all { it.startsWith("ui/AgentScreen.kt: ") })
         // What the app saves about a screen comes from a live read, never from the rows kept before it.

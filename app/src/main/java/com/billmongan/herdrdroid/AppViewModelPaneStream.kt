@@ -313,7 +313,7 @@ internal fun AppViewModel.sendKeyOnceLive(paneId: String, shown: String, key: St
                 if (terminalFrame(paneId) == null) delay(250)
             }
             val frame = terminalFrame(paneId)?.takeIf { here() }
-            if (frame != null && com.billmongan.herdrdroid.herdr.sameRows(shown, frame.text, least)) {
+            if (frame != null && com.billmongan.herdrdroid.herdr.sameRows(shown, frame.text, least, frame.live.agent)) {
                 clearInputRefusal(paneId)
                 sendTerminalKeys(paneId, frame, key)
             } else noteInputRefusal(sid, paneId, HELD_KEY_REFUSAL)

@@ -233,9 +233,13 @@ internal fun rowsAbove(rows: List<String>, shown: String): List<String> =
     resumesAt(rows, shown.lines().map { it.trimEnd() })?.let { rows.subList(0, it) }.orEmpty()
 
 /** Whether two texts end in the same [least] or more rows, as many as the shorter one has, styles and blank ends aside. */
-internal fun sameRows(a: String, b: String, least: Int): Boolean {
+internal fun sameRows(a: String, b: String, least: Int, agent: String? = null): Boolean {
     fun rows(t: String) = stripAnsi(t).lines().map { it.trimEnd() }.dropLastWhile { it.isEmpty() }
     val x = rows(a); val y = rows(b)
     val n = minOf(x.size, y.size)
-    return n >= maxOf(1, least) && x.takeLast(n) == y.takeLast(n)
+    if (n < maxOf(1, least)) return false
+    if (x.takeLast(n) == y.takeLast(n)) return true
+    if (agent != "hermes") return false
+    val shown = hermesApprovalRows(x.takeLast(n)) ?: return false
+    return shown == hermesApprovalRows(y.takeLast(n))
 }
