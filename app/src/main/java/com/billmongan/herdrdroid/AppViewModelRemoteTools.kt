@@ -583,7 +583,7 @@ private fun AppViewModel.autoDeliverCrossServer() {
     for (card in crossServerCards) {
         // 2.2.32: approved by a tap, then refused for something that passes: the approval stands until it expires.
         if (card.tapped && card.state == CrossServerState.PENDING && card.refusal?.transient == true && now < card.deadline) {
-            if (now - card.autoAt < TAPPED_RETRY_MS || !crossServerSourceCurrent(card.source)) continue
+            if (card.choice == null || now - card.autoAt < TAPPED_RETRY_MS || !crossServerSourceCurrent(card.source)) continue
             confirmCrossServerCode(card.source.pane.id, card.code, force = card.forced, tapped = true)
             continue
         }
@@ -626,11 +626,31 @@ private const val TAPPED_RETRY_MS = 5_000L
  * no choices), so the typed code only ever said "Choose a destination". A pending card with no
  * destination now takes the single match as soon as there is one.
  */
+private fun AppViewModel.namedServer(card: CrossServerCard): Server? {
+    val name = destinationKey(card.requested)
+    return servers.singleOrNull {
+        val suffix = " on " + destinationKey(com.billmongan.herdrdroid.store.agentServerLabel(it, servers))
+        name.length > suffix.length && name.endsWith(suffix)
+    }?.takeUnless { it.id == card.source.server }
+}
+
 private fun AppViewModel.resolveCrossServerDestinations() {
-    if (crossServerCards.none { it.state == CrossServerState.PENDING && it.choice == null }) return
     crossServerCards = crossServerCards.map { card ->
-        if (card.state != CrossServerState.PENDING || card.choice != null) card
-        else crossServerMatches(card).singleOrNull()?.let { card.copy(choice = it) } ?: card
+        if (card.state != CrossServerState.PENDING) return@map card
+        val pinned = card.queuedServer
+        if (pinned == null) {
+            if (card.choice != null) card else crossServerMatches(card).singleOrNull()?.let { card.copy(choice = it) } ?: card
+        } else {
+            val matches = crossServerReachable(card).filter { destinationKey(agentFacingName(it)) == destinationKey(card.requested) }
+            when {
+                namedServer(card) != pinned || matches.size > 1 || matches.any { it.server != pinned } -> {
+                    crossServerCodes.spend(card.id, crossServerClock())
+                    card.copy(state = CrossServerState.REFUSED, note = "Destination changed or became ambiguous. Nothing was sent.")
+                }
+                card.choice != null || matches.isEmpty() -> card
+                else -> card.copy(choice = matches.single(), autoAt = crossServerClock() - TAPPED_RETRY_MS)
+            }
+        }
     }
 }
 
@@ -691,7 +711,7 @@ private fun AppViewModel.updateCrossServerCard(id: String, change: (CrossServerC
 
 internal fun AppViewModel.chooseCrossServerDestinationImpl(card: CrossServerCard, choice: Session) {
     val now = crossServerCards.firstOrNull { it.id == card.id } ?: return
-    if (now.state != CrossServerState.PENDING || choice !in crossServerChoices(now)) return
+    if (now.queuedServer != null || now.state != CrossServerState.PENDING || choice !in crossServerChoices(now)) return
     // Another destination has not been tried: the card shows Approve again, not Retry or Force Send.
     updateCrossServerCard(card.id) { it.copy(choice = choice, note = it.note.takeIf { _ -> it.held }, refusal = null, tapped = false, forced = false) }
     // A destination picked on the card is then asked about in the dialog, with the whole message.
@@ -714,7 +734,12 @@ internal fun AppViewModel.closeCrossServerCardImpl(card: CrossServerCard) {
 internal fun AppViewModel.crossServerApprovalOfImpl(card: CrossServerCard): CrossServerApproval? {
     val live = crossServerCards.firstOrNull { it.id == card.id } ?: return null
     if (live.state != CrossServerState.PENDING || live.code != card.code) return null
-    val to = live.choice ?: return null
+    if (live.queuedServer != null) return null
+    val to = live.choice ?: run {
+        if (!crossServerSourceCurrent(live.source) || crossServerMatches(live).isNotEmpty()) return null
+        val server = namedServer(live) ?: return null
+        return CrossServerApproval(live.id, live.code, server.id, "", server)
+    }
     return CrossServerApproval(live.id, live.code, to.server.id, to.pane.id)
 }
 
@@ -737,6 +762,14 @@ internal fun AppViewModel.approveCrossServerImpl(approval: CrossServerApproval):
     expireCrossServerCards()
     val card = crossServerCards.firstOrNull { it.id == approval.id } ?: return false
     if (card.code != approval.code || card.state != CrossServerState.PENDING) return false
+    if (card.queuedServer != null) return false
+    if (approval.offline != null) {
+        if (crossServerApprovalOf(card) != approval) return false
+        updateCrossServerCard(card.id) { it.copy(queuedServer = approval.offline, tapped = true, refusal = RelayRefusal.UNREACHABLE) }
+        crossServerDeferred = crossServerDeferred + card.id
+        flash("Approved. Waiting for ${card.requested}.")
+        return true
+    }
     val to = card.choice ?: return false
     if (to.server.id != approval.server || to.pane.id != approval.pane) return false
     if (!crossServerSourceCurrent(card.source)) return false
@@ -832,6 +865,8 @@ private suspend fun AppViewModel.deliverCrossServer(card: CrossServerCard, force
     val target = bindRemotePrompt(destination) ?: return refuse(RelayRefusal.LINK)
     val job = kotlinx.coroutines.currentCoroutineContext()[Job]
     fun admitted() = job?.isActive != false && crossServerSourceCurrent(card.source) &&
+        (card.queuedServer == null || (crossServerClock() < card.deadline && namedServer(card) == card.queuedServer &&
+            destination.server == card.queuedServer && destinationKey(agentFacingName(destination)) == destinationKey(card.requested))) &&
         agentMessageDestinationCurrent(target.route.server, target.route.pane, force)
     val permit = WritePermit(::admitted)
     crossServerPermit = permit

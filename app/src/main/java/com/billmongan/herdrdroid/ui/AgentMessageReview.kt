@@ -37,7 +37,9 @@ import com.billmongan.herdrdroid.AppViewModel.CrossServerState
  */
 @Composable
 internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
-    val cards = vm.crossServerCardsFor(paneId)
+    val cards = vm.crossServerCardsFor(paneId).filterNot {
+        it.tapped && it.state in listOf(CrossServerState.PENDING, CrossServerState.SENDING, CrossServerState.SENT)
+    }
     // 2.2.2: the proposal Force Send was tapped on, bound then (its id, code and destination) and
     // kept per pane; its dialog asks before anything is forced.
     var forcing by androidx.compose.runtime.remember(paneId) { androidx.compose.runtime.mutableStateOf<Pair<AppViewModel.CrossServerApproval, AppViewModel.Session>?>(null) }
@@ -54,7 +56,7 @@ internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
                 val choices = destinationLabels(vm.crossServerChoices(card))
                 val approval = vm.crossServerApprovalOf(card)
                 CrossServerCardView(
-                    source = crossServerSource(vm, card), requested = card.requested, destination = crossServerDestination(card),
+                    source = crossServerSource(vm, card), requested = card.requested, destination = crossServerDestination(card) ?: approval?.offline?.let { "${card.requested} (wait for connection)" },
                     text = card.shown, code = card.code, state = card.state, note = card.note,
                     choices = if (card.state == CrossServerState.PENDING) choices.keys.toList() else emptyList(),
                     onChoose = { label -> choices[label]?.let { vm.chooseCrossServerDestination(card, it) } },

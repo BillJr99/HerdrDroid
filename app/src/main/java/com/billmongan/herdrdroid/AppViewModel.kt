@@ -7597,16 +7597,7 @@ class AppViewModel internal constructor(
 
     // ---- 2.1.5/2.2.0: cross-server messages approved on the phone ------------------------------
     //
-    // The 2.1.4 "Listen for agent proposal" menu, its one-time code and its copied instructions are
-    // gone. An agent asked in chat for a cross-server send renders a frame with a code it picks
-    // (CrossServerFrame); the open pane's read finds it and shows a card. 2.2.0 ("have it send
-    // a code and then have HerdrDroid pop up a yes/no menu to approve and then if approved it sends
-    // that code synthetically to proceed"): the card also opens a Yes/No dialog, and Yes (or Approve
-    // on the card) hands the frame's own code to the confirm path (approveCrossServer), bound to the
-    // proposal's id, code and destination. The user no longer types the code, and the code is never
-    // typed into any pane. The code on the agent's screen proves nothing by itself: the consent is
-    // the tap on the phone.
-
+    // Only the phone tap grants consent. The frame code identifies the proposal.
     internal enum class CrossServerState { PENDING, SENDING, SENT, REFUSED, FAILED, DRAFT, CANCELLED, EXPIRED }
 
     internal data class CrossServerCard(
@@ -7620,6 +7611,7 @@ class AppViewModel internal constructor(
         /** Wall-clock deadline: ten minutes after the frame was first seen. */
         val deadline: Long,
         val choice: Session? = null,
+        val queuedServer: Server? = null,
         val state: CrossServerState = CrossServerState.PENDING,
         val note: String? = null,
         /**
@@ -7697,7 +7689,7 @@ class AppViewModel internal constructor(
      * and code, to the destination shown. A dialog keeps the approval it was opened with, so it can
      * never approve a newer proposal, another code or a destination it did not show.
      */
-    internal data class CrossServerApproval(val id: String, val code: String, val server: String, val pane: String)
+    internal data class CrossServerApproval(val id: String, val code: String, val server: String, val pane: String, val offline: Server? = null)
 
     /** The approval for a pending card with a destination; null otherwise. */
     internal fun crossServerApprovalOf(card: CrossServerCard): CrossServerApproval? = crossServerApprovalOfImpl(card)
