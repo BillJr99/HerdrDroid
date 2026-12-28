@@ -147,6 +147,8 @@ class PluginsScreen2233UiTest {
         look()
         rule.onNodeWithTag("plugin-button-approvals-${a.server.id}").assertTextContains("Install")
         // A fresh answer that the plugin is gone hides its settings, though their values stay.
+        rule.onNodeWithTag("plugin-kept-approvals-fixture-a").assertDoesNotExist()
+        rule.onNodeWithTag("plugin-remove-approvals-fixture-a").assertDoesNotExist()
         rule.onNodeWithTag(setting).assertDoesNotExist()
     }
 

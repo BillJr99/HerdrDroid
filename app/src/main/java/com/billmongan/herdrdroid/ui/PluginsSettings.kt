@@ -322,7 +322,7 @@ internal fun removalReason(plugin: AppPlugin, state: PluginState, connected: Boo
 private fun RemovePlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
     val checks = vm.pluginChecks
     val state = checks.state(server.id, plugin)
-    if (state !is PluginState.Installed && checks.known(server.id, plugin) != true) return
+    if (state is PluginState.Absent || state !is PluginState.Installed && checks.known(server.id, plugin) != true) return
     val reason = removalReason(plugin, state, vm.serverLive(server.id), checks.work(server.id, plugin)?.running == true)
     if (reason != null) {
         Text(server.label + " · " + reason, color = Palette.Muted, fontSize = 13.sp,

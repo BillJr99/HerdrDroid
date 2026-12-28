@@ -330,7 +330,6 @@ internal fun CogloadScreen(vm: AppViewModel) {
         settings = {
             key(id) {
                 PluginSettingsButton(vm, com.billmongan.herdrdroid.plugins.AppPlugin.COGLOAD)
-                PluginSettingsButton(vm, com.billmongan.herdrdroid.plugins.AppPlugin.ADVICE, "Recommendation settings")
                 CoordinatorNow(file, coordinator, vm.panes) { field, value -> sync.edit(id, field, value) }
             }
         },
