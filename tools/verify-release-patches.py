@@ -17,7 +17,7 @@ check and a final VERIFIED or FAIL line; exits 0 only on VERIFIED.
 import argparse
 import hashlib
 import json
-import os
+import importlib.util
 from pathlib import Path
 import subprocess
 import sys
@@ -27,6 +27,13 @@ REPO = "BillJr99/HerdrDroid"
 MAX_PATCH_BYTES = 30 * 1024 * 1024
 MAX_DECODER_WINDOW = 128 * 1024 * 1024
 MAX_METADATA_BYTES = 1024 * 1024
+
+_SPEC = importlib.util.spec_from_file_location(
+    "release_patches", Path(__file__).resolve().with_name("release-patches.py"))
+rp = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(rp)
+validate_metadata = rp.validate_metadata
+is_sha256 = rp.is_sha256
 
 
 def sha256_file(path):
@@ -80,8 +87,13 @@ def main():
         print(f"FAIL {metadata_name}: downloaded {size} bytes, the release lists {assets[metadata_name]['size']}")
         return 1
     metadata = json.loads(meta_path.read_text())
+    try:
+        patches = validate_metadata(metadata, expect_patches=None)
+    except ValueError as error:
+        print(f"FAIL {error}")
+        return 1
     apk = metadata["apk"]
-    print(f"metadata {metadata_name}: version {metadata['version']}, {len(metadata['patches'])} patch(es), "
+    print(f"metadata {metadata_name}: version {metadata['version']}, {len(patches)} patch(es), "
           f"apk sha256 {apk['sha256']}")
 
     target_sha = sha256_file(a.target)
@@ -91,7 +103,7 @@ def main():
     print(f"target {a.target.name}: {a.target.stat().st_size} bytes, sha256 {target_sha}")
 
     ok = True
-    for patch in metadata["patches"]:
+    for patch in patches:
         name = patch["name"]
         if name not in assets:
             print(f"FAIL the release has no {name} asset")

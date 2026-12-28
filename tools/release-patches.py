@@ -25,6 +25,74 @@ import sys
 
 VALID = set("0123456789abcdef")
 
+REQUIRED_PATCH_KEYS = (
+    "from", "to", "name", "url", "size", "sha256", "sourceSize", "sourceSha256",
+    "targetSize", "targetSha256", "window",
+)
+
+
+def validate_metadata(metadata, expect_patches=None):
+    """Reject an incomplete, empty or duplicate patch set before anything is published.
+
+    Every field the app and the verifier read must be present and well formed, the patches must
+    name distinct source versions and files, and each recorded target must be the APK being
+    released. Raises ValueError with the reason; returns the patch list when the set is complete.
+    """
+    if not isinstance(metadata, dict):
+        raise ValueError("metadata is not an object")
+    version = metadata.get("version")
+    if not isinstance(version, str) or not version:
+        raise ValueError("metadata.version is missing")
+    apk = metadata.get("apk")
+    if not isinstance(apk, dict):
+        raise ValueError("metadata.apk is missing")
+    if apk.get("name") != f"HerdrDroid-{version}.apk":
+        raise ValueError(f"metadata.apk.name does not match version {version}")
+    if not isinstance(apk.get("size"), int) or apk["size"] <= 0:
+        raise ValueError("metadata.apk.size is missing or not positive")
+    if not is_sha256(apk.get("sha256")):
+        raise ValueError("metadata.apk.sha256 is missing or not a sha256")
+    patches = metadata.get("patches")
+    if not isinstance(patches, list) or not patches:
+        raise ValueError("metadata.patches is empty or missing")
+    if expect_patches is not None and len(patches) != expect_patches:
+        raise ValueError(f"metadata.patches has {len(patches)} patch(es), expected {expect_patches}")
+    seen_from = set()
+    seen_name = set()
+    for i, p in enumerate(patches):
+        if not isinstance(p, dict):
+            raise ValueError(f"patch[{i}] is not an object")
+        missing = [k for k in REQUIRED_PATCH_KEYS if k not in p]
+        if missing:
+            raise ValueError(f"patch[{i}] is missing {', '.join(missing)}")
+        if p["from"] == version or p["to"] != version:
+            raise ValueError(f"patch[{i}] does not target {version}")
+        if not isinstance(p["from"], str) or not p["from"]:
+            raise ValueError(f"patch[{i}].from is missing")
+        if p["from"] in seen_from:
+            raise ValueError(f"duplicate patch source {p['from']}")
+        seen_from.add(p["from"])
+        if not isinstance(p["name"], str) or not p["name"]:
+            raise ValueError(f"patch[{i}].name is missing")
+        if p["name"] in seen_name:
+            raise ValueError(f"duplicate patch name {p['name']}")
+        seen_name.add(p["name"])
+        if p["name"] != f"HerdrDroid-{p['from']}-to-{version}.zst":
+            raise ValueError(f"patch[{i}].name does not match its from/to")
+        if not str(p["url"]).startswith("https://github.com/BillJr99/HerdrDroid/releases/download/"):
+            raise ValueError(f"patch[{i}].url is not a release download")
+        for key in ("size", "sourceSize", "targetSize"):
+            if not isinstance(p[key], int) or p[key] < 0:
+                raise ValueError(f"patch[{i}].{key} is missing or negative")
+        for key in ("sha256", "sourceSha256", "targetSha256"):
+            if not is_sha256(p[key]):
+                raise ValueError(f"patch[{i}].{key} is not a sha256")
+        if not isinstance(p["window"], int) or p["window"] <= 0:
+            raise ValueError(f"patch[{i}].window is missing or not positive")
+        if p["targetSize"] != apk["size"] or p["targetSha256"] != apk["sha256"]:
+            raise ValueError(f"patch[{i}] does not record the APK being released")
+    return patches
+
 
 def sha256_file(path):
     h = hashlib.sha256()
@@ -91,6 +159,8 @@ def main():
     ap.add_argument("--apk-dir", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--previous", type=int, default=2)
+    ap.add_argument("--expect", type=int, default=None,
+                    help="require exactly this many patches (a new release must be complete)")
     ap.add_argument("--zstd", default="zstd")
     a = ap.parse_args()
 
@@ -157,6 +227,11 @@ def main():
         "apk": {"name": target.name, "size": target_size, "sha256": target_sha},
         "patches": patches,
     }
+    try:
+        validate_metadata(metadata, expect_patches=a.expect)
+    except ValueError as error:
+        print(f"FAIL {error}", flush=True)
+        return 1
     meta_path = a.out / f"HerdrDroid-{a.version}-updates.json"
     meta_path.write_text(json.dumps(metadata, indent=2) + "\n")
     print(f"metadata {meta_path.name}: {len(patches)} patch(es), apk sha256 {target_sha}", flush=True)
