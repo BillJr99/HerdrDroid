@@ -241,6 +241,100 @@ class AgentMessageRelayTest {
         assertEquals(listOf(prompt), destination.writes)
     }
 
+    @Test fun approvalWaitsForTheNamedServerThenDeliversOnceWithoutAnotherDialog() = runBlocking {
+        vm.changeAgentMessaging(true)
+        state(fleet, "states", emptyMap<String, FleetState>())
+        val card = frame()
+        val approval = checkNotNull(vm.crossServerApprovalOf(card))
+        assertTrue(vm.approveCrossServer(approval))
+        assertFalse(vm.approveCrossServer(approval))
+        vm.readPane("p1")
+        assertNull(vm.crossServerDialogFor("p1"))
+        assertTrue(destination.writes.isEmpty())
+        destinationStatus(Status.IDLE)
+        vm.readPane("p1")
+        assertEquals(CrossServerState.SENT, settle().state)
+        assertNull(vm.crossServerDialogFor("p1"))
+        vm.readPane("p1")
+        assertEquals(listOf(prompt), destination.writes)
+    }
+
+    private suspend fun queueOffline(): AppViewModel.CrossServerCard {
+        vm.changeAgentMessaging(true)
+        state(fleet, "states", emptyMap<String, FleetState>())
+        val card = frame()
+        assertTrue(vm.approveCrossServer(checkNotNull(vm.crossServerApprovalOf(card))))
+        return card
+    }
+
+    @Test fun restartRestoresOnlyTheApprovedMessage() = runBlocking {
+        queueOffline()
+        vm.onBackground()
+        val again = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        try {
+            field(vm, "crossServerCodes").set(vm, again.crossServerCodes)
+        } finally { again.clearForTest() }
+        state(vm, "watchOthers", false)
+        vm.onForeground()
+        now += 12 * 60_000L
+        destinationStatus(Status.IDLE)
+        vm.readPane("p1")
+        assertEquals(CrossServerState.SENT, settle().state)
+        vm.readPane("p1")
+        assertEquals(listOf(prompt), destination.writes)
+    }
+
+    @Test fun cancelWhileWaitingSurvivesSleep() = runBlocking {
+        val card = queueOffline()
+        vm.cancelCrossServerCard(card)
+        vm.onBackground()
+        state(vm, "watchOthers", false)
+        vm.onForeground()
+        destinationStatus(Status.IDLE)
+        vm.readPane("p1")
+        assertTrue(vm.crossServerCardsFor("p1").isEmpty())
+        assertTrue(destination.writes.isEmpty())
+    }
+
+    @Test fun changedFrameCannotUseTheWaitingApproval() = runBlocking {
+        queueOffline()
+        source.frame = fixtureClaudeReplyFrame(code, "Different request.", sendTo)
+        destinationStatus(Status.IDLE)
+        vm.readPane("p1")
+        assertTrue(destination.writes.isEmpty())
+        assertFalse(settle().tapped)
+        assertTrue(destination.writes.isEmpty())
+    }
+
+    @Test fun approvalExpiresBeforeTheDestinationAppears() = runBlocking {
+        vm.changeAgentMessaging(true)
+        state(fleet, "states", emptyMap<String, FleetState>())
+        val card = frame()
+        assertTrue(vm.approveCrossServer(checkNotNull(vm.crossServerApprovalOf(card))))
+        now += 30 * 60_000L
+        destinationStatus(Status.IDLE)
+        vm.readPane("p1")
+        val expired = settle()
+        assertFalse(expired.tapped)
+        assertTrue(expired.note.orEmpty().contains("expired"))
+        assertTrue(destination.writes.isEmpty())
+        assertTrue(vm.approveCrossServer(checkNotNull(vm.crossServerApprovalOf(expired))))
+        assertEquals(CrossServerState.SENT, settle().state)
+        assertEquals(listOf(prompt), destination.writes)
+    }
+
+    @Test fun queuedApprovalCannotFollowAReplacementServerWithTheSameLabel() = runBlocking {
+        vm.changeAgentMessaging(true)
+        state(fleet, "states", emptyMap<String, FleetState>())
+        val card = frame()
+        assertTrue(vm.approveCrossServer(checkNotNull(vm.crossServerApprovalOf(card))))
+        state(vm, "servers", listOf(source.server, destination.server.copy(host = "other.invalid")))
+        destinationStatus(Status.IDLE)
+        vm.readPane("p1")
+        assertEquals(CrossServerState.REFUSED, settle().state)
+        assertTrue(destination.writes.isEmpty())
+    }
+
     /**
      * 2.2.0 step 1, the reason the typed code "doesn't really let me send": the frame was read
      * before the other server's watcher had its panes, so the card kept no destination; once the

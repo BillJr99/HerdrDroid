@@ -520,7 +520,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         else vm.questionCardFor(paneId, vm.cardParse(paneId, screenText)
             ?.takeIf { !it.codexQuestion || shownTarget != null }, pane?.agentName ?: "The agent",
             liveScreenText.takeIf { openingPreview == null && shownTarget != null })
-            ?: vm.structuredCheckingCard(paneId).takeIf { screenText.isBlank() }
+            ?: vm.structuredCheckingCard(paneId, screenVisible = screenText.isNotBlank()).takeIf { openingPreview == null }
     // An agent's error on screen (1.4.2): shown as a banner when there is no question.
     // Not from the last screen while the latest read failed (1.4.2, from review).
     // 2.2.0: as its own card, with OpenCode's failed turn read whole; acknowledged ones are hidden.
@@ -572,6 +572,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (rawArmed && status != Status.NEEDS_YOU && prompt == null && !promptLike) vm.disarmRawAnswer(paneId)
     }
     fun send(steer: Boolean = false) {
+        if (draftServer != vm.current?.id) return
+        if (!fullTerminal && answerDraft == null && message != normalMessage) return
         if (fullTerminal) {
             val text = terminalDraft
             if (text.isBlank() || pane == null || pastingTerminal) return
@@ -1662,7 +1664,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 onSend = { send(steer = steers && vm.steersNow(pane, message)) },
                 working = status == Status.WORKING,
                 onStop = pane?.let { p -> { vm.stopPane(p) } },
-                steerLabel = if (waits && !fullTerminal && !steers) "Queue" else null,
                 onSteer = if (waits && !steers) ({ send(steer = true) }) else null,
                 onQueue = if (steers) ({ vm.queueFromMenu(pane, message, draftServer) }) else null,
                 onAttach = { uri -> vm.attach(uri, paneId) },
@@ -2398,7 +2399,7 @@ private fun QuestionCardBlock(
             if (p.topOffScreen && pane?.agent == "claude") vm.scanTallClaudeAskForPane(paneId)
             else questionScope.launch { vm.readPane(paneId, forceLive = true) }
         }) else null,
-        readOnlyPreview = preview ||
+        readOnlyPreview = preview || (p.logChecking && pane?.agent == "codex") ||
             ((com.billmongan.herdrdroid.herdr.isOpenCode(pane?.agent) || p.hermesClarify) && shownTarget == null && instant == null && !p.terminalReview),
         // Only a verified clipped Grok card asks to auto-expand; other clipped cards would hit refusals.
         autoExpand = shownTarget != null && !preview &&

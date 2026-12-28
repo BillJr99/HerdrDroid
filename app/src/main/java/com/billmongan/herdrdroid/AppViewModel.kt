@@ -2462,7 +2462,8 @@ class AppViewModel internal constructor(
         val begun = android.os.SystemClock.elapsedRealtime()
         val readServer = current?.id
         val quotaCommand = current?.paneQuotaCommand
-        val result = quietly(allowBackground, LinkDiag.Stage.LIST_READ) { it.paneSnapshot(if (deferQuota) null else quotaCommand) }
+        val quotasLater = deferQuota || pending != null
+        val result = quietly(allowBackground, LinkDiag.Stage.LIST_READ) { it.paneSnapshot(if (quotasLater) null else quotaCommand) }
         if (result == null) pending?.complete(null)
         result?.let { snapshot ->
             val fresh0 = if (quotaCommand == current?.paneQuotaCommand && client?.connectionIdentity === readConnection)
@@ -2484,7 +2485,7 @@ class AppViewModel internal constructor(
                 if (readConnection != null && client?.connectionIdentity === readConnection) switchCache.finishInventory(snapshot.panes) else pending.complete(null)
             }
             if (complete && seenServer != null) coordinatorSync.refresh(seenServer)
-            if (deferQuota && complete && client != null && seenServer != null && quotaCommand != null) {
+            if (quotasLater && complete && client != null && seenServer != null && quotaCommand != null) {
                 // Queue behind opening the chat. Never restore an older inventory or its statuses.
                 viewModelScope.launch(Dispatchers.Main) {
                     fun currentRead() = herdr === client && client.connectionIdentity === readConnection &&
@@ -5694,7 +5695,7 @@ class AppViewModel internal constructor(
             refuseBound(bound ?: BoundSend(pane, text), origin)
             noteSendProblem(origin, pane.id, why)
             failed?.invoke(why, false)
-        }) { sendMessage(pane, text, force, failed, bound, onHold, delivered) }) return
+        }, retryRead = true) { sendMessage(pane, text, force, failed, bound, onHold, delivered) }) return
         // 2.2.8: a bound message whose pane has another occupant already is never sent (see [BoundSend]).
         if (bound != null && !bound.occupant.sameCardOccupant(pane)) { refuseBound(bound, current?.id); return }
         if (refuseUnconfirmedSend(pane.id, text)) {
@@ -7590,16 +7591,7 @@ class AppViewModel internal constructor(
 
     // ---- 2.1.5/2.2.0: cross-server messages approved on the phone ------------------------------
     //
-    // The 2.1.4 "Listen for agent proposal" menu, its one-time code and its copied instructions are
-    // gone. An agent asked in chat for a cross-server send renders a frame with a code it picks
-    // (CrossServerFrame); the open pane's read finds it and shows a card. 2.2.0 ("have it send
-    // a code and then have HerdrDroid pop up a yes/no menu to approve and then if approved it sends
-    // that code synthetically to proceed"): the card also opens a Yes/No dialog, and Yes (or Approve
-    // on the card) hands the frame's own code to the confirm path (approveCrossServer), bound to the
-    // proposal's id, code and destination. The user no longer types the code, and the code is never
-    // typed into any pane. The code on the agent's screen proves nothing by itself: the consent is
-    // the tap on the phone.
-
+    // Only the phone tap grants consent. The frame code identifies the proposal.
     internal enum class CrossServerState { PENDING, SENDING, SENT, REFUSED, FAILED, DRAFT, CANCELLED, EXPIRED }
 
     internal data class CrossServerCard(
@@ -7613,6 +7605,7 @@ class AppViewModel internal constructor(
         /** Wall-clock deadline: ten minutes after the frame was first seen. */
         val deadline: Long,
         val choice: Session? = null,
+        val queuedServer: Server? = null,
         val state: CrossServerState = CrossServerState.PENDING,
         val note: String? = null,
         /**
@@ -7636,7 +7629,7 @@ class AppViewModel internal constructor(
         val held get() = hold != null
     }
 
-    internal enum class RelayHold { FLOOD, SECRET, NOT_STANDALONE }
+    internal enum class RelayHold { FLOOD, SECRET, NOT_STANDALONE, EXPIRED }
 
 
     internal var crossServerCards by mutableStateOf<List<CrossServerCard>>(emptyList())
@@ -7690,7 +7683,7 @@ class AppViewModel internal constructor(
      * and code, to the destination shown. A dialog keeps the approval it was opened with, so it can
      * never approve a newer proposal, another code or a destination it did not show.
      */
-    internal data class CrossServerApproval(val id: String, val code: String, val server: String, val pane: String)
+    internal data class CrossServerApproval(val id: String, val code: String, val server: String, val pane: String, val offline: Server? = null)
 
     /** The approval for a pending card with a destination; null otherwise. */
     internal fun crossServerApprovalOf(card: CrossServerCard): CrossServerApproval? = crossServerApprovalOfImpl(card)

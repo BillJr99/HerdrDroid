@@ -659,17 +659,18 @@ class ServerSwitch236Test {
                 val keptPane = vm.pane("w1:p5")!!
                 val writeCmd: (String) -> Boolean = { c -> "'agent' 'prompt'" in c || "'pane' 'run'" in c || "'pane' 'send-text'" in c }
 
-                fun prepareBlockedSwitch(failInventory: Boolean, swapOccupant: Boolean): Pair<CountDownLatch, CountDownLatch> {
+                fun prepareBlockedSwitch(failInventory: Boolean, swapOccupant: Boolean, once: Boolean = false): Pair<CountDownLatch, CountDownLatch> {
                     vm.switchTo(serverA.id, "w1:p1")
                     until("on A") { vm.current?.id == serverA.id && !vm.connecting }
                     val listEntered = CountDownLatch(1)
                     val releaseList = CountDownLatch(1)
+                    val first = java.util.concurrent.atomic.AtomicBoolean(true)
                     farB.extraAnswer = { cmd ->
                         when {
                             "'pane' 'list'" in cmd -> {
                                 listEntered.countDown()
                                 releaseList.await(10, TimeUnit.SECONDS)
-                                if (failInventory) 1 to "" else null
+                                if (failInventory && (!once || first.getAndSet(false))) 1 to "" else null
                             }
                             writeCmd(cmd) -> 0 to ""
                             else -> null
@@ -696,6 +697,15 @@ class ServerSwitch236Test {
                 relA.countDown()
                 until("sent once") { farB.commands.count { writeCmd(it) && "hello-same" in it } == 1 }
                 assertEquals(1, farB.commands.count { writeCmd(it) && "hello-same" in it })
+
+                val (_, retry) = prepareBlockedSwitch(failInventory = true, swapOccupant = false, once = true)
+                vm.sendMessage(keptPane, "hello-retry")
+                retry.countDown()
+                until("first read retried or refused") {
+                    farB.commands.any { writeCmd(it) && "hello-retry" in it } || vm.sendNoticeFor("w1:p5") != null
+                }
+                assertNull(vm.sendNoticeFor("w1:p5"))
+                assertEquals(1, farB.commands.count { writeCmd(it) && "hello-retry" in it })
 
                 // A list that is never complete (herdr-core's, or one odd row) still says who is in the pane: sent, then and later.
                 farB.oddRow = true

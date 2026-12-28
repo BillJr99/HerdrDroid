@@ -183,12 +183,32 @@ private fun decodeMessage(encoded: String): String? {
  * an app restart never raises a second card for a spent or expired code.
  */
 internal class CrossServerCodeLedger(private val load: () -> String, private val save: (String) -> Unit) {
-    private data class Entry(val firstSeen: Long, val spent: Boolean, val fingerprint: String?)
+    private data class Entry(val firstSeen: Long, val spent: Boolean, val fingerprint: String?,
+        val binding: String? = null, val until: Long = 0L, val expired: Boolean = false)
+
+    fun binding(key: String) = entries[key]?.binding
+    fun expired(key: String) = entries[key]?.expired == true
+
+    fun queue(key: String, now: Long, binding: String): Long {
+        val until = now + DELIVERY_WAIT_MS
+        entries[key] = entries.getValue(key).copy(binding = binding, until = until, expired = false)
+        persist(now)
+        return until
+    }
+
+    fun renew(key: String, now: Long): Long {
+        entries[key] = entries.getValue(key).copy(firstSeen = now, binding = null, until = 0, expired = true)
+        persist(now)
+        return now + CrossServerCode.LIFETIME_MS
+    }
+
+    private companion object { const val DELIVERY_WAIT_MS = 30L * 60_000 }
 
     private val entries: MutableMap<String, Entry> = runCatching {
         val o = JSONObject(load().ifBlank { "{}" })
         o.keys().asSequence().associateWith { k ->
-            o.getJSONObject(k).let { Entry(it.getLong("at"), it.getBoolean("spent"), it.optString("fingerprint").takeIf(String::isNotEmpty)) }
+            o.getJSONObject(k).let { Entry(it.getLong("at"), it.getBoolean("spent"), it.optString("fingerprint").takeIf(String::isNotEmpty),
+                it.optString("binding").takeIf(String::isNotEmpty), it.optLong("until"), it.optBoolean("expired")) }
         }.toMutableMap()
     }.getOrDefault(mutableMapOf())
 
@@ -201,6 +221,7 @@ internal class CrossServerCodeLedger(private val load: () -> String, private val
         }
         val e = entries[key] ?: Entry(now, false, fingerprint).also { entries[key] = it; persist(now) }
         if (e.spent || e.fingerprint != fingerprint) return null
+        if (e.binding != null) return if (now < e.until) e.until else renew(key, now)
         val deadline = e.firstSeen + CrossServerCode.LIFETIME_MS
         return deadline.takeIf { now < it }
     }
@@ -228,7 +249,8 @@ internal class CrossServerCodeLedger(private val load: () -> String, private val
     private fun persist(now: Long) {
         entries.entries.removeAll { now - it.value.firstSeen > 30L * 24 * 3_600_000 }
         save(JSONObject().apply {
-            entries.forEach { (k, e) -> put(k, JSONObject().put("at", e.firstSeen).put("spent", e.spent).put("fingerprint", e.fingerprint)) }
+            entries.forEach { (k, e) -> put(k, JSONObject().put("at", e.firstSeen).put("spent", e.spent).put("fingerprint", e.fingerprint)
+                .put("binding", e.binding).put("until", e.until).put("expired", e.expired)) }
         }.toString())
     }
 }

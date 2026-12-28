@@ -304,16 +304,35 @@ internal fun AppViewModel.verifyRunningBackend(server: Server, h: Herdr, lease: 
 }
 
 /** Bind taps on kept panes to the first complete list from this same visit and transport. */
-internal fun AppViewModel.inventoryCheck(expected: Pane?): (suspend () -> String?)? {
+internal fun AppViewModel.inventoryCheck(expected: Pane?, retryRead: Boolean = false): (suspend () -> String?)? {
     val inventory = switchCache.inventory ?: return null
     val h = herdr
     val connection = h?.connectionIdentity
     val run = connectRun
+    val server = current?.id
+    fun sameVisit() = !locked && server != null && current?.id == server && run == connectRun &&
+        h != null && h === herdr && connection != null && h.connectionIdentity === connection && link == Link.CONNECTED
     return {
-        val fresh = inventory.await()
+        var fresh = inventory.await()
+        if (retryRead && fresh == null && sameVisit() && expected != null &&
+            pane(expected.id)?.sameCardOccupant(expected) == true) {
+            // Share one new list read with other taps. Never retry a write or a changed occupant.
+            val next = if (switchCache.inventory === inventory) {
+                val retry = CompletableDeferred<List<Pane>?>()
+                switchCache.inventory = retry
+                viewModelScope.launch {
+                    try {
+                        readInventory(allowBackground = false, deferQuota = true)
+                    } finally {
+                        retry.complete(null)
+                    }
+                }
+                retry
+            } else switchCache.inventory
+            fresh = next?.await()
+        }
         when {
-            fresh == null || locked || run != connectRun || h == null || h !== herdr || connection == null ||
-                h.connectionIdentity !== connection || link != Link.CONNECTED ->
+            fresh == null || !sameVisit() ->
                 "Not sent. Couldn't verify the agent in this pane."
             expected == null || fresh.singleOrNull { it.id == expected.id }?.sameCardOccupant(expected) != true ||
                 pane(expected.id)?.sameCardOccupant(expected) != true -> OCCUPANT_REFUSAL
@@ -323,9 +342,9 @@ internal fun AppViewModel.inventoryCheck(expected: Pane?): (suspend () -> String
 }
 
 internal fun AppViewModel.waitForInventory(
-    expected: Pane?, denied: (String) -> Unit = ::flash, proceed: () -> Unit,
+    expected: Pane?, denied: (String) -> Unit = ::flash, retryRead: Boolean = false, proceed: () -> Unit,
 ): Boolean {
-    val check = inventoryCheck(expected) ?: return false
+    val check = inventoryCheck(expected, retryRead) ?: return false
     viewModelScope.launch {
         val problem = check()
         if (problem == null) proceed() else denied(problem)

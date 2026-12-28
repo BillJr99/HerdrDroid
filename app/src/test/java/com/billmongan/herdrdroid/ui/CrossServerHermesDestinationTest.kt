@@ -9,6 +9,9 @@ import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import com.billmongan.herdrdroid.Link
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -148,11 +151,20 @@ class CrossServerHermesDestinationTest {
         rule.onNodeWithText("Yes, send").assertIsDisplayed()
         rule.onNodeWithText("No").assertIsDisplayed()
         assertTrue(server1.writes.isEmpty())
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        server1.beforeWrite = gate
         rule.onNodeWithText("Yes, send").performClick()
+        try {
+            rule.onNodeWithContentDescription("Approve cross-server message").assertDoesNotExist()
+            rule.onNodeWithText(exact).assertDoesNotExist()
+            assertTrue(server1.writes.isEmpty())
+        } finally {
+            gate.complete(Unit)
+        }
         rule.waitUntil(5_000) { vm.crossServerCardsFor("p1").single().state == AppViewModel.CrossServerState.SENT }
         rule.onNodeWithContentDescription("Approve cross-server message").assertDoesNotExist()
-        rule.onNodeWithText(RelayResult.SENT.feedback).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Close").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(RelayResult.SENT.feedback).assertDoesNotExist()
+        rule.onNodeWithText("Close").assertDoesNotExist()
         assertEquals(1, server1.writes.size)
         assertTrue(server1.writes.single().contains("'agent' 'prompt' 'w2:p9'"))
         assertFalse(server1.writes.single().contains(code))
@@ -171,6 +183,41 @@ class CrossServerHermesDestinationTest {
         assertTrue(server1.writes.isEmpty() && source.writes.isEmpty())
     }
 
+    @Test fun disconnectedSourceExplainsThePauseAndRecoversWithoutSending() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        val card = runBlocking { frame("Hermes on server1") }
+        val approval = checkNotNull(vm.crossServerApprovalOf(card))
+        vm.deferCrossServerDialog(card)
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        for (link in listOf(Link.OFFLINE, Link.RECONNECTING)) {
+            rule.runOnIdle {
+                state(vm, "link", link)
+                assertFalse(vm.approveCrossServer(approval))
+            }
+            rule.onNodeWithText("Approve").assertIsNotEnabled()
+            rule.onNodeWithText("Waiting for the source server to reconnect.").performScrollTo().assertIsDisplayed()
+        }
+        rule.runOnIdle { state(vm, "link", Link.CONNECTED) }
+        rule.onNodeWithText("Approve").assertIsEnabled()
+        rule.onNodeWithText("Waiting for the source server to reconnect.").assertDoesNotExist()
+        assertTrue(server1.writes.isEmpty())
+    }
+
+    @Test fun offlineDestinationStillAcceptsApprovalAndHidesTheCard() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        state(field(vm, "fleet").get(vm), "states", emptyMap<String, FleetState>())
+        runBlocking { frame("Hermes on server1") }
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        rule.onNodeWithText("Approve").performScrollTo().assertIsEnabled().performClick()
+        rule.onNodeWithText(exact).assertDoesNotExist()
+        rule.onNodeWithText("Approved. Waiting for server1.").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Cancelled. Nothing was sent.").performScrollTo().assertIsDisplayed()
+        assertTrue(server1.writes.isEmpty())
+    }
+
     /** Back leaves the proposal on its card; Approve there sends it once. */
     @Test fun approveOnTheCardSendsOnceAfterTheDialogIsPutAside() {
         vm.changeAskBeforeAgentMessages(true) // 2.2.19: this covers the Yes/No path
@@ -181,6 +228,7 @@ class CrossServerHermesDestinationTest {
         rule.onNodeWithContentDescription("Approve cross-server message").assertDoesNotExist()
         rule.onNodeWithText("Cancel").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Approve").performScrollTo().performClick()
+        rule.onNodeWithText(exact).assertDoesNotExist()
         rule.waitUntil(5_000) { vm.crossServerCardsFor("p1").single().state == AppViewModel.CrossServerState.SENT }
         assertEquals(1, server1.writes.size)
         assertTrue(source.writes.isEmpty())
@@ -232,6 +280,8 @@ class CrossServerHermesDestinationTest {
         runBlocking { frame("Somebody") }
         rule.setContent { CrossServerPanel(vm, "p1") }
         rule.onNodeWithText("Choose a destination:").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Approve").assertIsNotEnabled()
+        rule.onNodeWithText("Choose a destination to approve delivery.").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Claude on server1 · 127.0.0.1:2 · w2:p5").performScrollTo().assertIsDisplayed()
         rule.onNodeWithContentDescription("Approve cross-server message").assertDoesNotExist()
         rule.onNodeWithText("Hermes on server1 · 127.0.0.1:2 · w2:p9").performScrollTo().performClick()
@@ -332,6 +382,7 @@ class CrossServerHermesDestinationTest {
         val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         val client = Herdr(ssh, server.herdrPath, Backend.TUI, null, this)
         override var connection: Any? = Any()
+        var beforeWrite: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         val writes = mutableListOf<String>()
         override suspend fun bulk(command: String): ExecResult =
             if ("'pane' 'list'" in command) ExecResult(0, """{"id":"cli:pane:list","result":{"panes":[$CLAUDE,$HERMES]}}
@@ -343,7 +394,7 @@ class CrossServerHermesDestinationTest {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = when {
             command.endsWith("'pane' 'get' 'w2:p9'") -> ExecResult(0, """{"id":"cli:pane:get","result":{"pane":$HERMES,"type":"pane_info"}}""", "")
             "'--source' 'visible'" in command -> ExecResult(0, "❯ ", "")
-            "'agent' 'prompt'" in command -> { writes += command; ExecResult(0, "", "") }
+            "'agent' 'prompt'" in command -> { beforeWrite?.await(); writes += command; ExecResult(0, "", "") }
             else -> error("Unexpected server1 command: $command")
         }
 

@@ -62,10 +62,13 @@ internal fun AppViewModel.applyStructuredCard(
  * in the session log while the terminal screen is temporarily unreadable, provided the pane is
  * waiting (NEEDS_YOU) or the open call is the last item of the session.
  */
-internal fun AppViewModel.structuredCheckingCard(paneId: String): Prompt? {
+internal fun AppViewModel.structuredCheckingCard(paneId: String, screenVisible: Boolean = false): Prompt? {
     val pane = pane(paneId) ?: return null
     val state = logQuestionState(current?.id, paneId, pane.agent) as? LogQuestionState.Open ?: return null
-    val blocked = shownStatus(pane) == Status.NEEDS_YOU
-    if (!blocked && !state.atSessionEnd) return null
+    val status = shownStatus(pane)
+    // An acknowledged async picker stays open while Codex runs subsequent tools.
+    // A later user reply closes it in fromItems. Never let a log replace a live dialog.
+    val queued = state.queued && (status == Status.WORKING || status == Status.NEEDS_YOU)
+    if (!queued && (screenVisible || status != Status.NEEDS_YOU && !state.atSessionEnd)) return null
     return StructuredQuestions.toCheckingCard(state.question, pane.agent)?.forCard()
 }

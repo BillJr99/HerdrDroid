@@ -63,7 +63,7 @@ sealed class LogQuestionState {
     data class Clear(val lastAnswered: StructuredQuestion? = null) : LogQuestionState()
 
     /** The log is readable and has an open question call ([atSessionEnd] when it is the last session item). */
-    data class Open(val question: StructuredQuestion, val atSessionEnd: Boolean = false) : LogQuestionState()
+    data class Open(val question: StructuredQuestion, val atSessionEnd: Boolean = false, val queued: Boolean = false) : LogQuestionState()
 }
 
 private val LOG_CHECKBOX_PREFIX = Regex("""^(\[[ xX✓✔]\]\s+)""")
@@ -214,7 +214,8 @@ internal object StructuredQuestions {
             else -> parseJson(callId, call.input, open, openCode = true)
         }
         return when {
-            open && parsed != null -> LogQuestionState.Open(parsed, atSessionEnd = session.lastOrNull() === call)
+            open && parsed != null -> LogQuestionState.Open(parsed, atSessionEnd = session.lastOrNull() === call,
+                queued = a == "codex" && call.name == "request_user_input_async" && call.state == ToolState.OK)
             open -> LogQuestionState.Unavailable
             else -> LogQuestionState.Clear(parsed)
         }
