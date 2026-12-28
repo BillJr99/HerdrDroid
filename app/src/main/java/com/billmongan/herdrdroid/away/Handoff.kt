@@ -31,7 +31,7 @@ internal fun handoffLines(
     val offline = boards.filter { !it.server.available || it.server.replaced }
         .map { SummaryLine("Board for ${it.label} is offline", urgent = true) }
     val changed = boards.filter { it.server.loaded && it.server.available && !it.server.replaced }
-        .flatMap { b -> b.server.cards.values.mapNotNull { cardLine(b.label, it, manyServers, clock, openBoard) } }
+        .flatMap { b -> b.server.cards.values.mapNotNull { cardLine(b.label, it, since, manyServers, clock, openBoard) } }
         .sortedByDescending { it.first }
         .take(HANDOFF_KEEP)
         .map { it.second }
@@ -42,6 +42,7 @@ internal fun handoffLines(
 private fun cardLine(
     label: String,
     card: BoardCard,
+    since: Long,
     manyServers: Boolean,
     clock: (Long) -> String,
     openBoard: () -> Unit,
