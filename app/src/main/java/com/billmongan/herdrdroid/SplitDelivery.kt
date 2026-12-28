@@ -42,15 +42,21 @@ internal fun AppViewModel.checkSplitDelivery(
             return@launch hold("Could not verify privacy or quota.")
         }
         if (!recipient.sameCardOccupant(bound.occupant) || !recipient.sameCardOccupant(target)) return@launch hold()
-        fun current(): Boolean {
-            val row = queuedById(item.id) ?: return false
-            val live = paneOn(item.serverId, target.id) ?: return false
-            return row.leaving && row.text == item.text && row.splitLabel == item.splitLabel &&
-                newTaskLink(item.serverId)?.second === connection && live.sameCardOccupant(recipient) &&
-                !adviceQuotaHold(item.serverId, live) && paneIsPrivate(item.serverId, live) != true
+        fun blocked(): String? {
+            val row = queuedById(item.id) ?: return "The assignment left the queue."
+            val live = paneOn(item.serverId, target.id) ?: return "The assigned pane is missing."
+            return when {
+                !row.leaving -> "Delivery paused."
+                row.text != item.text || row.splitLabel != item.splitLabel -> "The queued assignment changed."
+                newTaskLink(item.serverId)?.second !== connection -> "The connection changed."
+                !live.sameCardOccupant(recipient) -> "The agent changed."
+                adviceQuotaHold(item.serverId, live) -> "The agent is on hold."
+                paneIsPrivate(item.serverId, live) == true -> "The agent is private."
+                else -> null
+            }
         }
-        if (!current()) return@launch hold("The queue or pane changed.")
-        send(bound.copy(connection = connection, admitted = ::current, keepRow = true, onDenied = { hold(); true }))
+        blocked()?.let { return@launch hold(it) }
+        send(bound.copy(connection = connection, admitted = { blocked() == null }, keepRow = true, onDenied = { hold(); true }))
     }
 }
 
