@@ -74,13 +74,18 @@ class Security237ReproTest {
                         }
                     }
                 }
+                // Suspend the first read so the test can enqueue both ticks and Submit before any key goes out.
+                slowReads = 1
+                delayReadsMs = 50
                 armLockOnTick2()
                 val rows = p.choices.take(2) + p.choices.filter { p.isTickSubmit(it) }
                 for (row in rows) vm.giveCardAnswer("p1", vm.pane("p1"), p, AnswerAct.Pick(row), row.label)
                 val card = vm.tickCards.values.single()
                 cardRef = card
+                assertEquals("two ticks and Submit must be queued", 3, card.display.sending.size)
                 // Wait until tick 1 finishes and tick 2 triggers app lock while tick 2 and Submit remain queued.
-                drainWithTime { vm.locked }
+                drainWithTime { vm.locked || card.display.sending.isEmpty() }
+                assertEquals("only the first tick may reach the pane", listOf("space"), sent)
                 assertTrue("app should be locked while tick 2 and Submit are queued", vm.locked)
                 assertTrue("the lock stops every queued step", card.display.sending.isEmpty())
                 val sentAtLock = sent.toList()
