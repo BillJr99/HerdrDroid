@@ -65,8 +65,8 @@ captures/grok-4.7-2213/grok-prompt-auto-review	CARD	Copy report screenshots and 
 captures/grok-4.7-2213/grok-prompt-permission-rule	CARD	Watch bug-report run until it exits: EXIT=/tmp/sample-bugrep	Yes, proceed | No, reject (type to add feedback) | Yes, and don't ask again for anything (always-approve mode)	
 captures/hd2214-keys/codex/02-question	CARD	Which color do you prefer?	Red | Green | Blue | None of the above	
 captures/hd2214-keys/codex/08-on-none	CARD	Which animal do you prefer?	Cat | Dog | Fox | None of the above	
-captures/hd2214-keys/codex/09-tab-notes	REVIEW	Which animal do you prefer?		
-captures/hd2214-keys/codex/10-typed-note	REVIEW	Which animal do you prefer?		
+captures/hd2214-keys/codex/09-tab-notes	CARD	Which animal do you prefer?	Cat | Dog | Fox | None of the above	
+captures/hd2214-keys/codex/10-typed-note	CARD	Which animal do you prefer?	Cat | Dog | Fox | None of the above	
 captures/hd2214-keys/copilot/02-question	CARD	Which color do you prefer?	Red | Green | Blue | Other (type your answer)	
 captures/hd2214-keys/copilot/03-on-other	CARD	Which color do you prefer?	Red | Green | Blue | Other (type your answer)	
 captures/hd2214-keys/copilot/09-typed-direct	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other (type your answer)	

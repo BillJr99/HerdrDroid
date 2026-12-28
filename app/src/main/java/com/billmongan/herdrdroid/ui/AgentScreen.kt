@@ -3081,12 +3081,14 @@ internal fun PromptCard(
                         // M1 (claude review): the note belongs to one option; pick which, the highlighted one first.
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             p.choices.forEach { c ->
-                                TextButton(
-                                    onClick = { picked = c }, enabled = !sending,
-                                    modifier = Modifier.testTag("question-note-option-${c.keys}"),
-                                ) {
-                                    Text(c.label, fontSize = 12.sp,
-                                        fontWeight = if (c == picked) FontWeight.SemiBold else FontWeight.Normal)
+                                androidx.compose.runtime.key(c.keys) {
+                                    TextButton(
+                                        onClick = { picked = c }, enabled = !sending,
+                                        modifier = Modifier.testTag("question-note-option-${c.keys}"),
+                                    ) {
+                                        Text(c.label, fontSize = 12.sp,
+                                            fontWeight = if (c == picked) FontWeight.SemiBold else FontWeight.Normal)
+                                    }
                                 }
                             }
                         }

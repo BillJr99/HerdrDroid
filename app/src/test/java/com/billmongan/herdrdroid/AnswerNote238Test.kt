@@ -26,7 +26,7 @@ import org.robolectric.Shadows.shadowOf
  */
 @RunWith(AndroidJUnit4::class)
 class AnswerNote238Test {
-    @get:Rule val idleMainLooper = IdleMainLooperRule()
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = androidx.compose.ui.test.junit4.createComposeRule()
 
     private val codexOpen = listOf(
