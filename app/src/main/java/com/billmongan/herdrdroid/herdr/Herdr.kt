@@ -2529,6 +2529,9 @@ data class Prompt(
             choices = emptyList(), terminalReview = true, noteWithChoice = false,
             parts = shownParts().let { it.copy(blocks = it.blocks + choices.map { c -> QBlock(QKind.TEXT, c.label) }) }
         ).withSpanOf(this)
+        // PromptMemo shares parsed screens. A new approval card needs its own tap identity
+        // even when a later command draws exactly the same screen.
+        approvalIdentity != null && choices.isNotEmpty() -> copy().withSpanOf(this)
         choices.isNotEmpty() || region.orEmpty().any { it.isNotBlank() } -> this
         else -> copy(region = listOf(UNREAD_SCREEN)).withSpanOf(this)
     }
