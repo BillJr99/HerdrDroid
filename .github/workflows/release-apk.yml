@@ -90,3 +90,28 @@ jobs:
                      --title "HerdrDroid $v" --notes "$notes" --latest=$latest; }
             echo "released v$v (latest=$latest)"
           done
+
+      # 2.3.10: whole-file zstd patches for the previous two releases, plus the metadata asset the
+      # app reads. The metadata is an asset, not the release body, so a later notes replacement
+      # (bill-hd-publish) cannot change what the app reconstructs. Every patch is rebuilt in CI and
+      # compared byte for byte with the published APK before it is uploaded.
+      - name: Smaller update patches
+        if: steps.find.outputs.files != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILES: ${{ steps.find.outputs.files }}
+        run: |
+          set -euo pipefail
+          if ! command -v zstd >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq zstd
+          fi
+          for f in $FILES; do
+            v=$(basename "$f" .apk); v=${v#HerdrDroid-}
+            echo "$v" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "skip $f: not a version"; continue; }
+            gh release view "v$v" >/dev/null 2>&1 || { echo "skip $f: no release v$v yet"; continue; }
+            out="out/patches-$v"
+            mkdir -p "$out"
+            python3 -I tools/release-patches.py "$v" --apk-dir release --out "$out"
+            gh release upload "v$v" "$out"/* --clobber
+            echo "uploaded the smaller-update assets for v$v"
+          done
