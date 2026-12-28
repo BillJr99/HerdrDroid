@@ -308,6 +308,19 @@ class AppPrefs(context: Context) {
         set(v) = prefs.edit().putStringSet("coordinatorAdviceOff", v).apply()
 
     /** 2.3.10: the servers that may answer ordinary questions automatically. Both start off. */
+    fun autoMinutes(server: String) = prefs.getInt("autoMinutes:$server", 10).coerceIn(1, 1440)
+    fun setAutoMinutes(server: String, minutes: Int) {
+        require(minutes in 1..1440)
+        prefs.edit().putInt("autoMinutes:$server", minutes).apply()
+    }
+
+    fun autoIds(server: String, kind: String): Set<String> =
+        prefs.getStringSet("automatic:$kind:$server", null)?.toSet().orEmpty()
+
+    fun saveAutoIds(server: String, kind: String, ids: Set<String>) {
+        prefs.edit().putStringSet("automatic:$kind:$server", ids).apply()
+    }
+
     var autoAnswerQuestions: Set<String>
         get() = prefs.getStringSet("autoAnswerQuestions", null)?.toSet().orEmpty()
         set(v) = prefs.edit().putStringSet("autoAnswerQuestions", v).apply()

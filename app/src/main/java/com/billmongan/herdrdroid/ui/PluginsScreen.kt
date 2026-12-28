@@ -264,6 +264,16 @@ internal fun CoordinatorAdviceSettings(vm: AppViewModel, servers: List<Server>) 
     val setting = PluginSetting.COORDINATOR_ADVICE
     Text(setting.label, color = Palette.Ink, fontSize = 16.sp)
     if (servers.isEmpty()) SettingNote("Add a server first.")
+    if (vm.autoAnswerQuestions.isNotEmpty() || vm.autoAnswerApprovals.isNotEmpty()) {
+        TextButton(onClick = {
+            val enabled = vm.autoAnswerQuestions + vm.autoAnswerApprovals
+            enabled.forEach { id ->
+                vm.changeAutoAnswerQuestions(id, false)
+                vm.changeAutoAnswerApprovals(id, false)
+            }
+        }, modifier = Modifier.testTag("auto-off-all")) { Text("Turn off automatic answers on all servers") }
+        SettingNote("Offline servers can still answer until they reconnect.")
+    }
     servers.forEach { s -> key(s.id) {
         if (servers.size > 1) Text(s.label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Column(Modifier.selectableGroup().testTag("${setting.key}-${s.id}")) { AdviceMode.entries.forEach { m -> key(m) {
@@ -295,7 +305,21 @@ internal const val AUTO_ANSWER_APPROVALS_WARNING =
 
 @Composable
 internal fun AutoAnswerSettings(vm: AppViewModel, serverId: String) {
-    if (!vm.pluginChecks.recommendations.autoAnswerSupported(serverId)) return
+    if (!vm.pluginChecks.recommendations.autoAnswerSupported(serverId) &&
+        serverId !in vm.autoAnswerQuestions && serverId !in vm.autoAnswerApprovals) return
+    var minutes by remember(serverId) { mutableStateOf(vm.prefs.autoMinutes(serverId).toString()) }
+    androidx.compose.material3.OutlinedTextField(
+        value = minutes, onValueChange = { value ->
+            if (value.length <= 4 && value.all { it.isDigit() }) {
+                minutes = value
+                value.toIntOrNull()?.takeIf { it in 1..1440 }?.let {
+                    vm.prefs.setAutoMinutes(serverId, it)
+                    vm.pluginChecks.recommendations.refresh(serverId, true)
+                }
+            }
+        }, singleLine = true, label = { Text("Wait in minutes (1 to 1440)") },
+        isError = (minutes.toIntOrNull() ?: 0) !in 1..1440, modifier = Modifier.testTag("auto-minutes-$serverId")
+    )
     val questions = PluginSetting.AUTO_ANSWER_QUESTIONS
     val approvals = PluginSetting.AUTO_ANSWER_APPROVALS
     var pending by remember(serverId) { mutableStateOf<String?>(null) }
@@ -309,7 +333,11 @@ internal fun AutoAnswerSettings(vm: AppViewModel, serverId: String) {
     if (pending != null) AlertDialog(
         onDismissRequest = { pending = null },
         modifier = Modifier.testTag("auto-answer-confirm-$serverId"),
-        text = { Text(if (pending == questions.key) AUTO_ANSWER_QUESTIONS_CONFIRM else AUTO_ANSWER_APPROVALS_WARNING) },
+        title = { Text("Turn on for ${vm.servers.firstOrNull { it.id == serverId }?.label ?: serverId}?") },
+        text = {
+            val warning = if (pending == questions.key) AUTO_ANSWER_QUESTIONS_CONFIRM else AUTO_ANSWER_APPROVALS_WARNING
+            Text("$warning The server waits ${vm.prefs.autoMinutes(serverId)} minutes and at least two minutes after a recommendation arrives. The coordinator can be wrong. You are responsible for what is sent.")
+        },
         confirmButton = {
             TextButton(onClick = {
                 if (pending == questions.key) vm.changeAutoAnswerQuestions(serverId, true)

@@ -24,10 +24,11 @@ internal fun clearAnswerHistory(ctx: Context) = synchronized(historyLock) { AppP
 internal fun AppViewModel.recordAnswer(
     serverId: String, agent: String, question: String, answer: String, arrival: Arrival, prompt: String = "",
     server: String = (servers.firstOrNull { it.id == serverId } ?: current?.takeIf { it.id == serverId })?.label.orEmpty(),
+    at: Long = System.currentTimeMillis(),
 ) {
     val app = getApplication<android.app.Application>()
     val now = System.currentTimeMillis()
-    val entry = AnswerLog.entry(agent, server, question, prompt, answer, now, arrival) ?: return
+    val entry = AnswerLog.entry(agent, server, question, prompt, answer, at, arrival) ?: return
     val prefs = AppPrefs(app)
     synchronized(historyLock) { prefs.answerLog = AnswerLog.add(prefs.answerLog, entry, now) }
 }

@@ -4,6 +4,9 @@ import android.os.SystemClock
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.recordAnswer
+import com.billmongan.herdrdroid.herdr.Arrival
+import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
@@ -23,7 +26,7 @@ internal fun supportsPermissions(info: JSONObject): Boolean {
     return major.toInt() > 1 || major.toInt() == 1 && minor.toInt() >= 4
 }
 
-/** Automatic answers came with plugin 1.5.0; every later version has them. Slice 1 only adds the settings. */
+/** Automatic answers came with plugin 1.5.0; every later version has them. */
 internal fun supportsAutoAnswer(info: JSONObject): Boolean {
     val (major, minor) = Regex("""(\d{1,4})\.(\d{1,4})\.\d{1,4}""").matchEntire(info.optString("version"))?.destructured ?: return false
     return major.toInt() > 1 || major.toInt() == 1 && minor.toInt() >= 5
@@ -36,13 +39,14 @@ internal fun adviceActive(info: JSONObject, now: Long) =
 private val label = Regex("[A-Za-z0-9._-]{1,64}")
 
 internal fun adviceSettings(mode: AdviceMode, privateNames: List<String>?, publicNames: List<String>,
-                            autoQuestions: Boolean = false, autoApprovals: Boolean = false) =
+                            autoQuestions: Boolean = false, autoApprovals: Boolean = false, minutes: Int = 10) =
     JSONObject().put("mode", mode.key).apply {
         if (privateNames != null) {
             put("private", JSONArray(privateNames))
             if (publicNames.isNotEmpty()) put("agents", JSONArray(publicNames.distinct().sorted()))
         }
         // Off stays out so an old worker never sees an unknown key.
+        if (autoQuestions || autoApprovals) put("auto_minutes", minutes.coerceIn(1, 1440))
         if (autoQuestions) put("auto_answer_questions", true)
         if (autoApprovals) put("auto_answer_approvals", true)
     }
@@ -100,7 +104,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     /** The installed plugin was read and takes the automatic-answer settings. Unknown until read, like permissions. */
     fun autoAnswerSupported(server: String): Boolean {
         val check = status(server) ?: return false
-        return server !in errors && (check.info == null || supportsAutoAnswer(check.info))
+        return server !in errors && check.info?.let(::supportsAutoAnswer) == true
     }
     fun running(server: String) = status(server)?.info?.opt("running") == true
     fun busy(server: String) = jobs[server]?.isActive == true
@@ -251,6 +255,53 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         }
     }
 
+    private fun automatic(e: QuestionEntry): JSONObject? {
+        val server = e.source.serverId
+        val prompt = e.prompt ?: return null
+        val row = checks[server]?.info?.optJSONObject("automatic")?.optJSONObject(e.source.pane.id) ?: return null
+        return row.takeIf {
+            it.optString("question").norm() == prompt.question.norm() &&
+                it.optString("id").matches(Regex("[0-9a-f]{64}")) &&
+                it.optString("answer") in prompt.choices.map { c -> c.label }
+        }
+    }
+
+    fun countdown(e: QuestionEntry): String? {
+        val row = automatic(e) ?: return null
+        val server = e.source.serverId
+        val check = checks[server] ?: return null
+        if (row.optString("id") in vm.prefs.autoIds(server, "hold"))
+            return "Keep waiting is pending until the server confirms."
+        if (!vm.serverLive(server)) return "Offline. The server may still answer automatically."
+        val seconds = (row.optLong("remaining") - (SystemClock.elapsedRealtime() - check.at) / 1000).coerceAtLeast(0)
+        return "Automatic answer in ${seconds / 60}m ${seconds % 60}s: ${row.optString("answer")}"
+    }
+
+    fun keepWaiting(e: QuestionEntry) {
+        val server = e.source.serverId
+        val id = automatic(e)?.optString("id") ?: return
+        vm.prefs.saveAutoIds(server, "hold", vm.prefs.autoIds(server, "hold") + id)
+        refresh(server, true)
+    }
+
+    private fun mergeHistory(server: String, info: JSONObject) {
+        val events = info.optJSONArray("auto_history") ?: return
+        val seen = vm.prefs.autoIds(server, "history").toMutableSet()
+        val live = mutableSetOf<String>()
+        for (i in 0 until events.length()) {
+            val event = events.optJSONObject(i) ?: continue
+            val id = event.optString("id")
+            if (!id.matches(Regex("[0-9a-f]{64}"))) continue
+            live.add(id)
+            if (!seen.add(id)) continue
+            vm.recordAnswer(server, event.optString("agent"), event.optString("question"),
+                "Answered automatically: " + event.optString("answer"),
+                if (event.optBoolean("cleared")) Arrival.ARRIVED else Arrival.UNCONFIRMED,
+                at = event.optLong("at") * 1000)
+        }
+        if (live != vm.prefs.autoIds(server, "history")) vm.prefs.saveAutoIds(server, "history", live)
+    }
+
     private fun config(server: String, probe: TmpProbeResult?, panes: List<Pane>): JSONObject {
         val names = (probe as? TmpProbeResult.Supported)?.probe?.privateAgents
         val agents = panes.filter {
@@ -258,7 +309,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
                 vm.paneIsPrivate(server, it.copy(tabLabel = it.serverTabLabel ?: it.tabLabel), probe) == false
         }.mapNotNull { it.agent?.takeIf(label::matches) }
         return adviceSettings(vm.coordinatorAdvice(server), names, agents,
-            autoQuestions = server in vm.autoAnswerQuestions, autoApprovals = server in vm.autoAnswerApprovals)
+            autoQuestions = server in vm.autoAnswerQuestions, autoApprovals = server in vm.autoAnswerApprovals, minutes = vm.prefs.autoMinutes(server))
     }
 
     fun refresh(server: String, force: Boolean = false, command: String = "info") {
@@ -295,6 +346,13 @@ internal class ServerAdvice(private val vm: AppViewModel) {
                 val root = plugin.root
                 info = client.adviceCall(root, "info", connection)
                 logAdvice(old?.info, info, server)
+                if (supportsAutoAnswer(info)) {
+                    mergeHistory(server, info)
+                    for (id in vm.prefs.autoIds(server, "hold")) {
+                        client.adviceCall(root, "keep-waiting", connection, JSONObject().put("id", id))
+                        vm.prefs.saveAutoIds(server, "hold", vm.prefs.autoIds(server, "hold") - id)
+                    }
+                }
                 if (command != "stop" && (force || old?.config == null || old.info?.opt("mode") != info.opt("mode") ||
                         SystemClock.elapsedRealtime() - (configured[server] ?: 0) >= 30_000)) {
                     val probe = readPrivacy(server, client, connection)

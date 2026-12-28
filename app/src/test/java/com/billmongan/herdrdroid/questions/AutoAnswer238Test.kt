@@ -72,6 +72,22 @@ class AutoAnswer238Test {
         assertTrue(com.billmongan.herdrdroid.plugins.AppPlugin.ADVICE.switches.isEmpty())
     }
 
+    @Test fun delayAndPendingVetoSurviveRestartForJustOneServer() {
+        val prefs = AppPrefs(app)
+        prefs.setAutoMinutes("timed", 7)
+        prefs.saveAutoIds("timed", "hold", setOf("event"))
+        val restarted = AppPrefs(app)
+        assertEquals(7, restarted.autoMinutes("timed"))
+        assertEquals(10, restarted.autoMinutes("different"))
+        assertEquals(setOf("event"), restarted.autoIds("timed", "hold"))
+        assertTrue(restarted.autoIds("different", "hold").isEmpty())
+        assertTrue(restarted.autoIds("timed", "history").isEmpty())
+        assertTrue(runCatching { restarted.setAutoMinutes("timed", 0) }.isFailure)
+        assertEquals(7, adviceSettings(AdviceMode.ALWAYS, null, emptyList(), autoApprovals = true,
+            minutes = restarted.autoMinutes("timed")).getInt("auto_minutes"))
+        assertTrue(!adviceSettings(AdviceMode.ALWAYS, null, emptyList()).has("auto_minutes"))
+    }
+
     @Test fun manifestKeysExist() {
         assertEquals("auto-answer-questions", PluginSetting.AUTO_ANSWER_QUESTIONS.key)
         assertEquals("auto-answer-approvals", PluginSetting.AUTO_ANSWER_APPROVALS.key)

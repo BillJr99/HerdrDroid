@@ -252,7 +252,11 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         onOpen = { e -> vm.openFromWaiting(e.source.serverId, e.source.pane.id) },
         onPress = { e, down -> if (down) feed.holdPress(e.key) else feed.releasePress(e.key) },
         timedRemainingMs = { e -> vm.timedDefaultRemainingMs(e) },
-        onKeepWaiting = { e -> vm.vetoTimedDefault(e.key, e.generation) },
+        autoCountdown = { vm.pluginChecks.recommendations.countdown(it) },
+        onKeepWaiting = { e ->
+            vm.vetoTimedDefault(e.key, e.generation)
+            vm.pluginChecks.recommendations.keepWaiting(e)
+        },
         onChoice = { e, p, c ->
             val t = e.target as? AppViewModel.CardTarget
             vm.giveAnswer(HeldAnswer(e.source.serverId, e.source.pane, p, AnswerAct.Pick(c), c.label, fromQuestions = true,
@@ -486,6 +490,7 @@ internal fun QuestionsList(
     /** Report this and coordinator advice both use this entry's server and pane. */
     entryScope: @Composable (String, String, @Composable () -> Unit) -> Unit = { _, _, card -> card() },
     /** 2.2.17 timed default: ms until [entry] is due (null when never), for the countdown line. */
+    autoCountdown: (QuestionEntry) -> String? = { null },
     timedRemainingMs: (QuestionEntry) -> Long? = { null },
     /** Vetoes [entry] from the timed default ("Keep waiting"). */
     onKeepWaiting: (QuestionEntry) -> Unit = {},
@@ -601,6 +606,7 @@ internal fun QuestionsList(
                         noteDraft = { c -> e.prompt?.let { p -> noteDraft(e, p, c) }.orEmpty() },
                         onNoteDraft = { c, v -> e.prompt?.let { p -> onNoteDraft(e, p, c, v) } },
                         onSendNote = { c -> e.prompt?.let { p -> onSendNote(e, p, c) } },
+                        autoCountdown = autoCountdown(e),
                         timedRemainingMs = timedRemainingMs(e),
                         onKeepWaiting = { onKeepWaiting(e) },
                         onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
@@ -805,6 +811,7 @@ private fun QuestionEntryCard(
     onNoteDraft: (Choice, String) -> Unit = { _, _ -> }, onSendNote: (Choice) -> Unit = {},
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    autoCountdown: String? = null,
     timedRemainingMs: Long? = null,
     onKeepWaiting: (() -> Unit)? = null,
     held: HeldCard? = null,
@@ -890,6 +897,11 @@ private fun QuestionEntryCard(
                 }
             }
             e.note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("question-note")); ReportButton(it) }
+            if (autoCountdown != null) {
+                Text(autoCountdown, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("auto-countdown"))
+                if (onKeepWaiting != null && timedRemainingMs == null)
+                    TextButton(onClick = onKeepWaiting, modifier = Modifier.testTag("auto-keep-waiting")) { Text("Keep waiting") }
+            }
             timedRemainingMs?.let { remaining ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
