@@ -26,12 +26,12 @@ internal suspend fun AppViewModel.splitRecipient(server: String, connection: Any
 internal fun AppViewModel.checkSplitDelivery(
     item: AppViewModel.QueuedPrompt, target: Pane, send: (AppViewModel.BoundSend) -> Unit,
 ) {
-    fun hold() {
+    fun hold(reason: String = "The assignment changed.") {
         updateQueued(item.id) { it.copy(leaving = false, sending = false, needsTap = true,
-            note = "Check the assignment, connection, privacy and quota before retrying.") }
+            note = "$reason Check the assignment before retrying.") }
     }
     viewModelScope.launch {
-        val connection = newTaskLink(item.serverId)?.second ?: return@launch hold()
+        val connection = newTaskLink(item.serverId)?.second ?: return@launch hold("Reconnect first.")
         val bound = item.bound() ?: return@launch hold()
         val recipient = try {
             splitRecipient(item.serverId, connection, target.id, requireNotNull(item.splitLabel), requireNotNull(target.agent))
@@ -39,7 +39,7 @@ internal fun AppViewModel.checkSplitDelivery(
             hold()
             throw e
         } catch (_: Exception) {
-            return@launch hold()
+            return@launch hold("Could not verify privacy or quota.")
         }
         if (!recipient.sameCardOccupant(bound.occupant) || !recipient.sameCardOccupant(target)) return@launch hold()
         fun current(): Boolean {
@@ -49,7 +49,7 @@ internal fun AppViewModel.checkSplitDelivery(
                 newTaskLink(item.serverId)?.second === connection && live.sameCardOccupant(recipient) &&
                 !adviceQuotaHold(item.serverId, live) && paneIsPrivate(item.serverId, live) != true
         }
-        if (!current()) return@launch hold()
+        if (!current()) return@launch hold("The queue or pane changed.")
         send(bound.copy(connection = connection, admitted = ::current, keepRow = true, onDenied = { hold(); true }))
     }
 }
