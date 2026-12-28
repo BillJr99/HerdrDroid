@@ -46,6 +46,8 @@ class QuestionHints231Test {
         val file = CoordinatorFile(order = listOf("second", "builder", "missing", "held"))
         val panes = listOf(worker, other, held)
         assertEquals(other, nextAdvisor(worker, file, panes) { it != held })
+        assertNull(nextAdvisor(worker, file.copy(previous = "second"), panes) { it != held })
+        assertEquals(other, nextAdvisor(worker, file.copy(previous = "held"), panes) { true })
         assertNull(nextAdvisor(worker, file.copy(publicOnly = listOf("second")), panes) { it != held })
         assertEquals(other, nextAdvisor(worker, file.copy(publicOnly = listOf("held")), panes) { true })
         assertNull(nextAdvisor(worker, file, panes) { false })

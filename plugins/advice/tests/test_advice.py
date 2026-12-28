@@ -719,6 +719,72 @@ class Advice(unittest.TestCase):
             self.step(i*5, i*5+3)
         self.assertFalse(self.log("reads"))
 
+    def change_during_final_read(self, change):
+        original = self.a.screen
+        delivering = False
+
+        def read(herdr, pid):
+            nonlocal delivering
+            result = original(herdr, pid)
+            if pid == "lead":
+                delivering = True
+            elif pid == "writer" and delivering:
+                self.a.screen = original
+                change()
+            return result
+
+        self.a.screen = read
+
+    def test_handoff_during_final_read(self):
+        self.panes.append(self.pane("other"))
+        self.screen("other", "❯")
+        self.publish()
+        doc = dict(self.a.read(self.a.COORD), coordinator="other", previous="lead")
+        self.change_during_final_read(lambda: put(self.a.COORD, doc))
+        self.step(0)
+        self.assertFalse(self.log("targets"))
+        self.assertFalse(self.w.sent)
+        self.step(4)
+        self.assertEqual(["other"], self.log("targets").split())
+
+    def test_handoff_during_final_read_of_retry(self):
+        self.a.execute("config", dict(mode="idle"))
+        self.panes.append(self.pane("other"))
+        self.screen("other", "❯")
+        self.publish()
+        self.step(0, 3)
+        self.assertEqual(["lead"], self.log("targets").split())
+        doc = dict(self.a.read(self.a.COORD), coordinator="other", previous="lead")
+        self.change_during_final_read(lambda: put(self.a.COORD, doc))
+        self.step(303, 306, 309, 312)
+        self.assertEqual(["lead", "other"], self.log("targets").split())
+
+    def test_recipient_private_during_final_read(self):
+        self.change_during_final_read(lambda: self.a.execute("private-set", dict(name="lead", on=True)))
+        self.step(0, 3)
+        self.assertFalse(self.log("targets"))
+        self.assertFalse(self.w.sent)
+
+    def test_source_private_during_final_read(self):
+        self.change_during_final_read(lambda: self.a.execute("private-set", dict(name="writer", on=True)))
+        self.step(0, 3)
+        self.assertFalse(self.log("targets"))
+        self.assertFalse(self.w.sent)
+
+    def test_handoff_excludes_previous_even_when_current_coordinator_is_busy(self):
+        self.panes.append(self.pane("other"))
+        self.screen("other", "❯")
+        self.publish()
+        doc = self.a.read(self.a.COORD)
+        doc["previous"] = "other"
+        put(self.a.COORD, doc)
+        put(self.a.HOLDS, {"limit/lead": dict(sticky=True, until=None)})
+        self.step(0, 3)
+        self.assertFalse(self.log("targets"))
+        put(self.a.HOLDS, {})
+        self.step(6, 9)
+        self.assertEqual("lead\n", self.log("targets"))
+
     def test_hold_and_fallback(self):
         put(self.a.HOLDS, {"limit/lead": dict(sticky=True, until=None)})
         self.step(0, 3)

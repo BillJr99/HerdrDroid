@@ -57,7 +57,7 @@ internal fun nextAdvisor(lead: Pane, file: CoordinatorFile, panes: List<Pane>, e
     val order = file.order
     val start = order.indexOf(lead.coordinatorTab) + 1
     for (name in order.drop(start) + order.take(start)) {
-        if (name in file.publicOnly) continue
+        if (name == file.previous || name in file.publicOnly) continue
         val pane = panes.singleOrNull { it.coordinatorTab == name } ?: continue
         if (pane.canShareAdvice(lead, false) && eligible(pane)) return pane
     }
