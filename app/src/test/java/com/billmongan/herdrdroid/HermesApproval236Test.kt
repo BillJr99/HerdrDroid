@@ -147,6 +147,17 @@ class HermesApproval236Test {
         assertFalse(sameRows(shown, tick.replace("#3", "#4"), height, "hermes"))
     }
 
+    @Test fun onlyClockFieldsTickNeverTitleOrDirectory() {
+        val shown = cutFour(shortRule()).replace("Example session #3", "Example · 2m · ↓ task")
+            .replace("~/Documents/workspace", "~/work/◷ 2s · ⏱ 3m")
+        fun matches(next: String) = sameRows(shown, next, shown.trimEnd().lines().size, "hermes")
+        assertFalse(matches(shown.replace("Example · 2m", "Example · 3m")))
+        assertFalse(matches(shown.replace("work/◷ 2s", "work/◷ 3s")))
+        assertFalse(matches(shown.replace("⏱ 3m", "⏱ 4m")))
+        assertTrue(matches(shown.replace("5m 47s", "5m 48s")))
+        assertTrue(matches(shown.replace("6.8s", "7.1s").replace("6m · ↓", "7m · ↓")))
+    }
+
     @Test fun aTickedCountdownDoesNotInvalidateTheCutCard() {
         val raw = cutFour(liveText())
         val c = checkNotNull(card(raw))
