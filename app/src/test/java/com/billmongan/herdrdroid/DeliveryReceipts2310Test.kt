@@ -133,6 +133,18 @@ class DeliveryReceipts2310Test {
         } finally { f.tearDown() }
     }
 
+    @Test fun theHistoryListLeavesOutRowsStillQueued() {
+        val f = Fixture()
+        try {
+            val row = f.queue("one")
+            assertTrue(f.vm.deliveryHistoryShown(server.id, "p1").isEmpty())
+            f.vm.markSending(row.id)
+            f.vm.markDelivered(row.id)
+            f.vm.leaveQueue(row.id, delivered = true)
+            assertEquals(listOf("Delivered"), f.vm.deliveryHistoryShown(server.id, "p1").map { it.label })
+        } finally { f.tearDown() }
+    }
+
     @Test fun leaveQueueMarksTheReceiptDelivered() {
         val f = Fixture()
         try {
