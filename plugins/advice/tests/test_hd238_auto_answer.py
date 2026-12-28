@@ -277,5 +277,80 @@ class Lifecycle(unittest.TestCase):
         self.send.assert_not_called()
 
 
+    def test_private_source_or_adviser_cancels_timer(self):
+        self.recommend()
+        for name in ("writer", "lead"):
+            self.a.private_lists = lambda: ([name], [])
+            self.assertIsNone(self.step(1500))
+            self.send.assert_not_called()
+
+    def test_new_occupant_does_not_inherit_advice(self):
+        self.recommend()
+        self.panes["writer"]["terminal_id"] = "new"
+        self.assertIsNone(self.step(1500))
+        self.send.assert_not_called()
+
+    def test_readback_failure_consumes_the_attempt(self):
+        self.recommend()
+        def fail_read(*args):
+            if self.send.called:
+                raise OSError("lost connection")
+            return self.text if args[-1] == "writer" else "Ready."
+        self.a.screen = fail_read
+        with self.assertRaises(OSError):
+            self.step(1500)
+        self.a.screen = lambda *args: self.text
+        self.w = self.a.Worker()
+        self.step(1600)
+        self.send.assert_called_once()
+        self.assertFalse(self.a.info()["auto_history"][-1]["cleared"])
+
+    def test_last_screen_change_blocks_input(self):
+        self.recommend()
+        original = self.a.screen
+        count = 0
+        def screen(herdr, pid):
+            nonlocal count
+            count += pid == "writer"
+            return "New prompt" if count >= 3 else original(herdr, pid)
+        self.a.screen = screen
+        self.step(1320)
+        self.send.assert_not_called()
+
+    def test_rejects_bad_author_and_earlier_word(self):
+        self.suggestion["by"] = "other"
+        self.assertIsNone(self.recommend())
+        self.suggestion["by"] = "lead"
+        self.word = "old"
+        self.assertIsNone(self.recommend())
+        self.send.assert_not_called()
+
+    def test_hold_on_source_cancels_send(self):
+        self.recommend()
+        self.a.save("holds", {"limit/writer": {"sticky": True}})
+        self.step(1500)
+        self.send.assert_not_called()
+
+    def test_unknown_permissions_and_persistent_grants_never_use_question_switch(self):
+        for prompt, label in (("Would you like to delete files?", "Yes"),
+                              ("Choose a scope?", "For all future requests"),
+                              ("Select one?", "Do not ask again"),
+                              ("Choose?", "Start all three")):
+            menu = prompt + "\n1. " + label + "\n2. No\nEnter to select"
+            self.assertIsNone(self.a.auto_key(self.panes["writer"], menu, label, ON))
+
+    def test_android_screen_fixtures_only_direct_keys(self):
+        screens = SOURCE.parents[2] / "app/src/test/resources/screens"
+        for agent, fixture, choice, key in [
+            ("claude", "derived-2.2.8-corpus/019-claude-bash-permission.txt", "Yes", "1"),
+            ("codex", "derived-1.4.9/0201-run-command-session-only-and-skip-varian.txt", "Yes, proceed (y)", "y"),
+            ("opencode", "derived-1.4.9/0701-permission-prompt-all-tools.txt", "Allow once", None),
+        ]:
+            with self.subTest(agent=agent):
+                text = (screens / agent / fixture).read_text()
+                pane = dict(self.panes["writer"], agent=agent)
+                self.assertEqual(key, self.a.auto_key(pane, text, choice, ON))
+                self.assertIsNone(self.a.auto_key(pane, text, choice, {"auto_answer_questions": True}))
+
 if __name__ == "__main__":
     unittest.main()
