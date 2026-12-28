@@ -68,6 +68,7 @@ internal class NewTaskRig : Herdr.Commands {
     var boardRows = "[]"
     var splitServer = false
     var privateAfterStart = false
+    var holdReply = "{}"
     private val splitTabs = mutableListOf<String>()
 
     private fun splitInventory(): String {
@@ -84,7 +85,7 @@ internal class NewTaskRig : Herdr.Commands {
 
     override suspend fun bulk(command: String): ExecResult = when {
         splitServer && "bash -lc" in command -> ok("claude\ncodex\npi\n")
-        splitServer && "@@herdrdroid-holds@@" in command -> ok(splitInventory() + "\n@@herdrdroid-holds@@\n{}")
+        splitServer && "@@herdrdroid-holds@@" in command -> ok(splitInventory() + "\n@@herdrdroid-holds@@\n$holdReply")
         "bash -lc" in command -> ok("claude\ncodex\n")
         else -> ok(PANES)
     }

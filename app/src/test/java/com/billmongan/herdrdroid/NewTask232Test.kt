@@ -61,6 +61,51 @@ class NewTask232Test {
         assertEquals(listOf("p0", "p1", "p2"), vm.queued.map { it.occupant?.id })
     }
 
+    @Test fun splitQueueSurvivesClosedPanesWithoutBecomingAnUnboundDraft() = rig {
+        vm.startSplit(reviewThree())
+        repeat(15) { idle() }
+        val rows = vm.queued
+        assertEquals(3, rows.size)
+        val prefs = vm.getApplication<android.app.Application>().getSharedPreferences("test-split-queue", 0)
+        val store = QueuedPromptStore(prefs)
+        assertTrue(store.save(rows))
+        val restored = store.load()
+        assertEquals(rows.map { it.splitLabel }, restored.map { it.splitLabel })
+        assertTrue(restored.all { it.needsTap && it.occupant != null })
+        state("panes", emptyList<com.billmongan.herdrdroid.herdr.Pane>())
+        vm.queuePass()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(61))
+        vm.queuePass()
+        assertEquals(rows.map { it.id }, vm.queued.map { it.id })
+    }
+
+    @Test fun splitDeliveryRequiresFreshQuotaAndTheSameOccupant() = rig {
+        vm.startSplit(reviewThree())
+        repeat(15) { idle() }
+        val row = vm.queued.first()
+        val pane = requireNotNull(row.occupant)
+        state("panes", listOf(pane))
+        var admitted = 0
+        fun tryDelivery() {
+            vm.updateQueued(row.id) { it.copy(leaving = true, sending = true) }
+            vm.checkSplitDelivery(row, pane) { admitted++ }
+            repeat(4) { idle() }
+        }
+        holdReply = """{"${row.splitLabel}":null}"""
+        tryDelivery()
+        assertEquals(0, admitted)
+        holdReply = """{"another":null}"""
+        tryDelivery()
+        assertEquals(1, admitted)
+        holdReply = ""
+        tryDelivery()
+        assertEquals("A cached unrelated hold cannot prove the recipient is available", 1, admitted)
+        holdReply = "{}"
+        state("panes", listOf(pane.copy(terminalId = "replacement")))
+        tryDelivery()
+        assertEquals(1, admitted)
+    }
+
     @Test fun privateAfterLaunchStopsBeforeCardOrMessage() = rig {
         val plans = reviewThree()
         privateAfterStart = true
