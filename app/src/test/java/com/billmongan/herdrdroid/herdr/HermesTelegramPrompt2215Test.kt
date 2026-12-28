@@ -138,6 +138,20 @@ class HermesTelegramPrompt2215Test {
         assertTrue(screenAskable(listOf(other)).isEmpty())
     }
 
+    @Test fun aSettledTelegramPromptDoesNotKeepItsBadgeOrReturnFromScrollback() {
+        val pane = Pane("p9", "w1:t9", "w1", null, Status.UNKNOWN, "Hermes Telegram", "/fixture")
+        val text = screen("captured-2.2.12-render/pending-134.txt")
+        fun refresh(p: Pane, rows: String) = markScreenNeedsYou(listOf(p), mapOf(p.id to rows)).single()
+        val open = refresh(pane, text)
+        assertEquals(Status.NEEDS_YOU, open.status)
+        assertEquals(Status.UNKNOWN, refresh(pane.copy(scrollOffset = 1), text).status)
+        assertEquals(Status.UNKNOWN, refresh(open, text + "\n(a pending prompt was settled)").status)
+        assertEquals(Status.UNKNOWN, refresh(open, "No pending approvals or questions.").status)
+        assertEquals(open, refresh(open, text))
+        assertEquals(open, markScreenNeedsYou(listOf(open), emptyMap()).single())
+        assertEquals(Status.NEEDS_YOU, refresh(pane.copy(status = Status.NEEDS_YOU), "No pending approvals or questions.").status)
+    }
+
     // ---- Final review of 2.2.15 (codex finding 6): hard wraps at narrow panes ---------------------------------------
 
     /** [text] as the pane hard-wraps it at [cols]: each row cut every [cols] characters, each cut's trailing spaces trimmed. */
