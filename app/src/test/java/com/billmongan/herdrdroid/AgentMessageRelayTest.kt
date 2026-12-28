@@ -325,8 +325,15 @@ class AgentMessageRelayTest {
 
     @Test fun queuedApprovalSurvivesChangingOnlyTheTextSize() = runBlocking {
         queueOffline()
-        state(vm, "servers", listOf(source.server, destination.server.copy(textSize = 21f)))
+        val resized = destination.server.copy(textSize = 21f)
+        state(vm, "servers", listOf(source.server, resized))
         destinationStatus(Status.IDLE)
+        vm.readPane("p1")
+        // The old fleet snapshot cannot authorize a write. Wait for the matching refresh.
+        assertEquals(CrossServerState.PENDING, settle().state)
+        assertTrue(destination.writes.isEmpty())
+        state(fleet, "states", mapOf(resized.id to FleetState(resized, listOf(destination.pane.copy(status = Status.IDLE)), null, 0)))
+        now += 10_000L
         vm.readPane("p1")
         assertEquals(CrossServerState.SENT, settle().state)
         assertEquals(listOf(prompt), destination.writes)
