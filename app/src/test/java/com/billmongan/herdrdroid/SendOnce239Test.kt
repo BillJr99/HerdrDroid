@@ -39,11 +39,24 @@ class SendOnce239Test {
     @Test fun twoStatusRedrawsNeedOnlyOneTap() = run {
         val card = displayed()
         beforeCheck = {
-            if (cardChecksRefused < 2) frame = frame.replace("high ·", "high · 1 task(s) · /tasks ·")
+            frame = if (cardChecksRefused == 0) edit.replace("high ·", "high · 1 task(s) · /tasks ·") else edit
         }
         afterSend = "> "
         answer(card)
         assertEquals(listOf("enter"), sent)
+    }
+
+    @Test fun onlyTheSubmittedRequestDisappearsAndFailureRestoresIt() = run {
+        val card = displayed()
+        val pane = checkNotNull(vm.pane("p1"))
+        val choice = card.choices.first()
+        val a = HeldAnswer("fixture", pane, card, AnswerAct.Pick(choice), choice.label)
+        vm.heldAnswers["fixture" to pane.id] = a
+        assertTrue(vm.submittingCard("fixture", pane, card))
+        assertTrue(!vm.submittingCard("other", pane, card))
+        assertTrue(!vm.submittingCard("fixture", pane, card.copy(question = "Another edit?")))
+        a.phase = AnswerPhase.DROPPED
+        assertTrue(!vm.submittingCard("fixture", pane, card))
     }
 
     @Test fun aDifferentEditWithTheSameButtonsGetsNothing() = run {

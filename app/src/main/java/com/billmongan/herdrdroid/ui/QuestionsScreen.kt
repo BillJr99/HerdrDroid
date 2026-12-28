@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.submittingCard
 import com.billmongan.herdrdroid.herdr.reminderQuestion
 
 import com.billmongan.herdrdroid.TickDisplay
@@ -235,7 +236,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     }
     Box(Modifier.weight(1f)) { QuestionsList(
         top = if (recommended.shows || vm.recommendedRun.line != null) { -> RecommendedBar(vm, recommended, place, leftOut) } else null,
-        entries = vm.visibleInboxQuestions(), now = now,
+        entries = vm.visibleInboxQuestions().filterNot { vm.submittingCard(it.source.serverId, it.source.pane, it.prompt) }, now = now,
         policyProposer = { sid -> vm.policyProposerFor(sid) },
         policyCard = { sid, paneLabel -> vm.activeCardForPane(sid, paneLabel) },
         sending = { vm.answerInFlight(it.source.serverId, it.source.pane.id) },
@@ -302,7 +303,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
             }
         },
         gatewayServer = vm.current?.id,
-        gateway = vm.additionalGatewayPrompts.filter { own?.draws(it.sessionId, it.promptId) != true }, gatewaySending = vm.hermesGatewayAnswering != null,
+        gateway = vm.additionalGatewayPrompts.filter { own?.draws(it.sessionId, it.promptId) != true }, gatewaySending = vm.hermesGatewayAnswering,
         onGateway = { g, choice, answer, confirmed -> vm.answerHermesGatewayPrompt(g, choice, answer, confirmed) },
         hermes = vm.hermesPromptCards.filter { own?.draws(it.key.sessionId, it.key.promptId) != true },
         hermesActivity = vm.hermesPromptActivity,
@@ -397,7 +398,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         val waiting = given?.phase == AnswerPhase.HELD
         LaunchedEffect(waiting) { if (waiting && typing === t) typing = null }
         TypedAnswerDialog(
-            t, sending = vm.answerInFlight(t.entry.source.serverId, t.entry.source.pane.id), problem = problem,
+            t, submitted = given?.phase == AnswerPhase.SENDING && problem == null, sending = vm.answerInFlight(t.entry.source.serverId, t.entry.source.pane.id), problem = problem,
             onDismiss = { typing = null },
             onSend = { text ->
                 problem = null
@@ -419,8 +420,9 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
 internal data class TypedAnswer(val entry: QuestionEntry, val prompt: Prompt, val choice: Choice?)
 
 @Composable
-private fun TypedAnswerDialog(t: TypedAnswer, sending: Boolean, problem: String?, onDismiss: () -> Unit, onSend: (String) -> Unit) {
+private fun TypedAnswerDialog(t: TypedAnswer, submitted: Boolean, sending: Boolean, problem: String?, onDismiss: () -> Unit, onSend: (String) -> Unit) {
     var text by remember(t) { mutableStateOf(t.prompt.claudeWriteIn.orEmpty()) }
+    if (submitted) return
     FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text("Answer ${t.entry.source.pane.tabName}") },
@@ -466,7 +468,7 @@ internal fun QuestionsList(
      */
     gatewayServer: String? = null,
     gateway: List<com.billmongan.herdrdroid.hermes.GatewayPrompt> = emptyList(),
-    gatewaySending: Boolean = false,
+    gatewaySending: String? = null,
     onGateway: (com.billmongan.herdrdroid.hermes.GatewayPrompt, String, String?, String?) -> Unit = { _, _, _, _ -> },
     /** 2.2.12: Hermes messaging prompts on the open server, each drawn by [hermesCard]. */
     hermes: List<HermesPromptCard> = emptyList(),
@@ -608,7 +610,7 @@ internal fun QuestionsList(
                         Text("Also in this chat", color = Palette.Muted, fontSize = 12.sp)
                 }
                 is Waiting.Gateway -> Box(Modifier.padding(horizontal = 12.dp)) {
-                    HermesGatewayCard(w.prompt, sending = gatewaySending) { choice, answer, confirmed -> onGateway(w.prompt, choice, answer, confirmed) }
+                    HermesGatewayCard(w.prompt, sending = gatewaySending != null, submitted = gatewaySending == w.prompt.promptId) { choice, answer, confirmed -> onGateway(w.prompt, choice, answer, confirmed) }
                 }
                 is Waiting.Hermes -> hermesCard(w.card)
                 is Waiting.Prose -> entryScope(w.wait.serverId, w.wait.pane.id) {

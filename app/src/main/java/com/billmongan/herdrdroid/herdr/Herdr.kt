@@ -7256,7 +7256,10 @@ private fun detectPlainPrompt(
     val beforeMenu = raw.take(firstOption.coerceAtLeast(0))
     val approvalRows = if (codex) beforeMenu.drop(beforeMenu.indexOfLast { CODEX_FOOTER.matches(it.trim()) } + 1)
         else beforeMenu
-    val approvalStart = approvalRows.indexOfLast { row ->
+    // Agy draws the diff above the short question. Bind both the tap and the final
+    // screen check to the visible edit, even when a separator ends the question block.
+    val agyEdit = agent.equals("agy", true) && approvalRows.lastOrNull { it.isNotBlank() }?.trim() == "Accept this file edit?"
+    val approvalStart = if (agyEdit) 0 else approvalRows.indexOfLast { row ->
         val body = clean(row)
         when (agent?.lowercase()) {
             "codex" -> CODEX_COMMAND_HEADING.matches(body) || CODEX_OTHER_APPROVAL.matches(body)
@@ -7332,7 +7335,9 @@ private fun detectPlainPrompt(
                 val at = run.map { rawAt.getOrNull(it.first) ?: -1 }
                 p.dialogRows = if (aboveText != null && walkTop in 0..firstOption && firstOption == at.firstOrNull() &&
                     bottom >= firstOption && at.all { it in walkTop..bottom } && run.size == numbered.size)
-                    DialogRows(raw.subList(walkTop, bottom + 1).map { cardRegionRow(it) }, at.map { it - walkTop }) else null
+                    (if (agyEdit) 0 else walkTop).let { top ->
+                        DialogRows(raw.subList(top, bottom + 1).map { cardRegionRow(it) }, at.map { it - top })
+                    } else null
             }
     }
 

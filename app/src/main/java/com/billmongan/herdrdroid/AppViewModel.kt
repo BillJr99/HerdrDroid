@@ -9672,18 +9672,26 @@ class AppViewModel internal constructor(
                         return@answerOnce
                     }
                 if (!expandOnly) rememberCardAnswer(target.server, paneId, fresh)
-                try {
-                    if (focused != null) sendCheckedCardInput(h, target.server, paneId, fresh,
-                        CardInput.Keys(checkNotNull(keys).takeLast(1)), focused, connection)
-                    else sendCheckedCardInput(h, target.server, paneId, fresh,
-                        if (keys != null) CardInput.Keys(keys)
-                        else if (fresh.hermesTelegram && choice.pressEnter) CardInput.Submit(choice.keys)
-                        else CardInput.Text(choice.keys, choice.pressEnter), guard, connection)
-                } catch (e: CardChanged) {
-                    // No keys went through. Only retry after verifying the same question on the redrawn screen.
-                    if (answerAttempt.get()?.beforeAnswer != null || !nativeChat && keys == null) throw e
+                var sending: Prompt = fresh
+                var proof = focused ?: guard
+                var input = if (focused != null) CardInput.Keys(checkNotNull(keys).takeLast(1))
+                    else if (keys != null) CardInput.Keys(keys)
+                    else if (fresh.hermesTelegram && choice.pressEnter) CardInput.Submit(choice.keys)
+                    else CardInput.Text(choice.keys, choice.pressEnter)
+                // Agy can redraw twice as its task count and status change. Each refusal proves
+                // no input went through. Never retry an uncertain write or a navigation step.
+                var retries = if (target.pane.agent == "agy" && fresh.approvalIdentity != null &&
+                    "Accept this file edit?" in fresh.question) 2 else 1
+                while (true) {
+                    val e = try {
+                        sendCheckedCardInput(h, target.server, paneId, sending, input, proof, connection)
+                        break
+                    } catch (changed: CardChanged) {
+                        if (retries-- <= 0 || answerAttempt.get()?.beforeAnswer != null || !nativeChat && keys == null) throw changed
+                        changed
+                    }
                     val retried = target.freshAnswerRetried(h, prompt, onViewport = { priorViewport = it }, onOccupant = { otherOccupant = true },
-                        fits = { shown, candidate -> if (nativeChat) claudeChatAnswerFits(shown, candidate) else cardAnswerStillFits(shown, candidate) }) ?: run {
+                        fits = fitsRule) ?: run {
                         // 2.2.22: another agent took the pane during the check: say that, not "the question changed".
                         if (otherOccupant) throw OccupantChanged()
                         throw e
@@ -9700,8 +9708,9 @@ class AppViewModel internal constructor(
                         fresh.movesThenConfirms && redrawnKeys.size > 1 ||
                         fresh.guardedShortcutApproval && redrawnKeys != keys) throw e
                     rememberCardAnswer(target.server, paneId, redrawn)
-                    sendCheckedCardInput(h, target.server, paneId, redrawn,
-                        CardInput.Keys(redrawnKeys), newGuard, connection)
+                    sending = redrawn
+                    proof = newGuard
+                    input = CardInput.Keys(redrawnKeys)
                     dispatchedKeys = redrawnKeys
                 }
             }

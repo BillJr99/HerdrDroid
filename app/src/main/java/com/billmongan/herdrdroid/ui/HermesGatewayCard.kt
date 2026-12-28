@@ -59,10 +59,11 @@ internal fun gatewayPromptNote(p: GatewayPrompt): String? = when {
  * typed. [onAnswer] gets the choice, the typed answer (a question) and the typed phrase.
  */
 @Composable
-internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, onAnswer: (choice: String, answer: String?, confirmed: String?) -> Unit) {
+internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, submitted: Boolean = false, onAnswer: (choice: String, answer: String?, confirmed: String?) -> Unit) {
     var confirming by remember(p.promptId) { mutableStateOf<String?>(null) }
     var typedAnswer by rememberSaveable(p.promptId) { mutableStateOf("") }
     var kept by rememberSaveable(p.promptId) { mutableStateOf(ArrayList(listOfNotNull(recommendedOf(p.choices.filter(p::clarifyChoiceSendable))))) }
+    if (submitted) return
     val picked = kept.toSet()
     val canAnswer = p.generation > 0 && !sending
     Surface(Modifier.pressGuarded(p.promptId, held = true), shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange)) {

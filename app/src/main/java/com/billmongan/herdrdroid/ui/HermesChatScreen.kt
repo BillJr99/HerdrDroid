@@ -238,6 +238,7 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                         chat.externalPrompts.forEach { prompt ->
                             key(prompt.target) {
                                 val status = chat.nativePromptStatus(prompt.target)
+                                if (status.dismissesCard()) return@key
                                 val enabled = status == null || status == HermesNativePromptStatus.REFUSED
                                 when (prompt.kind) {
                                     HermesNativePromptKind.APPROVAL -> ExternalHermesApproval(
@@ -324,6 +325,9 @@ private fun SendBlockedNotice(chat: HermesChat, message: String, onReturnToPane:
         }
     }
 }
+
+internal fun HermesNativePromptStatus?.dismissesCard() = this == HermesNativePromptStatus.SENDING ||
+    this == HermesNativePromptStatus.ANSWERED || this == HermesNativePromptStatus.ANSWERED_ELSEWHERE
 
 internal fun HermesNativePromptStatus.displayText() = when (this) {
     HermesNativePromptStatus.SENDING -> "Sending answer…"

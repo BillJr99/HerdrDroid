@@ -39,6 +39,7 @@ internal fun HermesQuestionCard(
     onOpen: () -> Unit,
     answer: (String, Boolean) -> Unit,
 ) {
+    if (status.dismissesCard()) return
     Surface(
         shape = RoundedCornerShape(16.dp), color = Palette.Card,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("hermes-question-entry"),

@@ -103,6 +103,7 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, m
 internal fun AskCard(vm: AppViewModel, place: String, row: AskRow, open: Boolean,
     now: Long = System.currentTimeMillis(), onOpen: (() -> Unit)? = null) {
     val batch = vm.waiting.batch
+    if (batch.sending(row) || vm.waiting.busy(row)) return
     val chat = vm.waiting.chat
     val result = batch.resultsAt(place).firstOrNull { it.row.noteKey == row.noteKey }
     val held = chat.heldFor(row)
