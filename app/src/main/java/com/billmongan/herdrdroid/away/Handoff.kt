@@ -11,8 +11,8 @@ import com.billmongan.herdrdroid.board.string
  * [BoardStore]'s cache, so it works while the app is offline and never asks a server anything.
  */
 
-/** One server's cached board, with the label to show when there is more than one server. */
-internal data class HandoffBoard(val label: String, val server: BoardServer)
+/** One server's cached board, with its id and the label to show when there is more than one server. */
+internal data class HandoffBoard(val label: String, val id: String, val server: BoardServer)
 
 /** The most changed cards a handoff lists. */
 private const val HANDOFF_KEEP = 20
@@ -26,28 +26,30 @@ internal fun handoffLines(
     since: Long,
     manyServers: Boolean,
     clock: (Long) -> String,
-    openBoard: () -> Unit,
+    openBoard: (String) -> Unit,
 ): List<SummaryLine> {
     val offline = boards.filter { !it.server.available || it.server.replaced }
         .map { SummaryLine("Board for ${it.label} is offline", urgent = true) }
     val changed = boards.filter { it.server.loaded && it.server.available && !it.server.replaced }
-        .flatMap { b -> b.server.cards.values.mapNotNull { cardLine(b.label, it, since, manyServers, clock, openBoard) } }
+        .flatMap { b -> b.server.cards.values.mapNotNull { cardLine(b.label, b.id, it, since, manyServers, clock, openBoard) } }
         .sortedByDescending { it.first }
         .take(HANDOFF_KEEP)
         .map { it.second }
     return changed + offline
 }
 
-/** The card as one line, or null when its change cannot be placed in time. */
+/** The card as one line, or null when neither its update nor its creation can be placed in time. */
 private fun cardLine(
     label: String,
+    id: String,
     card: BoardCard,
     since: Long,
     manyServers: Boolean,
     clock: (Long) -> String,
-    openBoard: () -> Unit,
+    openBoard: (String) -> Unit,
 ): Pair<Long, SummaryLine>? {
-    val at = parseBoardTime(card.data.string("updated")) ?: return null
+    val at = parseBoardTime(card.data.string("updated"))
+        ?: parseBoardTime(card.data.string("created")) ?: return null
     if (at <= since) return null
     val prefix = if (manyServers) "$label: " else ""
     val parts = mutableListOf(prefix + card.title.ifBlank { card.id })
@@ -56,7 +58,7 @@ private fun cardLine(
     nextStep(card)?.let { parts += "next: $it" }
     val time = clock(at)
     val text = if (time.isBlank()) parts.joinToString(" · ") else parts.joinToString(" · ") + " · " + time
-    return at to SummaryLine(text, urgent = card.status == "blocked", opens = "Open board", open = openBoard)
+    return at to SummaryLine(text, urgent = card.status == "blocked", opens = "Open board", open = { openBoard(id) })
 }
 
 /** What to do next, as the card says it: its next step, its state, or the first line of its notes. */

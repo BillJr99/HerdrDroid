@@ -96,6 +96,17 @@ class SummaryHandoff2310Test {
         assertTrue(rows.single().urgent)
     }
 
+    @Test fun aTapOpensTheBoardOfThatServer() {
+        seed(alpha.id, BoardServer("store-a", cards = mapOf(
+            "new" to card("new", now - hour),
+        ), loaded = true))
+        AppPrefs(app).summaryRead = now - 2 * hour
+        start()
+        summary().handoff.single().open?.invoke()
+        idle()
+        assertEquals(alpha.id, vm.boardTab)
+    }
+
     @Test fun markingTheSummaryReadMovesTheHandoffWindow() {
         seed(alpha.id, BoardServer("store-a", cards = mapOf(
             "new" to card("new", now - hour, owner = "omp"),

@@ -7517,6 +7517,8 @@ class AppViewModel internal constructor(
         }
     }
     internal var boardBack: Screen = Screen.Home
+    /** The board server tab a handoff tap chose; null is the All boards view. */
+    internal var boardTab: String? by mutableStateOf(null)
     internal data class BoardConnection(
         val client: Herdr, val identity: Any, val root: String?, val endpoint: BoardEndpoint?,
         val present: Boolean = root != null,
@@ -7563,7 +7565,7 @@ class AppViewModel internal constructor(
 
     internal fun boardAvailable(server: String): Boolean = boardAvailableImpl(server)
 
-    internal fun openBoard() = openBoardImpl()
+    internal fun openBoard(server: String? = null) = openBoardImpl(server)
 
     internal fun leaveBoard() = leaveBoardImpl()
 

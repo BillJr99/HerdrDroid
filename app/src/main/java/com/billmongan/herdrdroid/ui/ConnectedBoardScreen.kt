@@ -77,6 +77,8 @@ internal fun ConnectedBoardScreen(vm: AppViewModel) {
             draft = vm.benchDraft,
             onDraftDone = { vm.clearBenchDraft() },
             initialCard = vm.benchExisting,
+            initialTab = vm.boardTab,
+            onTab = { vm.boardTab = it },
         )
         vm.benchShare?.let { failures ->
             BenchShareDialog(

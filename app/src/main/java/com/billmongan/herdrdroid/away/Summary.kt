@@ -141,10 +141,10 @@ internal fun AppViewModel.summary(now: Long, clock: (Long) -> String = { "" }): 
     // The visit is when you last looked: the start of the last time away, or of the Summary you marked as read.
     val visit = maxOf(away.card?.left ?: 0L, away.readAt)
     val handoff = handoffLines(
-        servers.mapNotNull { s -> boardStore.state.value[s.id]?.let { HandoffBoard(s.label, it) } },
+        servers.mapNotNull { s -> boardStore.state.value[s.id]?.let { HandoffBoard(s.label, s.id, it) } },
         if (visit > 0) visit else now - SUMMARY_DAY_MS,
         many,
         clock,
-    ) { openBoard() }
+    ) { server -> openBoard(server) }
     return Summary(noNews, waitingRows, stuck, finished, count, handoff)
 }

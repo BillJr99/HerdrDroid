@@ -20,16 +20,20 @@ class Handoff2310Test {
     private fun at(hour: Int) = "2026-12-28T%02d:00:00Z".format(hour)
 
     private fun card(
-        id: String, updated: String, status: String = "doing", owner: String = "",
+        id: String, updated: String? = null, status: String = "doing", owner: String = "",
         next: String = "", state: String = "", notes: String = "", title: String = "Card $id",
+        created: String? = null,
     ) = BoardCard(JSONObject().put("id", id).put("title", title).put("status", status).put("owner", owner)
-        .put("next", next).put("state", state).put("resume_notes", notes).put("updated", updated))
+        .put("next", next).put("state", state).put("resume_notes", notes).apply {
+            updated?.let { put("updated", it) }
+            created?.let { put("created", it) }
+        })
 
     private fun board(label: String, available: Boolean = true, replaced: Boolean = false, vararg cards: BoardCard) =
-        HandoffBoard(label, BoardServer("store-$label", cards = cards.associateBy { it.id },
+        HandoffBoard(label, "server-$label", BoardServer("store-$label", cards = cards.associateBy { it.id },
             loaded = true, available = available, replaced = replaced))
 
-    private fun lines(boards: List<HandoffBoard>, since: Long = visit, many: Boolean = false, open: () -> Unit = {}) =
+    private fun lines(boards: List<HandoffBoard>, since: Long = visit, many: Boolean = false, open: (String) -> Unit = {}) =
         handoffLines(boards, since, many, { "23:10" }, open)
 
     @Test fun changedCardsAreNewestFirstWithOwnerStateAndNext() {
@@ -49,8 +53,21 @@ class Handoff2310Test {
         assertEquals(listOf("Card new · Doing · 23:10"), rows.map { it.text })
     }
 
-    @Test fun aCardWhoseTimeCannotBeReadIsLeftOut() {
+    @Test fun aCardWhoseTimesCannotBeReadIsLeftOut() {
         assertTrue(lines(listOf(board("Alpha", cards = *arrayOf(card("no-time", "not a time"))))).isEmpty())
+    }
+
+    @Test fun aCardWithNoReadableUpdatedFallsBackToCreated() {
+        val rows = lines(listOf(board("Alpha", cards = *arrayOf(card("new", created = at(10))))))
+        assertEquals(listOf("Card new · Doing · 23:10"), rows.map { it.text })
+    }
+
+    @Test fun aCreatedFallbackFromBeforeTheVisitIsLeftOut() {
+        val rows = lines(
+            listOf(board("Alpha", cards = *arrayOf(card("old", created = at(8)), card("new", created = at(10))))),
+            since = OffsetDateTime.parse("2026-12-28T09:30:00Z").toInstant().toEpochMilli(),
+        )
+        assertEquals(listOf("Card new · Doing · 23:10"), rows.map { it.text })
     }
 
     @Test fun anOfflineBoardSaysSoInsteadOfListingOldCards() {
@@ -76,12 +93,20 @@ class Handoff2310Test {
         assertEquals(listOf("Beta: Card b · Doing · 23:10", "Alpha: Card a · Doing · 23:10"), rows.map { it.text })
     }
 
-    @Test fun onlyTheNewestCardsFitAndATapOpensTheBoard() {
+    @Test fun onlyTheNewestCardsFitAndATapOpensThatServersBoard() {
         val many = (1..25).map { card("c$it", at(10 + (it % 10))) }
-        var opened = 0
-        val rows = lines(listOf(board("Alpha", cards = *many.toTypedArray())), open = { opened++ })
+        val opened = mutableListOf<String>()
+        val rows = lines(listOf(board("Alpha", cards = *many.toTypedArray())), open = { opened += it })
         assertEquals(20, rows.size)
         rows.forEach { it.open?.invoke() }
-        assertEquals(rows.size, opened)
+        assertEquals(List(20) { "server-Alpha" }, opened)
+    }
+
+    @Test fun eachBoardOpensItsOwnBoard() {
+        val opened = mutableListOf<String>()
+        val rows = lines(listOf(board("Alpha", cards = *arrayOf(card("a", at(10)))),
+            board("Beta", cards = *arrayOf(card("b", at(11))))), many = true, open = { opened += it })
+        rows.reversed().forEach { it.open?.invoke() }
+        assertEquals(listOf("server-Alpha", "server-Beta"), opened)
     }
 }
