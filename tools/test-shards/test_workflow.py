@@ -187,8 +187,9 @@ class WorkflowTest(unittest.TestCase):
         self.assertFalse([st for st in steps if "inputs." in str(st.get("run", ""))])
         self.assertIn("^[A-Za-z0-9_.]+$", text)
     def test_a_main_push_with_a_green_full_run_of_the_same_sha_skips(self):
-        """builds-when-needed-1227 item 2: a main push whose sha already has a finished green
-        build.yml run ends early; a tag, a dispatch and a PR never skip."""
+        """builds-when-needed-1227 item 2: a main push whose sha already has a trusted green
+        build.yml run ends early; a tag, a dispatch and a PR never skip. The decision itself is
+        exercised offline by tools/test-shards/test_reuse_check.py."""
         w = load()
         jobs = w["jobs"]
         self.assertIn("reuse", jobs)
@@ -196,14 +197,22 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(reuse.get("outputs", {}).get("skip"), "${{ steps.check.outputs.skip }}")
         self.assertEqual(reuse.get("permissions"), {"contents": "read", "actions": "read"})
         check = next(s for s in reuse["steps"] if s.get("name") == "Same sha already green on main?")
-        script = check["run"]
-        self.assertIn("github.event_name", script)
-        self.assertIn("refs/heads/main", script)
-        self.assertIn("gh run list", script)
-        self.assertIn("--commit", script)
-        self.assertIn(".github/workflows/build.yml", script)
-        self.assertIn("conclusion", script)
+        self.assertIn("tools/ci/reuse_check.py", check["run"])
+        # the event and ref reach the script through the environment, never shell interpolation
+        self.assertEqual(check["env"]["EVENT_NAME"], "${{ github.event_name }}")
+        self.assertEqual(check["env"]["REF"], "${{ github.ref }}")
+        self.assertNotIn("github.ref", check["run"])
+        # the script demands the gate jobs and the real APK artifact before it may skip
+        script = os.path.join(ROOT, "tools", "ci", "reuse_check.py")
+        with open(script, encoding="utf-8") as f:
+            body = f.read()
+        for gate in ("repo-checks", "compile", "lint", "build", "unit tests summary", "ui-emulator"):
+            self.assertIn(gate, body)
+        self.assertIn("HerdrDroid-apk", body)
+        self.assertIn("artifacts", body)
         # the early run still holds the APK of this sha, so bill-hd-publish can download it
+        carry = next(s for s in reuse["steps"] if s.get("name") == "Carry the APK from the green run")
+        self.assertIn("gh run download", carry["run"])
         self.assertTrue([s for s in reuse["steps"] if s.get("with", {}).get("name") == "HerdrDroid-apk"],
                         "the early run must re-upload the green run's HerdrDroid-apk")
         for name in ("repo-checks", "compile", "lint", "build", "unit-tests", "unit-tests-summary", "ui-emulator"):

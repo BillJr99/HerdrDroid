@@ -35,12 +35,13 @@ permissions:
   contents: read
 
 jobs:
-  # builds-when-needed-1227 item 2: a main push whose sha already has a finished green run of this
-  # same workflow file ends here. The lookup is by sha and workflow path; a missing, red or failed
-  # lookup runs the full build. A tag, a dispatch and a pull request never skip. The run still
-  # succeeds and carries the green run's APK, so bill-hd-publish's find_or_build_run (lines 261-310)
-  # and its HerdrDroid-apk download, and bill-hd-gate's parse_actions (skipped jobs are not bad),
-  # accept the record.
+  # builds-when-needed-1227 item 2: a main push whose sha already has a trusted green run of this
+  # same workflow file ends here. tools/ci/reuse_check.py decides: it requires a completed success
+  # run for exactly this sha, every job clean, the gate jobs present and success, and the
+  # HerdrDroid-apk artifact really there. A tag, a dispatch, a pull request, a red or missing run,
+  # a failed lookup or a missing artifact runs the full build. The early run still re-uploads the
+  # green run's APK, so bill-hd-publish's find_or_build_run (lines 261-310) and its download, and
+  # bill-hd-gate's parse_actions (skipped jobs are not bad), accept the record.
   reuse:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -59,45 +60,26 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -u
-          echo "skip=false" >> "$GITHUB_OUTPUT"
-          echo "reuse_run=" >> "$GITHUB_OUTPUT"
-          if [ "${{ github.event_name }}" != "push" ] || [ "${{ github.ref }}" != "refs/heads/main" ]; then
-            exit 0
-          fi
-          runs=$(gh run list --workflow build.yml --commit "$GITHUB_SHA" --json databaseId,status,conclusion,headSha,path 2>/dev/null || printf '[]')
-          printf '%s' "$runs" | GITHUB_SHA="$GITHUB_SHA" python3 -c '
-            import json, os, sys
-            try:
-                runs = json.load(sys.stdin)
-            except Exception:
-                runs = []
-            sha = os.environ["GITHUB_SHA"]
-            ok = [r for r in runs if isinstance(r, dict) and r.get("headSha") == sha
-                  and r.get("path") == ".github/workflows/build.yml"
-                  and r.get("status") == "completed" and r.get("conclusion") == "success"]
-            ok.sort(key=lambda r: int(r.get("databaseId") or 0))
-            print("true" if ok else "false")
-            if ok:
-                print(ok[0]["databaseId"])
-          ' > reuse.txt
-          echo "skip=$(sed -n '1p' reuse.txt)" >> "$GITHUB_OUTPUT"
-          rid=$(sed -n '2p' reuse.txt)
-          [ -n "$rid" ] && echo "reuse_run=$rid" >> "$GITHUB_OUTPUT"
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: python3 -I tools/ci/reuse_check.py
 
       # The early run still holds the APK of exactly this sha, so the publish tool can download it.
       - name: Carry the APK from the green run
-        if: steps.check.outputs.skip == 'true' && steps.check.outputs.reuse_run != ''
+        if: steps.check.outputs.skip == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          REUSE_RUN: ${{ steps.check.outputs.reuse_run }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           mkdir -p out
-          gh run download "${{ steps.check.outputs.reuse_run }}" -R "$GITHUB_REPOSITORY" -n HerdrDroid-apk -D out
+          gh run download "$REUSE_RUN" -R "$REPOSITORY" -n HerdrDroid-apk -D out
           ls -l out
 
       - uses: actions/upload-artifact@v4
-        if: steps.check.outputs.skip == 'true' && steps.check.outputs.reuse_run != ''
+        if: steps.check.outputs.skip == 'true'
         with:
           name: HerdrDroid-apk
           path: out/
@@ -197,6 +179,7 @@ jobs:
         run: |
           python3 -I tools/test-shards/test_shards.py
           python3 -I tools/test-shards/test_workflow.py
+          python3 -I tools/test-shards/test_reuse_check.py
 
   # Compiles the app and its tests once. The jobs below wait for it, so a compile error costs one machine
   # instead of eleven, and they take the compiled code from it instead of compiling again.
