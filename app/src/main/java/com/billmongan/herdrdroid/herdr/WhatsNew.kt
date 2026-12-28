@@ -28,7 +28,9 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
         "2.3.9",
         listOf(
             WhatsNewItem("Open Waiting on you to answer or skip queued Codex questions one at a time.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("The left menu shows whether your quota use is ahead of pace, on pace or behind pace.", WhatsNewTarget.USAGE),
+            WhatsNewItem("Tap Approve or Deny when the approval terminal asks for your decision.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("The Agents list and left menu show quota pace even during a hold.", WhatsNewTarget.USAGE),
+            WhatsNewItem("Agy model names omit task counts and OpenCode no longer labels llmproxy routes as local."),
             WhatsNewItem("The server checks visible panes together for new questions every two seconds."),
         ),
     ),

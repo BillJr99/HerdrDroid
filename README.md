@@ -1709,7 +1709,7 @@ To keep a new test class safe:
 ### 2.3.9
 
 - **Agent names and pace.** Agy keeps the model and effort without its task count or `/tasks` shortcut. OpenCode drops `(local)` for llmproxy routes. Local model labels stay unchanged. Claude and other agents with a known quota window show pace even during a hold. Relative reset times count from the original reading. If the reset or window length is missing, the app says **Pace unavailable**.
-
+- **Approval terminal.** When the terminal asks for your decision, tap **Approve** or **Deny**. You can still type your answer. If the server asks for a code, enter it yourself.
 - **Queued Codex questions.** Open **Waiting on you** to answer or skip each question from a running Codex pane on the current server. Opening the list leaves the choice to you.
 - **Quota pace.** The Agents list and the left menu show **Ahead of pace** in red and **Behind pace** in green. **On pace** means your usage is within one percentage point of the time elapsed in the quota window.
 - **Watching for questions.** The server now checks visible panes together every two seconds. Servers without a compatible text matcher keep checking each pane separately.
