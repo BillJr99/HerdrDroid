@@ -756,7 +756,7 @@ class Advice(unittest.TestCase):
         self.assertEqual(["lead"], self.log("targets").split())
         doc = dict(self.a.read(self.a.COORD), coordinator="other", previous="lead")
         self.change_during_final_read(lambda: put(self.a.COORD, doc))
-        self.step(303, 306, 309)
+        self.step(303, 306, 309, 312)
         self.assertEqual(["lead", "other"], self.log("targets").split())
 
     def test_recipient_private_during_final_read(self):

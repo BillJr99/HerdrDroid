@@ -1156,10 +1156,12 @@ class Worker:
                 self.refused[pid] = token
                 continue
             self.refused.pop(pid, None)
-            if (private_lists() is None or cfg != read(STATE / "config", {})
-                    or setup != read(Path(os.path.realpath(STARTUP))) or doc != read(COORD)):
-                return
-            if not allowed(p, cfg, setup) or p not in advisors(panes, doc, read(HOLDS, {}), mode):
+            def route_current():
+                return (cfg == read(STATE / "config", {}) and setup == read(Path(os.path.realpath(STARTUP)))
+                        and doc == read(COORD) and allowed(p, cfg, setup)
+                        and p in advisors(panes, doc, read(HOLDS, {}), mode))
+
+            if not route_current():
                 return
             # A recommendation can wait in a batch while the source opens another dialog.
             for item in batch:
@@ -1176,6 +1178,12 @@ class Worker:
                         self.rows.pop(source, None)
                         self.questions.pop(source, None)
                         return
+            # Any screen read may have outlasted a handoff or a privacy change.
+            if not route_current() or not all(
+                allowed(panes[item["pane"]], cfg, setup) if "question" in item
+                else public_request(item, panes, cfg, setup) for item in batch
+            ):
+                return
             # Commit before starting the sender. Undo only when nothing was submitted.
             previous = self.sent.copy()
             routes = self.routes.copy()
