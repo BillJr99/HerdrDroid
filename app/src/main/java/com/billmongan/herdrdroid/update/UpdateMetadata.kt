@@ -55,7 +55,9 @@ fun parseUpdateMetadata(json: String): UpdateMetadata? {
             val targetSize = p.optLong("targetSize", -1L)
             val targetSha256 = p.optString("targetSha256", "")
             val window = p.optLong("window", -1L)
-            if (name.isEmpty() || !url.startsWith(RELEASE_DOWNLOAD_PREFIX) || size <= 0 ||
+            if (name.isEmpty() || name != url.substringAfterLast('/') ||
+                name.contains('/') || name.contains('\\') || name == "." || name == ".." ||
+                !url.startsWith(RELEASE_DOWNLOAD_PREFIX) || size <= 0 ||
                 !isSha256(sha256) || sourceSize <= 0 || !isSha256(sourceSha256) ||
                 targetSize <= 0 || !isSha256(targetSha256) || window < 0
             ) return null

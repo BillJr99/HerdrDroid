@@ -268,7 +268,7 @@ class Updater(
         if (AndroidUpdatePlatform.sha256File(source) != patch.sourceSha256) return null
         val needed = patch.sourceSize + patch.size + patch.targetSize + MIN_PATCH_FREE_DISK
         if (platform.freeDiskBytes() < needed) return null
-        if (platform.availableMemoryBytes() < MIN_PATCH_MEMORY) return null
+        if (platform.availableMemoryBytes() < requiredPatchMemory(patch)) return null
         return patch
     }
 
@@ -413,8 +413,15 @@ class Updater(
         const val MAX_DECODER_WINDOW = 128L * 1024 * 1024
         /** The rebuild needs the prefix, the patch, the target and room to install. */
         const val MIN_PATCH_FREE_DISK = 50L * 1024 * 1024
-        /** The prefix map plus the decoder window, with headroom. */
-        const val MIN_PATCH_MEMORY = 160L * 1024 * 1024
+        /** Headroom on top of the decoder window and the mmap-ed prefix, for the output buffer and
+         *  the decoder's own state. */
+        const val MIN_PATCH_MEMORY_HEADROOM = 32L * 1024 * 1024
         const val PATCH_MARKER = "patch-attempt"
     }
+
+    /** The memory a patch can take at worst: its decoder window plus the mmap-ed prefix APK, with
+     *  headroom. Derived from the chosen patch, not a flat figure, so a larger window means a larger
+     *  guard rather than a missed save. */
+    private fun requiredPatchMemory(patch: UpdatePatch): Long =
+        patch.window + patch.sourceSize + MIN_PATCH_MEMORY_HEADROOM
 }
