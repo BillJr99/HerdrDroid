@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -20,6 +21,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.CachedCard
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.board.BoardCard
+import com.billmongan.herdrdroid.board.BoardServer
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -143,6 +146,27 @@ class QuestionsScreen228UiTest {
         rule.onNodeWithText("Open pane").assertDoesNotExist()
     }
 
+    @Config(sdk = [34], qualifiers = "w360dp-h800dp")
+    @Test fun writeInNamesTheServerAtSend() {
+        val remote = entry("desk", "garden", current = false)
+        val typed = TypedAnswer(remote, approval, null)
+        rule.setContent {
+            list(listOf(entry("laptop", "garden", true), remote))
+            TypedAnswerDialog(typed, submitted = false, sending = false, problem = null,
+                onDismiss = {}, onSend = { events += it })
+        }
+        rule.onNodeWithTag("questions-typed").performTextInput("Only here")
+        rule.onNodeWithText("Answer garden on Desk").assertIsDisplayed()
+        rule.onNodeWithText("Send").performClick()
+        rule.runOnIdle { assertEquals(listOf("Only here"), events) }
+    }
+
+    @Test fun samePaneOnTwoServersNamesTheAnswerDestination() {
+        rule.setContent { list(listOf(entry("laptop", "garden", true), entry("desk", "garden", false))) }
+        rule.onNodeWithText("Reply to garden on Laptop").assertExists()
+        rule.onNodeWithText("Reply to garden on Desk").assertExists()
+    }
+
     @Test fun entriesShowServerBadgeLabels() {
         rule.setContent { list(listOf(entry("laptop", "a", true), entry("desk", "b", false, target = null))) }
         rule.onNodeWithText("LAPTOP").assertIsDisplayed()
@@ -155,6 +179,28 @@ class QuestionsScreen228UiTest {
         rule.onNodeWithTag("card-carried").assertExists()
         rule.onNodeWithText("No", substring = false).performClick()
         rule.runOnIdle { assertEquals(listOf("choice:3"), events) }
+    }
+
+    @Test fun sharedBlockerComesFirstOnlyOnTheMatchingBoard() {
+        fun card(id: String, owner: String, waiting: Boolean = true) = BoardCard(org.json.JSONObject()
+            .put("id", id).put("owner", owner).put("status", if (waiting) "waiting" else "waiting-on-user")
+            .put("waiting_on", org.json.JSONArray(if (waiting) listOf("design") else emptyList<String>())))
+        val cards = listOf(card("design", "garden", false), card("one", "build"), card("two", "test"), card("three", "test"))
+        val server = BoardServer("board", cards = cards.associateBy { it.id }, loaded = true, lastSync = now)
+        val older = entry("desk", "garden", false, since = now - 500_000)
+        val shared = entry("laptop", "garden", true)
+        val both = listOf(older, shared)
+        fun impact(board: BoardServer) = questionImpact(both, mapOf("laptop" to board), now)
+        assertEquals(mapOf(shared.key to ("design" to 2)), impact(server))
+        assertTrue(impact(server.copy(available = false)).isEmpty())
+        assertTrue(impact(server.copy(lastSync = now - 600_000)).isEmpty())
+        assertTrue(impact(server.copy(cards = server.cards - "one")).isEmpty())
+        assertTrue(impact(server.copy(cards = server.cards + ("other" to card("other", "garden", false)))).isEmpty())
+        rule.setContent { list(both, boards = mapOf("laptop" to server)) }
+        rule.onNodeWithText("2 agents waiting on design").assertIsDisplayed()
+        val first = rule.onNodeWithText("Reply to garden on Laptop").getBoundsInRoot().top
+        val second = rule.onNodeWithText("Reply to garden on Desk").getBoundsInRoot().top
+        assertTrue(first < second)
     }
 
     /** Acceptance: visible inbox rows stay oldest-first across servers without regrouping and preserve non-READY status rows. */
@@ -191,10 +237,10 @@ class QuestionsScreen228UiTest {
     private val events = mutableListOf<String>()
 
     @androidx.compose.runtime.Composable
-    private fun list(entries: List<QuestionEntry>, cached: CachedCard? = null,
+    private fun list(entries: List<QuestionEntry>, cached: CachedCard? = null, boards: Map<String, BoardServer> = emptyMap(),
         carried: (QuestionEntry) -> String? = { null }) = Column {
         QuestionsList(
-            entries, now, sending = { false },
+            entries, now, boards = boards, sending = { false },
             onOpen = { events += "open:${it.source.pane.id}" },
             onPress = { _, _ -> },
             onChoice = { _, _, c -> events += "choice:${c.keys}" },

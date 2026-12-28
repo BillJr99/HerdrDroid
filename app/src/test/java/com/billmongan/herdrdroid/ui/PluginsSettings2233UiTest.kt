@@ -133,6 +133,7 @@ class PluginsSettings2233UiTest {
 
     @Test fun installAsksOnceThenRunsAndTheButtonGoes() = screen {
         settled()
+        rule.onNodeWithTag("plugin-destination-approvals-${a.server.id}").assertTextEquals("On ${a.server.label}")
         button(AppPlugin.APPROVALS).assertIsEnabled().performClick()
         rule.onNodeWithTag("plugin-confirm-text").assertTextContains("herdr plugin link ~/.local/share/herdrdroid/plugins/approvals", substring = true)
         assertEquals(emptyList<String>(), a.plugins.ran)

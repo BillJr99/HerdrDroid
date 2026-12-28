@@ -1612,6 +1612,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     TextButton(onClick = { vm.keepChatDraft() }, modifier = Modifier.testTag("draft-keep")) { Text("Keep draft") }
                 }
             }
+            if (pane != null && (typingAnswer || message.isNotBlank())) {
+                vm.current?.let { server -> ReplyDestination(pane.tabName, server.label, replying = typingAnswer) }
+            }
             if (typingAnswer && answerDraft != null) {
                 ChatTypedAnswerBar(
                     draft = answerDraft,
@@ -2373,6 +2376,10 @@ private fun QuestionCardBlock(
     }
     val noteChoice = p.choices.firstOrNull { it.keys == p.selected } ?: p.choices.firstOrNull()
     val noteKeyOf = { c: Choice -> com.billmongan.herdrdroid.cardNoteKey(shownTarget?.server ?: vm.current?.id, paneId, p, c) }
+    val destination = shownTarget?.server ?: vm.current?.id
+    val recipient = shownTarget?.pane ?: pane
+    val server = vm.servers.firstOrNull { it.id == destination } ?: vm.current?.takeIf { it.id == destination }
+    if (recipient != null && server != null) ReplyDestination(recipient.tabName, server.label)
     androidx.compose.runtime.key(paneId) { PromptCard(
         p,
         agent = pane?.agentName ?: "The agent",

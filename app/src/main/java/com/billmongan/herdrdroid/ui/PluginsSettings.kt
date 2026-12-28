@@ -396,6 +396,10 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
         }
         work?.let { Text(it.text, color = if (it.failed) Palette.Red else Palette.Blue, fontSize = 13.sp, modifier = Modifier.polite().testTag("plugin-work-$row")) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (button.act != PluginAct.ENABLE && (button.act != null || button.enabled)) {
+                Text("On ${server.label}", color = Palette.Muted, fontSize = 13.sp,
+                    modifier = Modifier.testTag("plugin-destination-$row"))
+            }
             if (!away && state is PluginState.Installed && state.changed && replaceable(plugin, state) && work?.running != true) TextButton(onClick = { asking = PluginAct.UPDATE },
                 modifier = Modifier.testTag("plugin-replace-$row")) { Text("Use the app's copy") }
             // Nothing to do, so no button.
