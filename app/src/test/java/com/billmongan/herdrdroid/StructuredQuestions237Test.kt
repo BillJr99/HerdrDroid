@@ -724,6 +724,28 @@ class StructuredQuestions237Test {
         }
     }
 
+    @Test fun codexConfirmationSurvivesLaterWorkButNeverSendsFromTheLog() {
+        val input = """{"questions":[{"title":"Use the selected folder?","options":["Yes","Choose another","Skip"]}]}"""
+        withFixture("codex", "• Working on another step") {
+            status(Status.WORKING)
+            val ask = toolJson("k1", "ask1", "request_user_input_async", input, "ok")
+            loadLiveLog(ask, textJson("t2", "Checking local files."))
+            val card = checkNotNull(vm.structuredCheckingCard("p1"))
+            assertTrue(card.logChecking)
+            assertEquals("Use the selected folder?", card.question)
+            assertEquals(listOf("Yes", "Choose another", "Skip"), card.choices.map { it.label })
+            assertTrue(com.billmongan.herdrdroid.ui.QuestionAutoRead.wanted(card))
+            sent.clear()
+            answer(card, index = 0)
+            assertTrue(sent.isEmpty())
+            status(Status.IDLE)
+            assertNull(vm.structuredCheckingCard("p1"))
+            status(Status.WORKING)
+            loadLiveLog(ask, JSONObject().put("k", "t3").put("t", "user").put("text", "Yes"))
+            assertNull(vm.structuredCheckingCard("p1"))
+        }
+    }
+
     /** M1: structuredCheckingCard ignores an abandoned RUNNING call when pane is not NEEDS_YOU and call is not last item. */
     @Test fun m1CheckingCardIgnoresAbandonedRunningCallFromKilledSession() {
         val askJson = res("asklog/q1-basic.json")
