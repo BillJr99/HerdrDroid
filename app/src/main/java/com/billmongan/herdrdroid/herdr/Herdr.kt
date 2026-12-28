@@ -2504,6 +2504,11 @@ data class Prompt(
      * screen region or, when the screen couldn't be read, a note saying so, with the generic keys.
      */
     fun forCard(): Prompt = when {
+        // The guarded note writer needs the live options. A displayed card must not send keys into the editor.
+        codexQuestion && noteText != null && choices.isNotEmpty() -> copy(
+            choices = emptyList(), terminalReview = true, noteWithChoice = false,
+            parts = shownParts().let { it.copy(blocks = it.blocks + choices.map { c -> QBlock(QKind.TEXT, c.label) }) }
+        ).withSpanOf(this)
         choices.isNotEmpty() || region.orEmpty().any { it.isNotBlank() } -> this
         else -> copy(region = listOf(UNREAD_SCREEN)).withSpanOf(this)
     }
