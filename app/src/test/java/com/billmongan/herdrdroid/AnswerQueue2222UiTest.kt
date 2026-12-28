@@ -1,6 +1,5 @@
 package com.billmongan.herdrdroid
 
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -22,7 +21,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowTrace
 
 /**
- * Keep the answer visible but disabled until verification finishes in Chat and Questions.
+ * Hide a submitted card while verifying delivery and restore it on failure.
  * A second tap must never send twice or approve a command on a replacement pane.
  */
 @RunWith(AndroidJUnit4::class)
@@ -108,24 +107,24 @@ class AnswerQueue2222UiTest {
 
     // ---- Chat ----
 
-    @Test fun aTappedCardStaysVisibleInChat() = run {
+    @Test fun aTappedCardDisappearsInChat() = run {
         chat()
         assertTrue("the card is on screen first", answerRows().isNotEmpty())
         delayKeysMs = 5_000
         option("Yes").performClick()
         rule.waitForIdle()
-        option("Yes").assertIsNotEnabled()
-        assertTrue("the card stays visible", answerRows().isNotEmpty())
+        option("Yes").assertDoesNotExist()
+        assertTrue("no answer rows remain after submission", answerRows().isEmpty())
     }
 
-    @Test fun aTappedCardStaysVisibleWhileItsAnswerIsBeingVerified() = run {
+    @Test fun aTappedCardDisappearsWhileItsAnswerIsBeingVerified() = run {
         chat()
         // The keys' acknowledgement is held, so the fresh read has not confirmed anything yet.
         delayKeysMs = 5_000
         option("Yes").performClick()
         rule.waitForIdle()
-        option("Yes").assertIsNotEnabled()
-        assertTrue("the card stays visible while unconfirmed", answerRows().isNotEmpty())
+        option("Yes").assertDoesNotExist()
+        assertTrue("no answer rows remain after submission", answerRows().isEmpty())
         drainWithTime { sent.isNotEmpty() && !vm.answerInFlight("p1") }
         assertEquals(listOf("enter"), sent)
     }
@@ -161,7 +160,7 @@ class AnswerQueue2222UiTest {
 
     // ---- Questions ----
 
-    @Test fun aTappedCommandRequestStaysVisibleInQuestions() = run {
+    @Test fun aTappedCommandRequestDisappearsInQuestions() = run {
         questions()
         val entry = vm.questionsFeed.entries.single { it.state == EntryState.READY }
         assertTrue("the entry is the command request", entry.prompt?.choices?.isNotEmpty() == true)
@@ -169,8 +168,8 @@ class AnswerQueue2222UiTest {
         delayKeysMs = 5_000
         option("Yes").performClick()
         rule.waitForIdle()
-        option("Yes").assertIsNotEnabled()
-        assertTrue("choices stay visible", answerRows().isNotEmpty())
+        option("Yes").assertDoesNotExist()
+        assertTrue("no answer rows remain after submission", answerRows().isEmpty())
     }
 
     @Test fun aQuestionComesBackWhenItsAnswerFailsInQuestions() = run {

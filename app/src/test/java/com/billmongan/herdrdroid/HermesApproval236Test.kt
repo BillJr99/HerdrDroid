@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.cardGuardScreen
 import com.billmongan.herdrdroid.herdr.cardGuardScreenMatches
 import com.billmongan.herdrdroid.herdr.detectPrompt
+import com.billmongan.herdrdroid.herdr.sameRows
 import com.billmongan.herdrdroid.herdr.menuKeys
 import com.billmongan.herdrdroid.herdr.replacePreviewRow
 import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
@@ -119,6 +120,42 @@ class HermesApproval236Test {
         }
         val c = checkNotNull(card(wrapped(cutFour(liveText()), long)))
         assertEquals(listOf("Deny", "Allow once"), c.choices.map { it.label })
+    }
+
+    private fun shortRule() = liveText().lines().joinToString("\n") {
+        if (it.startsWith("── ⠼")) "── ⠇ thinking... · 6m · ↓ 8.2k tok ── Example session #3 ─" else it
+    }
+
+    @Test fun aLongSessionTitleLeavesOnlyFiveRuleMarks() {
+        assertEquals(card(liveText()), checkNotNull(card(shortRule())))
+        val preview = hidden(shortRule(), row2)
+        assertEquals(listOf("Deny", "Show full command"), checkNotNull(card(preview)).choices.map { it.label })
+        assertTrue(sameRows(preview, preview.replace("⠇", "⠏"), preview.trimEnd().lines().size, "hermes"))
+        assertEquals(card(cutFour(liveText())), checkNotNull(card(cutFour(shortRule()))))
+    }
+
+    @Test fun aHeldKeySurvivesOnlyClockAndSpinnerChangesOnTheSameApproval() {
+        val shown = cutFour(shortRule())
+        val tick = shown.replace("⠇", "⠏").replace("(86286s)", "(86279s)").replace("27m", "28m")
+        val height = shown.trimEnd().lines().size
+        assertFalse(sameRows(shown, tick, height, "other"))
+        assertTrue(sameRows(shown, tick, height, "hermes"))
+        assertFalse(sameRows(shown, tick, height + 1, "hermes"))
+        assertFalse(sameRows(shown, tick.replace("rg -i", "other"), height, "hermes"))
+        assertFalse(sameRows(shown, cursorAt(tick, 4, fourOptions), height, "hermes"))
+        assertFalse(sameRows(shown, tick.replace("⚠ ❯", "⚠ ❯ draft"), height, "hermes"))
+        assertFalse(sameRows(shown, tick.replace("#3", "#4"), height, "hermes"))
+    }
+
+    @Test fun onlyClockFieldsTickNeverTitleOrDirectory() {
+        val shown = cutFour(shortRule()).replace("Example session #3", "Example · 2m · ↓ task")
+            .replace("~/Documents/workspace", "~/work/◷ 2s · ⏱ 3m")
+        fun matches(next: String) = sameRows(shown, next, shown.trimEnd().lines().size, "hermes")
+        assertFalse(matches(shown.replace("Example · 2m", "Example · 3m")))
+        assertFalse(matches(shown.replace("work/◷ 2s", "work/◷ 3s")))
+        assertFalse(matches(shown.replace("⏱ 3m", "⏱ 4m")))
+        assertTrue(matches(shown.replace("5m 47s", "5m 48s")))
+        assertTrue(matches(shown.replace("6.8s", "7.1s").replace("6m · ↓", "7m · ↓")))
     }
 
     @Test fun aTickedCountdownDoesNotInvalidateTheCutCard() {

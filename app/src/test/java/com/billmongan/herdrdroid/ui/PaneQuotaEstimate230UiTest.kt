@@ -6,11 +6,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
-import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
-import com.billmongan.herdrdroid.herdr.Status
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -36,10 +34,12 @@ class PaneQuotaEstimate230UiTest {
     }
 
     @Test fun statusComparesTheRealPercentOfTheShownWindow() {
-        val pane = Pane("p1", "t1", "w1", "claude", Status.IDLE, "Claude", "/fixture")
-        val reading = QuotaReading(System.currentTimeMillis(), listOf(QuotaItem("Claude weekly", 80.0, "2027-01-01T00:00:00Z")))
-        val figure = PaneQuotaReading(99.0, Instant.now(), window = "week", estimated = true, realPercent = 80.0)
-        assertEquals("80% used", quotaStatus(figure, reading, null, agent = "claude"))
+        val now = Instant.parse("2026-12-28T00:00:00Z")
+        val reading = QuotaReading(now.toEpochMilli(), listOf(QuotaItem("Claude weekly", 80.0, null)))
+        val figure = PaneQuotaReading(99.0, now, window = "week", estimated = true, realPercent = 80.0)
+        assertEquals("80% used", quotaStatus(figure, reading, null, now, agent = "claude"))
+        val weekly = reading.copy(items = listOf(QuotaItem("Claude weekly", 80.0, "2027-01-01T00:00:00Z")))
+        assertEquals("Above pace (week)", quotaStatus(figure, weekly, null, now, agent = "claude"))
     }
 
     @Test fun realFigureStaysPlain() {
