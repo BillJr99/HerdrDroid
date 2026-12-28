@@ -36,10 +36,12 @@ class PaneQuotaEstimate230UiTest {
     }
 
     @Test fun statusComparesTheRealPercentOfTheShownWindow() {
-        val pane = Pane("p1", "t1", "w1", "claude", Status.IDLE, "Claude", "/fixture")
-        val reading = QuotaReading(System.currentTimeMillis(), listOf(QuotaItem("Claude weekly", 80.0, "2027-01-01T00:00:00Z")))
-        val figure = PaneQuotaReading(99.0, Instant.now(), window = "week", estimated = true, realPercent = 80.0)
-        assertEquals("80% used", quotaStatus(figure, reading, null, agent = "claude"))
+        val now = Instant.parse("2026-12-28T00:00:00Z")
+        val reading = QuotaReading(now.toEpochMilli(), listOf(QuotaItem("Claude weekly", 80.0, null)))
+        val figure = PaneQuotaReading(99.0, now, window = "week", estimated = true, realPercent = 80.0)
+        assertEquals("80% used", quotaStatus(figure, reading, null, now, agent = "claude"))
+        val weekly = reading.copy(items = listOf(QuotaItem("Claude weekly", 80.0, "2027-01-01T00:00:00Z")))
+        assertEquals("Above pace (week)", quotaStatus(figure, weekly, null, now, agent = "claude"))
     }
 
     @Test fun realFigureStaysPlain() {
