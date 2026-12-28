@@ -2087,6 +2087,36 @@ class BackgroundVm228Test {
         assertTrue(said("steer this"), said("steer this").contains("can't take a message while it works"))
     }
 
+    /**
+     * Pi delta F1 (hd2310-immediate): a held Codex message that steering would refuse or misread (a `$` skill,
+     * a slash or shell command, a long attachment) is never typed into the running turn; it waits until Codex is idle.
+     */
+    @Test fun aForceSendOnAWorkingCodexRefusesANonSteerableMessageUntilItIsIdle() = fixture("codex", codexBusyEmpty) {
+        status(Status.WORKING)
+        vm.forceSendPending(heldRow("\$review this").id)
+        drain(rounds = 30)
+        assertEquals(0, copies("\$review this"))
+        val row = rows("\$review this").single()
+        assertTrue("kept, not sent: $row", row.waiting && !row.undelivered)
+        assertTrue(said("\$review this"), said("\$review this").contains("idle"))
+    }
+
+    /**
+     * Pi delta F2 (hd2310-immediate): the composer was verified empty at the tap, but a draft is typed before the
+     * write's own read. Nothing goes over the draft and the held row keeps its text.
+     */
+    @Test fun aDraftAppearingByTheWriteKeepsTheHeldTextAndTypesNothing() = fixture("codex", codexBusyEmpty) {
+        status(Status.WORKING)
+        val id = heldRow("steer this").id
+        beforeNthRead = { n -> if (n >= 2) frame = codexBusyDraft }
+        vm.forceSendPending(id)
+        drain(rounds = 40)
+        assertEquals(0, copies("steer this"))
+        val row = rows("steer this").single()
+        assertEquals(id, row.id)
+        assertTrue("kept, not sent: $row", row.waiting && !row.undelivered)
+    }
+
     /** No other agent gains a forced mid-turn send: each keeps its own reason and waits. */
     @Test fun aForceSendOnAnotherWorkingAgentStillSaysWhy() {
         for (agent in listOf("grok", "pi", "omp")) fixture(agent, fg) {
