@@ -672,6 +672,10 @@ private fun AppViewModel.namedServer(card: CrossServerCard): Server? {
     }?.takeUnless { it.id == card.source.server }
 }
 
+private fun AppViewModel.matchesQueuedEndpoint(card: CrossServerCard, server: Server?): Boolean =
+    server != null && server.id == card.queuedServer?.id &&
+        deliveryBinding(card, server) == crossServerCodes.binding(card.id)
+
 private fun AppViewModel.resolveCrossServerDestinations() {
     crossServerCards = crossServerCards.map { card ->
         if (card.state != CrossServerState.PENDING) return@map card
@@ -681,7 +685,8 @@ private fun AppViewModel.resolveCrossServerDestinations() {
         } else {
             val matches = crossServerReachable(card).filter { destinationKey(agentFacingName(it)) == destinationKey(card.requested) }
             when {
-                namedServer(card) != pinned || matches.size > 1 || matches.any { it.server != pinned } -> {
+                !matchesQueuedEndpoint(card, namedServer(card)) || matches.size > 1 ||
+                    matches.any { !matchesQueuedEndpoint(card, it.server) } -> {
                     crossServerCodes.spend(card.id, crossServerClock())
                     card.copy(state = CrossServerState.REFUSED, note = "Destination changed or became ambiguous. Nothing was sent.")
                 }
@@ -908,8 +913,8 @@ private suspend fun AppViewModel.deliverCrossServer(card: CrossServerCard, force
     val target = bindRemotePrompt(destination) ?: return refuse(RelayRefusal.LINK)
     val job = kotlinx.coroutines.currentCoroutineContext()[Job]
     fun admitted() = job?.isActive != false && crossServerSourceCurrent(card.source) &&
-        (card.queuedServer == null || (crossServerClock() < card.deadline && namedServer(card) == card.queuedServer &&
-            destination.server == card.queuedServer && destinationKey(agentFacingName(destination)) == destinationKey(card.requested))) &&
+        (card.queuedServer == null || (crossServerClock() < card.deadline && matchesQueuedEndpoint(card, namedServer(card)) &&
+            matchesQueuedEndpoint(card, destination.server) && destinationKey(agentFacingName(destination)) == destinationKey(card.requested))) &&
         agentMessageDestinationCurrent(target.route.server, target.route.pane, force)
     val permit = WritePermit(::admitted)
     crossServerPermit = permit

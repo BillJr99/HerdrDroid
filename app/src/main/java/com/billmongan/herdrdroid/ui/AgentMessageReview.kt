@@ -40,9 +40,11 @@ import com.billmongan.herdrdroid.crossServerSourceCurrent
 @Composable
 internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
     val proposals = vm.crossServerCardsFor(paneId)
-    val waiting = proposals.filter { it.tapped && it.state == CrossServerState.PENDING }
+    val waiting = proposals.filter {
+        it.tapped && it.state == CrossServerState.PENDING && (it.queuedServer != null || it.refusal == null)
+    }
     val cards = proposals.filterNot {
-        it.tapped && it.state in listOf(CrossServerState.PENDING, CrossServerState.SENDING, CrossServerState.SENT)
+        it in waiting || (it.tapped && it.state in listOf(CrossServerState.SENDING, CrossServerState.SENT))
     }
     // 2.2.2: the proposal Force Send was tapped on, bound then (its id, code and destination) and
     // kept per pane; its dialog asks before anything is forced.
