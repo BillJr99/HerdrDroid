@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -143,6 +144,19 @@ class QuestionsScreen228UiTest {
         rule.onNodeWithTag("question-answered").assertIsDisplayed()
         rule.onNodeWithText("Yes, for this session", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Open pane").assertDoesNotExist()
+    }
+
+    @Test fun writeInNamesTheServerAtSend() {
+        val remote = entry("desk", "garden", current = false)
+        val typed = TypedAnswer(remote, approval, null)
+        rule.setContent {
+            TypedAnswerDialog(typed, submitted = false, sending = false, problem = null,
+                onDismiss = {}, onSend = { events += it })
+        }
+        rule.onNodeWithTag("questions-typed").performTextInput("Only here")
+        rule.onNodeWithText("Answer garden on Desk").assertIsDisplayed()
+        rule.onNodeWithText("Send").performClick()
+        rule.runOnIdle { assertEquals(listOf("Only here"), events) }
     }
 
     @Test fun samePaneOnTwoServersNamesTheAnswerDestination() {

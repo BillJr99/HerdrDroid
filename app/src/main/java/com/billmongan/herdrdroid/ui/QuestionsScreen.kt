@@ -428,7 +428,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
 internal data class TypedAnswer(val entry: QuestionEntry, val prompt: Prompt, val choice: Choice?)
 
 @Composable
-private fun TypedAnswerDialog(t: TypedAnswer, submitted: Boolean, sending: Boolean, problem: String?, onDismiss: () -> Unit, onSend: (String) -> Unit) {
+internal fun TypedAnswerDialog(t: TypedAnswer, submitted: Boolean, sending: Boolean, problem: String?, onDismiss: () -> Unit, onSend: (String) -> Unit) {
     var text by remember(t) { mutableStateOf(t.prompt.claudeWriteIn.orEmpty()) }
     if (submitted) return
     FieldDialog(
