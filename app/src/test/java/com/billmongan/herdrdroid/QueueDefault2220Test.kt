@@ -18,6 +18,8 @@ import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -318,9 +320,25 @@ class QueueDefault2220Test {
     }
 
     /** Grok holds a typed message until its turn ends, and its only faster key cancels the turn: the app's queue keeps it. */
-    @Test fun anAgentWithNoSteerPathSaysQueueOnTheButton() = screen(agent = "grok", frame = "grok is working") {
+    @Test fun onePressSurvivesAnIdleToWorkingChange() = screen(agent = "grok", status = Status.IDLE, frame = idle) {
+        type("one tap")
+        rule.onNode(hasContentDescription("Send") and hasClickAction()).performTouchInput { down(center) }
+        becomes(Status.WORKING, "grok is working")
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf("one tap"), vm.queued.map { it.text })
+        assertTrue(vm.composerDraft("p1").isEmpty())
+        assertTrue(writes.isEmpty())
+        becomes(Status.IDLE)
+        until("delivered once") { prompts().isNotEmpty() }
+        passes()
+        assertEquals(1, prompts().size)
+    }
+
+    @Test fun anAgentWithNoSteerPathKeepsSendAndWaits() = screen(agent = "grok", frame = "grok is working") {
         type("later on grok")
-        rule.onNode(hasText("Queue") and hasClickAction()).performClick()
+        rule.onNode(hasText("Send") and hasClickAction()).performClick()
         rule.waitForIdle()
         assertInlineOnly("later on grok")
         passes(2)
@@ -330,7 +348,7 @@ class QueueDefault2220Test {
     /** Agents refuse or misread most slash commands mid-turn, so one still waits. */
     @Test fun aSlashCommandStillWaitsForAWorkingAgent() = screen {
         type("/compact")
-        rule.onNode(hasText("Queue") and hasClickAction()).performClick()
+        rule.onNode(hasText("Send") and hasClickAction()).performClick()
         rule.waitForIdle()
         assertEquals(listOf("/compact"), vm.queued.map { it.text })
         assertTrue(writes.isEmpty())
