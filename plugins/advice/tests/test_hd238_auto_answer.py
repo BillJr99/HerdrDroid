@@ -352,5 +352,59 @@ class Lifecycle(unittest.TestCase):
                 self.assertEqual(key, self.a.auto_key(pane, text, choice, ON))
                 self.assertIsNone(self.a.auto_key(pane, text, choice, {"auto_answer_questions": True}))
 
+    def test_no_delegation_or_destructive_question_can_issue_a_word(self):
+        for prompt, label in (("Divide this job between three agents?", "Yes"),
+                              ("Delete the selected files?", "Yes"),
+                              ("Which agents should share the work?", "Alice and Bob"),
+                              ("Pick an action?", "Distribute the work")):
+            self.text = prompt + "\n1. " + label + "\n2. No\nEnter to select"
+            self.panes["writer"]["state_change_seq"] += 1
+            self.step(1300)
+            self.assertNotIn("writer", self.w.words, prompt)
+            self.step(1800)
+            self.send.assert_not_called()
+
+    def delayed(self, change):
+        from contextlib import contextmanager
+        original = self.a.auto_lock
+        token = self.recommend()["id"]
+
+        @contextmanager
+        def late():
+            with original():
+                change(token)
+                yield
+        self.a.auto_lock = late
+        self.step(1400)
+        self.send.assert_not_called()
+        self.assertEqual([], self.a.info()["auto_history"])
+
+    def test_draft_during_lock(self):
+        self.delayed(lambda _: self.panes["writer"].update(draft=True))
+
+    def test_terminal_during_lock(self):
+        self.delayed(lambda _: self.panes["writer"].update(terminal_id="changed"))
+
+    def test_pause_during_lock(self):
+        self.delayed(lambda _: self.a.save("lead", dict(version=1, coordinator="lead", paused=True)))
+
+    def test_veto_during_lock_leaves_no_history(self):
+        self.delayed(lambda token: self.a.save("auto-veto", {token: True}))
+
+    def test_preexisting_hold_prevents_word(self):
+        self.a.save("holds", {"limit/writer": {"sticky": True}})
+        self.step(1200)
+        self.assertFalse(self.w.words)
+
+    def test_two_phones_preserve_remote_config_until_explicit_off(self):
+        self.assertTrue(self.a.info()["auto_answer_questions"])
+        self.assertEqual(3, self.a.info()["auto_minutes"])
+        self.a.execute("config", dict(mode="always", preserve_auto=True))
+        self.assertTrue(self.a.info()["auto_answer_questions"])
+        self.a.execute("config", dict(mode="always", auto_answer_questions=False, auto_answer_approvals=False))
+        self.assertFalse(self.a.info()["auto_answer_questions"])
+        self.a.execute("config", dict(mode="always", preserve_auto=True))
+        self.assertFalse(self.a.info()["auto_answer_questions"])
+
 if __name__ == "__main__":
     unittest.main()
