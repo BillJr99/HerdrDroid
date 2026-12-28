@@ -1746,40 +1746,7 @@ To keep a new test class safe:
 - **Quota pace** stays visible in Agents and the left menu during holds. Red means ahead, green means behind. **On pace** means within one percentage point of elapsed time. Relative resets use the original reading time.
 - **Question checks.** Supported servers check visible panes together every two seconds.
 
-### 2.3.8
-
-- **Approve queue requests from one page.** **Waiting on you** always lists the open requests of the approval queue on every server, and keeps a line for a request that ran out before you saw it.
-- **Questions show at once.** **Waiting on you** opens with the questions the phone already knows and checks each one before you can answer it.
-- **Whole questions.** A long question opens at its answers, and scrolling up reaches its first line. The card no longer cuts it.
-- **Answer once.** If a question seems to change while your typed answer goes out, the app checks again and sends your words by itself when it is the same question.
-- **A note beside your answer.** On Claude, Codex and Muse questions that take one, **Add a note** sends a few words together with the option you pick.
-- **One card for Hermes.** An approval that shows in Hermes and in Hermes Telegram makes one card.
-- **Files over 50 MB.** Attach, upload and download large files, with progress and **Cancel**.
-- **Recommendations in more places.** With Coordinator recommendations 1.4.1, permission dialogs, queue requests and Antigravity file questions show the coordinator's recommendation.
-- **Search earlier sessions.** **Search chats** also finds messages in the earlier sessions of each agent's folder, and opens them read only at the message.
-- **What fills an agent's memory.** Tap the token count of an agent to see what takes up its memory.
-- **Usage asks less often.** The app checks each limit by its length and shows an estimate in between, in italics. Antigravity's 5-hour limits show next to its weekly ones.
-- **Send a report to the coordinator.** Debug bundles, screens, logs and other reports go to the coordinator or into a file on the phone, after a preview.
-- **A calmer chat.** Copy, share, quote and read aloud are in the menu of a long press. A finished command leaves a short note that goes by itself, a sent key gives no notice, and a tapped answer keeps its whole highlight.
-
-### 2.3.7
-
-- **Loop.** A new **Loop** plugin types one prompt into an idle pane every few minutes and stops after a number of rounds or a phrase. Its page lists the loops and starts one.
-- **Large text on narrow phones.** The version number moves below the app name when it needs more room. On the home screen and in **Diagnostics**, the buttons wrap so you can still read each label. In the left menu, TalkBack names the new session and new task buttons and the session search field.
-- **One count everywhere.** **Waiting on you**, the menu, the home-screen widget, the quick-settings tile and the notification show the same number for all connected servers. Tap the agent's name on a request to open its chat.
-- **Tick several boxes in a row.** Claude, Oh My Pi, Muse and OpenCode cards show your choices as you tap. You can withdraw a pending submission while the app checks each change.
-- **OpenCode reviews can be sent.** On OpenCode's review page **Submit answers** now goes through once every question has an answer.
-- **A release at a glance.** **Release** on the board shows the cards of one release, who has each, what it waits for and which ones need you.
-- **Recommendations on approvals.** With Coordinator recommendations 1.4.0, permission requests and approval queue requests can show the coordinator's recommendation. Only you can answer them.
-- **See who waits for you.** An agent with an open request in the approval queue, or with a question in its message, stands under **Needs you** in the left menu and in the agent list, also while it works on.
-- **The card stays put.** A question keeps its card, and your half-typed reply, while its agent is asked for a recommendation.
-- **Recommendations on the right card.** In Chat a recommendation shows on the card it was made for, also when the command was first shown shortened. A shortened command that is asked again gets a recommendation of its own.
-- **Whole answers on the card.** For Claude, Oh My Pi, Codex and OpenCode, a question card takes its words and notes from the agent's own record, so an answer cut short on the screen shows in full. An answer is still sent only when the screen shows the same question.
-- **Plugin updates.** **Plugins** in the left menu shows how many plugins have an update, and the button names both versions, such as **Update from 1.0.0 to 1.2.1**.
-- **More lines stand out.** The rows that open more lines in Chat have the link color.
-- **Questions and steps for someone else.** "The question for Sam: ..." in an agent's message makes no card for you. A command in a step that belongs to another agent ("Next step is codex's: ...") makes no command card.
-
-The history of 2.3.6 and older is in [docs/earlier-releases.md](docs/earlier-releases.md).
+See [earlier releases](docs/earlier-releases.md) for 2.3.8 and older versions.
 
 ## Project layout
 
