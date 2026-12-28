@@ -238,6 +238,7 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                         chat.externalPrompts.forEach { prompt ->
                             key(prompt.target) {
                                 val status = chat.nativePromptStatus(prompt.target)
+                                val draft = androidx.compose.runtime.remember(prompt) { ClarifyDraft(prompt.choices) }
                                 if (status.dismissesCard()) return@key
                                 val enabled = status == null || status == HermesNativePromptStatus.REFUSED
                                 when (prompt.kind) {
@@ -247,7 +248,7 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
                                     ) { choice, confirmed -> chat.nativePromptAnswer(prompt.target, choice, confirmed) }
                                     HermesNativePromptKind.CLARIFY -> ExternalHermesClarify(
                                         prompt.title, prompt.description, prompt.choices, prompt.multiSelect, enabled, status?.displayText(),
-                                        actionsAvailable = chat.nativePromptActionsAvailable,
+                                        draft = draft, actionsAvailable = chat.nativePromptActionsAvailable,
                                     ) { response -> chat.nativePromptAnswer(prompt.target, response) }
                                 }
                             }

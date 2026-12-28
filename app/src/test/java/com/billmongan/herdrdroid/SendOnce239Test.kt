@@ -25,8 +25,8 @@ class SendOnce239Test {
         esc to cancel                  Gemini Neon · high · ⚑ 1 needs you · alt+[ agents
     """.trimIndent()
 
-    private fun run(test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
-        val f = SuccessiveCardAnswerTest.Fixture("agy", edit)
+    private fun run(agent: String = "agy", screen: String = edit, test: SuccessiveCardAnswerTest.Fixture.() -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture(agent, screen)
         try {
             f.readSelectedPane()
             f.test()
@@ -57,6 +57,31 @@ class SendOnce239Test {
         assertTrue(!vm.submittingCard("fixture", pane, card.copy(question = "Another edit?")))
         a.phase = AnswerPhase.DROPPED
         assertTrue(!vm.submittingCard("fixture", pane, card))
+    }
+
+    @Test fun aRefusedEnterNeverRepeatsAnEarlierMove() {
+        fun screen(name: String) = checkNotNull(javaClass.getResource("/captures/hd2232-render/muse/$name.ansi")).readText()
+        val first = screen("two-q1")
+        val second = screen("two-q1-down")
+        run("muse", first) {
+            foreground(true)
+            afterKeys = { if (it == "down") second else "> " }
+            beforeCheck = { if (sent.isNotEmpty()) frame = first }
+            vm.answerChoice("p1", shown(), shown().choices[1], target = checkNotNull(vm.cardTarget("p1")))
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(1, cardChecksRefused)
+            assertEquals(listOf("down"), sent)
+        }
+    }
+
+    @Test fun aChangedLineAboveTheLastEightyRowsGetsNothing() = run {
+        frame = edit.replace("shift+tab", "context\n".repeat(78) + "shift+tab")
+        val card = shown()
+        val original = frame
+        beforeCheck = { frame = original.replace("size = 4", "size = 5") }
+        answer(card)
+        assertEquals(1, cardChecksRefused)
+        assertTrue(sent.isEmpty())
     }
 
     @Test fun aDifferentEditWithTheSameButtonsGetsNothing() = run {

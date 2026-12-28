@@ -39,6 +39,7 @@ internal fun HermesQuestionCard(
     onOpen: () -> Unit,
     answer: (String, Boolean) -> Unit,
 ) {
+    val draft = androidx.compose.runtime.remember(card.native) { ClarifyDraft(card.native?.choices.orEmpty()) }
     if (status.dismissesCard()) return
     Surface(
         shape = RoundedCornerShape(16.dp), color = Palette.Card,
@@ -68,7 +69,7 @@ internal fun HermesQuestionCard(
                     ) { choice, confirmed -> answer(choice, confirmed) }
                     HermesNativePromptKind.CLARIFY -> ExternalHermesClarify(
                         p.title, p.description, p.choices, p.multiSelect, enabled, status?.displayText(),
-                        actionsAvailable = actionsAvailable,
+                        draft = draft, actionsAvailable = actionsAvailable,
                     ) { response -> answer(response, false) }
                 }
                 TextButton(onClick = onOpen) { Text("Open conversation") }

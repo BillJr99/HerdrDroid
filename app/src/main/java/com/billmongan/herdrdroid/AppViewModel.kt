@@ -9678,8 +9678,7 @@ class AppViewModel internal constructor(
                     else if (keys != null) CardInput.Keys(keys)
                     else if (fresh.hermesTelegram && choice.pressEnter) CardInput.Submit(choice.keys)
                     else CardInput.Text(choice.keys, choice.pressEnter)
-                // Agy can redraw twice as its task count and status change. Each refusal proves
-                // no input went through. Never retry an uncertain write or a navigation step.
+                // Only CardChanged proves no input reached the pane on this path.
                 var retries = if (target.pane.agent == "agy" && fresh.approvalIdentity != null &&
                     "Accept this file edit?" in fresh.question) 2 else 1
                 while (true) {
@@ -9702,7 +9701,6 @@ class AppViewModel internal constructor(
                         else choice.takeIf { it in redrawn.answerRows() }) ?: throw e
                     val redrawnKeys = com.billmongan.herdrdroid.herdr.menuKeys(redrawn, row) ?: throw e
                     if (newGuard == null) throw e
-                    // The redrawn card passes the same refusals as the first read, and is answered by the same final key.
                     if (redrawn.clipped || com.billmongan.herdrdroid.herdr.blockedChoiceReason(row) != null ||
                         !nativeChat && redrawnKeys.lastOrNull() != keys?.lastOrNull() ||
                         fresh.movesThenConfirms && redrawnKeys.size > 1 ||
