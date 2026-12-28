@@ -61,6 +61,7 @@ internal fun AppViewModel.steerQueuedCodex(item: QueuedPrompt, target: Pane) {
         return
     }
     val token = System.nanoTime()
+    markSending(item.id)
     updateQueued(item.id) {
         it.copy(sending = true, leaving = true, sendToken = token, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = true, note = null)
     }

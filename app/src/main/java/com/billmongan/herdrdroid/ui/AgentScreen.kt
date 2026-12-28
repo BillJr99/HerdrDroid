@@ -1554,6 +1554,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (!inChat) queuedMessages()
+                    if (!inChat) DeliveryHistoryList(vm, paneId) {
+                        fullTerminal = false
+                        vm.pickTerminal(paneId, false)
+                    }
                     heldSends.forEach { pendingRow(it) }
                     // 2.2.20: a menu action (a model change, a new session) that waits for its pane.
                     controlRows.forEach { androidx.compose.runtime.key(it.key, it.what) { ControlWaitRow(vm, paneId, it) } }
