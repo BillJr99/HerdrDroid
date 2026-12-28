@@ -44,5 +44,80 @@ class FrameHeaderTest(unittest.TestCase):
             rp.frame_header(b"\x28\xb5\x2f\xfd")
 
 
+def patch(from_version, **over):
+    p = {
+        "from": from_version, "to": "2.3.10",
+        "name": f"HerdrDroid-{from_version}-to-2.3.10.zst",
+        "url": f"https://github.com/BillJr99/HerdrDroid/releases/download/v2.3.10/HerdrDroid-{from_version}-to-2.3.10.zst",
+        "size": 10, "sha256": "b" * 64,
+        "sourceSize": 999, "sourceSha256": "c" * 64,
+        "targetSize": 1000, "targetSha256": "a" * 64, "window": 4096,
+    }
+    p.update(over)
+    return p
+
+
+def metadata(patches=None):
+    return {
+        "version": "2.3.10",
+        "apk": {"name": "HerdrDroid-2.3.10.apk", "size": 1000, "sha256": "a" * 64},
+        "patches": [patch("2.3.8"), patch("2.3.9")] if patches is None else patches,
+    }
+
+
+class MetadataValidationTest(unittest.TestCase):
+    def test_a_complete_unique_set_is_accepted(self):
+        self.assertEqual(2, len(rp.validate_metadata(metadata(), expect_patches=2)))
+
+    def test_an_empty_or_missing_patch_list_is_rejected(self):
+        with self.assertRaises(ValueError):
+            rp.validate_metadata(metadata([]))
+        missing = metadata()
+        del missing["patches"]
+        with self.assertRaises(ValueError):
+            rp.validate_metadata(missing)
+
+    def test_a_duplicate_source_or_name_is_rejected(self):
+        with self.assertRaises(ValueError):
+            rp.validate_metadata(metadata([patch("2.3.9"), patch("2.3.9")]))
+        with self.assertRaises(ValueError):
+            rp.validate_metadata(metadata([patch("2.3.8"), patch("2.3.9", name="HerdrDroid-2.3.8-to-2.3.10.zst")]))
+
+    def test_a_missing_field_or_bad_hash_is_rejected(self):
+        broken = patch("2.3.9")
+        del broken["sourceSha256"]
+        with self.assertRaises(ValueError):
+            rp.validate_metadata(metadata([patch("2.3.8"), broken]))
+        with self.assertRaises(ValueError):
+            rp.validate_metadata(metadata([patch("2.3.8"), patch("2.3.9", sha256="xyz")]))
+
+    def test_a_patch_that_does_not_target_the_release_is_rejected(self):
+        with self.assertRaises(ValueError):
+            rp.validate_metadata(metadata([patch("2.3.8"), patch("2.3.9", targetSha256="d" * 64)]))
+        with self.assertRaises(ValueError):
+            rp.validate_metadata(metadata([patch("2.3.8"), patch("2.3.9", to="2.3.9")]))
+
+    def test_the_expected_patch_count_is_enforced(self):
+        with self.assertRaises(ValueError):
+            rp.validate_metadata(metadata(), expect_patches=3)
+
+
+class ReleaseWorkflowTest(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parents[1]
+
+    def setUp(self):
+        self.workflow = (self.ROOT / ".github/workflows/release-apk.yml").read_text()
+
+    def test_an_existing_release_is_left_completely_alone(self):
+        self.assertNotIn("--clobber", self.workflow)
+        self.assertNotIn("gh release upload", self.workflow)
+        self.assertIn("already has a release; leaving it unchanged", self.workflow)
+
+    def test_patches_are_built_verified_and_attached_when_the_release_is_created(self):
+        self.assertIn("release-patches.py", self.workflow)
+        self.assertIn("--expect 2", self.workflow)
+        self.assertIn('assets=("$f" out/HerdrDroid.apk "${patch_assets[@]}")', self.workflow)
+
+
 if __name__ == "__main__":
     unittest.main()
