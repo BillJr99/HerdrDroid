@@ -79,6 +79,8 @@ class ReuseCheckTest(unittest.TestCase):
 
     def run_check(self, **env):
         e = dict(os.environ)
+        # A CI step has GITHUB_OUTPUT; these tests read stdout unless they ask for the file.
+        e.pop("GITHUB_OUTPUT", None)
         e["PATH"] = str(self.bin) + os.pathsep + e.get("PATH", "")
         e.setdefault("EVENT_NAME", "push")
         e.setdefault("REF", "refs/heads/main")
@@ -180,6 +182,17 @@ class ReuseCheckTest(unittest.TestCase):
             STUB_JOBS=json.dumps(jobs()),
             STUB_ARTIFACTS=json.dumps({"artifacts": [{"name": "HerdrDroid-apk"}]}))
         self.assertEqual(out, {"skip": "true", "reuse_run": "20"})
+
+    def test_it_writes_github_output_when_the_step_provides_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_file = os.path.join(tmp, "output")
+            proc, out = self.run_check(
+                GITHUB_OUTPUT=out_file,
+                STUB_LIST=run_list([green(5, self.sha)]), STUB_JOBS=json.dumps(jobs()),
+                STUB_ARTIFACTS=json.dumps({"artifacts": [{"name": "HerdrDroid-apk"}]}))
+            self.assertEqual(proc.stdout, "")
+            text = Path(out_file).read_text(encoding="utf-8")
+        self.assertEqual(text, "skip=true\nreuse_run=5\n")
 
 
 if __name__ == "__main__":
