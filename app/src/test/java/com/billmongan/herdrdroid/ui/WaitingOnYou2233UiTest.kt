@@ -233,11 +233,14 @@ class WaitingOnYou2233UiTest {
     @Test fun disabledApprovalExplainsThePendingAnswerAndRecovers() = screen {
         a.ask("Q-1")
         rule.runOnUiThread { read() }
-        rule.setContent { HerdrTheme(dark = false) { QuestionsScreen(vm) } }
         val finish = kotlinx.coroutines.CompletableDeferred<Unit>()
-        rule.runOnIdle {
-            vm.viewModelScope.launch { vm.waiting.deciding(listOf(row("Q-1"))) { finish.await() } }
+        rule.runOnUiThread {
+            vm.viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                vm.waiting.deciding(listOf(row("Q-1"))) { finish.await() }
+            }
+            assertTrue(vm.waiting.busy(row("Q-1")))
         }
+        rule.setContent { HerdrTheme(dark = false) { QuestionsScreen(vm) } }
         try {
             rule.onNodeWithTag("ask-approve").assertIsNotEnabled()
             rule.onNodeWithText("Sending your answer.").performScrollTo().assertIsDisplayed()
