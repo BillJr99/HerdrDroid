@@ -66,7 +66,7 @@ internal fun AppViewModel.markDelivered(id: Long) {
     deliveryReceipts[id] = r.copy(state = DeliveryState.DELIVERED, updatedAt = System.currentTimeMillis(), note = null)
 }
 
-internal fun AppViewModel.markFailed(id: Long, why: String) {
+internal fun AppViewModel.markFailed(id: Long, why: String?) {
     val r = deliveryReceipts[id] ?: return
     deliveryReceipts[id] = r.copy(state = DeliveryState.FAILED, updatedAt = System.currentTimeMillis(), note = why)
 }
