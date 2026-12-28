@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import org.json.JSONObject
 
 /*
- * 2.2.15 (Bill: "It still says the beginning of the question is too tall to render in 2.2.14 please fix and
+ * 2.2.15 (the user: "It still says the beginning of the question is too tall to render in 2.2.14 please fix and
  * automate rendering in 2.2.15"). Claude Code (2.1.336) draws a tall AskUserQuestion inside its own frame:
  * the question's top is cut off with "↑ N more lines" and is never drawn anywhere, and the pane's
  * history usually holds no copy of it (Claude redraws the whole screen; herdr keeps the screen only).
@@ -354,13 +354,16 @@ private fun gutterRows(line: String, width: Int): List<String> {
     return out
 }
 
+/** A spinner and its tool output above the question do not replace its missing header. */
+internal fun claudeAskActivity(row: String): Boolean = CLAUDE_SPINNER_ROW.matches(row) || row.trimStart().startsWith("⎿ ")
+
 /** True when a live Claude Ask viewport lost its top header or scrolled inside the dialog frame. */
 internal fun claudeAskTopClipped(askRows: List<String>, askFooter: Int): Boolean {
     if (askFooter <= 0 || askRows.take(askFooter).any(::claudeAskTab)) return false
     if (CLAUDE_SCROLL_INDICATOR.matches(askRows[askFooter - 1].trim())) return true
     val firstOpt = firstOptionRow(askRows, askFooter)
     if (firstOpt == 0) return true
-    val first = askRows.take(askFooter).firstOrNull { it.isNotBlank() } ?: return false
+    val first = askRows.take(askFooter).firstOrNull { it.isNotBlank() && !claudeAskActivity(it) } ?: return false
     return first.trimStart().startsWith("│") || first.startsWith("   ")
 }
 
@@ -511,19 +514,60 @@ internal fun enrichAskWithLog(card: Prompt, ask: LoggedAsk?): Prompt {
     return card.copy(choices = updated)
 }
 
+/**
+ * 2.2.33: [card] with the whole text of its question when the screen has only the end of it and the log has one question
+ * with that end and those options (on a slow link the log may still have the question before, with the same last words). Its options, its keys and the question it is compared by stay those of the screen.
+ */
+private fun withWholeText(card: Prompt, screen: String, ask: LoggedAsk?): Prompt {
+    val end = squash(card.question)
+    if (ask == null || !card.claudeAsk || card.preview != null || card.choices.isEmpty() || end.length < 12 || !claudeAskMissingHeader(screen)) return card
+    val q = ask.questions.singleOrNull { squash(it.question).let { all -> all != end && all.endsWith(end) } && optionsOf(it, card) } ?: return card
+    return card.copy(parts = card.shownParts().copy(blocks = listOf(QBlock(QKind.TEXT, q.question)))).withSpanOf(card)
+}
+
+/** Whether every option [card] shows is one of [q]'s, but for the row of a typed answer, Chat and the buttons. */
+private fun optionsOf(q: LoggedQuestion, card: Prompt): Boolean {
+    // The button has no number; a numbered "Submit" is an option.
+    val live = card.choices.filterNot { it.keys == CLAUDE_CHECKBOX_ACTION || it.label in setOf("Submit", "Next") && it.keys.none(Char::isDigit) }
+        .map { it.label.replace(CHECKBOX_LABEL, "") }
+        .filterNot { isClaudeTypeSomethingLabel(it) || it == "Chat about this" }
+        .map(::parseLiveTruncatedLabel)
+    val found = live.count { (label, cut) -> q.labels.any { squash(it) == squash(label) || cut && squash(it).startsWith(squash(label)) } }
+    // One row may hold what was typed instead of "Type something".
+    val typed = if (card.choices.any { isClaudeTypeSomethingLabel(it.label.replace(CHECKBOX_LABEL, "")) }) 0 else 1
+    return found > 0 && found >= live.size - typed
+}
+
 /** 2.2.15: [card] for a Claude pane, or the log's read-only card when [card] is missing or only the top-off review. */
-internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?): Prompt? {
+internal fun withLoggedAskReview(card: Prompt?, screen: String, ask: LoggedAsk?, clipped: Boolean = false): Prompt? {
     // 2.2.19: options hidden by a short pane: the whole question, answered by [ClaudeCompactAsk.answer].
     ClaudeCompactAsk.card(screen, ask)?.let { return it }
+    if (ClaudeCompactAsk.needsLog(screen)) {
+        // Keep the visible choices readable while the log is in flight. Never guess a hidden row.
+        val rows = stripAnsi(stripUntrustedAnsi(screen)).lines().map { it.trim() }
+        val visible = when (claudeAskRevealKey(screen)) {
+            "esc" -> listOf("A request is waiting for your answer.")
+            "ctrl+end" -> rows.dropWhile { !CLAUDE_ASK_SINGLE_HEADER.matches(it) }.drop(1)
+                .takeWhile { "Waiting for your answer (ctrl+end)" !in it }
+            else -> rows.takeWhile { !CLAUDE_SINGLE_CLIP_COUNT.matches(it) }
+        }
+        val body = visible.joinToString("\n") { it.removePrefix("│").trim() }.trim()
+        val note = if (clipped) "The start is not shown. Use the terminal keys to answer." else "Reading the whole question…"
+        val blocks = listOf(QBlock(QKind.TEXT, note), QBlock(QKind.TEXT, body))
+        return Prompt(body, emptyList(), region = rows, claudeAsk = true, terminalReview = true,
+            topOffScreen = true, parts = QuestionParts(emptyList(), blocks))
+    }
     val logReview = if (ask != null && (card == null || card.topOffScreen)) {
         claudeAskLogReview(screen, ask)
     } else {
         null
     }
-    val reviewed = logReview ?: card?.let { enrichAskWithLog(it, ask) }
+    val reviewed = logReview ?: card?.let { enrichAskWithLog(it, ask) }?.let { withWholeText(it, screen, ask) }
     if (reviewed != null && (!reviewed.terminalReview || reviewed.choices.isNotEmpty())) {
         if (reviewed.claudeAsk && !reviewed.recoveredClaudeAsk && !reviewed.rebuiltTallDialog &&
             claudeAskMissingHeader(screen) &&
+            // 2.2.33: not when the log shows that the whole question is on the card.
+            ask?.questions.orEmpty().none { q -> squash(q.question).let { it == squash(reviewed.question) || reviewed.shownParts().blocks.any { b -> squash(b.text) == it } } } &&
             reviewed.shownParts().blocks.none { it.text == QUESTION_CONTINUES_ABOVE_NOTE }
         ) {
             val parts = reviewed.shownParts()

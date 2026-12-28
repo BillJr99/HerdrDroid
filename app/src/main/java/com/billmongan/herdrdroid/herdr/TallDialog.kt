@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.7 (Bill: "the top of this command is off screen that's what the card question says when it
+ * 2.2.7 (the user: "the top of this command is off screen that's what the card question says when it
  * can't render the whole thing ... I guess it could scroll or something to read the entire relevant
  * text"). A Claude permission dialog taller than the screen ([claudeFramedDialog] with its top off)
  * is completed from the pane's history: the app reads herdr's recent output, [TALL_DIALOG_READS]
@@ -90,6 +90,13 @@ private val CLAUDE_FIRST_ASK_OPTION = Regex("""^\s*[❯›]?\s*1[.)]\s+\S.*$""")
 private fun screenRows(s: String) = sanitizeLivePaneText(stripUntrustedAnsi(s)).lines()
     .map { it.replace("\r", "").trimEnd() }
     .dropLastWhile { it.isBlank() }
+
+/**
+ * races-6c4835b944: how many lines a history read returned, trailing blanks included. The
+ * "no more history" check compares this with the read size; [screenRows] drops trailing blanks,
+ * so two of them at the end made a full read look short and stopped recovery early.
+ */
+internal fun screenRowCount(s: String): Int = sanitizeLivePaneText(stripUntrustedAnsi(s)).lines().size
 
 private fun styledScreenRows(s: String): Pair<List<String>, List<String>> {
     val cleaned = sanitizeStyledLivePaneText(s)
@@ -212,7 +219,7 @@ internal suspend fun completeTallDialogStyled(
         if (history.isBlank()) break
         extendFramedDialogStyled(screen, history, blocked, version)?.let { return it }
         // The pane has no more history than this.
-        if (screenRows(history).size < n - 1) break
+        if (screenRowCount(history) < n - 1) break
     }
     if (ask != null) {
         val drawn = claudeAskLogHistory(screen, ask)
@@ -343,7 +350,7 @@ internal suspend fun completeClippedDialog(
                 }
             }
         }
-        if (rows.size < n - 1) return screen
+        if (screenRowCount(history) < n - 1) return screen
     }
     return screen
 }

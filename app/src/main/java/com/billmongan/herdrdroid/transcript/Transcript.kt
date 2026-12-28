@@ -9,7 +9,8 @@ sealed interface Item {
 }
 
 data class UserItem(override val key: String, val text: String, val sending: Boolean = false) : Item
-data class TextItem(override val key: String, val text: String) : Item
+/** [ends]: the log says the agent's turn ended with it (2.3.0; Claude only). */
+data class TextItem(override val key: String, val text: String, val ends: Boolean = false) : Item
 data class ThinkItem(override val key: String, val text: String, val ms: Long?) : Item
 data class NoteItem(override val key: String, val text: String) : Item
 
@@ -59,6 +60,10 @@ data class ToolItem(
     val image: String? = null,
     /** Files the call handed to the user (SendUserFile), shown in the chat as attachments. */
     val attach: List<String> = emptyList(),
+    /** 2.3.1: the lines about tests in the part of the output that [out] leaves out; null when it leaves nothing out. */
+    val tests: String? = null,
+    /** 2.3.1: the command's exit status, only where the agent's log gives it. */
+    val exit: Int? = null,
 ) : Item
 
 /** A MIME type from a file name, for attachments known only by path. */
@@ -101,12 +106,13 @@ data class TranscriptRead(
 )
 
 /**
- * 2.2.0 (Bill: "the pane should match the actual terminal session in use"): the session the reader
+ * 2.2.0 (the user: "the pane should match the actual terminal session in use"): the session the reader
  * found the pane's agent in. [ref] is its log file, or [sid] in [db] for OpenCode and Hermes; [how]
  * says where it was read ("claude-pid", "codex-open", ..., or "herdr" for herdr's agent_session).
- * [herdrStale]: the agent's own record names another session than herdr's agent_session.
+ * [herdrStale]: the agent's own record names another session than herdr's agent_session, [herdrSid].
+ * [terminal]: the pane's terminal when the report was read.
  */
-data class LiveSession(val sid: String?, val ref: String?, val db: String?, val how: String, val herdrStale: Boolean) {
+data class LiveSession(val sid: String?, val ref: String?, val db: String?, val how: String, val herdrStale: Boolean, val herdrSid: String? = null, val terminal: String? = null) {
     companion object {
         fun parse(o: JSONObject?): LiveSession? = o?.let {
             LiveSession(
@@ -115,6 +121,7 @@ data class LiveSession(val sid: String?, val ref: String?, val db: String?, val 
                 db = it.optString("db").takeIf { s -> !it.isNull("db") && s.isNotBlank() },
                 how = it.optString("how").ifBlank { "unknown" },
                 herdrStale = it.optBoolean("herdr_stale"),
+                herdrSid = it.optString("herdr").takeIf { s -> !it.isNull("herdr") && s.isNotBlank() },
             )
         }
     }
@@ -147,12 +154,14 @@ object Transcript {
     /**
      * 2.2.0: [cursor] with the pane and herdr's session id added, so the reader follows the session the
      * terminal is in. A pinned cursor (the history view) is left alone; it stays on its session.
+     * [chain]: the sessions the pane was seen in, so the chat can go on above this one's start (2.2.32).
      */
-    fun withLive(cursor: String, paneId: String, herdrSession: String?): String = runCatching {
+    fun withLive(cursor: String, paneId: String, herdrSession: String?, chain: List<String> = emptyList()): String = runCatching {
         val o = if (cursor.isBlank()) JSONObject() else JSONObject(cursor)
         if (o.has("pin") || o.has("pin_sid")) return cursor
         o.put("pane", paneId)
         if (!herdrSession.isNullOrBlank()) o.put("hsid", herdrSession)
+        if (chain.isNotEmpty()) o.put("chain", JSONArray(chain))
         o.toString()
     }.getOrDefault(cursor)
 
@@ -160,7 +169,7 @@ object Transcript {
     const val MAX_TIMES = 3000
 
     /**
-     * [times] with a time for every item that has none (1.4.3, Bill: "you do know the time ... so you
+     * [times] with a time for every item that has none (1.4.3, the user: "you do know the time ... so you
      * can maintain that time yourself"): the app's own clock, [seenAt] (when it first saw the item, on
      * the computer's clock), but never later than the next item that already has a time, so items
      * that appear above known ones (Load earlier, a session read again) stay older than them. Times
@@ -195,7 +204,7 @@ object Transcript {
     }
 
     /**
-     * [seen] with the time the app first saw each item it hasn't seen before (1.4.3, Bill: "new
+     * [seen] with the time the app first saw each item it hasn't seen before (1.4.3, the user: "new
      * messages should go below it even if we don't know the timestamp"), on the computer's clock. In a
      * [bulk] read (the log read from the start, or Load earlier) an item may be history the app never
      * showed, so it takes its log time if that is earlier, and none without one; an item above ones
@@ -221,6 +230,40 @@ object Transcript {
             next = minOf(next, mine)
         }
         return capped(out, items)
+    }
+
+    /** Where the part of the log a read brought begins: the file, an earlier session's perhaps, and the offset in it (2.2.32). */
+    fun startOf(cursor: String): Pair<String?, Long> = runCatching {
+        val o = JSONObject(cursor)
+        o.optString("from").ifBlank { o.optString("file") }.ifBlank { null } to o.optLong("start", -1L)
+    }.getOrDefault(null to -1L)
+
+    /** An item's key in a log kept as lines: the session's id when it is an earlier one's, and the line's offset. */
+    private val LINE_KEY = Regex("""(?:([\w-]+):)?[cqxpgokmf](\d+)(?:\.\d+)*""")
+
+    /**
+     * Where Load earlier reads up to: [start] in [file]. A chat kept on the phone without its oldest items
+     * has no [start], and could never be read further back; its first line's key says where that is (2.2.32).
+     * That line is read again, since only some of its items may be kept.
+     */
+    fun earlierPoint(items: List<Item>, cursor: String, file: String?, start: Long): Pair<String, Long>? {
+        if (file == null) return null
+        if (start > 0) return file to start
+        val lines = items.asSequence().mapNotNull { LINE_KEY.matchEntire(it.key)?.destructured }.map { (sid, off) -> sid to off.toLong() }
+        val (sid, first) = lines.firstOrNull() ?: return null
+        val at = if (sid.isEmpty()) runCatching { JSONObject(cursor).optString("file") }.getOrDefault("") else file.takeIf { sid in it }.orEmpty()
+        val end = lines.takeWhile { it.first == sid }.firstOrNull { it.second > first }?.second ?: first
+        return if (at.isBlank() || first <= 0) null else at to end
+    }
+
+    /** The cursor of a Load earlier read of [file] up to [start], in the chat [live] reads (its pin fields kept). */
+    fun earlierCursor(file: String, start: Long, live: String, chain: List<String>): String {
+        val l = runCatching { JSONObject(live) }.getOrNull()
+        val o = JSONObject().put("file", file).put("earlier", start).put("pin", l?.optString("pin")?.ifBlank { null } ?: file)
+        for (k in listOf("pin_sid", "db")) l?.optString(k)?.ifBlank { null }?.let { o.put(k, it) }
+        if (chain.isNotEmpty() && l?.has("pin") != true) o.put("chain", JSONArray(chain))
+        l?.optString("file")?.ifBlank { null }?.let { o.put("live", it) }
+        return o.toString()
     }
 
     /** Which session and file a cursor reads (1.4.3): a reset to another one starts its times afresh. */
@@ -262,7 +305,7 @@ object Transcript {
         }.toMap()
 
     /**
-     * [shown] with a time for every item that has no label of its own (2.1.4, Bill: "make sure all panes
+     * [shown] with a time for every item that has no label of its own (2.1.4, the user: "make sure all panes
      * do in chat"): the time the app first saw it ([first], [stampSeen]'s times) where there is one;
      * for history read in bulk, which the app never saw arrive, the time of the nearest item above it
      * that has one (its turn's prompt, say), else no later than the item below it, else [now]. A time
@@ -306,7 +349,7 @@ object Transcript {
         val k = j.optString("k")
         return when (j.optString("t")) {
             "user" -> UserItem(k, j.optString("text"))
-            "text" -> TextItem(k, j.optString("text"))
+            "text" -> TextItem(k, j.optString("text"), j.optBoolean("ends"))
             "think" -> ThinkItem(k, j.optString("text"), if (j.isNull("ms")) null else j.optLong("ms").takeIf { it > 0 })
             "note" -> NoteItem(k, j.optString("text"))
             "image" -> {
@@ -345,6 +388,8 @@ object Transcript {
                     path = j.str("path"),
                     image = j.str("image"),
                     attach = j.optJSONArray("attach")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).ifBlank { null } } }.orEmpty(),
+                    tests = if (j.has("tests")) j.optString("tests") else null,
+                    exit = if (j.has("exit")) j.optInt("exit") else null,
                 )
             }
             else -> null
@@ -367,7 +412,8 @@ object Transcript {
                 if (at >= 0) {
                     val t = list[at] as ToolItem
                     val err = j.optBoolean("err")
-                    list[at] = t.copy(out = if (j.isNull("out")) t.out else j.optString("out"), state = if (err) ToolState.ERROR else ToolState.OK)
+                    list[at] = t.copy(out = if (j.isNull("out")) t.out else j.optString("out"), state = if (err) ToolState.ERROR else ToolState.OK,
+                        tests = if (j.has("tests")) j.optString("tests") else null, exit = if (j.has("exit")) j.optInt("exit") else null)
                 }
                 continue
             }
@@ -388,7 +434,7 @@ object Transcript {
                 val old = list[at]
                 // A re-sent call keeps the output it already has.
                 list[at] = if (item is ToolItem && old is ToolItem && item.out == null && old.out != null) {
-                    item.copy(out = old.out, state = old.state)
+                    item.copy(out = old.out, state = old.state, tests = old.tests, exit = old.exit)
                 } else {
                     item
                 }
@@ -418,6 +464,10 @@ object Transcript {
     }
 }
 
+/** The items of the session the pane is in, without an earlier one's shown above the divider (2.2.32). */
+fun List<Item>.thisSession(): List<Item> =
+    indexOfLast { it is NoteItem && it.key.startsWith("new:") }.let { if (it < 0) this else drop(it + 1) }
+
 /**
  * The chat broken into turns for drawing: your message, then everything the agent did in reply.
  * The agent's tool calls and reasoning between two pieces of its text are gathered into one
@@ -425,6 +475,15 @@ object Transcript {
  */
 sealed interface Row {
     val key: String
+}
+
+/** Skip activity and other inserts without copying the rest of the conversation. */
+internal fun List<Row>.nextMessageAfter(index: Int): Item? {
+    for (i in index + 1 until size) {
+        val item = (this[i] as? OneRow)?.item
+        if (item is UserItem || item is TextItem) return item
+    }
+    return null
 }
 
 data class OneRow(val item: Item) : Row {

@@ -13,7 +13,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.1.4, Bill: "a Claude pane had asked me a question that didn't get rendered in chat". The claude
+ * 2.1.4, the user: "a Claude pane had asked me a question that didn't get rendered in chat". The claude
  * pane's AskUserQuestion of 18:18 UTC (two questions, "Allow rule" and "Host key", with option
  * descriptions), drawn by Claude Code 2.1.329 against a mock API with neutral text
  * (screens/claude/captured-2.1.329-two-questions).

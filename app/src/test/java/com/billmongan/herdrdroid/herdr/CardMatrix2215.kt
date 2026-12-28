@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import java.io.File
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Herdrdroid is doing a terrible job letting me hit question card buttons and rendering
+ * 2.2.15 (the user, 2026-12-04: "Herdrdroid is doing a terrible job letting me hit question card buttons and rendering
  * them properly in chat view please fix for all agents"): the cross-harness card matrix. Every captured dialog in the
  * test resources (captures/, claudecorpus/, qcorpus/ through [QuestionCaptures], and screens/) is read as the app
  * reads it for the Chat card, and every button the card shows is followed to what it sends:
@@ -144,6 +144,10 @@ internal object CardMatrix2215 {
         val rows = shown.answerRows()
         val shownRows = shownChoices(rows, shown.copilotAsk)
         val blue = cardPrimaryChoice(shown, shownRows)
+        // 2.2.20: Junie's focus can be on "Chat about this", the row under the last one the card offers. [Sim] knows only the
+        // offered rows and starts on the last, so the first Up, which goes there (seen live on 26.12.2), is left out.
+        val onChatRow = shown.junieDialog && rows.none { it.keys == shown.selected }
+        fun simmed(keys: List<String>) = if (onChatRow && keys.firstOrNull() == "up") keys.drop(1) else keys
         for (c in shownRows) {
             val role = role(shown, c)
             fun row(route: String, keys: List<String>?, simOut: String, status: String, why: String = "") =
@@ -184,7 +188,7 @@ internal object CardMatrix2215 {
                 }
                 val mk = moveKeys(fresh, live)
                 if (mk == null) { out += row("typed", null, "", "GAP", "no keys reach the typed row (answerTyped refuses)"); continue }
-                simRow("typed", mk, sim.run(rows, shown, c, mk.filter { it != "tab" }, endsOnMove = true)); continue
+                simRow("typed", mk, sim.run(rows, shown, c, simmed(mk.filter { it != "tab" }), endsOnMove = true)); continue
             }
             val ask = approveAllAsk(fresh, live)
             val keys = if (ask != null) ask.keys else menuKeys(fresh, live)
@@ -205,7 +209,11 @@ internal object CardMatrix2215 {
                 val text = listOf(live.keys) + if (live.pressEnter) listOf("enter") else emptyList()
                 simRow("text", text, sim.run(rows, shown, c, text, typed = true)); continue
             }
-            simRow(if (ask != null) "confirm-keys" else "keys", keys, sim.run(rows, shown, c, keys))
+            // 2.2.20: Junie's permission dialog names no Esc, but Esc denies it from any row (seen live on 26.12.2).
+            if (shown.junieDialog && shown.escRejects && live.label == "Deny" && keys == listOf("esc")) {
+                out += row("junie-deny", keys, "", "OK", "Esc denies the permission dialog"); continue
+            }
+            simRow(if (ask != null) "confirm-keys" else "keys", keys, sim.run(rows, shown, c, simmed(keys)))
         }
         return out
     }

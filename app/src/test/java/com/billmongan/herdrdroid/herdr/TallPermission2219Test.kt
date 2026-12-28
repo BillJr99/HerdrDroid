@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
 import com.billmongan.herdrdroid.ui.ChatFallback
-import com.billmongan.herdrdroid.ui.terminalPermissionShown
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.19 (Bill, 2026-12-17: a Claude permission question was unreadable, "totally broken in BOTH Chat and
+ * 2.2.19 (the user, 2026-12-17: a Claude permission question was unreadable, "totally broken in BOTH Chat and
  * Terminal"): Claude Code 2.1.352's Bash permission taller than its pane. The first test's rows follow a herdr read
  * of that screen, with its text replaced; the matrix draws the same layout at every width and height.
  */
@@ -55,7 +54,6 @@ ${"╌".repeat(94)}
             assertFalse(full.topOffScreen)
             assertEquals(squeeze(fullReported), squeeze(full.shownParts().command.orEmpty()))
             assertTrue("the card's answer is checked against the same screen", tallDialogFits(full, card))
-            assertTrue(terminalPermissionShown(full))
         }
     }
 

@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Print invented fixture values
+options: Always allow: printf | Yes, proceed | No, reject (type to add feedback) | Never allow: printf | Yes, and don't ask again for anything (always-approve mode)
+source: Grok native approval capture, read from the screen.

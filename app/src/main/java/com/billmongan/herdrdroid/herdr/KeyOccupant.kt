@@ -5,7 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Clicking background says not sent the pane changed ... that is a made up blocker"):
+ * 2.2.15 (the user, 2026-12-04: "Clicking background says not sent the pane changed ... that is a made up blocker"):
  * who one key (Background's Ctrl+B, Claude's Ctrl+Enter) is for. One rule with the refusal policy's A-guard (2)
  * ([sameHarness]): the same pane with the same agent program. What moves while that same agent works is not a new
  * occupant: the folder herdr reports (its `foreground_cwd` follows a foreground job into the job's own directory),
@@ -66,7 +66,13 @@ internal suspend fun Herdr.bindKey(paneId: String, connection: Any, expected: Pa
         }
     }
     // Review of 2.2.15 (to-do d): a pane gone from the computer's list is said as such, not as an unreadable pane.
-    if (!read && listed != null && runCatching { listed() }.getOrNull() == false) return KeyBind.Refused(PANE_NOT_LISTED)
+    if (!read && listed != null) {
+        val present = runCatching { listed() }.getOrElse {
+            if (it is CancellationException || it is LinkDown) throw it
+            null
+        }
+        if (present == false) return KeyBind.Refused(PANE_NOT_LISTED)
+    }
     // Reads of other harnesses that never agreed: unread, with what each read saw for the dialog.
     if (why == KEY_UNREAD && others.isNotEmpty()) return KeyBind.Refused(KEY_UNREAD, otherReadings(expected, others), others.toList())
     return KeyBind.Refused(why)

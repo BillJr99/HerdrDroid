@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.7 (Bill, 2026-11-23: "Hermes pane failed to render a question and also doesn't show the Blue
+ * 2.2.7 (the user, 2026-11-23: "Hermes pane failed to render a question and also doesn't show the Blue
  * Dot and busy when the agent is actually working instead it shows under idle"): Hermes's live
  * composer at the bottom of its screen, the part prompt_toolkit redraws on every frame.
  *
@@ -53,6 +53,8 @@ private const val HERMES_LOOK_BACK = 16
 private const val HERMES_MAX_INPUT_ROWS = 8
 
 private fun hermesTopRule(row: String): Boolean =
+    // A long session title can leave just the spinner prefix, separator and final stroke.
+    (HERMES_SPINNING_TOP.containsMatchIn(row) && " ── " in row && row.endsWith(" ─")) ||
     (row.startsWith("──") && row.endsWith("─") && row.count { it == '─' } >= 10) ||
         // 2.2.12 (the agent lab's long clarify): a status too long for the rule (the question itself, while
         // a clarify waits) is cut with "..." and the rule loses its right end.
@@ -112,3 +114,45 @@ internal fun hermesScreenWorking(screen: String): Boolean = hermesComposer(scree
 
 /** Hermes's own composer shows a prompt waiting for you (approval, confirm, clarify, password). */
 internal fun hermesScreenWaiting(screen: String): Boolean = hermesComposer(screen)?.waiting == true
+
+private val HERMES_DURATION = Regex("""(?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?[smh]""")
+
+/** Keep the entire approval, cursor, session title and input. Only live clock fields and the spinner may tick. */
+internal fun hermesApprovalRows(rows: List<String>): List<String>? {
+    val screen = rows.joinToString("\n")
+    val composer = hermesComposer(screen) ?: return null
+    val top = composer.chromeStart
+    if (!composer.spinning || !HERMES_EMPTY_INPUT.matches(composer.input) || top < 1 ||
+        !HERMES_APPROVAL_FOOTER.matches(rows[top - 1].trim()) ||
+        !HERMES_SPINNING_TOP.containsMatchIn(rows[top]) || !rows[top + 2].matches(HERMES_PURE_RULE) ||
+        rows.size != top + 4 || !rows.last().trimStart().startsWith("☤ ")) return null
+    val panel = hermesWaitingScreen(screen) ?: return null
+    if (detectHermesCommandPreview(panel)?.approvalIdentity == null) return null
+    return rows.toMutableList().apply {
+        this[top - 1] = this[top - 1].replace(Regex("""\(\d+s\)$"""), "(clock)")
+        val divider = this[top].replaceRange(3, 4, "*")
+        val title = divider.indexOf(" ── ")
+        this[top] = if (title < 0) divider else divider.substring(0, title)
+            .replace(Regex("""(?<= · )\d+[smh](?= · ↓ [\d.]+k? tok$)"""), "clock") + divider.substring(title)
+
+        // The model, context, gauge and quota precede the two live clocks. Never scan into the path.
+        val fields = last().split(" · ").toMutableList()
+        if (fields.size >= 6 && fields[2].startsWith("[") && fields[3].startsWith("◎ ") &&
+            fields[4].startsWith("● live ") && fields[5].startsWith("◷ ")) {
+            fun clock(index: Int, prefix: String) {
+                val value = fields[index]
+                if (value.startsWith(prefix) && HERMES_DURATION.matches(value.removePrefix(prefix))) {
+                    fields[index] = prefix + "clock"
+                }
+            }
+            clock(4, "● live ")
+            clock(5, "◷ ")
+            if (fields.size >= 9 && fields[6].startsWith("↑ ") && fields[6].endsWith(" t/s") &&
+                HERMES_DURATION.matches(fields[7]) && fields[8].startsWith("⏱ ")) {
+                clock(7, "")
+                clock(8, "⏱ ")
+            }
+            this[lastIndex] = fields.joinToString(" · ")
+        }
+    }
+}

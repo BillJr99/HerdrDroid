@@ -160,6 +160,21 @@ def archived_setup(parent, scratch, files):
     return archive, nonce
 
 
+def left_by_killed_setup(target, entry):
+    """Whether [target] holds only an earlier setup's own files, not in use: the app stops a setup at its time limit, and
+    one stopped before Herdr had linked or enabled the folder rolls nothing back."""
+    if target.is_symlink() or not target.is_dir():
+        return False
+    if entry is not None and (entry["enabled"] or registered_root(entry) != str(target)):
+        return False
+    names = {item.name for item in target.iterdir()}
+    markers = names - set(FILES)
+    if names - markers != set(FILES) or len(markers) != 1 or not markers <= {SETUP_NONCE_FILE, ADOPT_MARKER_FILE}:
+        return False
+    marker = target / markers.pop()
+    return not marker.is_symlink() and marker.is_file() and bool(re.fullmatch(r"[0-9a-f]{32}\n", marker.read_text()))
+
+
 def move_exclusive(source, destination):
     """Publish within one filesystem with the kernel's no-replacement check."""
     libc = ctypes.CDLL(None, use_errno=True)
@@ -429,7 +444,7 @@ def install(mode="create"):
 
         home = Path.home()
         target = home.resolve() / ".local/share/herdrdroid/plugins/board"
-        if exists(target):
+        if exists(target) and not left_by_killed_setup(target, initial_entry):
             raise Refused("The Board plugin folder already exists. Review it on the server.")
         if target.parent.resolve() != home.resolve() / ".local/share/herdrdroid/plugins":
             raise Refused("The Board plugin folder points outside its expected location.")
@@ -453,7 +468,7 @@ def install(mode="create"):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Refused("Another Board setup is already running.") from None
-        if exists(target):
+        if exists(target) and not left_by_killed_setup(target, initial_entry):
             raise Refused("The Board plugin folder already exists. Review it on the server.")
         step = "checking"
         if initial_entry is not None and (registered_root(initial_entry) != str(target)
@@ -486,6 +501,8 @@ def install(mode="create"):
                 raise Refused("The Board store changed during setup.")
         else:
             check_config(settings, archive)
+        if exists(target):
+            move_exclusive(target, archive_root(settings, create=True) / uuid.uuid4().hex)
         move_exclusive(owned, target)
         owned = target
         link_attempted = True

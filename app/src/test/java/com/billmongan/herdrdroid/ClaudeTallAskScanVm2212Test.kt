@@ -433,7 +433,7 @@ class ClaudeTallAskScanVm2212Test {
         assertEquals("the original focus is restored", 4, dialog.focusPos)
         val enterBefore = sent.size
         vm.screen = Screen.Agent("p1")
-        // 2.2.14 (Bill: keys failed with "wait for a verified read" after a scan): a key pressed on a frame from
+        // 2.2.14 (the user: keys failed with "wait for a verified read" after a scan): a key pressed on a frame from
         // before the scan is no longer refused. It is never sent on that frame either: the terminal is read
         // again, and the key goes on the fresh frame only because it shows the same dialog with the same row
         // highlighted (the scan restored it). Exactly one Enter.
@@ -463,7 +463,7 @@ class ClaudeTallAskScanVm2212Test {
         assertTrue("pressed mid-scan", pressed)
         assertNull("not refused while the scan ran", vm.error)
         assertTrue("no Enter during the scan: $sent", sent.none { it.contains("enter") })
-        // Bill is on the pane's Terminal view, where the KeyPad is.
+        // The user is on the pane's Terminal view, where the KeyPad is.
         vm.screen = Screen.Agent("p1")
         drainUntil { sent.any { it.contains("enter") } || vm.error != null }
         assertNull(vm.error)

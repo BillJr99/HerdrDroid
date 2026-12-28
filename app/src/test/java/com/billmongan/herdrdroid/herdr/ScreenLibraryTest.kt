@@ -5,7 +5,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * The screen library (1.4.1, Bill: "A screen library that catches regressions when agents
+ * The screen library (1.4.1, the user: "A screen library that catches regressions when agents
  * update"): real screens captured from each agent, stored by agent and version under
  * app/src/test/resources/screens/<agent>/<version>/<name>.txt, run through the parsers.
  *
@@ -34,13 +34,16 @@ class ScreenLibraryTest {
 
     @Test fun everyCapturedScreenParses() {
         val r = root ?: error("no screens folder on the test classpath")
-        val screens = r.walkTopDown().filter { it.isFile && it.name.endsWith(".txt") }.sortedBy { it.path }.toList()
+        val screens = r.walkTopDown().filter { it.isFile && it.name.endsWith(".txt") && it.name != "SOURCE.txt" }.sortedBy { it.path }.toList()
         assertTrue("the library is empty", screens.isNotEmpty())
         val broken = mutableListOf<String>()
         for (f in screens) {
             val relative = f.relativeTo(r)
             val rel = relative.path
-            val agent = relative.parentFile.parentFile.name
+            // The herdr "Hermes Telegram" pane has no agent herdr knows: the app identifies it by its
+            // title with a blank agent, and detectPrompt reads its prompt blocks only then. The library
+            // files those screens under "hermes-telegram", so pass no agent for them, as SimMatrixTest does.
+            val agent = relative.parentFile.parentFile.name.takeUnless { it == "hermes-telegram" }
             val text = f.readText()
             val e = expect(f)
             val why: String? = if (e != null) {

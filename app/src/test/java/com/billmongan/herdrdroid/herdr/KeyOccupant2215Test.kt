@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Clicking background says not sent the pane changed or something like that please fix
+ * 2.2.15 (the user, 2026-12-04: "Clicking background says not sent the pane changed or something like that please fix
  * in 2.2.15 that is a made up blocker"). The key's occupant check ([sameKeyOccupant], [bindKey], [withKeyRebind]) on
  * `herdr pane get` records captured live from herdr 0.9.x: Claude Code 2.1.337 running `! sleep 300` in the
  * foreground and after Ctrl+B (one background shell), and a plain shell pane before and during a foreground job
@@ -50,6 +50,17 @@ class KeyOccupant2215Test {
 
     private val foreground = json("claude-bang-foreground")
     private val backgrounded = json("claude-bg-shell")
+
+    @Test fun finalListingPropagatesCancellationAndLinkLoss() = runBlocking {
+        for (failure in listOf(kotlinx.coroutines.CancellationException("cancelled"),
+            com.billmongan.herdrdroid.ssh.LinkDown(java.io.IOException("disconnected")))) {
+            val seam = Seam(mutableListOf("fail"))
+            val result = runCatching {
+                herdr(seam).bindKey("w2:pV1", seam.connection!!, paneOf(foreground), attempts = 1) { throw failure }
+            }
+            assertEquals(failure, result.exceptionOrNull())
+        }
+    }
 
     @Test fun theCapturedClaudeBeforeAndAfterCtrlBIsTheSameOccupant() {
         val a = paneOf(foreground)

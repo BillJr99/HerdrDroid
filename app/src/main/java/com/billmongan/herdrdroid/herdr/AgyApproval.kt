@@ -113,12 +113,12 @@ internal fun agySubagentQuestion(screen: String): Prompt? {
         return review("Review the AGY question", emptyList(), listOf(QUESTION_PICKER_HINT))
     }
 
-    // 2.2.13 (Bill: "antigravity doesn't show blocked ... when it has a question"): with its Write-in row
+    // 2.2.13 (the user: "antigravity doesn't show blocked ... when it has a question"): with its Write-in row
     // open ("Your answer:" over "enter Submit · esc Back") herdr calls agy done, though the question still
     // waits. The same picker, its rows unchanged above the answer box, is a question to answer in Terminal.
     // Its hint sits on the last row, or over agy's own status row ("esc to cancel   Orchestrator · …").
     val writeIn = listOf(footerIndex, footerIndex - 1).firstOrNull { i ->
-        rows.getOrNull(i)?.trim() == QUESTION_WRITE_IN_HINT && (i == footerIndex || AGY_STATUS_ROW.matches(rows[footerIndex].trim()))
+        rows.getOrNull(i)?.trim() == QUESTION_WRITE_IN_HINT && (i == footerIndex || (AGY_STATUS_ROW.matches(rows[footerIndex].trim()) || AGY_LIVE_FOOTER.matches(rows[footerIndex].trim())))
     }
     if (writeIn != null) {
         val footerIndex = writeIn
@@ -177,7 +177,8 @@ private val FILE_ACCESS_PATH = Regex("""(Read|Write): (\S.*)""")
 /** The create dialog names the new file bare, then a "+N" (or "+N -M") change count. */
 private val FILE_CREATE_PATH = Regex("""([/~]\S.*?)(?:\s+\+\d+(?:\s+-\d+)?)?""")
 /** The native footer's own status chip, and nothing else after it: "esc to cancel", two or more spaces, "[mode · ]model · effort", e.g. "Orchestrator · Gemini 4 Neon · high" or the older "Gemini 3.8 Flash · low". */
-private val AGY_LIVE_FOOTER = Regex("""esc to cancel\s{2,}(?:[A-Za-z]+ · )?[^·]+ · [A-Za-z]+""", RegexOption.IGNORE_CASE)
+// hd236-agy-file: the task count may precede the needs-you chip and the agents hint.
+private val AGY_LIVE_FOOTER = Regex("""esc to cancel\s{2,}(?:[A-Za-z]+ · )?[^·]+ · [A-Za-z]+(?: · \d+ task\(s\) · /tasks)?(?: · ⚑ \d+ needs? you · alt\+\[ agents)?""", RegexOption.IGNORE_CASE)
 private val FILE_NAV_HINT = Regex("""↑/↓ Navigate(?: · f full diff)?""")
 
 private fun fileChoice(row: String) = row.trim().removePrefix("> ").removePrefix("❯ ")
@@ -204,10 +205,16 @@ internal fun agyAfterFileDialog(rows: List<String>): Int? {
         }
         if (previous()?.let(FILE_NAV_HINT::matches) != true) continue
         val last = previous() ?: continue
-        val dialog = FILE_DIALOGS.firstOrNull { fileChoice(last) == "3. ${it.choices[2]}" } ?: continue
-        if (fileChoice(previous() ?: continue) == "2. ${dialog.choices[1]}" &&
+        val dialog = FILE_DIALOGS.firstOrNull { fileChoice(last) == "3. ${it.choices[2]}" }
+        if (dialog != null &&
+            fileChoice(previous() ?: continue) == "2. ${dialog.choices[1]}" &&
             fileChoice(previous() ?: continue) == "1. ${dialog.choices[0]}" &&
             previous() == dialog.question) return footer + 1
+        // hd236-agy-file: the two-row form (first and last label only): No is 2 here.
+        val short = FILE_DIALOGS.firstOrNull { fileChoice(last) == "2. ${it.choices[2]}" }
+        if (short != null &&
+            fileChoice(previous() ?: continue) == "1. ${short.choices[0]}" &&
+            previous() == short.question) return footer + 1
     }
     return null
 }
@@ -253,7 +260,14 @@ internal fun agyFileAccess(screen: String): Prompt? {
         Prompt(dialog.question, emptyList(), region = frame, parts = parts,
             terminalReview = true, agyFileAccess = true)
     fun reviewTail() = review(raw.takeLast(16))
-    if (lastChoice != choiceStart + 2 || lastChoice != footer - 2 ||
+    // hd236-agy-file: the dialog lists three rows, or two when the middle row is gone (first
+    // and last only). The digits come from the rows, never the index: No is 2 here, 3 there.
+    val rowDigits = when (labels) {
+        dialog.choices -> labels.mapIndexed { index, _ -> (index + 1).toString() }
+        listOf(dialog.choices.first(), dialog.choices.last()) -> listOf("1", "2")
+        else -> return reviewTail()
+    }
+    if (lastChoice != choiceStart + rowDigits.size - 1 || lastChoice != footer - 2 ||
         !AGY_APPROVAL_FOOTER.matches(rows[footer].value.trim()) ||
         !FILE_NAV_HINT.matches(rows[footer - 1].value.trim()) ||
         rows.getOrNull(question)?.value?.trim() != dialog.question) return reviewTail()
@@ -280,17 +294,16 @@ internal fun agyFileAccess(screen: String): Prompt? {
     if (path == null || "…" in path || "..." in path ||
         frame.any { row -> row.any { c -> c.isISOControl() && c != '\t' || c == '\uFFFD' } }) return review(frame, parts)
     val focused = mutableListOf<String>()
-    for ((index, label) in dialog.choices.withIndex()) {
+    for ((index, digit) in rowDigits.withIndex()) {
         val choice = rows[choiceStart + index].value.trim()
-        val digit = (index + 1).toString()
-        if (fileChoice(choice) != "$digit. $label") return review(frame, parts)
+        if (fileChoice(choice) != "$digit. ${labels[index]}") return review(frame, parts)
         if (choice.startsWith("> ") || choice.startsWith("❯ ")) focused += digit
     }
     // Live evidence: the native footer carries the right-aligned status chip and exactly one choice has focus.
     // A trimmed or quoted copy of the dialog may lack either, so it gets Terminal review, not answer buttons.
     if (!AGY_LIVE_FOOTER.matches(rows[footer].value.trim()) || focused.size != 1) return review(frame, parts)
     return Prompt(dialog.question,
-        dialog.choices.mapIndexed { index, label -> Choice(label, (index + 1).toString(), false) } +
+        labels.mapIndexed { index, label -> Choice(label, rowDigits[index], false) } +
             Choice("Cancel", "esc", false),
         selected = focused.singleOrNull(), parts = parts, letterKeys = true,
         approvalIdentity = frame.joinToString("\n"), agyFileAccess = true)
@@ -299,7 +312,7 @@ internal fun agyFileAccess(screen: String): Prompt? {
 private val AGY_QUESTION_HEAD = Regex("""^Question [1-9]\d*/[1-9]\d*: \S""")
 
 /**
- * 2.2.15 (Bill: "It still doesn't render all questions"): agy's question picker always opens its question with
+ * 2.2.15 (the user: "It still doesn't render all questions"): agy's question picker always opens its question with
  * "Question N/M: ". A picker at the bottom whose "Question N/M:" row is not on the screen has its start above
  * it (a long question on a short pane): its rows, read only, never a card with the question's tail as its text.
  */

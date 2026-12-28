@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.12 (Bill, G8): Recover a tall Claude AskUserQuestion at narrow/short sizes (60x21) when deeper
+ * 2.2.12 (the user, G8): Recover a tall Claude AskUserQuestion at narrow/short sizes (60x21) when deeper
  * history does not reach its top by gently scanning inside Claude's own frame with arrow keys only.
  *
  * Safety invariants:
@@ -630,7 +630,9 @@ internal suspend fun scanTallClaudeAsk(
                 ?: return aborted("aborted", "up-failed")
             if (sanitizedScanLines(currentRaw).first == sanitizedScanLines(prevRaw).first) {
                 if (attempt == 1) {
-                    return finished(null, restoredOk = true, outcome = "no-scroll")
+                    // races-e928feb96a: the first Up changed nothing, so this stale frame was never
+                    // scrolled or restored; reporting it as a completed restoration is a lie.
+                    return finished(null, restoredOk = false, outcome = "no-scroll")
                 }
                 break
             }
@@ -675,7 +677,8 @@ internal suspend fun scanTallClaudeAsk(
         )?.let { return it }
 
         if (!anyScrolled && !hasTabRow(currentRaw)) {
-            return finished(null, restoredOk = true, outcome = "no-scroll")
+            // Focus can move without scrolling. restoreDown verified the original frame and focus.
+            return finished(null, restoredOk = actualUps > 0, outcome = "no-scroll")
         }
         val ordered = dedupeAdjacentFrames(upperFrames.dropLast(1) + downFrames + listOf(initialRaw))
         val stitched = stitchClaudeAskFramesStyled(ordered, initialFocus, currentRaw)
