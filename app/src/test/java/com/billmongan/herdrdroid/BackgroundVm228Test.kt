@@ -2110,7 +2110,8 @@ class BackgroundVm228Test {
         val id = heldRow("steer this").id
         beforeNthRead = { n -> if (n >= 2) frame = codexBusyDraft }
         vm.forceSendPending(id)
-        drain(rounds = 40)
+        // Short drain: the held retry re-arms after about two seconds and would send once the draft is gone.
+        drain(rounds = 15)
         assertEquals(0, copies("steer this"))
         val row = rows("steer this").single()
         assertEquals(id, row.id)
