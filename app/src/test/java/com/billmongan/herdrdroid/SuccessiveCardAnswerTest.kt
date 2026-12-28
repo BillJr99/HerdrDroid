@@ -3994,6 +3994,23 @@ class SuccessiveCardAnswerTest {
             detectPrompt(vm.paneText, blocked = true, agent = agent))
     }
 
+    @Test fun oldTapCannotRepeatAnApprovalAfterAnotherDecisionAndRedraw() = fixture("codex", command("first")) {
+        val first = shown()
+        val originalTarget = checkNotNull(vm.cardTarget("p1"))
+        answer(first, originalTarget)
+        frame = command("second")
+        val second = shown()
+        answer(second)
+        assertEquals(listOf("y", "y"), sent)
+
+        answer(second)
+        answer(first, originalTarget)
+        assertEquals(listOf("y", "y"), sent)
+        frame = command("first")
+        answer(first, originalTarget)
+        assertEquals(listOf("y", "y"), sent)
+    }
+
     @Test fun punctuationOnlyChangeInApprovalIsNotAlreadyAnswered() = fixture("codex", command("alpha-beta")) {
         val first = shown()
         answer(first)
