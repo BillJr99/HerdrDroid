@@ -104,7 +104,7 @@ internal const val MAY_HAVE_SENT = "it may have reached the agent; check the age
 internal const val OCCUPANT_REFUSAL = "Not sent. Another agent or session is in this pane now."
 
 /** 2.2.8: agents whose approval or Ask dialog waits while herdr may call them working: the Questions view reads them too. */
-internal val QUESTION_CANDIDATE_AGENTS = setOf("omp", "pi", "agy")
+internal val QUESTION_CANDIDATE_AGENTS = setOf("omp", "pi", "agy", "codex")
 
 /** 2.2.20: a typed answer whose Enter was refused before it ran. */
 internal const val CARD_TYPED_NO_ENTER = "Your text is in the answer box on the computer, but Enter was not pressed. Check the pane, then answer again."

@@ -649,9 +649,13 @@ class CodexQueuedQuestion2215Test {
     private fun hidden() = res("queued.txt").lines().filterNot { it.startsWith("? ") }.joinToString("\n")
 
     @Test fun waitingListRevealsPairWithoutOpeningChatOrAnswering() {
+        for (status in listOf(Status.WORKING, Status.NEEDS_YOU)) checkWaitingPair(status)
+    }
+
+    private fun checkWaitingPair(status: Status) {
         val f = SuccessiveCardAnswerTest.Fixture("codex", hidden().replace("? 1 question", "? 2 questions"))
         try {
-            f.status(Status.NEEDS_YOU)
+            f.status(status)
             f.vm.screen = Screen.Questions
             f.afterKeys = { if (it == "shift+left") res("multi-1.txt").replace("1 of 3", "1 of 2") else null }
             runBlocking { f.vm.questionsFeed.refreshNow() }
@@ -663,6 +667,7 @@ class CodexQueuedQuestion2215Test {
             assertEquals(listOf("shift+left"), f.sent)
         } finally {
             f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
         }
     }
 

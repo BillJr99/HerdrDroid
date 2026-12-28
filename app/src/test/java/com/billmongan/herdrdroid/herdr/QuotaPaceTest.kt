@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.ui.drawerPace
 import com.billmongan.herdrdroid.ui.paceStatus
 import com.billmongan.herdrdroid.ui.quotaStatus
 import com.billmongan.herdrdroid.ui.quotaStatusDetail
@@ -43,7 +44,7 @@ class QuotaPaceTest {
 
     @Test fun noResetOrNoDurationSaysNoPace() {
         assertNull(paceStatus(listOf(QuotaItem("Claude weekly", 35.0, null, durationSeconds = 604_800L)), now.toEpochMilli()))
-        assertNull(paceStatus(listOf(QuotaItem("Claude weekly", 35.0, now.plusSeconds(100).toString())), now.toEpochMilli()))
+        assertNull(paceStatus(listOf(QuotaItem("Unknown", 35.0, now.plusSeconds(100).toString())), now.toEpochMilli()))
         // Only the figure, no pace word.
         assertEquals("35% used", status(listOf(QuotaItem("Claude weekly", 35.0, null, durationSeconds = 604_800L))))
     }
@@ -54,6 +55,19 @@ class QuotaPaceTest {
         assertEquals("On pace (week)", status(listOf(item("Claude weekly", 50.0, 604_800L, 0.5))))
         val passed = QuotaItem("Claude weekly", 90.0, now.minusSeconds(100).toString(), durationSeconds = 604_800L)
         assertNull(paceStatus(listOf(passed), now.toEpochMilli()))
+    }
+
+    @Test fun drawerShowsBothDirectionsAndKeepsStaleAndUnknownDistinct() {
+        fun label(used: Double, stale: Boolean = false): String {
+            val week = item("Claude weekly", used, 604_800L, 0.5).copy(durationSeconds = null)
+            return drawerPace(paceStatus(listOf(week), now.toEpochMilli()), stale)
+        }
+        assertEquals("Ahead of pace (week)", label(80.0))
+        assertEquals("Ahead of pace (week)", label(96.0))
+        assertEquals("Behind pace (week)", label(25.0))
+        assertEquals("On pace (week)", label(51.0))
+        assertEquals("Was behind pace (week)", label(25.0, true))
+        assertEquals("Pace unavailable", drawerPace(null, false))
     }
 
     @Test fun oldFigureSaysWhatWasSo() {
