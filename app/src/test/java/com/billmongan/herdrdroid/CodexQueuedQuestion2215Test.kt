@@ -334,7 +334,11 @@ class CodexQueuedQuestion2215Test {
      * Control: on the collapsed card itself a real Other answer still sends shift+left, moves,
      * types, and presses Enter, clearing the draft. The fix must not turn a good tap into a refusal.
      */
-    @Test fun freshQueuedCardOtherAnswerStillSendsAndClearsDraft() = withFixture {
+    @Test fun freshQueuedCardOtherAnswerStillSendsAndClearsDraft() = submitOther(false)
+
+    @Test fun sameQuestionOpenedBeforeSubmitNeedsOnlyOneTap() = submitOther(true)
+
+    private fun submitOther(alreadyOpen: Boolean) = withFixture {
         val card = chat()
         // The typed fixture's last option is this exact text (picker-other-typed.txt:45); the
         // verify-then-Enter step requires the read-back to normalize to it, so it must match.
@@ -342,6 +346,7 @@ class CodexQueuedQuestion2215Test {
         val target = checkNotNull(vm.paneTextTarget)
         val draft = AppViewModel.ChatAnswerDraft(target, card, card.choices[2], line)
         vm.setChatAnswerDraft(target.server, "p1", draft)
+        if (alreadyOpen) frame = res("picker.txt")
         // The exact Other sequence otherTypesOnItsRowThenVerifiesThenEnter locks, through Send.
         afterKeys = { keys -> when (keys) {
             "shift+left" -> res("picker.txt")
@@ -352,7 +357,8 @@ class CodexQueuedQuestion2215Test {
         afterText = res("picker-other-typed.txt")
         vm.sendChatAnswerDraft(target, card, draft) {}
         drainWithTime { !vm.answerInFlight("p1") }
-        assertEquals(listOf("shift+left", "down down", "text:Rotate it but keep a copy", "enter"), sent)
+        val open = if (alreadyOpen) emptyList() else listOf("shift+left")
+        assertEquals(open + listOf("down down", "text:Rotate it but keep a copy", "enter"), sent)
         assertNull(vm.chatAnswerDraft(target.server, "p1"))
     }
 
