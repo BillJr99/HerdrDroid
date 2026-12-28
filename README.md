@@ -1712,7 +1712,7 @@ To keep a new test class safe:
 - **Agy file edits.** If Agy redraws the screen before your tap goes through, the app rechecks the visible edit and choices. A changed edit stops the send.
 - **Model names.** Agy drops task counts and `/tasks` from model names. OpenCode removes `(local)` from llmproxy routes.
 - **Approval terminal.** Tap **Approve** or **Deny** when the terminal asks for a decision. You can still type your answer. Enter any requested code yourself.
-- **Queued Codex questions.** Open **Waiting on you** to answer or skip each question from a running Codex pane on the current server.
+- **Queued Codex questions.** Open **Waiting on you** to answer or skip each question from a running Codex pane on the current server. If the same question opens while you type, tap Send once. If the question changes, Chat keeps your draft.
 - **Quota pace.** The Agents list and left menu show pace even during a hold. Red means ahead, green means behind. **On pace** means usage is within one percentage point of elapsed time. Relative resets count from the original reading.
 - **Watching for questions.** The server checks visible panes together every two seconds when it supports the shared check.
 
