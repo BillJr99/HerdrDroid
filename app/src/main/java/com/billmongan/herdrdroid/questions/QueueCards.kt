@@ -37,9 +37,11 @@ private fun endedText(d: AskDecided): String = (if (d.approved) "approved" else 
 }
 
 /** A terminal on the server for one request that is approved only there. What it printed stays in memory. */
-internal class AskTerminal(val row: AskRow) {
+internal class AskTerminal(val row: AskRow, val connection: Any? = null) {
     var text by mutableStateOf("")
     var running by mutableStateOf(true)
+    /** 2.3.9: true once a line was sent, so the yes/no buttons hide at once and cannot fire twice. */
+    var answered by mutableStateOf(false)
     /** 2.3.2: typed and not sent, so a turn of the phone keeps it. It may be a code: memory only. */
     var line by mutableStateOf("")
     val typed = Channel<String>(Channel.UNLIMITED)
@@ -187,7 +189,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
         val client = vm.clientFor(row.serverId)?.takeIf { waiting.fresh(row.serverId) }
         val connection = client?.connectionIdentity ?: return waiting.note(row, ASK_OFFLINE)
         closeTerminal()
-        val t = AskTerminal(row)
+        val t = AskTerminal(row, connection)
         terminal = t
         t.job = vm.viewModelScope.launch {
             val exit = try {
@@ -205,10 +207,20 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
         }
     }
 
-    /** What the user typed and sent. */
+    /** True only while [t] is still the open terminal on its original live connection. */
+    fun terminalLive(t: AskTerminal): Boolean {
+        if (vm.locked || !t.running || terminal !== t) return false
+        val conn = t.connection ?: return true
+        val id = t.row.serverId
+        return vm.serverLive(id) && vm.clientFor(id)?.connectionIdentity === conn
+    }
+
+    /** What the user typed and sent (or chose from Approve/Deny once the prompt line stands). */
     fun type(t: AskTerminal, line: String) {
-        if (vm.locked || !t.running) return
+        if (!terminalLive(t)) return
         val word = line.trim()
+        if (word.isEmpty()) return
+        t.answered = true
         // The tool may ask for a code next: the answer stays the yes or no, and the code is not kept.
         if (!t.last.equals("yes", ignoreCase = true) && !t.last.equals("no", ignoreCase = true)) t.last = word
         t.typed.trySend(word)

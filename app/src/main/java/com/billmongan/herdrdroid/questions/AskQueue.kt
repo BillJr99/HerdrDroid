@@ -159,12 +159,26 @@ internal fun answeredText(r: ExecResult, id: String): String? = r.out.lineSequen
 /** What [askTerminalCommand] ends with when neither yes nor no was typed. */
 internal const val ASK_NO_ANSWER = 90
 
+/** The tool's own yes/no prompt line in the approval terminal. */
+internal const val ASK_TERMINAL_PROMPT = "Type yes to approve it, or no to deny it, and send:"
+
+/**
+ * 2.3.9: true only once the whole request has been shown and [ASK_TERMINAL_PROMPT] stands as the
+ * last line (non-blank request text above it, no trailing newline or following output).
+ */
+internal fun askTerminalPromptReady(text: String): Boolean {
+    val nl = text.lastIndexOf('\n')
+    if (nl <= 0) return false
+    if (text.substring(nl + 1).trimEnd(' ', '\t') != ASK_TERMINAL_PROMPT) return false
+    return text.substring(0, nl).isNotBlank()
+}
+
 /**
  * For a request the tool takes only in a terminal: it prints the request there and waits for a typed yes or no. The app
- * never types the answer. A request that changed since [item] was drawn is not shown and not decided.
+ * never types the answer by itself. A request that changed since [item] was drawn is not shown and not decided.
  */
 internal fun askTerminalCommand(item: AskItem): String = askQueueScript(
-    """"${'$'}q" show "${'$'}1" --digest "${'$'}2" || exit; printf "\nType yes to approve it, or no to deny it, and send: "; IFS= read -r a || exit $ASK_NO_ANSWER; """ +
+    """"${'$'}q" show "${'$'}1" --digest "${'$'}2" || exit; printf "\n$ASK_TERMINAL_PROMPT "; IFS= read -r a || exit $ASK_NO_ANSWER; """ +
         """case "${'$'}a" in [Yy]es) w=approve;; [Nn]o) w=deny;; *) echo "Nothing was decided."; exit $ASK_NO_ANSWER;; esac; exec "${'$'}q" decide "${'$'}1" "${'$'}w" --digest "${'$'}2"""",
     item.id, item.digest,
 )
