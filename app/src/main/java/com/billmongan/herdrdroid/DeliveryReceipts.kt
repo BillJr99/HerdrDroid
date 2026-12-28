@@ -44,6 +44,7 @@ fun AppViewModel.deliveryHistory(serverId: String?, paneId: String): List<Delive
 fun AppViewModel.deliveryHistoryShown(serverId: String?, paneId: String): List<DeliveryReceipt> {
     val active = queued.map { it.id }.toHashSet()
     return deliveryHistory(serverId, paneId).filterNot { it.id in active }
+        .filter { it.state == DeliveryState.DELIVERED || it.state == DeliveryState.ACKNOWLEDGED || it.state == DeliveryState.FAILED }
 }
 
 private const val HISTORY_KEPT = 20
