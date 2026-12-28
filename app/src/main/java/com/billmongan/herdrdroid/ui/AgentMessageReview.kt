@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.AppViewModel.CrossServerState
+import com.billmongan.herdrdroid.Link
+import com.billmongan.herdrdroid.crossServerSourceCurrent
 
 /**
  * 2.1.5/2.2.0: the cross-server cards in one pane's chat. Each shows the source pane, the
@@ -60,6 +62,15 @@ internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
                     text = card.shown, code = card.code, state = card.state, note = card.note,
                     choices = if (card.state == CrossServerState.PENDING) choices.keys.toList() else emptyList(),
                     onChoose = { label -> choices[label]?.let { vm.chooseCrossServerDestination(card, it) } },
+                    disabledReason = when {
+                        approval != null || card.state != CrossServerState.PENDING -> null
+                        vm.crossServerClock() >= card.deadline -> "This message expired."
+                        vm.link != Link.CONNECTED -> "Waiting for the source server to reconnect."
+                        !vm.crossServerSourceCurrent(card.source) -> "Return to the original chat and scroll to the latest message."
+                        choices.isNotEmpty() -> "Choose a destination to approve delivery."
+                        vm.crossServerMatches(card).size == 1 -> "Checking the destination."
+                        else -> "Waiting for a matching agent. Ask the sender to include the server name."
+                    },
                     onApprove = approval?.let { a -> { vm.approveCrossServer(a); Unit } },
                     onCancel = { vm.cancelCrossServerCard(card) },
                     onClose = { vm.closeCrossServerCard(card) },
@@ -213,6 +224,7 @@ internal fun CrossServerCardView(
     held: Boolean = false,
     /** 2.2.2: Force Send, only after a refusal for a busy destination (working or background work); null hides it. */
     onForce: (() -> Unit)? = null,
+    disabledReason: String? = null,
 ) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(12.dp))
@@ -237,6 +249,7 @@ internal fun CrossServerCardView(
             else -> {}
         }
         note?.let { Text(it, color = Palette.Ink, fontSize = 13.sp); ReportButton(it) }
+        disabledReason?.let { Text(it, color = Palette.Ink, fontSize = 13.sp) }
         Row {
             when (state) {
                 CrossServerState.PENDING -> {

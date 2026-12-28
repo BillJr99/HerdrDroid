@@ -734,9 +734,9 @@ internal fun AppViewModel.closeCrossServerCardImpl(card: CrossServerCard) {
 internal fun AppViewModel.crossServerApprovalOfImpl(card: CrossServerCard): CrossServerApproval? {
     val live = crossServerCards.firstOrNull { it.id == card.id } ?: return null
     if (live.state != CrossServerState.PENDING || live.code != card.code) return null
-    if (live.queuedServer != null) return null
+    if (live.queuedServer != null || crossServerClock() >= live.deadline || !crossServerSourceCurrent(live.source)) return null
     val to = live.choice ?: run {
-        if (!crossServerSourceCurrent(live.source) || crossServerMatches(live).isNotEmpty()) return null
+        if (crossServerMatches(live).isNotEmpty()) return null
         val server = namedServer(live) ?: return null
         return CrossServerApproval(live.id, live.code, server.id, "", server)
     }

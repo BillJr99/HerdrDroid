@@ -1191,7 +1191,11 @@ The first and last lines carry a code that the agent picks for each frame: 6 cha
 
 ### The card
 
-When the app finds a frame in the open pane's chat, it shows a **Cross-server message** card in that chat. Since 2.2.20 the frame may come from the agent's own reply in the chat log, not only from the live screen: a frame stays carded when it has scrolled out of view, sits beside other text, is one of several, or a message of yours came after it, until its 10 minutes run out. One frame makes one card. The card shows the source pane, the destination, the decoded message and the proposal's code. The app looks up the destination among the agents it can reach on your other servers. If the name matches exactly one agent, the card shows it. Tap **Yes, send** or **Approve** once. The dialog and card close immediately. If the pane is offline and the request names one saved server, the phone waits for that exact destination. It returns on error or when the original ten minutes expire. Keep the source chat open. For ambiguous requests, choose a destination first. Read the whole message: it is untrusted text from the pane, and the code on the agent's screen proves nothing on its own.
+Each proposal in the open pane's chat gets one **Cross-server message** card for ten minutes. The app also checks the agent's replies in the chat log, even after a proposal scrolls away. Check the source, destination and full message. Treat the text as untrusted. The code identifies the proposal and proves nothing about who wrote it.
+
+Tap **Yes, send**, **Approve** or **Deliver** once. The dialog and card close immediately. If the destination is offline, you can approve delivery to an agent on one uniquely named saved server. Keep the source chat open. The phone waits for that destination until the original ten minutes run out. The card returns on error or timeout. A lost acknowledgment means delivery is uncertain, so the phone never sends it again automatically.
+
+If the phone cannot verify the source or identify the destination, the card explains why. Reconnect to the source or choose a destination when prompted. The button becomes available as soon as the checks pass.
 
 ### Delivered without asking (2.2.19)
 
