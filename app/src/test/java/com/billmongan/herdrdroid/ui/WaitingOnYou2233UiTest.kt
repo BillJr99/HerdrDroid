@@ -230,7 +230,7 @@ class WaitingOnYou2233UiTest {
         rule.onAllNodesWithTag("ask-summary")[1].assertTextEquals("Makes Q-2.")
     }
 
-    @Test fun disabledApprovalExplainsThePendingAnswerAndRecovers() = screen {
+    @Test fun anApprovalAlreadyBeingSentCannotBeTappedAgain() = screen {
         a.ask("Q-1")
         rule.runOnUiThread { read() }
         val finish = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -242,14 +242,12 @@ class WaitingOnYou2233UiTest {
         }
         rule.setContent { HerdrTheme(dark = false) { QuestionsScreen(vm) } }
         try {
-            rule.onNodeWithTag("ask-approve").assertIsNotEnabled()
-            rule.onNodeWithText("Sending your answer.").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithTag("ask-approve").assertDoesNotExist()
         } finally {
             finish.complete(Unit)
         }
         rest()
         rule.onNodeWithTag("ask-approve").assertIsEnabled()
-        rule.onNodeWithText("Sending your answer.").assertDoesNotExist()
     }
 
     /** The questions page from end to end, on two servers that each want a code of their own: a yes and a no on the first, a wrong code, the right one. */
