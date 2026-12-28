@@ -192,5 +192,90 @@ class AutomaticWorker(unittest.TestCase):
         self.assertIsNone(a.auto_key(pane, menu.replace("pwd", "pwd …"), "Yes, proceed (y)", ON))
 
 
+class Lifecycle(unittest.TestCase):
+    def setUp(self):
+        import json
+        import tempfile
+        from unittest.mock import patch
+        self.a = load()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.a.STATE = root
+        self.a.STARTUP = root / "setup"
+        self.a.COORD = root / "lead"
+        self.a.HOLDS = root / "holds"
+        self.a.SUGGESTIONS = root / "suggestions"
+        self.a.SUGGESTIONS.mkdir()
+        self.a.save("lead", dict(version=1, coordinator="lead"))
+        self.cfg = dict(mode="always", auto_answer_questions=True, auto_minutes=3)
+        self.a.execute("config", self.cfg)
+        self.panes = {name: dict(pane_id=name, tab=name, label=name, agent="claude", terminal_id=name,
+                                 state_change_seq=42, agent_status="blocked" if name == "writer" else "idle")
+                      for name in ("lead", "writer")}
+        self.text = "Pick a color?\n❯ 1. Blue\n  2. Green\nEnter to select"
+        self.a.tool = lambda *args, **kwargs: None
+        self.a.private_lists = lambda: ([], [])
+        self.a.private_error = lambda: ""
+        self.a.snapshot = lambda _: self.panes
+        self.a.screen = lambda _, pid: self.text if pid == "writer" else "Ready.\n❯"
+        self.a.call = lambda *args: self.fail("unexpected live call")
+        self.notices = []
+        self.a.submit = lambda args, heartbeat: self.notices.append(args[-1]) or True
+        self.w = self.a.Worker()
+        self.clock = self.enterContext(patch.object(self.a, "auto_clock", return_value=("boot", 1000)))
+        self.send = self.enterContext(patch.object(self.a, "send_choice"))
+        self.w.step(1000)
+        item = self.w.questions["writer"]
+        notice = next(json.loads(line) for line in self.notices[0].splitlines() if line.startswith("{"))
+        self.word = notice["auto_word"]
+        self.suggestion = dict(item, v=2, by="lead", answer="Green", reason="A choice.")
+        self.path = self.a.SUGGESTIONS / (item["id"] + ".json")
+
+    def step(self, tick, boot="boot"):
+        self.clock.return_value = (boot, tick)
+        self.w.step(tick)
+        return self.a.info()["automatic"].get("writer")
+
+    def recommend(self):
+        import json
+        self.path.write_text(json.dumps(dict(self.suggestion, auto_word=self.word)))
+        return self.step(1200)
+
+    def test_exact_advice_waits_two_minutes_then_sends_once(self):
+        import json
+        self.path.write_text(json.dumps(self.suggestion))
+        self.assertIsNone(self.step(1180))
+        self.assertEqual(120, self.recommend()["remaining"])
+        self.assertEqual(1, self.step(1319)["remaining"])
+        self.assertIsNone(self.step(1320))
+        self.w = self.a.Worker()
+        self.step(1400)
+        self.send.assert_called_once_with(self.w.herdr, "writer", "2")
+        self.assertEqual("Green", self.a.info()["auto_history"][-1]["answer"])
+
+    def test_changed_bytes_restart_timer(self):
+        self.recommend()
+        self.path.write_text(self.path.read_text() + " ")
+        self.assertEqual(120, self.step(1320)["remaining"])
+        self.send.assert_not_called()
+
+    def test_keep_waiting_persists(self):
+        token = self.recommend()["id"]
+        self.a.execute("keep-waiting", {"id": token})
+        self.w = self.a.Worker()
+        self.assertIsNone(self.step(1500))
+        self.send.assert_not_called()
+
+    def test_draft_blocks_dispatch(self):
+        self.recommend()
+        self.panes["writer"]["draft"] = True
+        self.assertIsNone(self.step(1400))
+        self.send.assert_not_called()
+
+    def test_reboot_cannot_reuse_word(self):
+        self.recommend()
+        self.assertIsNone(self.step(1400, "other"))
+        self.send.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

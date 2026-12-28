@@ -68,6 +68,10 @@ class AutoAnswer238Test {
         assertTrue(!supportsAutoAnswer(JSONObject().put("version", "banana")))
     }
 
+    @Test fun installingRecommendationsCannotEnableAutomaticAnswers() {
+        assertTrue(com.billmongan.herdrdroid.plugins.AppPlugin.ADVICE.switches.isEmpty())
+    }
+
     @Test fun manifestKeysExist() {
         assertEquals("auto-answer-questions", PluginSetting.AUTO_ANSWER_QUESTIONS.key)
         assertEquals("auto-answer-approvals", PluginSetting.AUTO_ANSWER_APPROVALS.key)

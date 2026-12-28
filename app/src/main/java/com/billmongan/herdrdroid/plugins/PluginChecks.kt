@@ -151,6 +151,8 @@ internal class PluginChecks(private val vm: AppViewModel) {
     fun on(server: String, setting: PluginSetting): Boolean = when (setting) {
         PluginSetting.APPROVAL_NOTICE -> server in vm.approvalNoticeServers
         PluginSetting.COORDINATOR_ADVICE -> vm.coordinatorAdviceEnabled(server)
+        PluginSetting.AUTO_ANSWER_QUESTIONS -> server in vm.autoAnswerQuestions
+        PluginSetting.AUTO_ANSWER_APPROVALS -> server in vm.autoAnswerApprovals
         PluginSetting.MESSAGE_PAUSE -> CogloadPrefs.quiet(vm.getApplication())
     }
 
@@ -158,6 +160,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
     fun turn(server: String, plugin: AppPlugin, on: Boolean): List<String> = plugin.switches.filter { on(server, it) != on }.onEach {
         when (it) {
             PluginSetting.APPROVAL_NOTICE -> vm.changeApprovalNotice(server, on)
+            PluginSetting.AUTO_ANSWER_QUESTIONS, PluginSetting.AUTO_ANSWER_APPROVALS,
             PluginSetting.COORDINATOR_ADVICE, PluginSetting.MESSAGE_PAUSE -> Unit
         }
     }.map { it.label }
