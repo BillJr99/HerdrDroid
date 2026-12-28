@@ -24,12 +24,19 @@ import org.robolectric.Shadows.shadowOf
  * pane, that moves queued -> sending -> delivered -> acknowledged only on log evidence, or failed and
  * retried. No state is recorded twice, so a history cannot claim a duplicate send.
  */
+private val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
+private val otherServer = server.copy(id = "other")
+
+private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+
+private fun state(vm: AppViewModel, name: String, value: Any?) {
+    @Suppress("UNCHECKED_CAST")
+    (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value
+}
+
 @RunWith(AndroidJUnit4::class)
 class DeliveryReceipts2310Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
-
-    private val server = Server(id = "fixture", name = "Fixture", host = "127.0.0.1", port = 1, user = "fixture", herdrPath = "/fixture/herdr")
-    private val otherServer = server.copy(id = "other")
 
     private class Fixture {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
@@ -46,12 +53,6 @@ class DeliveryReceipts2310Test {
             vm.viewModelScope.cancel()
             shadowOf(android.os.Looper.getMainLooper()).idle()
         }
-    }
-
-    private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
-    private fun state(vm: AppViewModel, name: String, value: Any?) {
-        @Suppress("UNCHECKED_CAST")
-        (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value
     }
 
     @Test fun enqueueRecordsAQueuedReceiptForItsPaneOnly() {
