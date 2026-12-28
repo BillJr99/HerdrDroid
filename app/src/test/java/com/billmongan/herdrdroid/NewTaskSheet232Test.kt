@@ -64,6 +64,49 @@ class NewTaskSheet232Test {
         assertEquals(emptyList<String>(), rig.writes)
     }
 
+    @Test fun splitReviewRejectsDependenciesMissingAgentsAndOverlappingPathsWithoutWrites() {
+        rule.setContent { if (shown) SessionDrawer(rig.vm, opening = false) }
+        tap("＋ New task")
+        rule.onNodeWithText("Goal").performScrollTo().performTextInput("Add a search filter")
+        settle()
+        rule.onNodeWithText("Split into three parts").performScrollTo().performClick()
+        settle()
+        val form = rig.vm.newTask
+        val draft = requireNotNull(form.split)
+        val names = listOf("one", "two", "three")
+        rule.runOnIdle {
+            draft.parts.forEachIndexed { i, row ->
+                row.title = "Part ${i + 1}"
+                row.agent = names[i]
+                row.paths = "src/$i"
+                row.deliverable = "Example $i"
+                row.acceptance = "Check $i"
+            }
+            form.agents = names.take(2)
+        }
+        fun refused(reason: String) {
+            tap("Review split")
+            rule.onNodeWithText(reason).assertExists()
+            rule.onNodeWithText("Start task").assertDoesNotExist()
+            assertEquals(emptyList<String>(), rig.writes)
+        }
+        refused("Confirm that the parts can start independently.")
+        rule.runOnIdle { draft.independent = true }
+        refused("Choose three different installed agents.")
+        rule.runOnIdle {
+            form.agents = names
+            draft.parts[2].agent = names[0]
+        }
+        refused("Choose three different installed agents.")
+        rule.runOnIdle {
+            draft.parts[2].agent = names[2]
+            draft.parts[2].paths = "docs\nsrc/0/file.kt"
+        }
+        refused("Choose separate files and folders for each part.")
+        rule.runOnIdle { draft.parts[2].paths = "../src" }
+        refused("Give paths relative to the repository without wildcards or parent folders.")
+    }
+
     @Test fun fromTheDrawerToOneStartedTaskKeepingTheGoalAcrossARebuild() {
         rule.setContent { if (shown) SessionDrawer(rig.vm, opening = false) }
         tap("＋ New task")
