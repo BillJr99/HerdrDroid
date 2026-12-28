@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.board.BoardCard
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.paneIsPrivate
@@ -134,12 +135,13 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
     val choices = panes.map { it.id to sessionName(it) }
     val chosen = panes.firstOrNull { it.id == pane }
     val board by vm.boardStore.state.collectAsState()
-    val doingCards = chosen?.let { pane ->
+    val doingCards = chosen?.let { selected ->
         board[server.id]?.cards?.values?.filter {
-            it.status == "doing" && it.owner.equals(pane.tabLabel.trim(), ignoreCase = true)
+            it.status == "doing" && it.owner.equals(selected.tabLabel.trim(), ignoreCase = true)
         }?.sortedBy { it.id }.orEmpty()
     }.orEmpty()
-    val cardChoices = listOf("" to "Oldest card") + doingCards.map { it.id to "${it.id} (${it.title})" }
+    val cardLabel: (BoardCard) -> String = { "${it.id} (${it.title.ifBlank { it.id }})" }
+    val cardChoices = listOf("" to "Oldest card") + doingCards.map { it.id to cardLabel(it) }
     val existing = vm.loop.loops(server.id).firstOrNull { it.pane == pane }
     var summary by remember(pane, chosen?.loopIdentity(), existing?.id) { mutableStateOf(false) }
     var replace by remember(pane, chosen?.loopIdentity(), existing?.id) { mutableStateOf(false) }
@@ -162,7 +164,7 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
         ) { on -> edit { goal = on; if (on) prompt = "" } }
         if (goal) {
             ChoiceMenu(
-                doingCards.firstOrNull { it.id == goalCard }?.let { "${it.id} (${it.title})" } ?: "Oldest card",
+                doingCards.firstOrNull { it.id == goalCard }?.let(cardLabel) ?: "Oldest card",
                 "Oldest card", "loop-card-${server.id}", cardChoices,
             ) { edit { goalCard = it } }
             if (doingCards.isEmpty()) SettingNote(
@@ -202,7 +204,7 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
                 "${sessionName(chosen)} on ${server.label}, every $mins minutes for up to ${count ?: 50} rounds." +
                     (if (phrase.isNotBlank()) " Stop on “$phrase”." else "") +
                     (if (goal) "\nResume board work: " +
-                        (doingCards.firstOrNull { it.id == goalCard }?.let { "${it.id} (${it.title})" } ?: "the oldest doing card") +
+                        (doingCards.firstOrNull { it.id == goalCard }?.let(cardLabel) ?: "the oldest doing card") +
                         "." else "\n$prompt"),
                 color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("loop-summary-${server.id}"),
             )

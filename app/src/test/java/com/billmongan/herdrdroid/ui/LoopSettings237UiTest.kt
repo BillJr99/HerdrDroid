@@ -304,7 +304,7 @@ fi
         settled()
         val id = a.server.id
         val card = BoardCard(JSONObject().put("id", "lane-1").put("title", "Loop goal card")
-            .put("status", "doing").put("owner", "claude").put("next", "Write the next piece"))
+            .put("status", "doing").put("owner", "worker").put("next", "Write the next piece"))
         rule.runOnIdle {
             vm!!.boardStore.connected(id, "store")
             vm!!.boardStore.snapshot(id, BoardSnapshot(null, listOf(card)))
