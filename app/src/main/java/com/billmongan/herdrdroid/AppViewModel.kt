@@ -10082,7 +10082,10 @@ class AppViewModel internal constructor(
         feedback: ((String) -> Unit)? = null, delivered: () -> Unit = {}) {
         val oneLine = rawText.replace('\n', ' ').replace('\r', ' ')
         val text = oneLine.trim()
-        if (!prompt.noteWithChoice || choice !in prompt.choices) return
+        if (!prompt.noteWithChoice || choice !in prompt.choices) {
+            val why = "Not sent. This card takes no note for that option."
+            flash(why); feedback?.invoke(why); return
+        }
         if (text.isEmpty() || text.any(Char::isISOControl)) {
             val why = "Not sent. The note is empty."; flash(why); feedback?.invoke(why); return
         }
@@ -10092,7 +10095,7 @@ class AppViewModel internal constructor(
         var guard: CardGuard? = null
         var refusal: String? = null
         val spent = spendOnce(delivered)
-        answerCardInput(target, prompt, text, spent, onGuard = { guard = it }, feedback = feedback, refusal = { refusal }) { h, t, fresh ->
+        answerCardInput(target, prompt, "${choice.label} (note: $text)", spent, onGuard = { guard = it }, feedback = feedback, refusal = { refusal }) { h, t, fresh ->
             var live = fresh
             var proof = guard ?: return@answerCardInput false
             val id = t.pane.id
@@ -10100,7 +10103,6 @@ class AppViewModel internal constructor(
             suspend fun send(input: CardInput, permit: WritePermit = WritePermit { current() }) {
                 sendCheckedCardInput(h, t.server, id, live, input, proof, t.connection, permit, remembered = false)
             }
-            // 1. The highlight goes to the chosen option, checked.
             val moveAll = moveKeys(live, choice) ?: run {
                 refusal = "Nothing sent. The option has no keys on this card."; return@answerCardInput false
             }
@@ -10113,7 +10115,6 @@ class AppViewModel internal constructor(
                 live = moved.first
                 proof = moved.second ?: run { refusal = FREE_TEXT_NO_CHECK; return@answerCardInput false }
             }
-            // 2. The dialog's own note affordance, then the words without Enter.
             val noteKey = dialogNoteKey(live)
             if (noteKey == null) { refusal = "Nothing sent. This dialog takes no note."; return@answerCardInput false }
             send(CardInput.Keys(listOf(noteKey)))
@@ -10134,7 +10135,6 @@ class AppViewModel internal constructor(
             }
             live = seen.first
             proof = seen.second ?: run { refusal = FREE_TEXT_NO_CHECK; return@answerCardInput false }
-            // 4. Submit the option; the note stays as read.
             sendSpendingEnter(h, t.server, id, live, proof, t.connection, spent, permit = WritePermit { current() })
             true
         }
