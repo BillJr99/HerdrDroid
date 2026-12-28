@@ -34,6 +34,31 @@ class MuseBadge239Test {
         assertNull(marked(alternate("captures/hd2232-render/muse/two-q1.ansi")).goneOn)
     }
 
+    private fun expanded(path: String, hint: String = "ctrl+o to expand"): String {
+        val rows = stripAnsi(screen(path)).lines().toMutableList()
+        val top = rows.indexOfLast { it.trim() == "❯" } - 1
+        rows[top] = "── $hint " + "─".repeat(114)
+        return rows.joinToString("\n")
+    }
+
+    @Test fun expandShortcutOnTheBorderClearsStaleMenuAndUnreadBadges() {
+        for ((name, status) in listOf("idle" to Status.IDLE, "working" to Status.WORKING)) {
+            val text = expanded("screens/muse/sim/$name.ansi")
+            assertEquals(name, status, marked(text).goneOn)
+            assertEquals(Status.NEEDS_YOU, marked(text).sendStatus)
+            assertNull(unreadWaitingCard("Muse", "muse", text))
+            assertNull(marked(text, blocked.copy(scrollOffset = 1)).goneOn)
+            assertNull(marked(text.replace("❯", "❯ draft")).goneOn)
+        }
+        assertNull(marked(expanded("screens/muse/sim/idle.ansi", "Approve this?")).goneOn)
+    }
+
+    @Test fun expandShortcutDoesNotHideARealQuestion() {
+        val text = expanded("captures/hd2232-render/muse/two-q1.ansi")
+        assertNull(marked(text).goneOn)
+        assertEquals(true, detectPrompt(text, blocked = true, agent = "muse")?.museAsk)
+    }
+
     @Test fun anOpenQuestionAboveTheEmptyBoxStillNeedsAnAnswer() {
         val question = screen("captures/hd2232-render/muse/two-q1.ansi")
         assertNull(marked(question).goneOn)
