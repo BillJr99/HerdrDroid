@@ -146,6 +146,7 @@ class QuestionsScreen228UiTest {
         rule.onNodeWithText("Open pane").assertDoesNotExist()
     }
 
+    @Config(sdk = [34], qualifiers = "w360dp-h800dp")
     @Test fun writeInNamesTheServerAtSend() {
         val remote = entry("desk", "garden", current = false)
         val typed = TypedAnswer(remote, approval, null)
@@ -179,8 +180,6 @@ class QuestionsScreen228UiTest {
         rule.runOnIdle { assertEquals(listOf("choice:3"), events) }
     }
 
-    /** Acceptance: visible inbox rows stay oldest-first across servers without regrouping and preserve non-READY status rows. */
-    @Config(qualifiers = "w420dp-h2400dp")
     @Test fun sharedBlockerComesFirstOnlyOnTheMatchingBoard() {
         fun card(id: String, owner: String, waiting: Boolean = true) = BoardCard(org.json.JSONObject()
             .put("id", id).put("owner", owner).put("status", if (waiting) "waiting" else "waiting-on-user")
@@ -203,6 +202,8 @@ class QuestionsScreen228UiTest {
         assertTrue(first < second)
     }
 
+    /** Acceptance: visible inbox rows stay oldest-first across servers without regrouping and preserve non-READY status rows. */
+    @Config(qualifiers = "w420dp-h2400dp")
     @Test fun visibleRowsStayOldestFirstAcrossTwoServersAndKeepStatusRows() {
         val remoteOld = entry("desk", "remote-old", current = false, since = now - 600_000)
         val localMid = entry("laptop", "local-mid", current = true, since = now - 300_000)

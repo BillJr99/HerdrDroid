@@ -881,7 +881,7 @@ private fun QuestionEntryCard(
                 }
             },
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AgentTile(pane.initial, if (e.state == EntryState.ANSWERED) Status.IDLE else Status.NEEDS_YOU, size = 30)
                 Column(Modifier.weight(1f).clickable(onClick = onOpen).semantics { contentDescription = "Open ${pane.tabName} on ${e.source.serverLabel}" }) {
