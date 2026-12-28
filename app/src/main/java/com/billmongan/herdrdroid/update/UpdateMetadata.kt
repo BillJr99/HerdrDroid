@@ -38,7 +38,7 @@ fun parseUpdateMetadata(json: String): UpdateMetadata? {
         val apk = o.optJSONObject("apk") ?: return null
         val apkName = apk.optString("name", "")
         val apkSize = apk.optLong("size", -1L)
-        val apkSha256 = apk.optString("sha256", "").lowercase()
+        val apkSha256 = apk.optString("sha256", "")
         if (apkName.isEmpty() || apkSize <= 0 || !isSha256(apkSha256)) return null
         val patches = mutableListOf<UpdatePatch>()
         val arr = o.optJSONArray("patches") ?: return UpdateMetadata(version, apkName, apkSize, apkSha256, emptyList())
@@ -49,11 +49,11 @@ fun parseUpdateMetadata(json: String): UpdateMetadata? {
             val name = p.optString("name", "")
             val url = p.optString("url", "")
             val size = p.optLong("size", -1L)
-            val sha256 = p.optString("sha256", "").lowercase()
+            val sha256 = p.optString("sha256", "")
             val sourceSize = p.optLong("sourceSize", -1L)
-            val sourceSha256 = p.optString("sourceSha256", "").lowercase()
+            val sourceSha256 = p.optString("sourceSha256", "")
             val targetSize = p.optLong("targetSize", -1L)
-            val targetSha256 = p.optString("targetSha256", "").lowercase()
+            val targetSha256 = p.optString("targetSha256", "")
             val window = p.optLong("window", -1L)
             if (name.isEmpty() || !url.startsWith(RELEASE_DOWNLOAD_PREFIX) || size <= 0 ||
                 !isSha256(sha256) || sourceSize <= 0 || !isSha256(sourceSha256) ||

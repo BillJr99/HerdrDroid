@@ -349,7 +349,7 @@ class UpdaterTest {
 
     @Test fun aLeftoverApkIsClearedWhenTheAppStarts() {
         File(cache, "updates").apply { mkdirs() }.resolve("HerdrDroid-2.1.5.apk").writeBytes(ByteArray(10))
-        updater.checkOnLaunch
+        newUpdater()
         assertTrue(cachedApks().isEmpty())
     }
 
@@ -410,7 +410,7 @@ class UpdaterTest {
         version: String = "2.1.5",
         doUpdate: Boolean = true,
     ) {
-        val sourceFile = tmp.newFile("installed.apk").apply { writeBytes(source) }
+        val sourceFile = tmp.newFile("installed-${System.nanoTime()}.apk").apply { writeBytes(source) }
         platform.installedApk = sourceFile
         platform.archive = ArchiveFacts(UPDATE_PACKAGE, 118, setOf(RELEASE_SIGNER_SHA256))
         http.body = patchReleaseJson(version = version)
@@ -420,7 +420,10 @@ class UpdaterTest {
         updater = Updater(prefs, http, platform, scope, cache, io = Dispatchers.Unconfined, reconstructor = reconstructor)
         updater.check(manual = true)
         assertTrue(updater.dialog is UpdateDialogState.Available)
-        if (doUpdate) updater.update()
+        if (doUpdate) {
+            http.downloads.clear()
+            updater.update()
+        }
     }
 
     @Test fun aPatchForTheInstalledVersionIsRebuiltAndInstalled() = runBlocking {
