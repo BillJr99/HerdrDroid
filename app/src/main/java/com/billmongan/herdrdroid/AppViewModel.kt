@@ -4528,8 +4528,13 @@ class AppViewModel internal constructor(
             DiagLog.log("send", "to ${p.paneId}: Resend while the pane isn't listed; kept")
             return waitOn(p, UNLISTED_HOLD)
         }
-        if (target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent))
+        // 2.3.10 (hd2310-immediate): Codex steers a working turn from its own verified composer, so its held tap reads
+        // that box at once and is judged by [codexSteeringReady] in [forceSendAfterFreshRead]. Every other agent here
+        // still has no proven mid-turn path, so it waits with its own reason.
+        if (target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent)) {
+            if (target.agent.equals("codex", true)) return forceSendAfterFreshRead(p, target, asked != null)
             return waitOn(p, "${target.agentName} takes no input while it works")
+        }
         if (p.bound != null && boundMoved(p.bound, target.id)) {
             if (!p.bound.keepRow || !p.bound.state.denied) dismissPending(id)
             refuseBound(p.bound, p.serverId, id)
@@ -4574,6 +4579,12 @@ class AppViewModel internal constructor(
                 if (!hasPendingQuestion(target)) {  // 2.2.20: only the box is read here; an unreadable box leaves the last card to decide
                     if (now == null || !now.sameCardOccupant(target) || herdr !== h || current?.id != server || link != Link.CONNECTED)
                         return@launch sayOnRow(p.id, "Not sent: the pane has another agent now. The message stays here.")
+                    // 2.3.10 (hd2310-immediate): a working Codex sends only from its verified steering composer. A draft
+                    // or an unreadable box is not one, so the tap waits with the reason and retries on its own.
+                    if (now.agent.equals("codex", true) && now.status == Status.WORKING &&
+                        !com.billmongan.herdrdroid.herdr.codexSteeringReady(fresh))
+                        return@launch waitOn(row, com.billmongan.herdrdroid.herdr.sendNowWaitText(now.agentName),
+                            untilLocked(row.bound ?: BoundSend(now, row.text)))
                     return@launch forceSendHeld(row, now, lossConfirmed, fresh.takeIf { it.isNotBlank() })
                 }
                 if (now != null && !now.sameCardOccupant(target)) return@launch sayOnRow(p.id, "Not sent: the pane has another agent now. The message stays here.")
@@ -4581,6 +4592,11 @@ class AppViewModel internal constructor(
                     return@launch waitOn(row, if (linkDown) LINK_HOLD else "its screen couldn't be read")
                 if (waitingForHermesComposer(now.id) || blocksNormalSend(now, fresh, freshScreen = true))
                     return@launch waitOn(row, "a question is open in it; answer it first")
+                // 2.3.10 (hd2310-immediate): the same verified-composer gate with a question answered.
+                if (now.agent.equals("codex", true) && now.status == Status.WORKING &&
+                    !com.billmongan.herdrdroid.herdr.codexSteeringReady(fresh))
+                    return@launch waitOn(row, com.billmongan.herdrdroid.herdr.sendNowWaitText(now.agentName),
+                        untilLocked(row.bound ?: BoundSend(now, row.text)))
                 forceSendHeld(row, now, lossConfirmed, fresh)
             } finally { forceReads.remove(p.id) }
         }
