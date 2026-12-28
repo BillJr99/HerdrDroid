@@ -208,7 +208,7 @@ class PluginsScreen2233UiTest {
         fitsLabel("Lower quota limit")
         detail()
         fits("approval-notice-${a.server.id}", "approval-notice-hours", "approval-notice-now", "approval-notice-include-limited",
-            "plugin-more-approvals", "plugin-on-approvals-${a.server.id}")
+            "plugin-remove-approvals-${a.server.id}", "plugin-on-approvals-${a.server.id}")
         fitsLabel("Raise quota limit for questions and approvals")
         rule.onNodeWithContentDescription("Back").performClick()
         detail(AppPlugin.COGLOAD)

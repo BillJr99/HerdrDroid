@@ -840,13 +840,13 @@ stay on the server. To bring the feature back, turn the same switch on.
 **Can't check** means the app could not verify the server's state. Reconnect and check again.
 
 1. Open **Plugins** in the left menu. The agent list's menu has it too.
-2. Every plugin is one short row with its name, what it does and how it stands. Tap the row to open that plugin's own page: what it does, a row for every server with what that server has, and below that the plugin's own settings. A plugin's settings are never on another plugin's page. A plugin with no settings of its own says so on its page. The app looks at the servers side by side, so a slow one holds up only its own rows.
+2. Tap **Settings** on any plugin card. Its page lists each server, settings, version details and removal options. Coordinator, Board and Waiting on you also link to their plugins. Each server loads independently.
 3. Tap **Install** in the row of the server that you want it on. The app shows the files it will write and the commands it will run, and asks once. Then it looks at the server again and says **Up to date** only when the plugin is there and turned on.
 
 | Button | What it means |
 |---|---|
 | **Install** | The plugin is not on this server. If the server lacks something that its package manager has, such as Python, **Install** [offers to add it first](#when-the-server-lacks-something). When it is grey, the line above says what is missing |
-| No button, **Up to date** | The plugin is there, and the app has nothing newer. **More** names the versions |
+| No button, **Up to date** | The plugin is there, and the app has nothing newer. **Plugin details** lists versions |
 | **Update from 1.0.0 to 1.2.1** (2.3.7; the two versions, or only **Update** when one is not known) | The server has an older version, which nobody changed. **Plugins** in the left menu counts these |
 | **Installed**, with "changed on this server" | The files are no version that this repository ever had, so somebody edited them. **Use the app's copy** replaces them after a question |
 | **On** | Turn the installed plugin on or off for this server |
@@ -863,7 +863,7 @@ In 2.3.6, open a plugin’s page to change its settings. The app keeps your save
 
 An install also turns on **Tell agents how you answer** for that server, for the plugins that have it in the table above, once the check has found the plugin there. The question before the install names them. You can turn a setting off afterwards, and it stays off: neither an update nor a check turns it on again. **Remove** hides the settings but keeps their values, so installing again restores them.
 
-Each server shows its installed version when available. Tap **More** for the version in this app. When a plugin is on some of your servers but not on others, a line says so, with the servers named; a server that is not connected is never counted as missing. The warning can be dismissed, and comes back when the set of servers with the plugin changes.
+Each server shows its installed version when available. See **Plugin details** for the bundled version. When a plugin is on some of your servers but not on others, a line says so, with the servers named; a server that is not connected is never counted as missing. The warning can be dismissed, and comes back when the set of servers with the plugin changes.
 
 After you remove a plugin, the server's row offers **Remove leftovers**. It lists the files and folders the plugin left on the server. Nothing is deleted until you confirm. The app leaves a link alone and tells you. Afterwards it checks what is left. For **Loop**, the app first stops the worker. If the server cannot confirm that it stopped, the app leaves all the files in place.
 
@@ -956,7 +956,7 @@ fi
 ### Update and remove
 
 - **Update.** An update of the app can bring a newer version of a plugin. The server keeps the old one until you say so. When a server connects for the first time after the app starts, the app compares the versions, and asks once if something is older: **Update all**, **Choose**, which opens the Plugins screen, or **Not now**. **Not now** is quiet until the app is updated. The question names every plugin and server, never comes up over a question or an approval, and leaves out copies that you changed, linked yourself or turned off. You can also tap **Update** on the Plugins screen at any time. **Check for updates** at the top of that screen asks every server at once, says when it last did, names the servers that aren't connected, and lists each update with its own button and **Update all**. A copy that you linked yourself updates when you replace its files, for example with `git pull`.
-- **Remove.** On the Plugins screen, open the plugin, tap **More** and then **Remove from** the server. herdr or Hermes stops using the plugin, and the app deletes the plugin's own files. A file that you changed stays, and so do backups and what the plugin saved. The Hermes Telegram tab closes. By hand, run `herdr plugin unlink ID`, or `hermes plugins disable herdr-bridge`. The ids are `herdrdroid.board`, `herdrdroid.cogload`, `herdrdroid.advice`, `herdrdroid.loop`, `herdrdroid.hermes-telegram`, `herdrdroid.approvals`, `herdrdroid.approval-code` and `herdrdroid.approval-queue`. **Remove** also deletes the link that the Approval code or Approval queue plugin has in `~/.local/bin`, if it is still the app's own. The key for your codes and your requests stay. The Board has no **Remove** in the app, because its cards are on that server: back up the board, then remove it by hand.
+- **Remove.** Tap **Settings**, then **Remove from** for the server you want. Confirm the server name. If the app cannot remove a copy, the page explains why. Server-managed copies stay in place. herdr or Hermes stops using the plugin, and the app deletes the plugin's own files. A file that you changed stays, and so do backups and what the plugin saved. The Hermes Telegram tab closes. By hand, run `herdr plugin unlink ID`, or `hermes plugins disable herdr-bridge`. The ids are `herdrdroid.board`, `herdrdroid.cogload`, `herdrdroid.advice`, `herdrdroid.loop`, `herdrdroid.hermes-telegram`, `herdrdroid.approvals`, `herdrdroid.approval-code` and `herdrdroid.approval-queue`. **Remove** also deletes the link that the Approval code or Approval queue plugin has in `~/.local/bin`, if it is still the app's own. The key for your codes and your requests stay. The Board has no **Remove** in the app, because its cards are on that server: back up the board, then remove it by hand.
 
 ### Approval code
 

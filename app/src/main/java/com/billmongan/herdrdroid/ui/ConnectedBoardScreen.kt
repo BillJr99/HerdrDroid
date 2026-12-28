@@ -55,6 +55,7 @@ internal fun ConnectedBoardScreen(vm: AppViewModel) {
     }
     Box(Modifier.fillMaxSize()) {
         BoardScreen(
+            pluginSettings = { PluginSettingsButton(vm, com.billmongan.herdrdroid.plugins.AppPlugin.BOARD) },
             servers = sources, state = state, onMenu = { vm.drawerOpen = true },
             onBack = { vm.clearBenchDraft(); vm.leaveBoard() },
             onRefresh = vm::refreshBoards, onDetail = vm::boardDetail,

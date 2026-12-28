@@ -58,7 +58,7 @@ internal fun PluginScreen(vm: AppViewModel, plugin: AppPlugin, server: String?, 
                 ServerPlugin(vm, s, plugin)
             } }
             PluginSettings(vm, plugin, servers)
-            PluginMore(vm, plugin, servers)
+            PluginDetails(vm, plugin, servers)
         }
     }
 }
