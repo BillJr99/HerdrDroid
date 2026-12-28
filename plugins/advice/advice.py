@@ -118,7 +118,10 @@ def settings(data):
     for key in ("auto_answer_questions", "auto_answer_approvals"):
         if key in data and type(data[key]) is not bool:
             raise ValueError
-    return {k: data[k] for k in ("mode", "agents", "auto_answer_questions", "auto_answer_approvals")
+    minutes = data.get("auto_minutes", 10)
+    if type(minutes) is not int or not 1 <= minutes <= 1440:
+        raise ValueError
+    return {k: data[k] for k in ("mode", "agents", "auto_minutes", "auto_answer_questions", "auto_answer_approvals")
             if k in data}
 
 
@@ -928,6 +931,44 @@ def auto_answer_eligible(cfg, kind, item, suggestion, own):
     return ""
 
 
+def auto_key(pane, text, pick, cfg):
+    """Return only a printed single-key choice from a live, supported menu."""
+    agent = pane["agent"].lower().split("-")[0]
+    if (pane["agent_status"] != "blocked" or agent not in ("claude", "codex", "opencode")
+            or not text or len(text) > 65536 or not isinstance(pick, str)):
+        return None
+    rows = ANSI.sub("", text).rstrip().splitlines()
+    menu = dialog(pane, rows)
+    if not menu:
+        return None
+    ask, options, command, permission = menu
+    if (options.count(pick) != 1 or SENSITIVE.search(text) or
+            re.search(r"(?i)\b(?:split|gateway|approval queue|ask.queue|three parts|parallel jobs|subtasks?)\b", text)):
+        return None
+    if permission:
+        if (cfg.get("auto_answer_approvals") is not True or not command or
+                command == "the command is masked" or CUT.search(command)):
+            return None
+        if agent == "opencode":
+            return "y" if options == ["y", "a", "n"] and pick == "y" else None
+        if agent == "codex":
+            if ask != "Would you like to run the following command?":
+                return None
+            return "y" if pick in ("Yes, proceed (y)", "Yes, just this once (y)", "Yes, allow this time (y)") else None
+        if ask != "Do you want to proceed?" or pick not in ("Yes", "Yes, just once"):
+            return None
+    elif (cfg.get("auto_answer_questions") is not True or not ask.endswith("?") or command
+          or re.search(r"(?i)\b(allow|permission|approve|run|execute|grant|trust|proceed|confirm|mode|access|authorize|command|code)\b", ask)
+          or re.search(r"(?i)\b(always|session|type|other|enter|write|edit|mode|submit|allow|approve|grant|never|remember|switch|trust|next|skip|custom|text|again)\b", pick)):
+        return None
+    # Reject repeated numbers, checkboxes, text fields and partial menus.
+    numbered = [m.groups() for row in rows
+                if (m := re.fullmatch(r"[❯›>→⟩]?\s*([1-9])[.)]\s+(.+)", content(row)))]
+    if numbered != [(str(i), option) for i, option in enumerate(options, 1)]:
+        return None
+    return str(options.index(pick) + 1)
+
+
 def policy_key(cfg, setup, doc, holds):
     # Coordinator heartbeat timestamps can change between a scan and a pull.
     policy = {k: doc.get(k) for k in ("coordinator", "previous", "pane_id", "settings", "paused", "version")} if doc else {}
@@ -1507,6 +1548,9 @@ def execute(command, data):
     if command == "config":
         cfg = settings(read(STATE / "config", {}))
         if data:
+            if "mode" in data:
+                for key in ("auto_answer_questions", "auto_answer_approvals", "auto_minutes"):
+                    cfg.pop(key, None)
             cfg.update(settings(data))
             save("config", cfg)
         return {"mode": "always", **cfg}
