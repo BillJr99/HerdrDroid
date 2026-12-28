@@ -280,7 +280,7 @@ class RenamePane2217Test {
                 when {
                     cmd.contains("'pane' 'list'") && phase == 0 -> ExecResult(
                         // Incomplete normal refresh: 2 raw pane entries, only 1 parseable -> complete == false.
-                        // Muse still needs its own pane poll after a shared quota report. This first list is incomplete.
+                        0,
                         """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"muse","agent_status":"idle","title":"","cwd":"/x"},{"bad":true}]}}
 @@herdrdroid-tabs@@
 {"result":{"tabs":[{"tab_id":"w1:t1","label":"SplitTab"}]}}""",
