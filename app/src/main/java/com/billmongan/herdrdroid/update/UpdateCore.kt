@@ -23,6 +23,9 @@ const val RELEASE_SIGNER_SHA256 = "ba497f283bc9b65cab39348459f9af16eccc86c7385d0
 /** A release APK is about 55 MB; anything far bigger is refused before it is downloaded. */
 const val MAX_APK_BYTES = 300L * 1024 * 1024
 
+/** The update metadata is a few kilobytes; anything bigger is refused before it is downloaded. */
+const val MAX_METADATA_BYTES = 1024L * 1024
+
 /** The only header that says who is asking: "HerdrDroid/2.1.4". */
 fun updateUserAgent(versionName: String) = "HerdrDroid/$versionName"
 
@@ -67,8 +70,21 @@ data class AppVersion(val major: Int, val minor: Int, val patch: Int, val pre: S
     }
 }
 
-/** A release that has an APK to offer. */
-data class ReleaseInfo(val version: AppVersion, val tag: String, val apkName: String, val apkUrl: String, val apkSize: Long)
+/** The update metadata asset that carries the patch list (2.3.10). */
+fun updateMetadataName(version: AppVersion) = "HerdrDroid-$version-updates.json"
+
+/** A release that has an APK to offer. The metadata asset is optional: without it the app only
+ *  downloads the full APK. */
+data class ReleaseInfo(
+    val version: AppVersion,
+    val tag: String,
+    val apkName: String,
+    val apkUrl: String,
+    val apkSize: Long,
+    val metadataName: String? = null,
+    val metadataUrl: String? = null,
+    val metadataSize: Long = 0L,
+)
 
 sealed interface ReleaseRead {
     data class Found(val release: ReleaseInfo) : ReleaseRead
@@ -99,6 +115,17 @@ fun parseRelease(json: String): ReleaseRead {
             return ReleaseRead.Skipped("Release $version's APK isn't on this repository's release page.")
         }
         if (size <= 0 || size > MAX_APK_BYTES) return ReleaseRead.Skipped("Release $version's APK has an unexpected size.")
+        // The metadata asset is found in its own pass, so the app never depends on asset order.
+        val metadata = updateMetadataName(version)
+        for (j in 0 until assets.length()) {
+            val m = assets.optJSONObject(j) ?: continue
+            if (m.optString("name") != metadata) continue
+            val mUrl = m.optString("browser_download_url", "")
+            val mSize = m.optLong("size", 0L)
+            if (!mUrl.startsWith(RELEASE_DOWNLOAD_PREFIX) || !mUrl.endsWith("/$metadata")) continue
+            if (mSize <= 0 || mSize > MAX_METADATA_BYTES) continue
+            return ReleaseRead.Found(ReleaseInfo(version, tag, name, url, size, metadata, mUrl, mSize))
+        }
         return ReleaseRead.Found(ReleaseInfo(version, tag, name, url, size))
     }
     return ReleaseRead.Skipped("Release $version has no $name yet.")

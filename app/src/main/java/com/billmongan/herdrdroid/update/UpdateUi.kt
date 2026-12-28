@@ -66,7 +66,7 @@ fun UpdateDialog(
         )
         is UpdateDialogState.Downloading -> AlertDialog(
             onDismissRequest = {},
-            title = { Text("Downloading HerdrDroid ${state.release.version}") },
+            title = { Text(state.label ?: "Downloading HerdrDroid ${state.release.version}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val frac = if (state.total > 0) (state.done.toFloat() / state.total).coerceIn(0f, 1f) else 0f
