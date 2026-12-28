@@ -162,6 +162,12 @@ internal fun SettingsPartScreen(vm: AppViewModel, page: Screen.Part) {
 
 @Composable
 private fun AppearanceSettings(vm: AppViewModel) {
+    Section("Date order") {
+        Column(Modifier.selectableGroup()) {
+            SettingChoice("MM/DD", !vm.prefs.dayFirst) { vm.prefs.dayFirst = false }
+            SettingChoice("DD/MM", vm.prefs.dayFirst) { vm.prefs.dayFirst = true }
+        }
+    }
     Section("Quota and hold times") {
         Column(Modifier.selectableGroup()) {
             SettingChoice("12-hour (3:05 PM)", !vm.prefs.quotaClock24) { vm.prefs.quotaClock24 = false }

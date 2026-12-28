@@ -369,11 +369,17 @@ $holds""").panes.single()
         org.junit.Assert.assertEquals("Held", com.billmongan.herdrdroid.herdr.quotaHeldLabel(
             quotas(99.0, "unknown").getValue("claude"), now, compact = true))
         val app = vm.getApplication<Application>()
+        org.junit.Assert.assertEquals("Tue 29/12 15:05", com.billmongan.herdrdroid.herdr.holdReset(
+            "2026-12-29T20:05:00Z", now, true, dayFirst = true))
+        org.junit.Assert.assertFalse(vm.prefs.dayFirst)
         org.junit.Assert.assertFalse(vm.prefs.quotaClock24)
         try {
+            vm.prefs.dayFirst = true
+            org.junit.Assert.assertTrue(com.billmongan.herdrdroid.store.AppPrefs(app).dayFirst)
             vm.prefs.quotaClock24 = true
             org.junit.Assert.assertTrue(com.billmongan.herdrdroid.store.AppPrefs(app).quotaClock24)
         } finally {
+            vm.prefs.dayFirst = false
             vm.prefs.quotaClock24 = false
         }
     }

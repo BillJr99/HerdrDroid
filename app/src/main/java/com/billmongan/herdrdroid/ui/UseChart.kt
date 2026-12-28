@@ -1,6 +1,5 @@
 package com.billmongan.herdrdroid.ui
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
@@ -51,13 +49,14 @@ internal fun UseChart(
     val nowMark = Palette.Muted
     val resetMark = Palette.Ink
     val zone = ZoneId.systemDefault()
-    val is24 = DateFormat.is24HourFormat(LocalContext.current)
+    val is24 = LocalQuotaClock24.current
+    val dayFirst = LocalDayFirst.current
     // A reading taken a moment after [now] was asked for still belongs on the chart.
     val axis = chartAxis(points.first().at, maxOf(now, points.last().at), reset, start, zone)
     val t0 = axis.from
     val shown = points.filter { it.at >= t0 }
     val estimated = shown.any { it.estimated }
-    val resets = axis.reset?.let { resetLabel(it, axis.now, zone, is24) }
+    val resets = axis.reset?.let { resetLabel(it, axis.now, zone, is24, dayFirst) }
     val said = (if (resets == null) "Chart of use over the last week" else "Chart of use up to the next reset") +
         (if (estimated) ", partly estimated" else "") + resets?.let { ". $it." }.orEmpty()
     Column(Modifier.semantics { contentDescription = said }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -100,11 +99,11 @@ internal fun UseChart(
             }
         }
         AxisLabels(
-            axis.guides.map { guideLabel(it, axis, zone, is24) to it } + ("now" to axis.now),
+            axis.guides.map { guideLabel(it, axis, zone, is24, dayFirst) to it } + ("now" to axis.now),
             axis.from, axis.end,
         )
         resets?.let { Text(it, color = Palette.Ink, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth()) }
-        val fmt = DateTimeFormatter.ofPattern("EEE M/d", Locale.US)
+        val fmt = DateTimeFormatter.ofPattern(if (dayFirst) "EEE d/M" else "EEE M/d", Locale.US)
         Row(Modifier.fillMaxWidth()) {
             Text(Instant.ofEpochMilli(t0).atZone(zone).format(fmt), color = Palette.Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
             Text(if (ofLimit) "80% and 95% dashed" else topLabel.orEmpty(), color = Palette.Muted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))

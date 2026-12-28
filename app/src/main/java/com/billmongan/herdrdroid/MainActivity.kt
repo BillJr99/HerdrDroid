@@ -189,7 +189,7 @@ class MainActivity : FragmentActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            HerdrTheme(dark, vm.darkPalette, vm.lightPalette, vm.prefs.quotaClock24) {
+            HerdrTheme(dark, vm.darkPalette, vm.lightPalette, vm.prefs.quotaClock24, vm.prefs.dayFirst) {
                 SideEffect {
                     window.statusBarColor = Palette.Card.toArgb()
                     window.navigationBarColor = Palette.Card.toArgb()

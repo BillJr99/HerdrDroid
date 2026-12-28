@@ -351,6 +351,14 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("crossServerFlood", "{}") ?: "{}"
         set(v) = prefs.edit().putString("crossServerFlood", v).apply()
 
+    private val dateOrder = androidx.compose.runtime.mutableStateOf(prefs.getBoolean("dayFirst", false))
+    var dayFirst: Boolean
+        get() = dateOrder.value
+        set(value) {
+            dateOrder.value = value
+            prefs.edit().putBoolean("dayFirst", value).apply()
+        }
+
     private val quotaTime = androidx.compose.runtime.mutableStateOf(prefs.getBoolean("quotaClock24", false))
     var quotaClock24: Boolean
         get() = quotaTime.value

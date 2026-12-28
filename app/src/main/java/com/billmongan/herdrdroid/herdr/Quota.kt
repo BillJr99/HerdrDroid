@@ -999,10 +999,10 @@ fun screenShape(text: String): String {
 }
 
 /** Preserve date-only reports. A dated reset with a clock keeps both parts beyond today. */
-internal fun holdReset(raw: String, now: java.time.ZonedDateTime, clock24: Boolean): String? {
+internal fun holdReset(raw: String, now: java.time.ZonedDateTime, clock24: Boolean, dayFirst: Boolean = false): String? {
     val local = resetTime(raw, now)?.withZoneSameInstant(now.zone) ?: return null
     val dateOnly = !Regex("""(?i)\d:\d|\d\s*[ap]\.?m|\d\s*(?:h|m)|^in\s""").containsMatchIn(raw)
-    val date = local.format(java.time.format.DateTimeFormatter.ofPattern("EEE MM/dd", java.util.Locale.US))
+    val date = local.format(java.time.format.DateTimeFormatter.ofPattern(if (dayFirst) "EEE dd/MM" else "EEE MM/dd", java.util.Locale.US))
     if (dateOnly) return date
     val pattern = if (clock24) "HH:mm" else if (local.minute == 0) "h a" else "h:mm a"
     val time = local.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.US))
@@ -1081,8 +1081,8 @@ internal fun resetTime(raw: String, now: java.time.ZonedDateTime): java.time.Zon
  * the pane is below the hold. The hold is the coordinator's rule too, so a pane marked "(held)" in
  * the coordinator's pane list shows the badge here.
  */
-fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: PaneQuotaHold? = null, model: String? = null, compact: Boolean = false, clock24: Boolean = false): String? {
-    fun display(raw: String): String? = if (compact) holdReset(raw, now, clock24) else shortReset(raw, now)
+fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: PaneQuotaHold? = null, model: String? = null, compact: Boolean = false, clock24: Boolean = false, dayFirst: Boolean = false): String? {
+    fun display(raw: String): String? = if (compact) holdReset(raw, now, clock24, dayFirst) else shortReset(raw, now)
     if (hold != null && hold.active(now.toInstant())) {
         val age = ago(hold.observed.toEpochMilli(), now.toInstant().toEpochMilli()).takeIf { hold.old(now.toInstant()) }
         return (hold.until?.let { display(it.toString()) }?.let { "Held until $it" } ?: "Held") + age?.let { " · $it" }.orEmpty()
