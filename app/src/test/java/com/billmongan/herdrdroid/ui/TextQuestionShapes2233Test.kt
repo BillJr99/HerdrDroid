@@ -14,6 +14,10 @@ class TextQuestionShapes2233Test {
         val probe = "The turn still doesn't end. Let me probe directly: is the worker running, and does  _loud_at  advance?"
         assertNull(TextQuestion.of(probe, "omp"))
         assertNull(TextQuestion.of(probe.replace(": ", ":\n"), "omp"))
+        for (agent in listOf("omp", "codex")) {
+            assertNotNull(TextQuestion.of("Let me check: should we publish the release now?", agent))
+            assertNotNull(TextQuestion.of("Let me verify: is that OK?", agent))
+        }
         assertNotNull(TextQuestion.of("Is the worker running?", "omp"))
         assertNotNull(TextQuestion.of("Let me probe directly: can you check the worker?", "omp"))
         assertNotNull(TextQuestion.of("Let me probe directly: is it running? Should I restart it?", "omp"))

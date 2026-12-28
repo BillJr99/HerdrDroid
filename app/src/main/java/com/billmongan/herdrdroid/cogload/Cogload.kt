@@ -290,7 +290,7 @@ internal data class HealthPane(
         if (skills.isNotEmpty()) bits += skills.joinToString(",")
         if (queued > 0) bits += "queued $queued"
         if (quotaHold) bits += "quota hold"
-        if (stale) bits += "stale"
+        if (stale && quotaAge.isBlank()) bits += "last reading"
         return bits.joinToString(" · ")
     }
 }

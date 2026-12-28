@@ -355,7 +355,27 @@ $holds""").panes.single()
         }
         org.junit.Assert.assertEquals("Held until 11 AM", label("2026-12-31T16:00:00Z"))
         org.junit.Assert.assertEquals("Held until 3:05 PM", label("2026-12-31T20:05:00Z"))
-        org.junit.Assert.assertEquals("Held until 01/01", label("2027-01-01T05:05:00Z"))
+        org.junit.Assert.assertEquals("Held until Fri 01/01 12:05 AM", label("2027-01-01T05:05:00Z"))
+    }
+
+    @Test fun holdPrecisionAndClockPreference() {
+        val now = java.time.ZonedDateTime.parse("2026-12-31T08:00:00-05:00")
+        fun reset(raw: String, clock24: Boolean = false) = com.billmongan.herdrdroid.herdr.holdReset(raw, now, clock24)
+        org.junit.Assert.assertEquals("Tue 12/29", reset("2026-12-29"))
+        org.junit.Assert.assertEquals("Fri 01/01", reset("2027-01-01"))
+        org.junit.Assert.assertEquals("Fri 01/01 3 PM", reset("2027-01-01T20:00:00Z"))
+        org.junit.Assert.assertEquals("Fri 01/01 15:05", reset("2027-01-01T20:05:00Z", true))
+        org.junit.Assert.assertEquals("15:00", reset("2026-12-31T20:00:00Z", true))
+        org.junit.Assert.assertEquals("Held", com.billmongan.herdrdroid.herdr.quotaHeldLabel(
+            quotas(99.0, "unknown").getValue("claude"), now, compact = true))
+        val app = vm.getApplication<Application>()
+        org.junit.Assert.assertFalse(vm.prefs.quotaClock24)
+        try {
+            vm.prefs.quotaClock24 = true
+            org.junit.Assert.assertTrue(com.billmongan.herdrdroid.store.AppPrefs(app).quotaClock24)
+        } finally {
+            vm.prefs.quotaClock24 = false
+        }
     }
 
     @Test fun claudeAgentRowPrioritizesAHoldAndStillAnnouncesPace() {

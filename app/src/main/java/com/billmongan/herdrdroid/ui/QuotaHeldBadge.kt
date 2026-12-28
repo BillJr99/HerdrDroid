@@ -33,6 +33,12 @@ import com.billmongan.herdrdroid.quota.QUOTA_REPORT_MAX_AGE_MS
 import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 
+internal val LocalQuotaClock24 = androidx.compose.runtime.compositionLocalOf { false }
+
+@Composable
+internal fun quotaResetText(raw: String): String? =
+    com.billmongan.herdrdroid.herdr.holdReset(raw, ZonedDateTime.now(), LocalQuotaClock24.current)
+
 @Composable
 internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model: String?, hold: PaneQuotaHold?, agent: String? = null, withServer: Boolean = true) {
     val now by produceState(java.time.Instant.now(), figure) {
@@ -45,7 +51,7 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
         }
     }
     figure?.let { PaneQuotaText(it, withServer) }
-    val held = liveHold(reading, model, hold, compact = true)
+    val held = liveHold(reading, model, hold)
     val pace = reading?.let { paceStatus(it.itemsForModel(model), now.toEpochMilli(), it.estimated, it.at) }
     val label = drawerPace(pace, figure != null && quotaAge(figure, now) != null)
     if (held == null && figure != null) {
@@ -249,12 +255,13 @@ private fun HeldText(label: String) {
 }
 
 @Composable
-internal fun liveHold(reading: QuotaReading?, model: String?, hold: PaneQuotaHold?, compact: Boolean = false): String? {
+internal fun liveHold(reading: QuotaReading?, model: String?, hold: PaneQuotaHold?): String? {
+    val clock24 = LocalQuotaClock24.current
     // A missing report can produce a fresh timestamp on every composition. Publish only
     // the displayed label so restarting the ticker cannot trigger another composition.
-    fun label() = quotaHeldLabel(reading, ZonedDateTime.now(), hold, model, compact)
+    fun label() = quotaHeldLabel(reading, ZonedDateTime.now(), hold, model, compact = true, clock24 = clock24)
     val initial = label() ?: return null
-    val held by produceState<String?>(initial, reading, hold, model) {
+    val held by produceState<String?>(initial, reading, hold, model, clock24) {
         value = initial
         while (value != null) {
             delay(30_000)

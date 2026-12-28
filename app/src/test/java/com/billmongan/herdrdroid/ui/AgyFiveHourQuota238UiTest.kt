@@ -14,7 +14,7 @@ import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.herdr.shortReset
+import com.billmongan.herdrdroid.herdr.holdReset
 import com.billmongan.herdrdroid.herdr.shownPaneQuota
 import com.billmongan.herdrdroid.quota.parseQuotaReport
 import com.billmongan.herdrdroid.store.Server
@@ -77,9 +77,9 @@ class AgyFiveHourQuota238UiTest {
         rule.onNodeWithText("Claude and GPT 5-hour").assertExists()
         rule.onNodeWithText("100% used").assertExists()
         rule.onNodeWithText("12% used").assertExists()
-        rule.onNodeWithText("Resets ${shortReset(resets[1].toString())}").assertExists()
-        rule.onNodeWithText("Resets ${shortReset(resets[3].toString())}").assertExists()
-        rule.onNodeWithText("Held until ${shortReset(resets[1].toString())}").assertExists()
+        rule.onNodeWithText("Resets ${holdReset(resets[1].toString(), java.time.ZonedDateTime.now(), false)}").assertExists()
+        rule.onNodeWithText("Resets ${holdReset(resets[3].toString(), java.time.ZonedDateTime.now(), false)}").assertExists()
+        rule.onNodeWithText("Held until ${holdReset(resets[1].toString(), java.time.ZonedDateTime.now(), false)}").assertExists()
     }
 
     @Test fun claudePaneRowIsNeitherHeldNorAtLimitWhenOnlyGeminiFiveHourIsFull() {

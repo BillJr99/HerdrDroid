@@ -51,7 +51,6 @@ import com.billmongan.herdrdroid.herdr.UsageRequest
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PlotPoint
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.herdr.shortReset
 import com.billmongan.herdrdroid.herdr.ago
 import com.billmongan.herdrdroid.herdr.resetMillis
 import com.billmongan.herdrdroid.herdr.windowStart
@@ -141,7 +140,7 @@ fun UsageScreen(vm: AppViewModel) {
                                             fontStyle = if (shownEstimated) FontStyle.Italic else FontStyle.Normal,
                                             fontSize = 13.sp)
                                     }
-                                    i.resets?.takeUnless { r.past }?.let { Text("Resets ${shortReset(it)}", color = Palette.Muted, fontSize = 12.sp) }
+                                    i.resets?.takeUnless { r.past }?.let { quotaResetText(it) }?.let { Text("Resets $it", color = Palette.Muted, fontSize = 12.sp) }
                                     val points = entry.histories.getOrNull(index).orEmpty().mapNotNull { pt -> pt.used[i.label]?.let { PlotPoint(pt.at, it) } }
                                         // What the figure above adds to the last reading.
                                         .let { read -> if (i.estimated) read + PlotPoint(System.currentTimeMillis(), i.usedPercent, estimated = true) else read }

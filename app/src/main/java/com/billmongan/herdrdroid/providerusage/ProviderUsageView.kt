@@ -335,7 +335,7 @@ private fun reason(row: ProviderRow): String? {
         row.errorClass == "auth_failed" || row.errorClass == "scope_required" -> "the key may not read usage"
         row.coverageNote == "pending" -> "not set up yet"
         row.coverageNote == "not_established" -> "not established"
-        row.coverageNote == "stale" -> "stale"
+        row.coverageNote == "stale" -> "awaiting a new reading"
         row.coverageNote == "freshness_unknown" -> "age unknown"
         else -> "unavailable"
     }

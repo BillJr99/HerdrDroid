@@ -351,6 +351,14 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("crossServerFlood", "{}") ?: "{}"
         set(v) = prefs.edit().putString("crossServerFlood", v).apply()
 
+    private val quotaTime = androidx.compose.runtime.mutableStateOf(prefs.getBoolean("quotaClock24", false))
+    var quotaClock24: Boolean
+        get() = quotaTime.value
+        set(value) {
+            quotaTime.value = value
+            prefs.edit().putBoolean("quotaClock24", value).apply()
+        }
+
     var theme: String
         get() = prefs.getString("theme", "SYSTEM") ?: "SYSTEM"
         set(v) = prefs.edit().putString("theme", v).apply()
