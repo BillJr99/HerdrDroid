@@ -1,0 +1,52 @@
+package com.billmongan.herdrdroid.ui
+
+import com.billmongan.herdrdroid.board.*
+import org.json.JSONObject
+
+internal const val APP_REPO = "BillJr99/HerdrDroid"
+private val slug = Regex("[A-Za-z0-9-]+/[A-Za-z0-9_.-]+")
+private val github = Regex("""(?i)https://github[.]com/([a-z0-9-]+/[a-z0-9_.-]+)(?:[/?#].*)?""")
+private val appCard = Regex("""hd[0-9]+-.+""")
+
+private fun validRepo(name: String) = slug.matches(name) && name.substringAfter('/') !in setOf(".", "..")
+
+internal data class DashboardCard(val server: String, val card: BoardCard)
+
+internal fun dashboardCards(boards: Map<String, BoardServer>): Map<String, List<DashboardCard>> {
+    val result = sortedMapOf<String, MutableList<DashboardCard>>(String.CASE_INSENSITIVE_ORDER)
+    for ((server, board) in boards) {
+        if (!board.loaded || !board.available || board.replaced) continue
+        for (card in board.cards.values) {
+            val extra = card.data.optJSONObject("extra")
+            val fields = listOfNotNull(card.data.string("repo"), card.data.string("repository"),
+                extra?.string("repo"), extra?.string("repository"))
+            val links = card.data.strings("links").mapNotNull { github.matchEntire(it)?.groupValues?.get(1) }
+            val names = fields + links
+            val repos = names.mapNotNull { name ->
+                (github.matchEntire(name)?.groupValues?.get(1) ?: name).removeSuffix(".git").takeIf(::validRepo)
+            }.distinctBy { it.lowercase() }
+            val repo = when {
+                repos.size == 1 -> repos.single()
+                names.isEmpty() && card.data.strings("links").isEmpty() && appCard.matches(card.id) -> APP_REPO
+                else -> continue
+            }
+            result.getOrPut(repo) { mutableListOf() }.add(DashboardCard(server, card))
+        }
+    }
+    return result
+}
+
+internal data class DashboardEvidence(val release: String? = null, val ci: String? = null)
+
+/** Only an explicit tap requests public metadata. Board text never supplies a host or query. */
+internal fun readDashboard(repo: String, get: (String) -> String): DashboardEvidence {
+    require(validRepo(repo))
+    fun read(path: String) = runCatching { JSONObject(get("https://api.github.com/repos/$repo/$path")) }.getOrNull()
+    val release = read("releases/latest")?.string("tag_name")?.takeIf { it.isNotBlank() }
+    val run = read("actions/runs?per_page=1")?.optJSONArray("workflow_runs")?.optJSONObject(0)
+    val status = run?.string("conclusion") ?: run?.string("status")
+    val ci = status?.takeIf { it.isNotBlank() }?.let {
+        listOfNotNull(run?.string("name"), run?.string("head_branch"), run?.string("head_sha")?.take(8), it).joinToString(" · ")
+    }
+    return DashboardEvidence(release, ci)
+}

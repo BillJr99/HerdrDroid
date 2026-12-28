@@ -388,6 +388,10 @@ internal fun AppScreens(vm: AppViewModel) {
             }
             is Screen.Agent, Screen.Home, Screen.Questions, Screen.Board, Screen.Cogload ->
                 SessionDrawerScreen(vm, s)
+            Screen.ReleaseDashboard -> {
+                BackHandler { vm.leavePage() }
+                com.billmongan.herdrdroid.ui.ConnectedDashboard(vm)
+            }
             Screen.Usage -> {
                 BackHandler { vm.leavePage() }
                 com.billmongan.herdrdroid.ui.UsageScreen(vm)

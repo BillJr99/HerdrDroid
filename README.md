@@ -675,6 +675,7 @@ are not imported.
   sideways to later columns, and up and down when a column is tall. Tap a box to open the card. A cycle is
   a dashed arrow.
 
+- **Release dashboard (2.3.10).** Open the left menu and pick a repository. Saved board cards show progress, reviews, builds and blockers. The app matches owner/repository fields and GitHub links. It skips ambiguous matches and treats unlinked hd-number cards as HerdrDroid. Tap **Check** to request the latest release and workflow run from public GitHub. Missing results show **Unknown**. The dashboard never changes a card or starts a build.
 - **Release page (2.3.7).** Tap **Release** on the board to see one release. The top line counts the cards that are done, blocked and waiting for you. Each row shows a card with its state, its owner and the unfinished cards it waits for. **Needs you** marks a card that is waiting on you, and a card in work whose agent has an open question. Private agents never mark a card. Cards that need you come first, then blocked cards, cards in work, waiting cards and finished cards. Tap a row to open its card. To put a card in a release, start its title with the name in brackets, such as `[2.3.7]`. The page opens on the newest release, and you can choose another at the top. A build result shows only when the card holds one.
 - **Find a card.** **All** shows every available board, grouped by server. Choose a server
   to see its board alone. Filter by state to find open work or review completed cards.
