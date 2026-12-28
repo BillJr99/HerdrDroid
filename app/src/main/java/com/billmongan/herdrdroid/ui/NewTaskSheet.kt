@@ -34,6 +34,7 @@ import com.billmongan.herdrdroid.loadNewTaskAgents
 import com.billmongan.herdrdroid.newTaskFolder
 import com.billmongan.herdrdroid.newTaskServer
 import com.billmongan.herdrdroid.reviewNewTask
+import com.billmongan.herdrdroid.reviewSplit
 import com.billmongan.herdrdroid.startNewTask
 
 /**
@@ -45,6 +46,7 @@ internal fun NewTaskSheet(vm: AppViewModel) {
     val t = vm.newTask
     val plan = t.plan
     val split = t.split
+    val assignments = split?.review
     val running = t.steps.isNotEmpty()
     FieldDialog(
         onDismissRequest = vm::backNewTask,
@@ -54,6 +56,13 @@ internal fun NewTaskSheet(vm: AppViewModel) {
                 ScreenToast()
                 when {
                     running -> TaskSteps(vm)
+                    assignments != null -> {
+                        Text("Check all three assignments. You will combine the branches and run the final checks.")
+                        assignments.forEachIndexed { i, assignment ->
+                            Text("Part ${i + 1}")
+                            TaskReview(assignment)
+                        }
+                    }
                     split != null -> SplitForm(vm, split)
                     plan != null -> TaskReview(plan)
                     else -> TaskForm(vm)
@@ -63,7 +72,10 @@ internal fun NewTaskSheet(vm: AppViewModel) {
         },
         confirmButton = {
             when {
-                running || split != null -> {}
+                running || assignments != null -> {}
+                split != null -> Button(enabled = !t.checking, onClick = vm::reviewSplit) {
+                    Text(if (t.checking) "Checking…" else "Review split")
+                }
                 plan != null -> Button(onClick = vm::startNewTask) { Text("Start task") }
                 else -> Button(enabled = t.serverId != null && t.kind != null && t.goal.isNotBlank() && t.git != null && !t.checking, onClick = vm::reviewNewTask) {
                     Text(if (t.checking) "Checking…" else "Review")
@@ -71,7 +83,7 @@ internal fun NewTaskSheet(vm: AppViewModel) {
             }
         },
         dismissButton = {
-            TextButton(onClick = vm::backNewTask) { Text(if (running) "Close" else if (split != null) "Keep as one job" else if (plan != null) "Back" else "Cancel") }
+            TextButton(onClick = vm::backNewTask) { Text(if (running) "Close" else if (assignments != null) "Edit parts" else if (split != null) "Keep as one job" else if (plan != null) "Back" else "Cancel") }
         },
     )
 }
@@ -121,6 +133,7 @@ private fun TaskForm(vm: AppViewModel) {
 private fun SplitForm(vm: AppViewModel, draft: SplitDraft) {
     val t = vm.newTask
     Text(t.goal)
+    Text("The board may be visible to others. Keep private details out of these assignments.")
     Text("Choose three different agents. Each part needs its own files and must work without the other two. You combine the branches and run the final checks.")
     draft.parts.forEachIndexed { index, part ->
         Text("Part ${index + 1}")

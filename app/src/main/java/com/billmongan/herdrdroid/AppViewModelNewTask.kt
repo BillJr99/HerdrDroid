@@ -54,6 +54,7 @@ internal class SplitDraft {
     val token = "job-" + UUID.randomUUID().toString().take(12)
     val parts = List(3) { SplitPart() }
     var independent by mutableStateOf(false)
+    var review by mutableStateOf<List<NewTaskPlan>?>(null)
 }
 
 internal class NewTaskForm {
@@ -101,7 +102,7 @@ internal fun AppViewModel.newTaskFolder(folder: String) {
 }
 
 /** The connected client of [serverId] and its connection, or null. */
-private fun AppViewModel.newTaskLink(serverId: String?): Pair<Herdr, Any>? {
+internal fun AppViewModel.newTaskLink(serverId: String?): Pair<Herdr, Any>? {
     if (serverId == null || locked || !serverLive(serverId)) return null
     val client = clientFor(serverId) ?: return null
     return client.connectionIdentity?.let { client to it }
@@ -317,6 +318,7 @@ internal fun AppViewModel.backNewTask() {
             t.steps = emptyList(); t.plan = null; t.made = null; t.git = null
             t.open = false
         }
+        t.split?.review != null -> t.split?.review = null
         t.split != null -> {
             t.split = null
             t.problem = null
