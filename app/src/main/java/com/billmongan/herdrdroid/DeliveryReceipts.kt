@@ -57,7 +57,9 @@ internal fun AppViewModel.markSending(id: Long) {
     val retry = r.state == DeliveryState.FAILED || attempts > 1
     deliveryReceipts[id] = r.copy(
         state = if (retry) DeliveryState.RETRIED else DeliveryState.SENDING,
-        attempts = attempts, updatedAt = System.currentTimeMillis(), note = null,
+        attempts = attempts, updatedAt = System.currentTimeMillis(),
+        // A retry keeps the reason the earlier attempt failed, so the history still explains it.
+        note = if (r.state == DeliveryState.FAILED) r.note else null,
     )
 }
 
