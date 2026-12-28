@@ -82,6 +82,8 @@ class Updater(
     var asked by mutableStateOf(false)
         private set
 
+    val installedVersion: String get() = platform.installedVersionName
+
     @Volatile private var cancelled = false
     private var job: Job? = null
     private var pending: File? = null
@@ -150,6 +152,8 @@ class Updater(
             checking = false
         }
     }
+
+    fun offer() { newer?.let { if (!busy()) dialog = UpdateDialogState.Available(it) } }
 
     private fun busy() = dialog.let { it is UpdateDialogState.Downloading || it is UpdateDialogState.NeedsPermission || it is UpdateDialogState.Installing }
 
