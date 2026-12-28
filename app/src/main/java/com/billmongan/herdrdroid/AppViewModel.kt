@@ -10172,7 +10172,11 @@ class AppViewModel internal constructor(
                 var gone = false
                 val next = if (current()) t.freshAnswerGuarded(h, fresh,
                     onGone = { gone = true }, fits = { _, _ -> true })?.first else null
-                if (!current() || !gone && (next == null || next.question.trim() == fresh.question.trim())) {
+                // Repeated wording is common. Losing the position on collapse proves nothing.
+                val changedPosition = fresh.codexQueuePosition != null && next?.codexQueuePosition != null &&
+                    next.codexQueuePosition != fresh.codexQueuePosition
+                val changedQuestion = next != null && next.question.trim() != fresh.question.trim()
+                if (!current() || !gone && !changedQuestion && !changedPosition) {
                     note = CODEX_ANSWER_UNCONFIRMED
                     readAfter(t.server, id)
                     if (t.questionsVisit >= 0) questionsFeed.reread("${t.server}|$id")
