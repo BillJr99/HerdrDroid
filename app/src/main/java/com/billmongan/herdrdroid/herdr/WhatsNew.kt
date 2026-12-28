@@ -25,6 +25,14 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.9",
+        listOf(
+            WhatsNewItem("Open Waiting on you to answer or skip queued Codex questions one at a time.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("The left menu shows whether your quota use is ahead of pace, on pace or behind pace.", WhatsNewTarget.USAGE),
+            WhatsNewItem("The server checks visible panes together for new questions every two seconds."),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.8",
         listOf(
             WhatsNewItem("Waiting on you shows known questions right away and checks every server for open approvals.", WhatsNewTarget.QUESTIONS),
@@ -56,23 +64,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("The left menu counts the plugins with an update, and the Update button names both versions.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("The rows that open more lines stand out in Chat."),
             WhatsNewItem("A question an agent wrote for someone else makes no card for you."),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.6",
-        listOf(
-            WhatsNewItem("Tap an answer and it says Sending, then Sent, while the app checks it in the background.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("A question you answer elsewhere leaves the chat and Waiting on you together.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Drag anywhere on a question to scroll the chat. Tap Show the whole question to read it in full.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Switching servers opens the last pane at once. Messages wait until the server confirms who is in it."),
-            WhatsNewItem("Drafts send by themselves. Long-press a waiting message to send it now, change it or remove it."),
-            WhatsNewItem("Recommendations show at once, also after the app starts again, and only for the exact question they were made for.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Choose which panes to keep private from the coordinator, or turn recommendations off.", WhatsNewTarget.ADVICE),
-            WhatsNewItem("Each plugin has its own page, and each server remembers which plugins you turn on.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("Command output, code and old sessions are no longer shown as questions."),
-            WhatsNewItem("More approvals work in Chat: long Hermes commands, new files in Antigravity, single checkboxes in Claude and Oh My Pi.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("The app checks the running agent's own log before it offers to send a message again."),
-            WhatsNewItem("The app asks your servers for less when nothing is new."),
         ),
     ),
 )

@@ -1706,6 +1706,12 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.9
+
+- **Queued Codex questions.** Open **Waiting on you** to answer or skip each question from a running Codex pane on the current server. Opening the list leaves the choice to you.
+- **Quota pace.** The left menu shows **Ahead of pace** in red and **Behind pace** in green. **On pace** means your usage is within one percentage point of the time elapsed in the quota window.
+- **Watching for questions.** The server now checks visible panes together every two seconds. Servers without a compatible text matcher keep checking each pane separately.
+
 ### 2.3.8
 
 - **Approve queue requests from one page.** **Waiting on you** always lists the open requests of the approval queue on every server, and keeps a line for a request that ran out before you saw it.
