@@ -9,6 +9,9 @@ import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import com.billmongan.herdrdroid.Link
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -180,6 +183,38 @@ class CrossServerHermesDestinationTest {
         assertTrue(server1.writes.isEmpty() && source.writes.isEmpty())
     }
 
+    @Test fun disconnectedSourceExplainsThePauseAndRecoversWithoutSending() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        val card = runBlocking { frame("Hermes on server1") }
+        val approval = checkNotNull(vm.crossServerApprovalOf(card))
+        vm.deferCrossServerDialog(card)
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        for (link in listOf(Link.OFFLINE, Link.RECONNECTING)) {
+            rule.runOnIdle {
+                state(vm, "link", link)
+                assertFalse(vm.approveCrossServer(approval))
+            }
+            rule.onNodeWithText("Approve").assertIsNotEnabled()
+            rule.onNodeWithText("Waiting for the source server to reconnect.").performScrollTo().assertIsDisplayed()
+        }
+        rule.runOnIdle { state(vm, "link", Link.CONNECTED) }
+        rule.onNodeWithText("Approve").assertIsEnabled()
+        rule.onNodeWithText("Waiting for the source server to reconnect.").assertDoesNotExist()
+        assertTrue(server1.writes.isEmpty())
+    }
+
+    @Test fun offlineDestinationStillAcceptsApprovalAndHidesTheCard() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        state(field(vm, "fleet").get(vm), "states", emptyMap<String, FleetState>())
+        runBlocking { frame("Hermes on server1") }
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        rule.onNodeWithText("Approve").performScrollTo().assertIsEnabled().performClick()
+        rule.onNodeWithText(exact).assertDoesNotExist()
+        assertTrue(server1.writes.isEmpty())
+    }
+
     /** Back leaves the proposal on its card; Approve there sends it once. */
     @Test fun approveOnTheCardSendsOnceAfterTheDialogIsPutAside() {
         vm.changeAskBeforeAgentMessages(true) // 2.2.19: this covers the Yes/No path
@@ -242,6 +277,8 @@ class CrossServerHermesDestinationTest {
         runBlocking { frame("Somebody") }
         rule.setContent { CrossServerPanel(vm, "p1") }
         rule.onNodeWithText("Choose a destination:").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Approve").assertIsNotEnabled()
+        rule.onNodeWithText("Choose a destination to approve delivery.").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Claude on server1 · 127.0.0.1:2 · w2:p5").performScrollTo().assertIsDisplayed()
         rule.onNodeWithContentDescription("Approve cross-server message").assertDoesNotExist()
         rule.onNodeWithText("Hermes on server1 · 127.0.0.1:2 · w2:p9").performScrollTo().performClick()
