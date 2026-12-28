@@ -60,4 +60,18 @@ class LongText227Test {
     @Test fun theChecksumIsSha256Hex() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", sha256Hex("abc".toByteArray()))
     }
+
+    /** 2.3.0: a file over the limit is refused after the limit, not after all of it was read. */
+    @Test fun aHugeAttachmentIsNotReadWhole() {
+        var given = 0L
+        val endless = object : java.io.InputStream() {
+            override fun read(): Int { given++; return 7 }
+            override fun read(b: ByteArray, off: Int, len: Int): Int { given += len; return len }
+        }
+        assertEquals(null, readAtMost(endless, 1_000_000))
+        assertTrue("$given", given < 1_100_000)
+        assertEquals(1_000_000, readAtMost(ByteArray(1_000_000).inputStream(), 1_000_000)?.size)
+        assertEquals(null, readAtMost(ByteArray(1_000_001).inputStream(), 1_000_000))
+        assertEquals(0, readAtMost(ByteArray(0).inputStream(), 10)?.size)
+    }
 }

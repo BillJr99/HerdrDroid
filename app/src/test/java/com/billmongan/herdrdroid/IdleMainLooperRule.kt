@@ -4,6 +4,8 @@ import android.os.Looper
 import android.view.Choreographer
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.AndroidUiDispatcher
+import com.billmongan.herdrdroid.store.KeyWorker
+import com.billmongan.herdrdroid.store.Vaults
 import org.junit.rules.ExternalResource
 import org.robolectric.Shadows.shadowOf
 import java.time.Duration
@@ -37,16 +39,41 @@ import kotlin.coroutines.ContinuationInterceptor
  *    (29 s after HeldAcrossServersTest), firing delayed work such as the 5-second notice timer.
  *    [before] and [after] set that frame time back to zero.
  *
+ * The rule also puts [DraftSeal] back: it is process-wide, and Robolectric classes share it. A class
+ * that swaps in a plain seal (so that drafts and the send queue really persist) must not leave it for
+ * the classes after it, whose view models would then load an earlier fixture's queued rows.
+ *
+ * It also makes [KeyWorker] do its work where it is asked, so that what a test keeps is there on the next line. A test of the
+ * worker itself turns that off.
+ *
  * The rule's after() runs after the class's @After methods, so cancel view models there first.
  * ComposeMainLooperRegressionTest covers both; AaaComposeOrderProbeTest is a smoke sentinel.
  */
 class IdleMainLooperRule : ExternalResource() {
+    // Before the test's own fields: a view model made there works with it already.
+    init { KeyWorker.inline = true }
+    private var seal = DraftSeal.seal
+    private var open = DraftSeal.open
+
     override fun before() {
+        seal = DraftSeal.seal
+        open = DraftSeal.open
+        KeyWorker.resetForTest()
+        Vaults.resetForTest()
+        KeyWorker.inline = true
         repairComposeDispatcher()
         resetComposeFrameTime()
+        // A test's own fields can write Compose state before any screen exists. In a fresh JVM nothing hands those writes
+        // on, and the Compose rule then waits for idle until it gives up, before the test's first line.
+        Snapshot.sendApplyNotifications()
     }
 
     override fun after() {
+        DraftSeal.seal = seal
+        DraftSeal.open = open
+        KeyWorker.resetForTest()
+        Vaults.resetForTest()
+        KeyWorker.inline = true
         var failure: Throwable? = null
         try {
             Snapshot.sendApplyNotifications()

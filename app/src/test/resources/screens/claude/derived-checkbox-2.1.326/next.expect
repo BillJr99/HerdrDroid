@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Which runners should the sample use?
+options: [ ] pytest | [ ] tox | [ ] Type something. | Chat about this
+source: Claude AskUserQuestion dialog from the captured multi-question flow, read from the screen.

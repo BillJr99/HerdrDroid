@@ -25,9 +25,11 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
@@ -225,7 +227,8 @@ class ComposeUiTest {
         prefs.edit().remove("agentMessagingEnabled").commit()
         val vm = rule.runOnUiThread { AppViewModel(app) }
         try {
-            rule.setContent { SettingsScreen(vm, Screen.Servers) }
+            rule.setContent { PluginsScreen(vm, Screen.Servers) }
+            rule.onNodeWithTag("plugin-fold-messaging").performScrollTo().performClick()
             val toggle = rule.onNodeWithText("Agent cross-server messaging")
             toggle.performScrollTo().assertIsDisplayed().assertIsOff()
             toggle.performClick().assertIsOn()
@@ -304,7 +307,7 @@ class ComposeUiTest {
         rule.onNodeWithText(localDateTime(queuedAt)).assertIsDisplayed()
     }
 
-    /** 2.1.4 (Bill: "make sure all panes do in chat"): the screen view shows Grok's own times, and first-seen ones. */
+    /** 2.1.4 (the user: "make sure all panes do in chat"): the screen view shows Grok's own times, and first-seen ones. */
     @Test fun screenChatShowsGroksTimeAndAFirstSeenTime() {
         val pad = { t: String, c: String -> "     $t" + " ".repeat(maxOf(3, 115 - t.length - c.length)) + c }
         val grokScreen = listOf("", pad("❯ From claude: check the build", "9:08 AM"), "", pad("The build passed.", "9:10 AM"), "").joinToString("\n")
@@ -380,30 +383,30 @@ class ComposeUiTest {
         rule.runOnIdle { assertEquals(1, clicks) }
     }
 
-    @Test fun steerSendsAndOnlyArrowOpensQueueMenuWithoutTakingComposerFocus() {
+    @Test fun sendQueuesAndOnlyArrowOpensSteerMenuWithoutTakingComposerFocus() {
         var sent = 0
-        var queued = 0
+        var steered = 0
         rule.setContent {
             ChatComposer(value = "sample", onValueChange = {}, placeholder = "Message", canSend = true,
-                onSend = { sent++ }, working = true, steerLabel = "Steer", onQueueWhenIdle = { queued++ })
+                onSend = { sent++ }, working = true, onSteer = { steered++ })
         }
         val composer = rule.onNode(hasSetTextAction())
         composer.assertIsNotFocused()
-        rule.onNodeWithText("Steer").performClick()
+        rule.onNodeWithText("Send").performClick()
         composer.assertIsNotFocused()
-        rule.onNodeWithText("Send when idle").assertDoesNotExist()
+        rule.onNodeWithText("Steer (send immediately)").assertDoesNotExist()
         rule.runOnIdle { assertEquals(1, sent) }
 
         composer.performClick().assertIsFocused()
         rule.onNodeWithContentDescription("Send options").performClick()
         composer.assertIsFocused()
-        rule.onNodeWithText("Send when idle").performClick()
+        rule.onNodeWithText("Steer (send immediately)").performClick()
         composer.assertIsFocused()
         rule.runOnIdle {
-            assertEquals(1, queued)
+            assertEquals(1, steered)
             assertEquals(1, sent)
         }
-        rule.onNodeWithText("Steer").performClick()
+        rule.onNodeWithText("Send").performClick()
         composer.assertIsFocused()
         rule.runOnIdle { assertEquals(2, sent) }
     }
@@ -446,7 +449,6 @@ class ComposeUiTest {
                         title = "Waiting to reconnect",
                         text = pending.text,
                         onRemove = { vm.dismissPending(pending.id) },
-                        sendLabel = "Resend",
                         onSend = null,
                     )
                 }
@@ -456,8 +458,9 @@ class ComposeUiTest {
             vm.sendMessage(target, "First message")
             vm.sendMessage(target, "Second message")
         }
-        rule.onAllNodesWithText("Remove").assertCountEquals(2)
-        rule.onAllNodesWithText("Remove")[0].performClick()
+        rule.onNodeWithText("Remove").assertDoesNotExist()
+        rule.onNodeWithText("First message").performTouchInput { longClick() }
+        rule.onNodeWithText("Remove").performClick()
         rule.onNodeWithText("First message").assertDoesNotExist()
         rule.onNodeWithText("Second message").assertIsDisplayed()
         rule.runOnIdle {
@@ -475,9 +478,7 @@ class ComposeUiTest {
                 title = "Waiting for the input line",
                 text = "A pending message",
                 onRemove = { removed++ },
-                sendLabel = null,
                 onSend = { forced++ },
-                forceSendMenu = true,
             )
         }
         val message = rule.onNodeWithText("A pending message")
@@ -485,7 +486,7 @@ class ComposeUiTest {
         rule.onNodeWithText("Force send immediately").performClick()
         rule.runOnIdle { assertEquals(1, forced) }
         message.performTouchInput { longClick() }
-        rule.onAllNodesWithText("Remove").assertCountEquals(2)[1].performClick()
+        rule.onNodeWithText("Remove").performClick()
         rule.runOnIdle { assertEquals(1, removed) }
     }
 
@@ -496,12 +497,13 @@ class ComposeUiTest {
                     title = "Waiting for the input line",
                     text = "A held message",
                     onRemove = {},
-                    sendLabel = "Force send immediately",
                     onSend = {},
-                    forceSendMenu = true,
                 )
             }
         }
+        rule.onNodeWithText("Force send immediately").assertDoesNotExist()
+        rule.onNodeWithText("Remove").assertDoesNotExist()
+        rule.onNodeWithText("A held message").performTouchInput { longClick() }
         rule.onNodeWithText("Force send immediately").assertIsDisplayed()
         rule.onNodeWithText("Remove").assertIsDisplayed()
     }
@@ -522,7 +524,7 @@ class ComposeUiTest {
         assertTrue(vm.blocksNormalSend(pane(Status.IDLE, "opencode"), openChoice))
     }
 
-    @Test fun questionChoiceShowsSendingAndDisablesChoices() {
+    @Test fun questionChoiceDisablesAnswersUntilSendingEnds() {
         val sending = androidx.compose.runtime.mutableStateOf(false)
         var sent = 0
         val question = Prompt("Which color?", listOf(Choice("Blue", "1", true), Choice("Green", "2", true)))
@@ -533,8 +535,14 @@ class ComposeUiTest {
             }, onKey = {}, onTypeAnswer = {}, sending = sending.value)
         }
         rule.onNodeWithText("Blue").performClick()
-        rule.onNodeWithText("Checking and sending…").assertIsDisplayed()
+        rule.onNodeWithText("Checking").assertIsDisplayed()
+        rule.onNodeWithText("Blue").assertIsNotEnabled()
         rule.onNodeWithText("Green").assertIsNotEnabled()
+        rule.runOnIdle {
+            assertEquals(1, sent)
+            sending.value = false
+        }
+        rule.onNodeWithText("Green").assertIsDisplayed().assertIsEnabled()
         rule.runOnIdle { assertEquals(1, sent) }
     }
 
@@ -573,7 +581,7 @@ class ComposeUiTest {
 
     /**
      * 1.2.8: the question sits in the conversation, scrolling with it; the orange card holds only
-     * the answers (Bill: "the question boxes show too much text").
+     * the answers (the user: "the question boxes show too much text").
      */
     @Test fun questionInTheChatAnswersInTheCard() {
         val long = "Which of these should the deploy use? " + "It decides where the build runs and what it costs. ".repeat(6)
@@ -664,7 +672,7 @@ class ComposeUiTest {
     }
 
     /**
-     * 1.4.8 (Bill: "the show terminal button doesn't actually do anything", "only broken if there's a
+     * 1.4.8 (the user: "the show terminal button doesn't actually do anything", "only broken if there's a
      * question card"): with a card open, Show terminal switches to the terminal and the card becomes a
      * bar that leads back. Muse's card and Claude's.
      */
@@ -681,7 +689,7 @@ class ComposeUiTest {
         rule.setContent {
             androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 if (full.value) TerminalView(shown.value, if (shown.value.isEmpty()) "timed out" else null, 12.5f)
-                CardInChat(full.value) {
+                CardsInChat(full.value, "p1", androidx.compose.runtime.saveable.rememberSaveableStateHolder()) {
                     PromptCard(p, agent = agent, onChoice = {}, onKey = {}, onTypeAnswer = {}, onShowTerminal = { full.value = true })
                 }
             }
@@ -706,7 +714,7 @@ class ComposeUiTest {
         }
     }
 
-    // 2.1.2 (Bill, 2026-11-21): OpenCode 2.3.2's shell permission, with its "ctrl+f fullscreen" hint,
+    // 2.1.2 (the user, 2026-11-21): OpenCode 2.3.2's shell permission, with its "ctrl+f fullscreen" hint,
     // renders its answer buttons, not the terminal-only review note.
     @Test fun openCode232PermissionCardShowsItsButtons() {
         val frame = listOf(
@@ -723,13 +731,13 @@ class ComposeUiTest {
         rule.setContent { PromptCard(p, agent = "OpenCode", onChoice = {}, onKey = {}, onTypeAnswer = {}) }
         rule.onNodeWithText("Allow once").assertExists()
         rule.onNodeWithText("Reject").assertExists()
-        // 2.1.2 (Bill): every button the dialog shows, Always allow included, with its caution.
+        // 2.1.2 (the user): every button the dialog shows, Always allow included, with its caution.
         rule.onNodeWithText("Always allow").assertExists()
         rule.onNodeWithText("Caution", substring = true).assertExists()
         rule.onNodeWithText("This preview is incomplete", substring = true).assertDoesNotExist()
     }
 
-    // 2.1.2 (Bill, 2026-11-21: "Opencode was showing a question card that said it could not be
+    // 2.1.2 (the user, 2026-11-21: "Opencode was showing a question card that said it could not be
     // read before"): OpenCode 2.3.2's own question dialog (the "question" tool) is a real card.
     @Test fun openCode232QuestionCardShowsItsOptionsAndOwnAnswerRow() {
         val frame = listOf(
@@ -772,7 +780,7 @@ class ComposeUiTest {
     }
 
     /**
-     * 1.2.8 (Bill: "it snap scrolls when I try to scroll up to read back to the bottom"): once you
+     * 1.2.8 (the user: "it snap scrolls when I try to scroll up to read back to the bottom"): once you
      * scroll up, steady new output and a question card at the end must not move the chat.
      */
     @Test fun scrolledUpChatHoldsWhileOutputContinues() {
@@ -862,7 +870,7 @@ class ComposeUiTest {
 
     /**
      * The jump-to-latest pill ("↓ N new" / "↓ Latest") shows only away from the bottom, and its
-     * count clears as soon as the list is back at the bottom (Bill, 2026-11-13: "it says 4 new or
+     * count clears as soon as the list is back at the bottom (the user, 2026-11-13: "it says 4 new or
      * latest with a down arrow even though I am at the bottom").
      */
     @Test fun latestPillOnlyAwayFromTheBottom() {
@@ -928,11 +936,11 @@ class ComposeUiTest {
             Box(Modifier.width(380.dp)) {
                 ChatComposer(
                     value = "", onValueChange = {}, placeholder = "Message Claude", canSend = false, onSend = {},
-                    compact = true, menuItems = listOf("Snippets" to { picked = "Snippets" }, "Show keys" to { picked = "Keys" }),
+                    compact = true, menuItems = listOf("Saved messages" to { picked = "Saved messages" }, "Show keys" to { picked = "Keys" }),
                 )
             }
         }
-        rule.onNodeWithText("Snippets").assertDoesNotExist()
+        rule.onNodeWithText("Saved messages").assertDoesNotExist()
         rule.onNodeWithText("🎙").assertIsDisplayed()
         rule.onNodeWithText("⋯").performClick()
         rule.onNodeWithText("Show keys").performClick()
@@ -993,7 +1001,7 @@ class ComposeUiTest {
             }
         }
         rule.onNodeWithText("Start hands-free").assertIsNotEnabled()
-        rule.onNodeWithContentDescription("Voice Control").performClick()
+        rule.onNodeWithText("Voice Control").performClick()
         rule.runOnIdle { assertTrue(!active.value) }
         rule.onNodeWithText("Start hands-free").performScrollTo().performClick()
         rule.runOnIdle { assertTrue(active.value) }
@@ -1016,11 +1024,11 @@ class ComposeUiTest {
         rule.onNodeWithText("Leave reading mode").assertDoesNotExist()
         // 2.1.5: the running pill replaces the "Running underneath" menu entry.
         rule.onNodeWithText("Running underneath").assertDoesNotExist()
-        rule.onNodeWithText("Usage history, all agents").performClick()
+        rule.onNodeWithText("Usage").performClick()
         rule.onNodeWithText("⋯").performClick()
         rule.onNodeWithText("Reading mode").assertDoesNotExist()
-        rule.onNodeWithText("Snippets").assertIsDisplayed()
-        rule.onNodeWithText("Snippets").performClick()
+        rule.onNodeWithText("Saved messages").assertIsDisplayed()
+        rule.onNodeWithText("Saved messages").performClick()
         rule.onNodeWithText("Synthetic draft").assertExists()
     }
 
@@ -1037,11 +1045,11 @@ class ComposeUiTest {
         }
         rule.onNodeWithContentDescription("More").performClick()
         rule.onNodeWithText("Running underneath").assertDoesNotExist()
-        rule.onNodeWithText("Usage history, all agents").performClick()
+        rule.onNodeWithText("Usage").performClick()
         rule.runOnIdle { shown.value = true }
         val pill = rule.onNodeWithContentDescription("1 shell and 1 subagent running")
         pill.assertIsDisplayed()
-        rule.onNodeWithText("1 sh - 1 sub").assertIsDisplayed()
+        rule.onNodeWithText("1 shell, 1 subagent").assertIsDisplayed()
         val labels = pill.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].label
         assertEquals("Show what's running", labels)
         pill.performClick()
@@ -1108,7 +1116,7 @@ class ComposeUiTest {
         var opened: String? = null
         val items = listOf(UserItem("u1", "Question"), TextItem("t1", "The whole answer"))
         rule.setContent {
-            // A narrow phone: every reply button must show without scrolling sideways.
+            // A narrow phone: open the reply menu by holding the message.
             Box(Modifier.width(360.dp).height(600.dp)) {
                 TranscriptChat(
                     rows = rowsOf(items), working = false, workingLabel = "", agentName = "Claude",
@@ -1118,9 +1126,12 @@ class ComposeUiTest {
                 )
             }
         }
-        listOf("Copy", "Share", "Quote", "Read").forEach { rule.onNodeWithText(it).assertIsDisplayed() }
+        rule.onNodeWithText("The whole answer").performTouchInput { longClick() }
+        listOf("Copy", "Share", "Quote in reply", "Read aloud", "Select text").forEach {
+            rule.onNodeWithText(it).performScrollTo().assertIsDisplayed()
+        }
         rule.onNodeWithText("Forward").assertDoesNotExist()
-        rule.onNodeWithText("Expand").performClick()
+        rule.onNodeWithText("Open full screen").performScrollTo().performClick()
         assertEquals("The whole answer", opened)
     }
 

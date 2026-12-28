@@ -117,6 +117,8 @@ internal fun policyPaneLabel(pane: Pane): String =
  * gives "git status*"). The sample is the redacted command.
  */
 fun proposalFor(prompt: Prompt, agent: String, paneLabel: String, card: String = ""): PolicyProposal? {
+    // 2.2.20: Junie's and Freehand's cards also name files and folders there; only a command makes a rule.
+    if ((prompt.junieDialog || prompt.freehandPicker) && prompt.question != com.billmongan.herdrdroid.herdr.JUNIE_RUN_TITLE) return null
     val raw = prompt.parts?.command?.trim().orEmpty()
     val command = raw.ifBlank { prompt.approvalIdentity?.trim().orEmpty() }
     if (command.isBlank()) return null

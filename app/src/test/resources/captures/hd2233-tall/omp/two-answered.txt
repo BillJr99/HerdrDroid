@@ -1,0 +1,24 @@
+
+╭─ Ask · 2 of 2 answered ───────────────────────────────────────────────────────────────────╮
+│   has no colour field today.                                                            │ │
+│ • The PLAN names the screen "B4e Orders". origin/master already gives B4e to the MAIL   │ │
+│   digest schedule (screens/nav.kt:136, :267, screens/opts.kt). B4f is the next free B4  │ │
+│   id.                                                                                   │ │
+│                                                                                         │ │
+│ ✓ Stage 3 scope: what it must include                                                   │ │
+│    ✓ Colour themes plus…   Screen only: I buil…                                         █ │
+│                                                                                         █ │
+│ Inventory id for the orders screen                                                      █ │
+│ ❯ ◉ B4f (next free; B4e stays the MAIL schedule)                                        █ │
+│   ○ Keep the PLAN's B4e and move the MAIL schedule to another id (touches nav.kt,       █ │
+│     opts.kt, tests.kt inventory count, refresh budget name)                             █ │
+│   ○ Other: type your own                                                                █ │
+│                                                                                         █ │
+│ Either answer lets me start; I have not edited anything yet.                            █ │
+│                                                                                         █ │
+│   Submit                                                                                █ │
+╰───────────────────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Choosing the scope
+ ❓ 2m > ◑ example__model > 📁 ~/work/apps ▶──────50%───┃────1M─
+╰─

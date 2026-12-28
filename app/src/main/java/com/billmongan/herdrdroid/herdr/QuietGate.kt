@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * When the app may type into a pane on its own (1.3.1, Bill: "herdrdroid occasionally scrolls a
+ * When the app may type into a pane on its own (1.3.1, the user: "herdrdroid occasionally scrolls a
  * pane which causes the actual herdr session to scroll. I'd like to do this less frequently to
  * avoid disruptions. Could these occur only when the pane appears to be idle (at least idle of
  * user input or scrolling)?").

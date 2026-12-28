@@ -29,6 +29,7 @@ import com.billmongan.herdrdroid.AppViewModel
  * chat goes, with the left drawer of every pane. Back from the server list lands here when there is
  * no agent to return to, so Back stays in the app.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(vm: AppViewModel) {
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
@@ -36,14 +37,16 @@ fun HomeScreen(vm: AppViewModel) {
             IconButton(onClick = { vm.drawerOpen = true }) {
                 Icon(Icons.Filled.Menu, contentDescription = "All agents", tint = Palette.Ink)
             }
-            Text("HerdrDroid", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
+            BarTitle("HerdrDroid", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 10.dp))
+            HomeChatTools(vm)
         }
+        ScreenToast()
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if (vm.current == null) "No server is open" else "No agent is open", color = Palette.Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text("Pull out the menu on the left to see your panes, or open Servers to connect to a computer.",
                     color = Palette.Muted, fontSize = 15.sp, textAlign = TextAlign.Center)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { vm.drawerOpen = true }) { Text("Show my panes") }
                     TextButton(onClick = { vm.openServers() }) { Text("Servers") }
                 }

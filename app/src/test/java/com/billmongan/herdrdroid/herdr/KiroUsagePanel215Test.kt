@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.1.5 (Bill, 2026-11-22: "Kiro doesn't have a draft in text ... update herdrdroid 2.1.5 if a fix
+ * 2.1.5 (the user, 2026-11-22: "Kiro doesn't have a draft in text ... update herdrdroid 2.1.5 if a fix
  * is needed for kiro to ignore prefilled text"). A live Kiro pane with its /usage panel left open,
  * drawn without the "This session: N credits" row, and the same pane's empty composer after a
  * restart. Earlier messages in both captures are replaced with neutral text of the same length.

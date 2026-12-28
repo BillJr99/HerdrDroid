@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.14 (card hd2214-question-card-render, Bill 2026-12-04: "HerdrDroid still says 'updated' and refuses
+ * 2.2.14 (card hd2214-question-card-render, the user 2026-12-04: "HerdrDroid still says 'updated' and refuses
  * input even though no question is active"; the Terminal view refused him too). Ordinary input is never held
  * behind a question that is not on screen, and a busy lane or a tall-Ask scan makes input wait, not fail.
  * Every test here uses only APIs that existed before the fix, so each one also runs against the old code
@@ -69,7 +69,7 @@ class ComposerUnblock2214Test {
         val card = displayed()
         val target = checkNotNull(vm.cardTarget("p1"))
         val dispatch = vmField("paneDispatch") as PaneDispatch
-        // A held-send check (or a tall-Ask scan) holds the pane's lane as Bill taps.
+        // A held-send check (or a tall-Ask scan) holds the pane's lane as the user taps.
         val release = checkNotNull(dispatch.tryAcquire("fixture" to "p1"))
         try {
             vm.answerChoice("p1", card, card.choices.first(), target = target)
@@ -90,7 +90,7 @@ class ComposerUnblock2214Test {
         assertEquals("still one Enter", listOf("enter"), sent)
     }
 
-    // Bill, 2026-12-04: "Even yes no questions are failing". A Yes or No tap on a real Claude approval is never
+    // The user, 2026-12-04: "Even yes no questions are failing". A Yes or No tap on a real Claude approval is never
     // refused by a busy lane (a held-send check, or a tall-Ask scan, which holds the same lane); it waits,
     // then goes exactly once. And a tap after the lane frees goes at once.
     @Test fun yesOnAnApprovalWaitsForABusyLaneAndGoesOnce() = yesNo(0)

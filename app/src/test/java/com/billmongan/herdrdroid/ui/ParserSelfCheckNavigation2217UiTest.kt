@@ -39,11 +39,11 @@ class ParserSelfCheckNavigation2217UiTest {
 
     @Test fun sevenTapsInSettingsTargetsSettingsAsSelfCheckBackScreen() {
         val origin = Screen.Agent("p1")
-        rule.setContent { SettingsScreen(vm, back = origin) }
+        rule.setContent { SettingsPartScreen(vm, Screen.Part(SettingsPart.UPDATES, Screen.Settings(origin))) }
         val versionNode = rule.onNodeWithText("HerdrDroid ${BuildConfig.VERSION_NAME}").performScrollTo()
         repeat(7) { versionNode.performClick() }
         rule.runOnIdle {
-            assertEquals(Screen.ParserSelfCheck(Screen.Settings(origin)), vm.screen)
+            assertEquals(Screen.ParserSelfCheck(Screen.Part(SettingsPart.UPDATES, Screen.Settings(origin))), vm.screen)
         }
     }
 
@@ -57,7 +57,7 @@ class ParserSelfCheckNavigation2217UiTest {
     }
 
     @Test fun settingsWrappedBackPreselectsInitialAgentPane() {
-        rule.setContent { ParserSelfCheckScreen(vm, back = Screen.Settings(Screen.Agent("p1"))) }
+        rule.setContent { ParserSelfCheckScreen(vm, back = Screen.Part(SettingsPart.UPDATES, Screen.Settings(Screen.Agent("p1")))) }
         rule.onNodeWithText("Agent: p1  ▾").assertIsDisplayed()
         rule.onNodeWithText("No agent to read. Open an agent, then come back here.").assertDoesNotExist()
     }

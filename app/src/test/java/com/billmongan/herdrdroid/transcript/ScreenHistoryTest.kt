@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 1.4.3 (Bill: "make all the supported agents consistent"): a pane with no readable log
+ * 1.4.3 (the user: "make all the supported agents consistent"): a pane with no readable log
  * (Antigravity, a plain shell) keeps the screen just before each question, so its view is a history
  * of snapshots with each question between them, newer ones below, and the live screen last.
  */

@@ -10,7 +10,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.8 (Bill: "be more robust about managing and closing stale connections"; a closed app's watch
+ * 2.2.8 (the user: "be more robust about managing and closing stale connections"; a closed app's watch
  * still held a `herdr agent wait` on the computer). The wait command now ends on the computer as
  * soon as the phone closes its channel, and the connection count per server is kept.
  */

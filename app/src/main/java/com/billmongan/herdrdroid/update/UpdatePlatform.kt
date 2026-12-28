@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.app.ActivityManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -30,12 +31,19 @@ interface UpdatePlatform {
     fun openInstallPermissionSettings()
     /** Hands the APK to Android's installer, which asks the user to confirm. Deletes the file. */
     fun install(file: File)
+    /** The installed APK's path, for the 2.3.10 patch source check; null when it cannot be read. */
+    val installedApkPath: String?
+    /** Free bytes on the volume that holds the update cache. */
+    fun freeDiskBytes(): Long
+    /** Memory the app may still allocate (bytes), for the 2.3.10 patch bound. */
+    fun availableMemoryBytes(): Long
     fun now(): Long = System.currentTimeMillis()
 }
 
 class AndroidUpdatePlatform(context: Context) : UpdatePlatform {
     private val context = context.applicationContext
     private val pm get() = context.packageManager
+    private val dir get() = context.cacheDir
 
     override val installedVersionName: String = BuildConfig.VERSION_NAME
     override val installedVersionCode: Long = BuildConfig.VERSION_CODE.toLong()
@@ -77,6 +85,27 @@ class AndroidUpdatePlatform(context: Context) : UpdatePlatform {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
     }
+
+    override val installedApkPath: String? = runCatching {
+        val info = if (Build.VERSION.SDK_INT >= 33) {
+            pm.getApplicationInfo(context.packageName, PackageManager.ApplicationInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION") pm.getApplicationInfo(context.packageName, 0)
+        }
+        info.sourceDir
+    }.getOrNull()
+
+    override fun freeDiskBytes(): Long = runCatching {
+        val stat = android.os.StatFs(dir.path)
+        stat.availableBytes
+    }.getOrDefault(Long.MAX_VALUE)
+
+    override fun availableMemoryBytes(): Long = runCatching {
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return 0L
+        val memory = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(memory)
+        memory.availMem
+    }.getOrDefault(Long.MAX_VALUE)
 
     override fun install(file: File) {
         val installer = pm.packageInstaller
@@ -124,6 +153,20 @@ class AndroidUpdatePlatform(context: Context) : UpdatePlatform {
 
         fun sha256Hex(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+        /** SHA-256 of a file's bytes, lowercase hex; the empty string when it cannot be read. */
+        fun sha256File(file: File): String = runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(1 shl 16)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        }.getOrDefault("")
     }
 }
 
@@ -145,7 +188,8 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
             else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
             val opened = confirm != null && runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
-            if (!opened) UpdateEvents.post(PackageInstaller.STATUS_FAILURE, "Android's installer didn't open.")
+            if (opened) UpdateEvents.post(status, null)
+            else UpdateEvents.post(PackageInstaller.STATUS_FAILURE, "Android's installer didn't open.")
             return
         }
         UpdateEvents.post(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))

@@ -4,21 +4,21 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
- * 2.2.17 (Bill, 2026-12-10: "never type over a draft"). A message the send guard held because a
+ * 2.2.17 (the user, 2026-12-10: "never type over a draft"). A message the send guard held because a
  * draft sits in the pane's input box is not typed over it. When the held send times out and the
  * draft has been unchanged long enough ([STABLE_MS], never while someone is typing), the draft is
  * stashed around the send, the way the desktop pane-send helper does it: the text is saved to app
  * storage first, the box is cleared with the agent's own clear keys, the message is sent, and the
  * draft is typed back and read back. A draft over [MAX_CHARS], a multi-line draft in an agent with
  * no safe paste, or a box that reads as someone else's text is never stashed: the send keeps
- * waiting. A restore that fails or reads back different is reported, with the saved copy kept.
+ * waiting, as is a draft that holds a paste label (the folded text is not on the screen). A restore that fails or reads back different is reported, with the saved copy kept.
  *
  * The per-agent clear keys are the app's own findings ([draftClearKey], [LINE_CLEAR_KEYS]); the
  * paste set is the desktop's. Everything here is a decision over a [Port], so the red tests run on
  * a fake clock and a fake key sink.
  */
 internal object DraftStash {
-    /** How long a draft must be unchanged before it may be stashed (one place, Bill's "about 20 s"). */
+    /** How long a draft must be unchanged before it may be stashed (one place, the user's "about 20 s"). */
     const val STABLE_MS = 20_000L
 
     /** One retry window. A reconnect or an edit starts the clock again, even on the first read. */
@@ -83,7 +83,7 @@ internal object DraftStash {
         suspend fun pause(ms: Long)
 
         /** Save [text] to app storage; its key or path, or null when it couldn't be saved. */
-        fun save(text: String): String?
+        suspend fun save(text: String): String?
     }
 
     /**
@@ -102,6 +102,9 @@ internal object DraftStash {
         if (draft == null || text.isBlank() || draft.menu || !draft.bounded) return Outcome.NoDraft
         if (stableMs < STABLE_MS) return Outcome.NotStable
         if (!clearableDraft(agent, draft) || text.length > MAX_CHARS) return Outcome.Failed(null)
+        // 2.2.20: a paste label is all the screen shows of a folded paste. Saving, clearing and typing it back would
+        // destroy the real text and leave the label behind as plain text, so such a draft is never stashed.
+        if (hasPasteLabel(text)) return Outcome.Failed(null)
         val name = agent.lowercase()
         if ('\n' in text && name !in PASTE_OK && name !in TYPED_NEWLINES_OK) return Outcome.Failed(null)
         val saved = port.save(text) ?: return Outcome.Failed(null)
@@ -140,7 +143,7 @@ internal object DraftStash {
 
     /**
      * Empty the box with the agent's own clear keys, re-reading first each round. Only ever
-     * deletes: a box that reads as anything but the start of the saved draft (Bill typed) stops it.
+     * deletes: a box that reads as anything but the start of the saved draft (the user typed) stops it.
      */
     private suspend fun clear(agent: String, text: String, port: Port): Boolean {
         val key = draftClearKey(agent) ?: return false
@@ -180,7 +183,7 @@ internal class HerdrDraftStashPort(
     private val agent: String,
     private val connection: Any,
     private val allowed: (Pane, String) -> Boolean,
-    private val save: (String) -> String?,
+    private val save: suspend (String) -> String?,
 ) : DraftStash.Port {
     override suspend fun keys(keys: List<String>): Boolean = try {
         h.sendKeys(paneId, *keys.toTypedArray(), expectedConnection = connection)
@@ -217,5 +220,6 @@ internal class HerdrDraftStashPort(
     }
 
     override suspend fun pause(ms: Long) = delay(ms)
-    override fun save(text: String): String? = save(text)
+    // `save.invoke`, not `save(text)`: that resolves to this very function and never returns (2.2.33).
+    override suspend fun save(text: String): String? = save.invoke(text)
 }

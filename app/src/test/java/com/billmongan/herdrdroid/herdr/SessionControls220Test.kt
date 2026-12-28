@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.0 (Bill: "the pane should match the actual terminal session in use", and a Sessions card with a
+ * 2.2.0 (the user: "the pane should match the actual terminal session in use", and a Sessions card with a
  * New session button, "make sure the herdr and HerdrDroid are in sync on this at all times").
  */
 class SessionControls220Test {

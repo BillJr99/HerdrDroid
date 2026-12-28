@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "pushing the button on herdrdroid does nothing also fix in 2.2.15"; "For hermes sometimes
+ * 2.2.15 (the user, 2026-12-04: "pushing the button on herdrdroid does nothing also fix in 2.2.15"; "For hermes sometimes
  * it just says show full command as a button"). The real capture of Hermes v0.23.6's "Dangerous Command" panel
  * (captures/hd2215-hermes-approval/hermes/live, names and paths replaced with ones of the same length): a command preview
  * wrapped over three rows, five options ("❯ 1. Allow once" ... "5. Show full command"), the policy hook's two-row
@@ -189,7 +189,7 @@ class HermesApproval2215Test {
         assertEquals(labels, checkNotNull(card(liveText())).choices.map { it.label })
     }
 
-    // 2.2.15 (Bill: "Always show full automatically"): a cut command gets Show full command pressed for it, with no tap.
+    // 2.2.15 (the user: "Always show full automatically"): a cut command gets Show full command pressed for it, with no tap.
     @Test fun aCutCommandIsExpandedAutomaticallyOnce() {
         val cut = hidden(live(), row2)
         fixture(cut) {

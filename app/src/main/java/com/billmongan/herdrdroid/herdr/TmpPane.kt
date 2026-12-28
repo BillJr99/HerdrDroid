@@ -98,6 +98,9 @@ data class TmpProbe(
     val tmp: List<TmpPaneEntry>,
     /** The server's one-line caveat about its pane setup (today: no never_open list configured). */
     val warning: String? = null,
+    /** 2.2.33: the agents this server keeps private (its never_open list), or null when the reply does not say so clearly. */
+    val privateAgents: List<String>? = null,
+    val privatePanes: List<String> = emptyList(),
 )
 
 /**
@@ -106,7 +109,7 @@ data class TmpProbe(
  * not clean JSON, is not an object, or lacks `ok:true` gives null (unsupported/unknown, never empty). Agent rows
  * with a blank or missing name are dropped; a non-boolean `model_flag` or non-string `default_model` reads null; a
  * missing `workspace` reads null; the `tmp` rows use the same rules as the status parser; an optional
- * `warning` string is carried through verbatim. Nothing is invented.
+ * `warning` string is carried through verbatim, and `private` names the agents the server keeps private. Nothing is invented.
  */
 internal fun parseTmpProbe(text: String): TmpProbe? {
     if (text.length > TMP_STATUS_OUTPUT_LIMIT) return null
@@ -133,12 +136,19 @@ internal fun parseTmpProbe(text: String): TmpProbe? {
         }
     }
     val tmp = doc.optJSONArray("tmp")?.let { tmpRows(it) } ?: return null
+    val privatePanes = if (!doc.has("private_panes")) emptyList() else {
+        val ids = doc.optJSONArray("private_panes") ?: return null
+        List(ids.length()) { (ids.opt(it) as? String)?.takeIf(String::isNotBlank) ?: return null }
+    }
     return TmpProbe(
+        privatePanes = privatePanes,
         launcher = doc.opt("launcher") == true,
         agents = agents,
         workspace = (doc.opt("workspace") as? String)?.takeIf { it.isNotBlank() },
         tmp = tmp,
         warning = (doc.opt("warning") as? String)?.takeIf { it.isNotBlank() },
+        privateAgents = doc.optJSONArray("private")?.let { a -> List(a.length()) { (a.opt(it) as? String)?.takeIf(String::isNotBlank) } }
+            ?.takeIf { null !in it }?.filterNotNull(),
     )
 }
 
@@ -335,7 +345,7 @@ internal suspend fun Herdr.tmpOpen(
     return parseTmpOpenResult(result.out, result.exit)
 }
 
-/** Agents the New temporary pane sheet never offers (PLAN decision 4): copilot (never unless Bill asks),
+/** Agents the New temporary pane sheet never offers (PLAN decision 4): copilot (never unless the user asks),
  *  hermes (gateway session policy), and hermes-telegram (a base tab, not an agent). The server probe already
  *  excludes copilot and hermes, plus any name in the "never_open" list of the server's pane setup file; the
  *  client filters these again so no other server's reply can offer them. */
@@ -590,9 +600,9 @@ internal class TmpOpener {
  * and the S2 status read. The reply keeps its three outcomes distinct: a clean supported reply, the
  * server's no-launcher refusal (unsupported), and anything else (unknown). Nothing is sent as a write.
  */
-internal suspend fun Herdr.tmpProbe(connection: Any, script: ByteArray): TmpProbeResult {
+internal suspend fun Herdr.tmpProbe(connection: Any, script: ByteArray, privacyOnly: Boolean = false): TmpProbeResult {
     checkNotNull(connectionIdentity)
-    val command = "HERDR_BIN_PATH=$herdr $PY -I -B - probe"
+    val command = "HERDR_BIN_PATH=$herdr $PY -I -B - " + if (privacyOnly) "privacy" else "probe"
     val result = commands?.input(command, script, connection) ?: transport.execInputNow(command, script, 30, connection)
     return parseTmpProbeResult(result.out, result.exit)
 }
@@ -711,43 +721,60 @@ internal suspend fun Herdr.tmpStatusGone(label: String, tabId: String, connectio
 /** A command tab is an ordinary shell, never a registered temporary agent. */
 internal data class CommandTab(val server: String, val tab: String, val pane: String, val connection: Any)
 
+/** The user (2.2.22): a NO_CHANNEL refusal is proven pre-write contention, so the command tab retries by itself. */
+private const val COMMAND_TAB_RETRIES = 3
+private const val COMMAND_TAB_RETRY_MS = 200L
+
 internal suspend fun Herdr.runInCommandTab(
     server: String, source: Pane, command: String, connection: Any, script: ByteArray, allowed: () -> Boolean,
 ): CommandTab? {
-    if (!allowed() || !BangCommands.valid(command) || !source.cwd.startsWith("/") ||
-        !hasStableOccupant(source) || source.status !in setOf(Status.IDLE, Status.DONE)) return null
-    val (live, digest) = cardPaneGuarded(source.id, connection) ?: return null
-    if (digest == null || !sameOccupant(source, live) || live.status != source.status) return null
-    val view = readStyledViewport(source.id, connection, timeoutSeconds = 2)
-    if (view.isBlank() || composerFooterSaysWorking(view, live.agent) ||
-        detectPrompt(view, blocked = false, agent = live.agent) != null) return null
-    val (after, pin) = cardPaneGuarded(source.id, connection) ?: return null
-    if (pin != digest || !sameOccupant(source, after) || after.status != source.status || !allowed()) return null
-    val guard = occupantCheckCommand(source.id, digest) + " && " +
-        exactViewportCheck(source.id, view, requireBottom = true, requireIdle = true)
-    val launch = "$guard && HERDR_BIN_PATH=$herdr $PY -I -B -c " + shq(script.decodeToString()) + " command"
-    val input = JSONObject().put("source", source.id).put("terminal", source.terminalId)
-        .put("tab", source.tabId).put("status", source.status.name.lowercase())
-        .put("workspace", source.workspaceId).put("cwd", source.cwd).put("command", command)
-        .toString().toByteArray()
-    val permit = WritePermit(allowed)
-    val result = try {
-        kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.WriteCommand.MARK) {
-            commands?.let {
-                permit.admit()
-                it.input(launch, input, connection)
-            } ?: transport.execInputNow(launch, input, 45, connection, permit)
+    // Every attempt re-verifies the fresh source: same occupant, workspace and folder, and still allowed.
+    var attempt = 0
+    while (attempt <= COMMAND_TAB_RETRIES) {
+        attempt++
+        if (attempt > 1) kotlinx.coroutines.delay(COMMAND_TAB_RETRY_MS)
+        if (!allowed() || !BangCommands.valid(command) || !source.cwd.startsWith("/") ||
+            !hasStableOccupant(source)) return null
+        // 2.2.20: nothing is typed into the source pane, so it may be working or asking; only its session and folder must hold.
+        val (live, digest) = try {
+            boundOccupant(source.id, connection)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        if (!sameOccupant(source, live) || !allowed()) return null
+        val launch = "${occupantCheckCommand(source.id, digest)} && HERDR_BIN_PATH=$herdr $PY -I -B -c " + shq(script.decodeToString()) + " command"
+        val input = JSONObject().put("source", source.id).put("terminal", source.terminalId)
+            .put("tab", source.tabId)
+            .put("workspace", source.workspaceId).put("cwd", source.cwd).put("command", command)
+            .toString().toByteArray()
+        val permit = WritePermit(allowed)
+        val result = try {
+            kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.WriteCommand.MARK) {
+                commands?.let {
+                    permit.admit()
+                    it.input(launch, input, connection)
+                } ?: transport.execInputNow(launch, input, 45, connection, permit)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!permit.submitted || writeRefusedBeforeInput(e)) return null
+            throw DeliveryUncertain("Check the command tab before trying again.")
         }
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        if (!permit.submitted || writeRefusedBeforeInput(e)) return null
+        // Proven pre-write contention: nothing was typed, so this attempt is safe to repeat.
+        if (result.exit == NO_CHANNEL) continue
+        val reply = runCatching { JSONObject(result.out) }.getOrNull()
+        // The checks before the script refused: no command was started.
+        if (reply == null && result.exit == OCCUPANT_CHANGED_EXIT || reply?.optString("phase") == "refused") return null
+        val tab = reply?.optString("tab").orEmpty()
+        val pane = reply?.optString("pane").orEmpty()
+        // ok:true with both ids proves the command ran in its own tab; its real result is in that tab,
+        // so the card shows the tab (and its output) instead of an uncertain note. Never retried.
+        if (reply?.opt("ok") == true && tab.isNotBlank() && pane.isNotBlank() &&
+            pane != source.id && tab != source.tabId) return CommandTab(server, tab, pane, connection)
         throw DeliveryUncertain("Check the command tab before trying again.")
     }
-    val reply = runCatching { JSONObject(result.out) }.getOrNull()
-    val tab = reply?.optString("tab").orEmpty()
-    val pane = reply?.optString("pane").orEmpty()
-    if (result.exit != 0 || reply?.opt("ok") != true || tab.isBlank() || pane.isBlank() ||
-        pane == source.id || tab == source.tabId) throw DeliveryUncertain("Check the command tab before trying again.")
-    return CommandTab(server, tab, pane, connection)
+    return null
 }

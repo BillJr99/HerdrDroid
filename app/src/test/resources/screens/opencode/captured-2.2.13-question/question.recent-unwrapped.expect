@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: The release check found 3 stale branches on the build server. What should I do next?
+options: Stop and report (Recommended) | Clean them up
+source: OpenCode question capture from the 2.2.13 probe tabs, read from the screen.

@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.17 drawer last activity (Bill, 2026-12-10): each session drawer row says when its pane
+ * 2.2.17 drawer last activity (the user, 2026-12-10): each session drawer row says when its pane
  * last changed, "active 4m ago" while working and "idle 2h ago" otherwise. Tracking is
  * client-side and per server session, with the clock injected: the first poll of a pane only
  * takes the baseline fingerprint (status, plus the screen hash where the app has read the

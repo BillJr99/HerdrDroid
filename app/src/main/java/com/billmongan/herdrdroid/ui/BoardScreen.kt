@@ -57,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -99,7 +100,12 @@ internal data class BoardSetupRow(
 )
 
 private data class BoardSelection(val server: String, val id: String)
-private data class BoardEditor(val server: String, val storeId: String?, val card: BoardCard? = null)
+private data class BoardEditor(val server: String, val storeId: String?, val card: BoardCard? = null, val initial: JSONObject? = null)
+/** The open cards, as saved state: server and card id in turn. */
+private val SELECTIONS = listSaver<List<BoardSelection>, String>(
+    save = { all -> all.flatMap { listOf(it.server, it.id) } },
+    restore = { flat -> flat.chunked(2).map { BoardSelection(it[0], it[1]) } },
+)
 
 @Composable
 internal fun BoardDrawerItem(selected: Boolean, onClick: () -> Unit) {
@@ -111,7 +117,7 @@ internal fun BoardDrawerItem(selected: Boolean, onClick: () -> Unit) {
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun BoardScreen(
     servers: List<BoardSource>,
@@ -130,6 +136,17 @@ internal fun BoardScreen(
     onDismissSetup: (String) -> Unit = {},
     columns: Boolean = true,
     onColumns: (Boolean) -> Unit = {},
+    /** 2.2.20 (hd2220-bench-filing): a prefilled new-card draft, opened in the existing editor. */
+    draft: com.billmongan.herdrdroid.diag.BenchDraft? = null,
+    onDraftDone: () -> Unit = {},
+    /** A card to open at once, e.g. the duplicate found by a bench filing. */
+    initialCard: Pair<String, String>? = null,
+    /** hd237-release-page: the releases named in card titles, the chosen one and its plan. */
+    releaseNames: List<String> = emptyList(),
+    releaseSelected: String = "",
+    onReleaseSelect: (String) -> Unit = {},
+    releasePlan: com.billmongan.herdrdroid.board.ReleasePlan? = null,
+    releaseAge: String? = null,
 ) {
     var showColumns by remember(columns) { mutableStateOf(columns) }
     var confirmingSetup by remember { mutableStateOf<BoardSetupRow?>(null) }
@@ -137,8 +154,12 @@ internal fun BoardScreen(
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var selectingStatus by remember { mutableStateOf(false) }
     var selectingServer by remember { mutableStateOf(false) }
-    var navigation by remember { mutableStateOf(emptyList<BoardSelection>()) }
+    // 2.3.2: saved, so a turn of the phone stays on the card (and on the note being written there).
+    var navigation by rememberSaveable(initialCard, stateSaver = SELECTIONS) {
+        mutableStateOf(initialCard?.let { listOf(BoardSelection(it.first, it.second)) } ?: emptyList())
+    }
     var chartVisible by remember { mutableStateOf(false) }
+    var showRelease by rememberSaveable { mutableStateOf(false) }
     var editor by remember { mutableStateOf<BoardEditor?>(null) }
     val active = navigation.lastOrNull()
     val sources = servers.filter { tab == null || it.id == tab }.ifEmpty { servers }
@@ -161,16 +182,20 @@ internal fun BoardScreen(
     }
     val card = detail?.card?.takeIf { cached == null || it.rev == cached.rev && it.incarnation == cached.incarnation } ?: cached
     fun back() {
-        if (navigation.isEmpty()) onBack() else navigation = navigation.dropLast(1)
+        when {
+            navigation.isNotEmpty() -> navigation = navigation.dropLast(1)
+            showRelease -> showRelease = false
+            else -> onBack()
+        }
     }
     BackHandler(enabled = handleBack, onBack = ::back)
 
     Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val toolbar: @Composable (Modifier) -> Unit = { titleModifier ->
             IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, "Open menu", tint = Palette.Muted) }
-            Text("Board", color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("Board", color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = titleModifier)
             if (active != null) TextButton(onClick = ::back) {
-                Text(if (navigation.size > 1) "Back to card" else "Back to boards")
+                Text(if (navigation.size > 1) "Back to card" else if (showRelease) "Back to release" else "Back to boards")
             }
             else {
                 if (destinations.isNotEmpty()) {
@@ -182,10 +207,12 @@ internal fun BoardScreen(
                     }) { Text("New card") }
                     DropdownMenu(expanded = selectingServer, onDismissRequest = { selectingServer = false }) {
                         destinations.forEach { server ->
-                            DropdownMenuItem(text = { Text(server.label) }, onClick = {
-                                selectingServer = false
-                                editor = BoardEditor(server.id, state[server.id]?.storeId)
-                            })
+                            androidx.compose.runtime.key(server.id) {
+                                DropdownMenuItem(text = { Text(server.label) }, onClick = {
+                                    selectingServer = false
+                                    editor = BoardEditor(server.id, state[server.id]?.storeId)
+                                })
+                            }
                         }
                     }
                 }
@@ -194,10 +221,30 @@ internal fun BoardScreen(
                 }
                 TextButton(onClick = { chartVisible = true }, enabled = sources.any { state[it.id]?.loaded == true },
                     modifier = Modifier.testTag("board-chart")) { Text("Chart") }
+                TextButton(onClick = { showRelease = true }, enabled = releaseNames.isNotEmpty(),
+                    modifier = Modifier.testTag("board-release")) { Text("Release") }
             }
         }
 
-        if (active != null) {
+        val bar = Modifier.fillMaxWidth().padding(horizontal = 6.dp)
+        if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1f) {
+            androidx.compose.foundation.layout.FlowRow(bar) { toolbar(Modifier.align(Alignment.CenterVertically)) }
+        } else {
+            Row(bar, verticalAlignment = Alignment.CenterVertically) { toolbar(Modifier.weight(1f)) }
+        }
+        ScreenToast()
+        if (showRelease && active == null) {
+            ReleaseScreen(
+                releases = releaseNames,
+                selected = releaseSelected,
+                onSelect = onReleaseSelect,
+                plan = releasePlan,
+                age = releaseAge,
+                onRefresh = { if (refreshIds.isNotEmpty()) onRefresh(refreshIds) },
+                onOpen = { server, id -> navigation = listOf(BoardSelection(server, id)) },
+                onBack = { showRelease = false },
+            )
+        } else if (active != null) {
             BoardCardDetail(
                 card = card, detail = detail, board = selectedBoard, online = online, id = active.id,
                 onOpen = { id ->
@@ -212,8 +259,10 @@ internal fun BoardScreen(
             if (servers.isNotEmpty()) ScrollableTabRow(selectedTabIndex = index, edgePadding = 8.dp) {
                 Tab(index == 0, onClick = { tab = null }, text = { Text("All") }, modifier = Modifier.testTag("board-server-all"))
                 servers.forEach { source ->
-                    Tab(tab == source.id, onClick = { tab = source.id }, text = { Text(source.label) },
-                        modifier = Modifier.testTag("board-server-${source.id}"))
+                    androidx.compose.runtime.key(source.id) {
+                        Tab(tab == source.id, onClick = { tab = source.id }, text = { Text(source.label) },
+                            modifier = Modifier.testTag("board-server-${source.id}"))
+                    }
                 }
             }
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -252,6 +301,7 @@ internal fun BoardScreen(
                             PendingBoardEdit(edit, discardOnly = board?.replaced == true) { keep -> onResolve(source.id, edit.token, keep) }
                         }
                         if (!showColumns) {
+                            val issues = board?.pendingIssueIds().orEmpty()
                             val cards = board?.cards?.values.orEmpty()
                                 .filter { filter == null || it.status == filter }
                                 .sortedWith(compareBy<BoardCard> { boardStatuses.indexOf(it.status) }.thenBy { it.title.lowercase() })
@@ -262,7 +312,7 @@ internal fun BoardScreen(
                                     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Text(statusLabel(row.status), color = statusColor(row.status))
                                         if (row.owner.isNotBlank()) Text(row.owner, color = Palette.Muted)
-                                        if (board?.edits.orEmpty().any { it.id == row.id && it.issue != null })
+                                        if (row.id in issues)
                                             Text("Review pending edit", color = Palette.OrangeInk)
                                     }
                                     HorizontalDivider()
@@ -273,9 +323,10 @@ internal fun BoardScreen(
                     if (showColumns && sources.isNotEmpty()) {
                         val entries = sources.flatMap { source ->
                             val board = state[source.id]
+                            val issues = board?.pendingIssueIds().orEmpty()
                             board?.cards?.values.orEmpty().filter { filter == null || it.status == filter }.map {
                                 BoardColumnEntry(source.id, source.label.takeIf { sources.size > 1 }, it,
-                                    board?.edits.orEmpty().any { edit -> edit.id == it.id && edit.issue != null })
+                                    it.id in issues)
                             }
                         }
                         item(key = "columns") {
@@ -320,12 +371,25 @@ internal fun BoardScreen(
             dismissButton = { TextButton(onClick = { confirmingSetup = null }) { Text("Cancel") } },
         )
     }
-    editor?.takeIf { state[it.server]?.replaced != true && state[it.server]?.storeId == it.storeId }?.let { target ->
-        BoardCardEditor(target.card, onDismiss = { editor = null }) { fields ->
+    LaunchedEffect(draft) {
+        if (draft != null) editor = BoardEditor(draft.server, state[draft.server]?.storeId, initial = draft.fields)
+    }
+    // A "New card" tap captured before its store loaded keeps a null storeId; bind that one initial
+    // store once it arrives. A non-null editor/draft is never rebound to a different store; the
+    // replaced-store guard below still closes it.
+    LaunchedEffect(editor?.server, state[editor?.server]?.storeId) {
+        val open = editor ?: return@LaunchedEffect
+        val current = state[open.server]?.storeId
+        if (open.storeId == null && current != null) editor = open.copy(storeId = current)
+    }
+    editor?.takeIf { state[it.server]?.storeId != null && state[it.server]?.replaced != true && state[it.server]?.storeId == it.storeId }?.let { target ->
+        val pendingDraft = draft
+        BoardCardEditor(target.card, target.initial, onDismiss = { editor = null; if (pendingDraft != null) onDraftDone() }) { fields ->
             val original = target.card
             if (original == null) onCreate(target.server, fields)
             else if (fields.length() != 0) onEdit(target.server, original, fields)
             editor = null
+            if (pendingDraft != null) onDraftDone()
         }
     }
 }
@@ -335,7 +399,7 @@ private fun BoardCardDetail(
     card: BoardCard?, detail: BoardDetail?, board: BoardServer?, online: Boolean, id: String,
     onOpen: (String) -> Unit, onEdit: (BoardCard) -> Unit, onNote: (BoardCard, String) -> Unit, onResolve: (String, Boolean) -> Unit,
 ) {
-    var noteFor by remember(id, board?.storeId, board?.replaced) { mutableStateOf<BoardCard?>(null) }
+    var noting by rememberSaveable(id, board?.storeId, board?.replaced) { mutableStateOf(false) }
     val replaced = board?.replaced == true
     LazyColumn(Modifier.fillMaxSize()) {
         items(board?.edits.orEmpty().filter { it.id == id }, key = { it.token }) { edit ->
@@ -356,7 +420,7 @@ private fun BoardCardDetail(
                 links.forEach { BoardText(it) }
                 Row {
                     TextButton(onClick = { onEdit(card) }, enabled = card.rev != null && !replaced) { Text("Edit card") }
-                    TextButton(onClick = { noteFor = card }, enabled = !replaced) { Text("Add note") }
+                    TextButton(onClick = { noting = true }, enabled = !replaced) { Text("Add note") }
                 }
             }
             item { BoardText("Waiting on", bold = true) }
@@ -364,7 +428,7 @@ private fun BoardCardDetail(
             if (waitingTargets.isEmpty()) {
                 item { BoardText("None", color = Palette.Muted) }
             } else {
-                items(waitingTargets) { target ->
+                items(waitingTargets, key = { "waiting:" + it }) { target ->
                     val targetCard = board?.cards?.get(target) ?: detail?.dependents?.find { it.id == target }
                     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -400,7 +464,7 @@ private fun BoardCardDetail(
             if (blocking.isEmpty()) {
                 item { BoardText("None", color = Palette.Muted) }
             } else {
-                items(blocking) { dependentCard ->
+                items(blocking, key = { "blocking:" + it.id }) { dependentCard ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { onOpen(dependentCard.id) }) {
@@ -435,14 +499,15 @@ private fun BoardCardDetail(
             if (detail == null) item { BoardText("Connect to read the full history.") }
         }
     }
-    val original = noteFor
+    val original = card?.takeIf { noting }
     if (original != null && !replaced) {
-        var text by remember(original) { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { noteFor = null }, title = { Text("Add note") },
-            text = { OutlinedTextField(text, { text = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth()) },
-            confirmButton = { TextButton(onClick = { onNote(original, text); noteFor = null }, enabled = text.isNotBlank()) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { noteFor = null }) { Text("Cancel") } },
+        var text by rememberSaveable(original.id) { mutableStateOf("") }
+        val (value, change) = atEnd(text) { text = it }
+        FieldDialog(
+            onDismissRequest = { noting = false }, title = { Text("Add note") },
+            text = { OutlinedTextField(value, change, label = { Text("Note") }, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = { TextButton(onClick = { onNote(original, text); noting = false }, enabled = text.isNotBlank()) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { noting = false }) { Text("Cancel") } },
         )
     }
 }
@@ -489,19 +554,20 @@ private fun JSONObject.displayField(key: String): String = when (val value = opt
 }
 
 @Composable
-private fun BoardCardEditor(card: BoardCard?, onDismiss: () -> Unit, onSave: (JSONObject) -> Unit) {
+private fun BoardCardEditor(card: BoardCard?, initial: JSONObject? = null, onDismiss: () -> Unit, onSave: (JSONObject) -> Unit) {
     val texts = listOf("title", "owner", "requested", "goal", "next", "state", "resume_notes")
     val lists = listOf("depends_on", "waiting_on", "links")
-    val initial = remember(card) { (texts.associateWith { card?.data?.string(it).orEmpty() } +
-        lists.associateWith { card?.data?.strings(it).orEmpty().joinToString("\n") }) }
-    val values = remember(card) { mutableStateMapOf<String, String>().apply { putAll(initial) } }
+    val seed = remember(card, initial) { seedBoardFields(card, initial) }
+    val values = remember(card, initial) { mutableStateMapOf<String, String>().apply { putAll(seed) } }
     var status by remember(card) { mutableStateOf(card?.status ?: "backlog") }
     var selecting by remember { mutableStateOf(false) }
-    AlertDialog(
+    FieldDialog(
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.padding(horizontal = 20.dp),
         onDismissRequest = onDismiss,
         title = { Text(if (card == null) "New card" else "Edit card") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { selecting = true }) { Text(statusLabel(status)) }
                 DropdownMenu(expanded = selecting, onDismissRequest = { selecting = false }) {
                     boardStatuses.forEach { state ->
@@ -520,7 +586,12 @@ private fun BoardCardEditor(card: BoardCard?, onDismiss: () -> Unit, onSave: (JS
             TextButton(enabled = !values["title"].isNullOrBlank(), onClick = {
                 val fields = JSONObject()
                 for ((key, value) in values) {
-                    if (value == initial[key]) continue
+                    // An edit sends only what changed; a prefilled new card sends its draft fields.
+                    if (card != null) {
+                        if (value == seed[key]) continue
+                    } else if (value.isBlank()) {
+                        continue
+                    }
                     if (key in lists) fields.put(key, stringArray(value.lineSequence().map(String::trim).filter(String::isNotBlank).toList()))
                     else fields.put(key, value)
                 }
@@ -530,6 +601,19 @@ private fun BoardCardEditor(card: BoardCard?, onDismiss: () -> Unit, onSave: (JS
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** The editor's starting values: the card's own, overridden by a prefilled [initial] draft. */
+private fun seedBoardFields(card: BoardCard?, initial: JSONObject?): Map<String, String> {
+    val texts = listOf("title", "owner", "requested", "goal", "next", "state", "resume_notes")
+    val lists = listOf("depends_on", "waiting_on", "links")
+    val base = texts.associateWith { card?.data?.string(it).orEmpty() } +
+        lists.associateWith { card?.data?.strings(it).orEmpty().joinToString("\n") }
+    if (initial == null) return base
+    return base.mapValues { (key, value) ->
+        if (key in lists) initial.strings(key).orEmpty().joinToString("\n").ifBlank { value }
+        else initial.string(key)?.takeIf { it.isNotBlank() } ?: value
+    }
 }
 
 private fun fieldLabel(key: String) = key.replace('_', ' ').replaceFirstChar { it.uppercase() }
@@ -650,23 +734,25 @@ private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> U
                 if (expanded) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         card.waitingOn.forEach { depId ->
-                            val targetCard = cardsById[depId]
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { onOpen(entry.server, depId) }) {
-                                    Text(depId, fontSize = 11.sp, color = Palette.Blue)
-                                }
-                                targetCard?.let { target ->
-                                    Row {
-                                        if (target.owner.isNotBlank()) BoardChip(target.owner, Palette.Blue)
-                                        BoardChip(statusLabel(target.status), statusColor(target.status))
+                            androidx.compose.runtime.key(entry.server, card.id, depId) {
+                                val targetCard = cardsById[depId]
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = { onOpen(entry.server, depId) }) {
+                                        Text(depId, fontSize = 11.sp, color = Palette.Blue)
+                                    }
+                                    targetCard?.let { target ->
+                                        Row {
+                                            if (target.owner.isNotBlank()) BoardChip(target.owner, Palette.Blue)
+                                            BoardChip(statusLabel(target.status), statusColor(target.status))
+                                        }
                                     }
                                 }
-                            }
-                            if (targetCard != null && (targetCard.status == "waiting" || targetCard.status == "waiting-on-user")) {
-                                val itsWaits = dependencyIds(targetCard)
-                                if (itsWaits.isNotEmpty()) {
-                                    BoardText("It waits on: " + itsWaits.joinToString(", ") { dep -> cardsById[dep]?.title ?: dep },
-                                        color = Palette.Muted)
+                                if (targetCard != null && (targetCard.status == "waiting" || targetCard.status == "waiting-on-user")) {
+                                    val itsWaits = dependencyIds(targetCard)
+                                    if (itsWaits.isNotEmpty()) {
+                                        BoardText("It waits on: " + itsWaits.joinToString(", ") { dep -> cardsById[dep]?.title ?: dep },
+                                            color = Palette.Muted)
+                                    }
                                 }
                             }
                         }
@@ -782,26 +868,28 @@ internal fun BoardGraphCanvas(source: BoardSource, cards: List<BoardCard>, onOpe
                 }
             }
             graph.nodes.forEach { node ->
-                val color = statusColor(node.status)
-                Column(
-                    Modifier
-                        .offset { androidx.compose.ui.unit.IntOffset(node.x.toInt(), node.y.toInt()) }
-                        .size(px(node.width), px(node.height))
-                        .background(Palette.Card, RoundedCornerShape(4.dp))
-                        .border(border, color, RoundedCornerShape(4.dp))
-                        .clickable { onOpen(source.id, node.id) }
-                        .testTag("board-graph-node-${node.id}")
-                        .padding(horizontal = textPadX, vertical = textPadY),
-                ) {
-                    node.lines.forEachIndexed { i, line ->
-                        Text(
-                            line,
-                            color = if (i == 0) color else Palette.Ink,
-                            style = if (i == 0) bold else style,
-                            softWrap = false,
-                            maxLines = 1,
-                            overflow = TextOverflow.Clip,
-                        )
+                androidx.compose.runtime.key(source.id, node.id) {
+                    val color = statusColor(node.status)
+                    Column(
+                        Modifier
+                            .offset { androidx.compose.ui.unit.IntOffset(node.x.toInt(), node.y.toInt()) }
+                            .size(px(node.width), px(node.height))
+                            .background(Palette.Card, RoundedCornerShape(4.dp))
+                            .border(border, color, RoundedCornerShape(4.dp))
+                            .clickable { onOpen(source.id, node.id) }
+                            .testTag("board-graph-node-${node.id}")
+                            .padding(horizontal = textPadX, vertical = textPadY),
+                    ) {
+                        node.lines.forEachIndexed { i, line ->
+                            Text(
+                                line,
+                                color = if (i == 0) color else Palette.Ink,
+                                style = if (i == 0) bold else style,
+                                softWrap = false,
+                                maxLines = 1,
+                                overflow = TextOverflow.Clip,
+                            )
+                        }
                     }
                 }
             }

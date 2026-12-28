@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /*
- * 2.2.15 (Bill, 2026-12-04: "It said the message changed at the computer when trying to send vibe and I had to use
+ * 2.2.15 (the user, 2026-12-04: "It said the message changed at the computer when trying to send vibe and I had to use
  * terminal view. That's a lie."). Two causes, both seen live in a Vibe 3.2.1 probe:
  *  1. Vibe wraps a long draft again when it redraws (a cursor move, a resize, its own redraws while it works): the
  *     same text breaks at other words ("citing file" / "and line" becomes "citing file and" / "line"). The draft
@@ -56,12 +56,14 @@ internal fun draftRegion(viewport: String, agent: String?): IntRange? {
 }
 
 /**
- * What [DRAFT_REGION_CHECK] is given for [region] of [viewport]: the digests of the box's words, its top edge and its
- * bottom edge (each as [regionWords]), the edges' rows and the screen's row count.
+ * What [DRAFT_REGION_CHECK] is given for [region] of [viewport]: the digests of the box's words (rule characters as
+ * typed), its top edge and its bottom edge, the edges' rows and the screen's row count.
  */
 internal fun draftRegionArgs(viewport: String, region: IntRange): List<String> {
     val rows = viewport.split('\n')
-    fun digest(r: List<String>) = sha256Hex(regionWords(r).toByteArray(Charsets.UTF_8))
+    // Inside the box a rule was typed, so its length counts; only the edges are redrawn a column wider or narrower.
+    val inner = rows.subList(region.first + 1, region.last).joinToString(" ") { it.replace(REGION_ANSI, "") }
+        .split(REGION_SPACE).filter { it.isNotEmpty() }.joinToString(" ")
     // An edge that is not a drawn rule (Codex's "Working (12s)" line, a footer) may tick: it is compared by its words
     // without digits ("d:"), so a timer or gauge moving passes and another line there refuses (review r4).
     // A drawn rule is compared by its box characters only ("r:", [ruleShape]): Vibe writes its model name (and other
@@ -69,7 +71,7 @@ internal fun draftRegionArgs(viewport: String, region: IntRange): List<String> {
     fun edge(row: String) = if (EDGE_RULE.containsMatchIn(row.replace(REGION_ANSI, ""))) "r:" + sha256Hex(ruleShape(row).toByteArray(Charsets.UTF_8))
         else "d:" + sha256Hex(regionWords(listOf(row)).filterNot(Char::isDigit).toByteArray(Charsets.UTF_8))
     return listOf(
-        digest(rows.subList(region.first + 1, region.last)), edge(rows[region.first]), edge(rows[region.last]),
+        sha256Hex(inner.toByteArray(Charsets.UTF_8)), edge(rows[region.first]), edge(rows[region.last]),
         region.first.toString(), region.last.toString(), rows.size.toString(),
     )
 }
@@ -87,17 +89,21 @@ internal val DRAFT_REGION_CHECK = """
     ANSI = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]')
     SPACE = re.compile('[ \t\r\u00a0]+')
     RULE = re.compile('[\u2500\u2501]+')
+    def joined(rows):
+        return ' '.join(ANSI.sub('', r) for r in rows)
+    def spaced(text):
+        return ' '.join(w for w in SPACE.split(text) if w)
     def words(rows):
-        return ' '.join(w for w in SPACE.split(RULE.sub('\u2500', ' '.join(ANSI.sub('', r) for r in rows))) if w)
+        return spaced(RULE.sub('\u2500', joined(rows)))
     def digest(rows):
-        return hashlib.sha256(words(rows).encode('utf-8')).hexdigest()
+        return hashlib.sha256(spaced(joined(rows)).encode('utf-8')).hexdigest()
     def same_edge(arg, row):
         if arg.startswith('r:'):
             shape = RULE.sub('\u2500', ''.join(c for c in ANSI.sub('', row) if '\u2500' <= c <= '\u257f'))
             return arg[2:] == hashlib.sha256(shape.encode('utf-8')).hexdigest()
         if arg.startswith('d:'):
             return arg[2:] == hashlib.sha256(''.join(c for c in words([row]) if not c.isdecimal()).encode('utf-8')).hexdigest()
-        return arg == digest([row])
+        return arg == hashlib.sha256(words([row]).encode('utf-8')).hexdigest()
     def settled():
         record = json.loads(subprocess.check_output([herdr, 'pane', 'get', pane], timeout=5))['result']['pane']
         return record.get('pane_id') == pane and (record.get('scroll') or {}).get('offset_from_bottom') == 0 and \
@@ -130,6 +136,42 @@ internal const val DRAFT_UNCHANGED = "unchanged"
 /** Two reads of a draft that say the same thing: the same words, however the box wrapped them ([regionWords]). */
 internal fun sameDraftText(a: String, b: String): Boolean = regionWords(a.lines()) == regionWords(b.lines())
 
+private const val DRAFT_BLANKS = " \t\u000B\u000C\r\u00A0"
+/** A row break or a cursor cell: what was there, a space or nothing, can't be read. */
+private const val DRAFT_UNKNOWABLE = "\n\u2588\u258C\u2590\u2595\u258F"
+
+/** [text]'s characters, and before each but the first: true for a space, false for none, null when it can't be told. */
+private fun charsAndGaps(text: String): Pair<String, List<Boolean?>> {
+    val chars = StringBuilder()
+    val gaps = ArrayList<Boolean?>()
+    var space = false
+    var unknowable = false
+    for (c in text) {
+        when (c) {
+            in DRAFT_UNKNOWABLE -> unknowable = true
+            in DRAFT_BLANKS -> space = true
+            else -> {
+                if (chars.isNotEmpty()) gaps.add(if (unknowable) null else space)
+                chars.append(c)
+                space = false
+                unknowable = false
+            }
+        }
+    }
+    return chars.toString() to gaps
+}
+
+/**
+ * The text on screen is the text the card showed, apart from how it is drawn: wrapping, spacing or a cursor block
+ * (2.2.32). A space added or taken out inside a row is an edit; where either read has a row break or a cursor cell,
+ * a space and none can't be told apart, so that passes. A "…" is a character like any other: someone can type it.
+ */
+internal fun sameShownDraft(shown: String, now: String): Boolean {
+    val (a, gapsA) = charsAndGaps(shown)
+    val (b, gapsB) = charsAndGaps(now)
+    return a == b && gapsA.indices.all { gapsA[it] == null || gapsB[it] == null || gapsA[it] == gapsB[it] }
+}
+
 /**
  * What changed between the draft shown and the one on screen now, in a few words, for the refusal: where the words
  * first differ and how they read now (or that the box is empty, or text was added or removed at the end).
@@ -146,3 +188,23 @@ internal fun draftChangeNote(shown: String, now: String?): String {
         else -> "word ${at + 1} on now reads \"${b.drop(at).take(8).joinToString(" ")}\""
     }
 }
+
+/** Share the server sender's per-tab lock across the final viewport check and Enter on every phone. */
+internal val DRAFT_SEND_LOCK = """
+    import fcntl, os, pwd, re, stat, sys
+    label, command = sys.argv[1:]
+    if not re.fullmatch(r'[A-Za-z0-9_.:-]+', label):
+        sys.exit(3)
+    user = pwd.getpwuid(os.getuid()).pw_name
+    path = '/tmp/' + user + '-pane-send.' + label + '.lock'
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+        sys.exit(3)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit(3)
+    os.set_inheritable(fd, True)
+    os.execl('/bin/sh', 'sh', '-c', command)
+""".trimIndent()

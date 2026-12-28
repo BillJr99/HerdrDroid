@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * 2.2.13 (Bill, 2026-12-03: "Grok is stuck with a question that won't render in herdrdroid even in terminal
+ * 2.2.13 (the user, 2026-12-03: "Grok is stuck with a question that won't render in herdrdroid even in terminal
  * view"). Grok 4.7 in auto-review mode draws its approval box with the options numbered from 2, because the
  * always-approve row is unnumbered and sits last. Two real screens (paths sanitized).
  */

@@ -246,7 +246,7 @@ class NeedsYou2212Test {
             val marked = markScreenNeedsYou(listOf(pane), mapOf(pane.id to frame)).single()
             assertEquals(agent, Status.NEEDS_YOU, marked.status)
             assertEquals(agent, Status.DONE, marked.screenNeedsYouFrom)
-            assertTrue(agent, Regex(requireNotNull(screenWakeRegex(agent))).containsMatchIn(frame))
+            assertTrue(agent, WakePattern(agent).containsMatchIn(frame))
         }
     }
 
@@ -289,7 +289,7 @@ class NeedsYou2212Test {
             val marked = markScreenNeedsYou(listOf(pane), mapOf(pane.id to frame)).single()
             assertEquals(key, Status.NEEDS_YOU, marked.status)
             assertEquals(key, status, marked.screenNeedsYouFrom)
-            assertTrue(key, Regex(requireNotNull(screenWakeRegex(agent))).containsMatchIn(frame))
+            assertTrue(key, WakePattern(agent).containsMatchIn(frame))
             assertEquals(pane, markScreenNeedsYou(listOf(pane), mapOf(pane.id to "Ordinary chat output")).single())
         }
     }

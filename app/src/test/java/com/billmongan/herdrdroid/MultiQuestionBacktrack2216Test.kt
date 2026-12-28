@@ -304,6 +304,29 @@ class MultiQuestionBacktrack2216Test {
         assertEquals(2, q1Sel)
     }
 
+    /** 2.3.0: one tap for each question, and the last one submits: the review step is not a tap of its own. */
+    @Test fun answeringTheLastQuestionSubmitsWithNoTapOfItsOwn() = fixture {
+        var tab = 1
+        var q2Done = false
+        fun syncScreens() {
+            frame = twoQuestionScreen(tab, true, q2Done)
+            recent = frame
+        }
+        syncScreens()
+        onSendKeys = { if (sent.size == 1) { tab = 2; q2Done = true; syncScreens() } }
+        runBlocking { vm.questionsFeed.refreshNow() }
+        val entry = vm.questionsFeed.entries.single()
+        val prompt = checkNotNull(entry.prompt)
+        vm.giveAnswer(HeldAnswer(entry.source.serverId, entry.source.pane, prompt, AnswerAct.Pick(prompt.choices.first()), "Staged", fromQuestions = true))
+        // The reads take real time on their own threads, and each look must have one: the fake clock alone outruns them.
+        repeat(600) { if (sent.size < 2) { shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(10) } }
+        settle()
+        val now = vm.questionsFeed.entries.singleOrNull()
+        assertEquals("held ${vm.heldAnswer(entry.source.serverId, entry.source.pane.id)?.run { "$phase $note" }}; notice ${vm.notice}; " +
+            "asked ${prompt.shownParts().tabs}; entry ${now?.state} ${now?.prompt?.shownParts()?.tabs} ${now?.prompt?.choices?.map { it.label }}",
+            listOf("enter", "enter"), sent)
+    }
+
     @Test fun questionsViewMoveToQuestionBacktracksAndRefreshesEntry() = fixture {
         var tab = 2
         val q1Done = true
@@ -403,6 +426,28 @@ class MultiQuestionBacktrack2216Test {
         assertEquals(listOf("left"), sentKeys)
     }
 
+    /** 2.2.32: a step tap from the typed row, after one blank read and one screen that moved at the check, still lands. */
+    @Test fun aStepTapLeavesTheTypedRowAndOutlastsAMovingScreen() {
+        fun first(row: Int) = twoQuestionScreen(tabIndex = 0, q1Done = false, q2Done = false, q1Selection = row)
+        var screen = first(4)
+        var reads = 0
+        var moved = false
+        val sent = mutableListOf<List<String>>()
+        val outcome = runBlocking {
+            QuestionPills.move("claude", checkNotNull(detectPrompt(first(1), true, "claude")), 1, "Rollout", mutableMapOf(),
+                read = { if (reads++ == 0) null else screen },
+                detect = { detectPrompt(it, true, "claude") },
+                stillCurrent = { true },
+                send = { keys ->
+                    if (keys == listOf("right") && !moved) { moved = true; throw com.billmongan.herdrdroid.herdr.CardChanged() }
+                    sent += keys
+                    screen = if (keys == listOf("up")) first(3) else twoQuestionScreen(tabIndex = 1, q1Done = false, q2Done = false)
+                })
+        }
+        assertEquals(QuestionPills.Outcome.Moved(1, listOf("right")), outcome)
+        assertEquals(listOf(listOf("up"), listOf("right")), sent)
+    }
+
     @Test fun moveToQuestionRefusesWhenFocusIsOnTypeSomethingOrHighlightIsUnknown() = fixture {
         // 1. Focus on "Type something." on live screen (shown card still highlights option 1 so user taps Back/Next).
         val shownQ1 = twoQuestionScreen(tabIndex = 0, q1Done = false, q2Done = false, q1Selection = 1)
@@ -420,7 +465,9 @@ class MultiQuestionBacktrack2216Test {
         vm.notice = null
         vm.moveToQuestion(vm.cardTarget("p1"), cardQ1, 1, "Rollout", feedback = { feedback = it })
         settle()
-        assertTrue("must not send navigation keys when live focus is on Type something.", sent.isEmpty())
+        // 2.2.32: one Up to leave the typed row; the screen still shows it there, so no Left or Right follows.
+        assertEquals("must not send navigation keys while live focus is on Type something.", listOf("up"), sent)
+        sent.clear()
         val expectedTypedRefusal = "Not moved: the highlight is on the typed-answer row. Refresh the question or open the terminal."
         assertEquals(expectedTypedRefusal, vm.notice)
         assertEquals(expectedTypedRefusal, feedback)

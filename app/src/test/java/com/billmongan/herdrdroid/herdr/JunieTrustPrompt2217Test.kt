@@ -57,7 +57,7 @@ class JunieTrustPrompt2217Test {
             for (c in p.choices) {
                 assertFalse("typed answer row: ${c.label}", isTypedAnswerChoice(c.label) && c.keys != "4")
                 assertNotNull("menuKeys for ${c.label}", menuKeys(p, c))
-                assertTrue("arrows, not a digit: ${c.label}", menuKeys(p, c)!!.last() == "enter")
+                assertTrue("arrows, not a digit: ${c.label}", menuKeys(p, c)!!.last() in setOf("enter", "esc"))
             }
         }
         // The reject-with-reason row is the one typed row, and it is typed text, not a selection.

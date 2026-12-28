@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.ui.SettingsPart
+import com.billmongan.herdrdroid.ui.SettingsPartScreen
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
@@ -17,7 +19,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.store.Server
-import com.billmongan.herdrdroid.ui.SettingsScreen
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,7 +29,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Debug bundle menus can go to settings screen with diagnostics instead"): Settings,
+ * 2.2.15 (the user, 2026-12-04: "Debug bundle menus can go to settings screen with diagnostics instead"): Settings,
  * Diagnostics holds the debug bundle (copy and share), Export pane screen and Pane reads, for the agent Settings was
  * opened from or another one picked there. Copy and Share give the same text, clip label and chooser as the old menu.
  */
@@ -70,9 +71,9 @@ class SettingsDiagnostics2215UiTest {
 
     @Test fun copyGivesTheBundleOfThePaneSettingsCameFrom() {
         val v = twoPanes()
-        rule.setContent { SettingsScreen(v, Screen.Agent("p2")) }
-        rule.onNodeWithText("Diagnostics").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Copy debug bundle").performScrollTo().performClick()
+        rule.setContent { SettingsPartScreen(v, Screen.Part(SettingsPart.DIAGNOSTICS, Screen.Agent("p2"))) }
+        rule.onNodeWithText("Diagnostics").assertIsDisplayed()
+        rule.onNodeWithText("Copy bundle").performScrollTo().performClick()
         val (label, text) = rule.runOnIdle { clip() }
         assertEquals("HerdrDroid debug bundle", label)
         assertTrue(text, text.lines().first().endsWith("debug bundle, pane p2"))
@@ -82,12 +83,12 @@ class SettingsDiagnostics2215UiTest {
 
     @Test fun anotherAgentCanBePickedAndShareOpensTheSameChooser() {
         val v = twoPanes()
-        rule.setContent { SettingsScreen(v, Screen.Agent("p2")) }
+        rule.setContent { SettingsPartScreen(v, Screen.Part(SettingsPart.DIAGNOSTICS, Screen.Agent("p2"))) }
         rule.onNodeWithTag("diag-agent").performScrollTo().performClick()
         val first = rule.runOnIdle { com.billmongan.herdrdroid.ui.sessionName(v.pane("p1")!!) }
         rule.onNodeWithText(first, substring = true).performClick()
         rule.onNodeWithContentDescription("Agent for debug tools: $first", substring = true).assertExists()
-        rule.onNodeWithText("Share debug bundle").performScrollTo().performClick()
+        rule.onNodeWithText("Share bundle").performScrollTo().performClick()
         val started = rule.runOnIdle { shadowOf(app).nextStartedActivity }
         assertEquals(Intent.ACTION_CHOOSER, started.action)
         assertEquals("Share debug bundle", started.getCharSequenceExtra(Intent.EXTRA_TITLE).toString())
@@ -100,7 +101,8 @@ class SettingsDiagnostics2215UiTest {
 
     @Test fun exportPaneScreenAndPaneReadsOpenTheirDialogs() {
         val v = twoPanes()
-        rule.setContent { SettingsScreen(v, Screen.Agent("p1")) }
+        rule.setContent { SettingsPartScreen(v, Screen.Part(SettingsPart.DIAGNOSTICS, Screen.Agent("p1"))) }
+        rule.onNodeWithText("More tools").performScrollTo().performClick()
         rule.onNodeWithText("Pane reads…").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Pane reads").assertIsDisplayed()
         rule.onNodeWithText("Close").performClick()
@@ -110,8 +112,9 @@ class SettingsDiagnostics2215UiTest {
 
     @Test fun withNoAgentItSaysSoAndKeepsPaneReads() {
         val v = rule.runOnUiThread { AppViewModel(app).also { it.holdReconnectForTest() } }.also { vm = it }
-        rule.setContent { SettingsScreen(v, Screen.Tabs) }
+        rule.setContent { SettingsPartScreen(v, Screen.Part(SettingsPart.DIAGNOSTICS, Screen.Tabs)) }
         rule.onNodeWithText("No agent to report on", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("More tools").performScrollTo().performClick()
         rule.onNodeWithText("Pane reads…").performScrollTo().assertIsDisplayed()
     }
 }

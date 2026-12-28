@@ -1,0 +1,141 @@
+{
+ "error": null,
+ "observed_at": 1797620801.9049613,
+ "providers": {
+  "claude": {
+   "coverage": [],
+   "windows": [
+    {
+     "duration_seconds": 604800.0,
+     "reset_at": 1798099200.0,
+     "scope": "all",
+     "used_percent": 55.0
+    }
+   ]
+  },
+  "codex": {
+   "coverage": [],
+   "windows": [
+    {
+     "duration_seconds": 604800.0,
+     "reset_at": 1797893855.0,
+     "scope": "all",
+     "used_percent": 87.0
+    }
+   ]
+  },
+  "copilot": {
+   "coverage": [],
+   "observed_at": 1797620788.06922,
+   "source": "github-copilot-quota",
+   "windows": [
+    {
+     "duration_seconds": null,
+     "entitlement": 1500,
+     "period": "monthly",
+     "reset_at": 1798761600.0,
+     "scope": "premium-requests",
+     "used_percent": 100.0
+    }
+   ]
+  },
+  "gemini": {
+   "attempt_at": 1797602778.135031,
+   "coverage": [
+    "unavailable"
+   ],
+   "source": "native-herdr-daily",
+   "unreadable": [],
+   "windows": []
+  },
+  "grok": {
+   "attempt_at": 1797552405.909264,
+   "coverage": [],
+   "observed_at": 1797552405.909264,
+   "source": "native-herdr-daily",
+   "unreadable": [],
+   "windows": [
+    {
+     "duration_seconds": 604800.0,
+     "reset_at": null,
+     "reset_label": "December 22, 12:44",
+     "scope": "supergrok",
+     "used_percent": 60.0
+    }
+   ]
+  },
+  "kiro": {
+   "attempt_at": 1797591973.149031,
+   "coverage": [],
+   "observed_at": 1797591973.149031,
+   "source": "native-herdr-daily",
+   "unreadable": [],
+   "windows": [
+    {
+     "duration_seconds": null,
+     "reset_at": null,
+     "reset_label": "2027-01-01",
+     "scope": "kiro-credits",
+     "used_percent": 100.0
+    }
+   ]
+  },
+  "longcat": {
+   "coverage": [],
+   "observed_at": 1797620789.893178,
+   "source": "llmproxy-billing-ledger",
+   "windows": [
+    {
+     "duration_seconds": null,
+     "period": "grant and pack",
+     "reset_at": 1799643540.0,
+     "scope": "all",
+     "used_percent": 73.52795861085887
+    }
+   ]
+  },
+  "muse": {
+   "coverage": [],
+   "observed_at": 1797620788.68997,
+   "provider_as_of": 1797620788.819,
+   "source": "muse-usage-cli",
+   "windows": [
+    {
+     "duration_seconds": null,
+     "period": "native window",
+     "reset_at": 1797637526.0,
+     "scope": "all",
+     "used_percent": 0.0
+    },
+    {
+     "duration_seconds": null,
+     "period": "weekly",
+     "reset_at": 1797811200.0,
+     "scope": "all",
+     "used_percent": 9.0
+    }
+   ]
+  },
+  "vibe": {
+   "attempt_at": 1797617191.145859,
+   "coverage": [],
+   "observed_at": 1797617191.145859,
+   "source": "native-herdr-daily",
+   "threshold_crossings": [
+    [
+     1796036779.656278,
+     1796123208.614011
+    ]
+   ],
+   "unreadable": [],
+   "windows": [
+    {
+     "duration_seconds": null,
+     "reset_at": null,
+     "scope": "vibe-quota",
+     "used_percent": 98.0
+    }
+   ]
+  }
+ }
+}
