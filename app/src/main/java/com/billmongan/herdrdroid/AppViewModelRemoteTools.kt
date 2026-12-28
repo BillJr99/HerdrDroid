@@ -260,7 +260,9 @@ internal fun AppViewModel.boardAvailableImpl(server: String): Boolean {
     return boardConnections[server]?.present ?: cached
 }
 
-internal fun AppViewModel.openBoardImpl() {
+internal fun AppViewModel.openBoardImpl(server: String? = null) {
+    // Remember which board was asked for even when the page cannot open now, so the next Summary tap is still that one.
+    boardTab = server
     if (!boardPageAvailable) return
     if (screen != Screen.Board) boardBack = screen
     drawerOpen = false

@@ -139,6 +139,9 @@ internal fun BoardScreen(
     /** 2.2.20 (hd2220-bench-filing): a prefilled new-card draft, opened in the existing editor. */
     draft: com.billmongan.herdrdroid.diag.BenchDraft? = null,
     onDraftDone: () -> Unit = {},
+    /** The server tab to show first, e.g. the board a handoff line came from; null is the All boards view. */
+    initialTab: String? = null,
+    onTab: (String?) -> Unit = {},
     /** A card to open at once, e.g. the duplicate found by a bench filing. */
     initialCard: Pair<String, String>? = null,
     /** hd237-release-page: the releases named in card titles, the chosen one and its plan. */
@@ -151,7 +154,7 @@ internal fun BoardScreen(
 ) {
     var showColumns by remember(columns) { mutableStateOf(columns) }
     var confirmingSetup by remember { mutableStateOf<BoardSetupRow?>(null) }
-    var tab by rememberSaveable { mutableStateOf<String?>(null) }
+    var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var selectingStatus by remember { mutableStateOf(false) }
     var selectingServer by remember { mutableStateOf(false) }
@@ -259,10 +262,10 @@ internal fun BoardScreen(
             )
         } else {
             if (servers.isNotEmpty()) ScrollableTabRow(selectedTabIndex = index, edgePadding = 8.dp) {
-                Tab(index == 0, onClick = { tab = null }, text = { Text("All") }, modifier = Modifier.testTag("board-server-all"))
+                Tab(index == 0, onClick = { tab = null; onTab(null) }, text = { Text("All") }, modifier = Modifier.testTag("board-server-all"))
                 servers.forEach { source ->
                     androidx.compose.runtime.key(source.id) {
-                        Tab(tab == source.id, onClick = { tab = source.id }, text = { Text(source.label) },
+                        Tab(tab == source.id, onClick = { tab = source.id; onTab(source.id) }, text = { Text(source.label) },
                             modifier = Modifier.testTag("board-server-${source.id}"))
                     }
                 }

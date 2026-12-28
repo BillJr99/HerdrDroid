@@ -41,8 +41,8 @@ class Summary2232UiTest {
 
     @Test fun anEmptyPageSaysNothingInEachGroup() {
         show(Summary(emptyList(), emptyList(), emptyList(), emptyList(), 0))
-        for (title in listOf("Waiting on you", "Stuck", "Finished")) rule.onNodeWithText(title).assertIsDisplayed()
-        assertEquals(3, rule.onAllNodesWithText("Nothing").fetchSemanticsNodes().size)
+        for (title in listOf("Waiting on you", "Stuck", "Finished", "Handoff")) rule.onNodeWithText(title).assertIsDisplayed()
+        assertEquals(4, rule.onAllNodesWithText("Nothing").fetchSemanticsNodes().size)
         rule.onNodeWithText("Mark as read").assertDoesNotExist()
     }
 
