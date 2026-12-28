@@ -532,10 +532,26 @@ internal fun AppViewModel.crossServerSourceCurrent(source: CardTarget): Boolean 
             sameOccupant(now.pane, source.pane)
     } == true
 
+private fun AppViewModel.deliveryBinding(card: CrossServerCard, destination: Server): String {
+    fun endpoint(s: Server?) = s?.let {
+        listOf(it.id, it.name, it.host, it.port, it.user, it.herdrPath, it.fingerprint, it.backend, it.wsUrl)
+    }
+    val source = Occupant.of(card.source.pane)
+    val identity = listOf(endpoint(servers.singleOrNull { it.id == card.source.server }), endpoint(destination),
+        source.pane, source.tab, source.workspace, source.agent, source.cwd, source.terminalId, source.sessionId)
+    return com.billmongan.herdrdroid.herdr.sha256Hex(org.json.JSONArray(identity).toString().toByteArray())
+}
+
+private fun CrossServerCard.askAgain(deadline: Long) = copy(
+    deadline = deadline, queuedServer = null, tapped = false, forced = false, refusal = null,
+    hold = hold ?: AppViewModel.RelayHold.EXPIRED,
+    note = "Delivery approval expired. Nothing was sent. Review the message before approving again." +
+        if (hold == AppViewModel.RelayHold.SECRET) " Part of this message is hidden." else "",
+)
+
 /** Called with each good read of the open pane. Spent, expired or malformed codes raise no card. */
 internal fun AppViewModel.noteCrossServerFrames(owner: CardTarget?, recent: String) {
     if (owner == null || !crossServerSourceCurrent(owner)) return
-    resolveCrossServerDestinations()
     val items = if (transcriptPane == owner.pane.id && transcriptState == TranscriptMode.ON) liveItems else emptyList()
     val frames = com.billmongan.herdrdroid.herdr.crossServerProposalFrames(recent, owner.pane.agent, items)
     val now = crossServerClock()
@@ -543,7 +559,15 @@ internal fun AppViewModel.noteCrossServerFrames(owner: CardTarget?, recent: Stri
     for (f in frames) {
         val id = "${owner.server}|${owner.pane.id}|${f.code}"
         val standalone = com.billmongan.herdrdroid.herdr.standaloneFrame(f, items)
-        if (crossServerCards.any { it.id == id }) {
+        val existing = crossServerCards.firstOrNull { it.id == id }
+        if (existing != null) {
+            if (existing.queuedServer != null && existing.state == CrossServerState.PENDING &&
+                (existing.text != f.text || existing.requested != f.destination)) {
+                crossServerCodes.spend(id, now)
+                updateCrossServerCard(id) { it.copy(state = CrossServerState.REFUSED, tapped = false,
+                    note = "The proposal changed. Nothing was sent. Ask for a new proposal.") }
+                continue
+            }
             // 2.2.19: the chat log can load after the screen; a card held only for that then goes by itself.
             if (standalone) updateCrossServerCard(id) {
                 if (it.hold == AppViewModel.RelayHold.NOT_STANDALONE && it.state == CrossServerState.PENDING) it.copy(standalone = true, hold = null, note = null)
@@ -561,11 +585,22 @@ internal fun AppViewModel.noteCrossServerFrames(owner: CardTarget?, recent: Stri
             com.billmongan.herdrdroid.diag.DiagLog.log("xserver", "${owner.pane.id}: proposal held (looks like a secret)")
             flash("Held an agent message to another server: it looks like it holds a secret.")
         }
-        crossServerCards = crossServerCards + card.copy(choice = crossServerMatches(card).singleOrNull())
+        val binding = crossServerCodes.binding(id)
+        if (binding != null) {
+            val saved = namedServer(card)
+            if (saved != null && deliveryBinding(card, saved) == binding) {
+                card = card.copy(queuedServer = saved, tapped = true, refusal = RelayRefusal.UNREACHABLE)
+            } else {
+                crossServerCodes.spend(id, now)
+                card = card.copy(state = CrossServerState.REFUSED, note = "Server or source changed. Ask for a new proposal.")
+            }
+        } else if (crossServerCodes.expired(id)) card = card.askAgain(deadline)
+        crossServerCards = crossServerCards + card
         added = true
     }
+    resolveCrossServerDestinations()
     if (added) scheduleCrossServerExpiry()
-    autoDeliverCrossServer()
+    autoDeliverCrossServer(frames.mapTo(mutableSetOf()) { it.code })
 }
 
 /**
@@ -576,11 +611,12 @@ internal fun AppViewModel.noteCrossServerFrames(owner: CardTarget?, recent: Stri
  * Any other waits on its card for Deliver and is never asked about in a dialog. A passing refusal (the destination busy) is tried again every 30 seconds until the
  * proposal expires.
  */
-private fun AppViewModel.autoDeliverCrossServer() {
+private fun AppViewModel.autoDeliverCrossServer(visibleCodes: Set<String>) {
     if (crossServerCards.isEmpty()) return
     expireCrossServerCards()
     val now = crossServerClock()
     for (card in crossServerCards) {
+        if (card.queuedServer != null && card.code !in visibleCodes) continue
         // 2.2.32: approved by a tap, then refused for something that passes: the approval stands until it expires.
         if (card.tapped && card.state == CrossServerState.PENDING && card.refusal?.transient == true && now < card.deadline) {
             if (card.choice == null || now - card.autoAt < TAPPED_RETRY_MS || !crossServerSourceCurrent(card.source)) continue
@@ -668,8 +704,9 @@ internal fun AppViewModel.expireCrossServerCardsImpl() {
     var changed = false
     crossServerCards = crossServerCards.map {
         if (it.state == CrossServerState.PENDING && now >= it.deadline) {
-            crossServerCodes.spend(it.id, now)
             changed = true
+            if (it.queuedServer != null) return@map it.askAgain(crossServerCodes.renew(it.id, now))
+            crossServerCodes.spend(it.id, now)
             it.copy(state = CrossServerState.EXPIRED, note = "Expired after 10 minutes. Nothing was sent.")
         } else it
     }
@@ -765,7 +802,10 @@ internal fun AppViewModel.approveCrossServerImpl(approval: CrossServerApproval):
     if (card.queuedServer != null) return false
     if (approval.offline != null) {
         if (crossServerApprovalOf(card) != approval) return false
-        updateCrossServerCard(card.id) { it.copy(queuedServer = approval.offline, tapped = true, refusal = RelayRefusal.UNREACHABLE) }
+        val until = crossServerCodes.queue(card.id, crossServerClock(), deliveryBinding(card, approval.offline))
+        updateCrossServerCard(card.id) { it.copy(queuedServer = approval.offline, deadline = until,
+            tapped = true, refusal = RelayRefusal.UNREACHABLE) }
+        scheduleCrossServerExpiry()
         crossServerDeferred = crossServerDeferred + card.id
         flash("Approved. Waiting for ${card.requested}.")
         return true
@@ -849,6 +889,7 @@ private fun AppViewModel.finishCrossServer(card: CrossServerCard, result: RelayR
                 note = "Not sent to $to: ${why.why}. Nothing was typed. This proposal can't be sent; ask the agent for a new one.")
         }
     }
+    if (result == RelayResult.SENT && crossServerCards.any { it.id == card.id && it.tapped }) flash("Delivered to $to.")
     if (retry) crossServerDeferred = crossServerDeferred + card.id
     scheduleCrossServerExpiry()
 }

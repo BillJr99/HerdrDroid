@@ -7636,7 +7636,7 @@ class AppViewModel internal constructor(
         val held get() = hold != null
     }
 
-    internal enum class RelayHold { FLOOD, SECRET, NOT_STANDALONE }
+    internal enum class RelayHold { FLOOD, SECRET, NOT_STANDALONE, EXPIRED }
 
 
     internal var crossServerCards by mutableStateOf<List<CrossServerCard>>(emptyList())
