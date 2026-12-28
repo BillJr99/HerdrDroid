@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid.update
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -410,6 +411,7 @@ class UpdaterTest {
         ),
         version: String = "2.1.5",
         doUpdate: Boolean = true,
+        io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined,
         hook: ((Updater) -> Unit)? = null,
     ) {
         val sourceFile = tmp.newFile("installed-${System.nanoTime()}.apk").apply { writeBytes(source) }
@@ -419,7 +421,7 @@ class UpdaterTest {
         val prefix = "https://github.com/BillJr99/HerdrDroid/releases/download/v$version"
         http.bodies["$prefix/HerdrDroid-${version}-updates.json"] = metadata.toByteArray()
         http.bodies["$prefix/HerdrDroid-2.1.4-to-${version}.zst"] = patch
-        updater = Updater(prefs, http, platform, scope, cache, io = Dispatchers.Unconfined, reconstructor = reconstructor)
+        updater = Updater(prefs, http, platform, scope, cache, io = io, reconstructor = reconstructor)
         hook?.invoke(updater)
         updater.check(manual = true)
         assertTrue(updater.dialog is UpdateDialogState.Available)
@@ -521,6 +523,38 @@ class UpdaterTest {
         assertTrue(cachedApks().isEmpty())
     }
 
+    @Test fun patchReconstructionUsesTheIoDispatcher() = runBlocking {
+        val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
+        pool.asCoroutineDispatcher().use { io ->
+            val worker = pool.submit<Thread> { Thread.currentThread() }.get()
+            val reads = mutableListOf<Thread>()
+            offerPatch(FakeReconstructor(ByteArray(1000) { 2 }, beforeRead = {
+                reads.add(Thread.currentThread())
+            }), doUpdate = false, io = io)
+            updater.download(checkNotNull(updater.newer))
+            assertTrue(reads.isNotEmpty())
+            assertTrue("Every patch chunk must run on the IO worker", reads.all { it === worker })
+            assertEquals(listOf("rebuilt-HerdrDroid-2.1.5.apk"), platform.installed)
+        }
+    }
+
+    @Test fun restartKeepsTheMarkerUntilTheFirstUpdateOnly() = runBlocking {
+        val dir = File(cache, "updates").apply { mkdirs() }
+        val marker = dir.resolve("patch-attempt").apply { writeText("interrupted") }
+        val partial = dir.resolve("rebuilt-partial.apk").apply { writeText("partial") }
+        val decoder = FakeReconstructor(ByteArray(1000) { 2 })
+        offerPatch(decoder, doUpdate = false)
+        assertFalse(partial.exists())
+        assertTrue(marker.exists())
+        val release = checkNotNull(updater.newer)
+        updater.download(release)
+        assertEquals(0, decoder.opened)
+        assertEquals(listOf("HerdrDroid-2.1.5.apk"), platform.installed)
+        assertFalse(marker.exists())
+        updater.download(release)
+        assertEquals(1, decoder.opened)
+    }
+
     @Test fun anInterruptedRebuildMarkerForcesTheFullApk() = runBlocking {
         offerPatch(FakeReconstructor(ByteArray(1000) { 2 }), doUpdate = false)
         File(cache, "updates").apply { mkdirs() }.resolve("patch-attempt").writeText("leftover")
@@ -546,5 +580,32 @@ class UpdaterTest {
         offerPatch(FakeReconstructor(ByteArray(1000) { 2 }), metadata = "not json")
         assertFalse(http.downloads.any { it.endsWith(".zst") })
         assertEquals(listOf("https://github.com/BillJr99/HerdrDroid/releases/download/v2.1.5/HerdrDroid-2.1.5.apk"), http.downloads)
+    }
+
+    @Test fun aPatchNameThatDoesNotMatchItsDownloadIsIgnored() = runBlocking {
+        val target = ByteArray(1000) { 2 }
+        val patch = ByteArray(400) { 3 }
+        val source = ByteArray(900) { 1 }
+        val metadata = metadataJson(apkSha = sha(target), patchSha = sha(patch), sourceSha = sha(source))
+            .replace("\"name\":\"HerdrDroid-2.1.4-to-2.1.5.zst\"", "\"name\":\"../../databases/x\"")
+        offerPatch(FakeReconstructor(target), metadata = metadata)
+        assertFalse(http.downloads.any { it.endsWith(".zst") })
+        assertEquals(listOf("https://github.com/BillJr99/HerdrDroid/releases/download/v2.1.5/HerdrDroid-2.1.5.apk"), http.downloads)
+    }
+
+    @Test fun theMemoryGuardCoversTheDecoderWindowAndThePrefix() = runBlocking {
+        val target = ByteArray(1000) { 2 }
+        val patch = ByteArray(400) { 3 }
+        val source = ByteArray(900) { 1 }
+        // Today's flat MIN_PATCH_MEMORY: the window plus the prefix no longer fit under it.
+        platform.memory = 160L * 1024 * 1024
+        offerPatch(
+            FakeReconstructor(target),
+            metadata = metadataJson(
+                apkSha = sha(target), patchSha = sha(patch), sourceSha = sha(source),
+                window = Updater.MAX_DECODER_WINDOW,
+            ),
+        )
+        assertFalse(http.downloads.any { it.endsWith(".zst") })
     }
 }

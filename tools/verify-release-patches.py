@@ -44,17 +44,29 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+def asset_name(name):
+    """Returns name when it is a plain file name, or None when it could escape the work folder."""
+    if not isinstance(name, str) or not name or name in (".", ".."):
+        return None
+    if "/" in name or "\\" in name:
+        return None
+    return name
+
+
 def download(url, dest, max_bytes):
     req = urllib.request.Request(url, headers={"User-Agent": "HerdrDroid-update-verifier"})
-    with urllib.request.urlopen(req) as r:
-        data = r.read(max_bytes + 1)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = r.read(max_bytes + 1)
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"FAIL {url}: {error}")
     if len(data) > max_bytes:
         raise SystemExit(f"FAIL {url} is larger than {max_bytes} bytes")
     dest.write_bytes(data)
     return len(data)
 
 
-def main():
+def run():
     ap = argparse.ArgumentParser()
     ap.add_argument("version")
     ap.add_argument("--target", required=True, type=Path)
@@ -75,9 +87,23 @@ def main():
         f"https://api.github.com/repos/{REPO}/releases/tags/v{a.version}",
         headers={"User-Agent": "HerdrDroid-update-verifier"},
     )
-    release = json.load(urllib.request.urlopen(request))
-    assets = {x["name"]: x for x in release.get("assets", [])}
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            release = json.load(response)
+    except (OSError, ValueError) as error:
+        print(f"FAIL the release could not be read: {error}")
+        return 1
+    if not isinstance(release, dict):
+        print("FAIL the release is not an object")
+        return 1
+    assets = {}
+    for asset in release.get("assets") or []:
+        if isinstance(asset, dict) and isinstance(asset.get("name"), str):
+            assets[asset["name"]] = asset
     metadata_name = f"HerdrDroid-{a.version}-updates.json"
+    if asset_name(metadata_name) is None:
+        print(f"FAIL the version is not a plain release name: {a.version}")
+        return 1
     if metadata_name not in assets:
         print(f"FAIL the release has no {metadata_name} asset")
         return 1
@@ -86,7 +112,11 @@ def main():
     if size != assets[metadata_name]["size"]:
         print(f"FAIL {metadata_name}: downloaded {size} bytes, the release lists {assets[metadata_name]['size']}")
         return 1
-    metadata = json.loads(meta_path.read_text())
+    try:
+        metadata = json.loads(meta_path.read_text())
+    except ValueError as error:
+        print(f"FAIL {metadata_name} is not JSON: {error}")
+        return 1
     try:
         patches = validate_metadata(metadata, expect_patches=None)
     except ValueError as error:
@@ -104,7 +134,11 @@ def main():
 
     ok = True
     for patch in patches:
-        name = patch["name"]
+        name = asset_name(patch["name"])
+        if name is None:
+            print(f"FAIL {patch['name']} is not a plain file name")
+            ok = False
+            continue
         if name not in assets:
             print(f"FAIL the release has no {name} asset")
             ok = False
@@ -155,6 +189,16 @@ def main():
 
     print("VERIFIED" if ok else "FAIL")
     return 0 if ok else 1
+
+
+def main():
+    try:
+        return run()
+    except SystemExit:
+        raise
+    except Exception as error:
+        print(f"FAIL {error}")
+        return 1
 
 
 if __name__ == "__main__":
