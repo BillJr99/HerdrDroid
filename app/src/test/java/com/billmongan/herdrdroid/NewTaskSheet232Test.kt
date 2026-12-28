@@ -107,6 +107,44 @@ class NewTaskSheet232Test {
         refused("Give paths relative to the repository without wildcards or parent folders.")
     }
 
+    @Test fun aReviewedSplitCannotStartAfterReconnectOrAnAssignmentChange() {
+        rule.setContent { if (shown) SessionDrawer(rig.vm, opening = false) }
+        tap("＋ New task")
+        rule.onNodeWithText("Goal").performScrollTo().performTextInput("Add a search filter")
+        rig.vm.newTaskFolder("/home/demo/repo")
+        settle()
+        rule.onNodeWithText("Split into three parts").performScrollTo().performClick()
+        settle()
+        val form = rig.vm.newTask
+        val draft = requireNotNull(form.split)
+        rule.runOnIdle {
+            val names = listOf("one", "two", "three")
+            form.agents = names
+            draft.independent = true
+            draft.parts.forEachIndexed { i, row ->
+                row.title = "Task $i"
+                row.agent = names[i]
+                row.paths = "src/$i"
+                row.deliverable = "Example $i"
+                row.acceptance = "Check $i"
+            }
+        }
+        tap("Review split")
+        val labels = (1..3).map { "${draft.token}-$it" }
+        assertEquals(labels, draft.review?.map { it.label })
+        assertEquals(emptyList<String>(), rig.writes)
+        rule.runOnIdle { draft.parts[2].deliverable = "Updated example" }
+        tap("Start three parts")
+        assertEquals(null, draft.review)
+        assertEquals(emptyList<String>(), rig.writes)
+        tap("Review split")
+        assertEquals(labels, draft.review?.map { it.label })
+        rule.runOnIdle { rig.connection = Any() }
+        tap("Start three parts")
+        assertEquals(null, draft.review)
+        assertEquals(emptyList<String>(), rig.writes)
+    }
+
     @Test fun fromTheDrawerToOneStartedTaskKeepingTheGoalAcrossARebuild() {
         rule.setContent { if (shown) SessionDrawer(rig.vm, opening = false) }
         tap("＋ New task")

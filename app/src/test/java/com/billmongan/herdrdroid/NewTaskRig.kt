@@ -85,7 +85,10 @@ internal class NewTaskRig : Herdr.Commands {
             fail[write]?.let { return it() }
         }
         return when {
-            "NOTREPO" in command -> ok("GIT\n/home/demo/repo\n0123456789abcdef\n\n\nfix-the-login\n")
+            "NOTREPO" in command -> {
+                val name = Regex("job-[a-f0-9-]+-[123]").find(command)?.value ?: "fix-the-login"
+                ok("GIT\n/home/demo/repo\n0123456789abcdef\n\n\n$name\n")
+            }
             write == "tab" -> ok("""{"result":{"root_pane":{"pane_id":"p9"}}}""")
             "'plugin' 'list'" in command ->
                 ok("""{"result":{"plugins":[{"plugin_id":"herdrdroid.board","enabled":true,"plugin_root":"$BOARD_ROOT_FOR_TEST"}]}}""")
