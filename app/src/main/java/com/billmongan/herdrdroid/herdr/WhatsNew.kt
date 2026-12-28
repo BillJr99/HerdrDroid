@@ -25,6 +25,14 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.10",
+        listOf(
+            WhatsNewItem("Update Coordinator recommendations to 1.4.2 to skip the previous coordinator after a handoff.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("The agent menu shows the number of a pending Hermes Telegram approval or question.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Muse clears stale question badges with either empty prompt marker."),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.9",
         listOf(
             WhatsNewItem("Cards close as soon as you answer and return if delivery fails or needs checking.", WhatsNewTarget.QUESTIONS),
@@ -54,23 +62,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Tap an agent's token count to see what fills its memory. Usage shows estimates between two checks.", WhatsNewTarget.USAGE),
             WhatsNewItem("Send a report to the coordinator, or save it on the phone."),
             WhatsNewItem("Long-press a message to copy, share, quote or hear it."),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.7",
-        listOf(
-            WhatsNewItem("An agent with a request in the approval queue, or a question in its message, stands under Needs you in the left menu."),
-            WhatsNewItem("Keep ticking boxes on a question. They go to the agent in order, also while the server is busy.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("The coordinator can recommend an answer on approvals too, once its plugin is updated.", WhatsNewTarget.ADVICE),
-            WhatsNewItem("Every place that counts what waits for you shows the same number.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Send an agent the same prompt again and again with the Loop plugin, until you or its limit stops it.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("The board shows what the next release still waits for."),
-            WhatsNewItem("Buttons and names stay whole on small screens and with large text."),
-            WhatsNewItem("A question keeps its card while its agent is asked for a recommendation.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("A recommendation shows in Chat on the card it was made for, also when the command was first shown shortened.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("The left menu counts the plugins with an update, and the Update button names both versions.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("The rows that open more lines stand out in Chat."),
-            WhatsNewItem("A question an agent wrote for someone else makes no card for you."),
         ),
     ),
 )

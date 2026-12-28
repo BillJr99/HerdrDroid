@@ -1709,6 +1709,12 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.10
+
+- **Coordinator handoffs.** Update Coordinator recommendations to 1.4.2. After a handoff, the phone and plugin skip the previous coordinator when selecting a backup. The plugin rechecks routing and privacy before sending.
+- **Hermes Telegram.** The agent menu labels approvals and questions by number. A fresh screen clears a settled badge, and scrolling back does not reopen it.
+- **Muse.** The agent menu recognizes both empty prompt markers when clearing a stale question badge.
+
 ### 2.3.9
 
 - **Cards close immediately** when you answer in Chat or **Waiting on you**. They return if delivery fails or remains unconfirmed.
@@ -1754,23 +1760,7 @@ To keep a new test class safe:
 - **More lines stand out.** The rows that open more lines in Chat have the link color.
 - **Questions and steps for someone else.** "The question for Sam: ..." in an agent's message makes no card for you. A command in a step that belongs to another agent ("Next step is codex's: ...") makes no command card.
 
-### 2.3.6
-
-- **Answers feel immediate.** Tap an answer and it says **Sending**, then **Sent**. The app sends and checks it in the background and gives a slow agent time to redraw. It still refuses when the question or its command has changed, and says so on the card.
-- **Answered somewhere else.** A question you answer at the computer, on another phone or in Telegram leaves the chat and **Waiting on you** together. If you tap it first, the app says where it was decided and sends nothing. When the server still calls Oh My Pi blocked, the app goes by the agent's own status line and keeps the agent on the list whenever that line is not clear.
-- **Scroll the chat from a question card.** Drag on the text to move the chat. Scroll up to read earlier lines of a question. For a command, tap **Show the whole command**.
-- **Switch servers without the wait.** The last pane of the other server shows at once. Messages, answers, keys and attachments wait until that server confirms which agent is in the pane. See [Staying connected](#staying-connected).
-- **Drafts go by themselves.** An ordinary draft that sits in an agent's input box is sent after 20 seconds. Turn this off with **Send stuck drafts** in **Settings › Chats**. Long-press a waiting message to send it now, change it or remove it.
-- **Fewer repeated messages.** The app checks the log of the agent that is running now before it offers to send a message again, also after the agent restarted in the same tab.
-- **Recommendations are there at once.** The app keeps what the coordinator recommended and shows it in the chat and in **Waiting on you**, also after a restart of the app. A recommendation counts only for the exact question or command it was made for.
-- **Private panes.** On the plugin's page, choose the panes the coordinator is never asked about. You can also turn recommendations off.
-- **A page for each plugin.** Each plugin has its own settings and server status, and each server remembers which plugins you turned on.
-- **More questions work in the chat.** New are Hermes commands that stay cut, Antigravity's request to create a file, one Claude question with checkboxes, and Oh My Pi approvals that arrive before their log. A Claude question shows once.
-- **Fewer false questions.** Command output, code and an agent's earlier session are not read as questions.
-- **One list of reports.** **Diagnostics › Reports** has problem, crash and freeze reports with the same buttons.
-- **Less work for your servers.** When a pane keeps changing with nothing new for you, the app waits longer between looks, up to four seconds. It still watches every pane.
-
-The history of 2.3.5 and older is in [docs/earlier-releases.md](docs/earlier-releases.md).
+The history of 2.3.6 and older is in [docs/earlier-releases.md](docs/earlier-releases.md).
 
 ## Project layout
 
