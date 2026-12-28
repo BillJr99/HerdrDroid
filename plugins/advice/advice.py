@@ -1,7 +1,9 @@
-"""Server-side recommendations. Nothing here answers a request or a pane."""
+"""Server-side recommendations. Only explicitly enabled pane menus can receive a single key."""
 import fcntl
+from contextlib import contextmanager
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import pwd
@@ -43,12 +45,12 @@ HEADER = ADVICE_FROM + (
     "and every script it runs. Recommend no if unsure, masked or cut. For each item create "
     "~/.local/share/user-suggestions/coordinator/ID.json using its exact id and digest, your tab as by "
     "and one plain sentence as reason. For requests use v=1 and answer yes or no. For questions use v=2, "
-    "copy pane and question too, and use one exact option label or an array of exact labels as answer. "
+    "copy pane, question and auto_word (if present) too, and use one exact option label or an array of exact labels as answer. "
     "For a question without options give a short answer. Write only those files. The app shows only what is saved in that file. A reply in chat does not reach the button. Save the file first, then answer in chat.\n" + chr(96)*3 + "json\n")
 FENCE = chr(96)*3
 
 
-def read(path, missing=None):
+def read(path, missing=None, *, fingerprint=False):
     try:
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
             if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
@@ -56,7 +58,7 @@ def read(path, missing=None):
                 if len(raw) <= 1048576:
                     obj = json.loads(raw)
                     if isinstance(obj, dict):
-                        return obj
+                        return (obj, hashlib.sha256(raw).hexdigest()) if fingerprint else obj
     except FileNotFoundError:
         return missing
     except (ValueError, OSError, RecursionError):
@@ -767,13 +769,16 @@ def notice_line(row):
     return re.sub(r"(?i)\[(?=from:)", r"\\u005b", line) + "\n"
 
 
-def notice(items, target, priority=False):
+def notice(items, target, priority=False, words=None):
     body = FROM_TAG + ((PRIORITY + "\n") if priority else "") + HEADER[len(FROM_TAG):]
     selected = []
     if priority:
         items = sorted(items, key=lambda r: 0 if r.get("options") else 1 if "command" in r else 2)
     for item in items:
         row = item.copy()
+        auto = (words or {}).get(row["pane"])
+        if auto and auto["lead"] == target["tab"] and "question" in row:
+            row["auto_word"] = auto["word"]
         if target["pane_id"] == row["pane"] or target["tab"] in (row["pane"], row.get("tab")):
             row["source" if "question" in row else "note"] = "This is your own request"
         if priority and "command" in row:
@@ -969,6 +974,158 @@ def auto_key(pane, text, pick, cfg):
     return str(options.index(pick) + 1)
 
 
+@contextmanager
+def auto_lock():
+    fd = os.open(STATE / "auto-lock", os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def auto_clock():
+    # A different boot invalidates every pending recommendation.
+    try:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        if sys.platform != "darwin":
+            return None, 0
+        boot = call("/usr/sbin/sysctl", "-n", "kern.boottime").strip()
+    return boot, time.monotonic()
+
+
+def send_choice(herdr, pid, key):
+    call(herdr, "pane", "send-keys", pid, key)
+
+
+def auto_state():
+    return read(STATE / "auto", {"pending": {}, "history": []})
+
+
+def auto_identity(p):
+    return [p.get(k) for k in ("pane_id", "tab", "label", "agent", "terminal_id", "session_id", "state_change_seq")]
+
+
+def auto_candidate(p, lead, cfg, setup, text):
+    if (not lead or p["tab"] == lead["tab"] or not p.get("terminal_id")
+            or p.get("state_change_seq") is None or p.get("agent_status") != "blocked"
+            or any(p.get(k) for k in ("draft", "typing", "background_busy", "launch_pending", "quota_hold"))
+            or not allowed(p, cfg, setup) or not allowed(lead, cfg, setup)):
+        return None
+    item = question(p, text)
+    if not item or item.get("restricted") or not any(auto_key(p, text, opt, cfg) for opt in item["options"]):
+        return None
+    return item
+
+
+def auto_advice(item, row):
+    obj, mark = read(SUGGESTIONS / (item["id"] + ".json"), fingerprint=True) or ({}, "")
+    if (not row.get("issued") or obj.get("auto_word") != row["word"] or obj.get("by") != row["lead"]
+            or obj.get("id") != item["id"] or obj.get("digest") != item["digest"]
+            or obj.get("pane") != item["pane"] or obj.get("question") != item["question"]
+            or obj.get("v") != 2 or not isinstance(obj.get("reason"), str)
+            or not 0 < len(obj["reason"].strip()) <= 200):
+        return None, None
+    pick = obj.get("answer")
+    if isinstance(pick, list) and len(pick) == 1:
+        pick = pick[0]
+    return (pick, mark) if isinstance(pick, str) and pick in item["options"] else (None, None)
+
+
+def auto_status():
+    state = auto_state()
+    active = {}
+    if not state:
+        return active, []
+    if state["pending"]:
+        boot, tick = auto_clock()
+        for pid, row in state["pending"].items():
+            if boot and row["boot"] == boot and row.get("due") and not row.get("used") and not vetoed(row):
+                active[pid] = dict(id=row["id"], question=row["question"], answer=row["answer"],
+                                   remaining=max(0, math.ceil(row["due"] - tick)))
+    return active, state["history"]
+
+
+def vetoed(row):
+    return row["id"] in read(STATE / "auto-veto", {})
+
+
+def auto_round(worker, panes, cfg, setup):
+    state = auto_state()
+    worker.words = {}
+    if not state:
+        return
+    pending = {}
+    enabled = cfg.get("auto_answer_questions") or cfg.get("auto_answer_approvals")
+    doc, holds = read(COORD), read(HOLDS, {})
+    lead = next(advisors(panes, doc, holds, "always", pull=True), None) if enabled else None
+    boot, tick = auto_clock() if lead else (None, 0)
+    for pid, p in panes.items():
+        if not boot or pid not in worker.questions or not allowed(p, cfg, setup):
+            continue
+        text = screen(worker.herdr, pid)
+        item = auto_candidate(p, lead, cfg, setup, text)
+        if not item or item != worker.questions[pid]:
+            continue
+        identity = digest(json.dumps([auto_identity(p), item["digest"]]))
+        policy = policy_key(cfg, setup, doc, holds)
+        stamp = digest(json.dumps([policy, auto_identity(lead)[:-1], digest(text), boot]))
+        row = state["pending"].get(pid, {})
+        if any(event["id"] == identity for event in state["history"]):
+            continue
+        if row.get("id") != identity or row.get("stamp") != stamp or tick < row["start"]:
+            row = dict(id=identity, stamp=stamp, lead=lead["tab"], boot=boot, start=tick,
+                       word=os.urandom(16).hex(), question=item["question"])
+        pending[pid] = row
+        if vetoed(row):
+            continue
+        worker.words[pid] = row
+        pick, mark = auto_advice(item, row)
+        key = auto_key(p, text, pick, cfg)
+        if not key:
+            row.pop("due", None)
+            continue
+        if mark != row.get("mark") or not row.get("due"):
+            row.update(mark=mark, answer=pick, due=max(row["start"] + cfg.get("auto_minutes", 10)*60, tick + 120))
+        if tick < row["due"]:
+            continue
+        current = snapshot(worker.herdr)
+        source = current.get(pid)
+        adviser = current.get(lead["pane_id"])
+        if (not source or not adviser or auto_identity(source) != auto_identity(p)
+                or auto_identity(adviser)[:-1] != auto_identity(lead)[:-1]
+                or not allowed(source, cfg, setup) or not allowed(adviser, cfg, setup)):
+            continue
+        fresh = screen(worker.herdr, pid)
+        if (fresh != text or auto_candidate(source, adviser, cfg, setup, fresh) != item
+                or auto_advice(item, row) != (pick, mark)
+                or read(STATE / "config", {}) != cfg or read(Path(os.path.realpath(STARTUP))) != setup
+                or policy_key(cfg, setup, read(COORD), read(HOLDS, {})) != policy
+                or not allowed(source, cfg, setup) or not allowed(adviser, cfg, setup)
+                or vetoed(row)):
+            continue
+        event = dict(id=identity, pane=pid, agent=p["tab"], question=item["question"], answer=pick, at=int(time.time()), cleared=False)
+        state["history"] = (state["history"] + [event])[-100:]
+        state["pending"].pop(pid, None)
+        pending.pop(pid)
+        worker.words.pop(pid)
+        # Consume the occurrence before input. An ambiguous failure must never replay it.
+        with auto_lock():
+            if (vetoed(row) or read(STATE / "config", {}) != cfg
+                    or auto_state()["pending"].get(pid, {}).get("word") != row["word"]
+                    or auto_advice(item, row) != (pick, mark)):
+                continue
+            save("auto", state)
+            send_choice(worker.herdr, pid, key)
+        after = screen(worker.herdr, pid)
+        event["cleared"] = bool(after and not dialog_open(source, after))
+    if pending or state["pending"] or state["history"]:
+        with auto_lock():
+            state["pending"] = pending if cfg == read(STATE / "config", {}) else {}
+            save("auto", state)
+
+
 def policy_key(cfg, setup, doc, holds):
     # Coordinator heartbeat timestamps can change between a scan and a pull.
     policy = {k: doc.get(k) for k in ("coordinator", "previous", "pane_id", "settings", "paused", "version")} if doc else {}
@@ -1092,6 +1249,7 @@ class Worker:
         self.turns = {}
         self.chat_only = {}
         self.dialogs = {}
+        self.words = {}
         self.refused = {}
         self.wait_for = None
         self.counts = {"requests": 0, "questions": 0, "notices": 0}
@@ -1151,6 +1309,10 @@ class Worker:
                 continue
             self.rows[pid] = fingerprint
             q = question(p, text, worker=True)
+            if not q and cfg.get("auto_answer_approvals") and status == "blocked":
+                candidate = question(p, text)
+                if candidate and any(auto_key(p, text, opt, cfg) for opt in candidate["options"]):
+                    q = candidate
             # A phone may see a permission after its file arrived. Retain only timing and
             # hashes for the live occurrence, never its command or a second notice.
             dialog_key = digest(pid)
@@ -1239,11 +1401,11 @@ class Worker:
                 items.append(row)
                 if not self.sent.get(key, [0])[0]:
                     fresh.append(row)
-            body, batch = notice(items, p, self.priority)
+            body, batch = notice(items, p, self.priority, self.words)
             if self.priority and now - self.last_notice.get(pid, -60) < 60:
                 # A large reminder must not crowd a new question out of the notice.
                 if not any(row in fresh for row in batch):
-                    body, batch = notice(fresh, p, self.priority)
+                    body, batch = notice(fresh, p, self.priority, self.words)
             if not batch:
                 continue
             token = (p.get("terminal_id"), p.get("revision"), p.get("state_change_seq"))
@@ -1308,6 +1470,12 @@ class Worker:
                 return
             for key, row in pending.items():
                 if row in batch:
+                    auto = self.words.get(row["pane"])
+                    if auto and auto["lead"] == p["tab"] and "question" in row:
+                        auto["issued"] = True
+                        state = auto_state()
+                        state["pending"][row["pane"]] = auto
+                        save("auto", state)
                     self.chat_only.pop(key, None)
                     self.turns[key] = dict(pane=pid, terminal=p.get("terminal_id"), tab=p["tab"],
                                            seq=p.get("completion_seq"), working=False, finished=False)
@@ -1379,8 +1547,13 @@ class Worker:
         if self.private_error:
             self.heartbeat()
             return
+        auto_config = (cfg.get("auto_answer_questions"), cfg.get("auto_answer_approvals"))
+        if getattr(self, "auto_config", None) != auto_config:
+            self.rows.clear()
+            self.auto_config = auto_config
         if not self.scan(panes, cfg, setup, now):
             return
+        auto_round(self, panes, cfg, setup)
         self.counts.update(requests=len(self.requests), questions=len(self.questions))
         old = {key for key, (_, last) in self.sent.items() if now - last > 7 * 86400}
         if old:
@@ -1455,7 +1628,8 @@ def info():
     stop = read(STATE / "stop", {}) or {}
     last = read(STATE / "owner", {}) or {}
     source = stop.get("source", "command") if not current and last and stop.get("start") == last.get("start") else None
-    return dict(interface=1, interface_version=1, id="herdrdroid.advice", plugin_id="herdrdroid.advice", stopped_by=source,
+    active, history = auto_status()
+    return dict(automatic=active, auto_history=history, interface=1, interface_version=1, id="herdrdroid.advice", plugin_id="herdrdroid.advice", stopped_by=source,
                 version=VERSION, running=bool(current), pid=current.get("pid"), mode=cfg.get("mode", "always"),
                 waiting=len(items), waiting_error=waiting_error, oldest=items[0]["waited"] if items else 0,
                 last_round=status.get("last_round", 0), last_error=status.get("last_error", ""),
@@ -1545,6 +1719,21 @@ def execute(command, data):
     STATE.chmod(0o700)
     if command in ("private-get", "private-set"):
         return private_command(command, data)
+    if command in ("keep-waiting", "config"):
+        with auto_lock():
+            return configure(command, data)
+    return worker_command(command, data)
+
+
+def configure(command, data):
+    if command == "keep-waiting":
+        token = data.get("id")
+        if not isinstance(token, str) or not re.fullmatch("[0-9a-f]{64}", token):
+            raise ValueError
+        vetoes = read(STATE / "auto-veto", {})
+        vetoes[token] = True
+        save("auto-veto", vetoes)
+        return dict(ok=True)
     if command == "config":
         cfg = settings(read(STATE / "config", {}))
         if data:
@@ -1552,8 +1741,15 @@ def execute(command, data):
                 for key in ("auto_answer_questions", "auto_answer_approvals", "auto_minutes"):
                     cfg.pop(key, None)
             cfg.update(settings(data))
+            if cfg != read(STATE / "config", {}):
+                state = auto_state()
+                if state and state["pending"]:
+                    save("auto", dict(state, pending={}))
             save("config", cfg)
         return {"mode": "always", **cfg}
+
+
+def worker_command(command, data):
     if command == "run":
         return run()
     if command in ("info", "status"):
