@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -206,14 +207,15 @@ class AskTerminalButtons239UiTest {
         openHost()
         ui { vm.waiting.chat.openTerminal(r); idle() }
 
-        // Pause auto-advance so two clicks hit before recomposition removes the buttons.
-        rule.mainClock.autoAdvance = false
-        try {
-            rule.onNodeWithTag("queue-terminal-approve").performClick()
-            rule.onNodeWithTag("queue-terminal-approve").performClick()
-            rule.onNodeWithTag("queue-terminal-deny").performClick()
-        } finally {
-            rule.mainClock.autoAdvance = true
+        // Invoke both click handlers synchronously before recomposition removes the buttons.
+        val approveClick = checkNotNull(rule.onNodeWithTag("queue-terminal-approve")
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val denyClick = checkNotNull(rule.onNodeWithTag("queue-terminal-deny")
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        rule.runOnUiThread {
+            approveClick()
+            approveClick()
+            denyClick()
         }
         rule.waitForIdle()
         ui { idle() }
