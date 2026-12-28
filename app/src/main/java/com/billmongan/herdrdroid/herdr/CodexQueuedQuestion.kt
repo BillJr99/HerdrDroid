@@ -170,6 +170,12 @@ internal object CodexQueuedQuestion {
         return if (title < 0) null else pickerAt(rows, title)
     }
 
+    // A collapsed picker can lose its position without advancing to a new question.
+    fun questionChanged(shown: Prompt, next: Prompt?): Boolean =
+        next != null && (next.question.trim() != shown.question.trim() ||
+            shown.codexQueuePosition != null && next.codexQueuePosition != null &&
+            next.codexQueuePosition != shown.codexQueuePosition)
+
     /**
      * Whether [p] is the question [shown] pointed at: the same text, and the options it listed first (in order),
      * then Other when Codex offers it. Anything else means the screen is another question: nothing more is sent.
