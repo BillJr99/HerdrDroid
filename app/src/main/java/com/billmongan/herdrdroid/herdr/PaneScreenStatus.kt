@@ -118,6 +118,9 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
                 return@map p.copy(goneOn = it)
             }
         }
+        if (p.status == Status.NEEDS_YOU && p.agent.equals("muse", true) && !p.isProbe && (p.scrollOffset ?: 0) == 0) {
+            return@map p.copy(goneOn = tails[p.id]?.let(::museWentOn))
+        }
         val tail = tails[p.id]?.takeIf { p.id in askable }
         if (p.agent.equals("freehand", true)) {
             val t = tail ?: return@map p

@@ -19,6 +19,7 @@ class MuseBadge239Test {
             assertEquals(path, status, marked(raw, blocked.copy(status = status)).status)
             assertNull(path, unreadWaitingCard("Muse", "muse", raw))
             assertNull(path, marked(raw, blocked.copy(scrollOffset = 1)).goneOn)
+            assertNull(path, marked(raw, blocked.copy(tabLabel = "probe-muse")).goneOn)
         }
     }
 
@@ -28,6 +29,9 @@ class MuseBadge239Test {
         assertEquals(Status.NEEDS_YOU, marked(question, blocked.copy(status = Status.WORKING)).status)
         assertNull(marked(screen("screens/muse/sim/approval.ansi")).goneOn)
         assertNull(marked(screen("screens/muse/sim/draft.ansi")).goneOn)
+        val idle = stripAnsi(screen("screens/muse/sim/idle.ansi"))
+        assertNull(marked(idle + "\nNew output").goneOn)
+        assertNull(marked(idle.replace("❯", "❯ draft")).goneOn)
         assertNull(marked("❯").goneOn)
     }
 }
