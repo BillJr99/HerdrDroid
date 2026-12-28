@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.ui.TextQuestion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -8,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.1.2 (Bill, 2026-11-21: "herdrdroid did not render the question card for OpenCode"). OpenCode
+ * 2.1.2 (the user, 2026-11-21: "herdrdroid did not render the question card for OpenCode"). OpenCode
  * v2.3.2 draws "ctrl+f fullscreen" between its Reject button and "⇆ select", so the button row no
  * longer ended in "Reject" and the card fell back to the terminal-only review. herdr skips screen
  * detection for OpenCode and reports the pane done or idle, so the screen alone has to carry it.
@@ -25,6 +26,35 @@ class OpenCode232PermissionTest {
         val p = detectPrompt(text, blocked = false, agent = agent)
         assertNotNull("no card for:\n$text", p)
         return p!!
+    }
+
+    @Test fun permissionOwnsWrappedCommandBelowNotes() {
+        val notes = "     - Reviewed three samples with\n       several formats\n     - Read the report\n" +
+            "     - Updated the index\n\n  ┃  ⠦ git log …\n  ┃\n     press ctrl+b to move running work to the background\n"
+        val box = "  ┃  △ Permission required\n  ┃\n  ┃  $ git log\n  ┃  --oneline\n  ┃  --stat\n  ┃\n" +
+            "  ┃   Allow once   Always allow   Reject       ctrl+f fullscreen  ⇆ select  enter confirm\n  ┃\n"
+        val p = card(notes + box)
+        assertTrue(p.openCodePermission)
+        assertEquals("Permission required", p.question)
+        assertEquals(listOf("Allow once", "Always allow", "Reject"), p.choices.map { it.label })
+        assertTrue(p.shownParts().command.orEmpty().contains("--stat"))
+        assertNull(TextQuestion.onScreen(notes + box, "opencode"))
+    }
+
+    @Test fun noteBulletsAreNotASelector() {
+        val question = "Which one do\nyou want?\n- Alpha\n- Beta"
+        val notes = "Review notes\n- Read the index\n- Updated the report"
+        val ask = checkNotNull(TextQuestion.onScreen(question, "opencode"))
+        assertEquals("Which one do you want?", ask.question)
+        assertTrue(ask.choices.isEmpty())
+        assertNull(TextQuestion.onScreen(notes, "opencode"))
+        for (lead in listOf(question, notes)) {
+            val screen = lead + "\n" + frame
+            assertNull(TextQuestion.onScreen(screen, "opencode"))
+            val permission = card(screen)
+            assertTrue(permission.openCodePermission)
+            assertEquals(listOf("Allow once", "Always allow", "Reject"), permission.choices.map { it.label })
+        }
     }
 
     @Test fun theShellPermissionIsAnActionableCardWhileHerdrSaysDone() {

@@ -1,0 +1,26 @@
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mDo nothing except call AskUserQuestion once with exactly ONE question, multiSelect true, [0m[48;2;50;50;50m  [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mheader "Garden", question "Row 12: the seed list names four beds, but only two have been [0m[48;2;50;50;50m  [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mwatered this week and the hose reaches three of them. Which beds should be planted [0m[48;2;50;50;50m        [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mtomorrow?", options: "Tomatoes by the south wall" (description "Needs the most sun, about [0m[48;2;50;50;50m [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50m40 minutes of work. The soil is ready and the stakes are in the shed."), "Beans" [0m[48;2;50;50;50m          [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50m(description "Quick to plant."), "Pumpkins near the gate" (description "They spread, so [0m[48;2;50;50;50m   [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mnothing else fits there later."), "None". After the answer say done.[0m[48;2;50;50;50m                       [0m
+
+─────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk [0m[38;2;168;168;168m· [0mGarden
+
+  [0m[2m│ [0mRow 12: the seed list names four beds, but only two have been watered this week and the
+  [0m[2m│ [0mhose reaches three of them. Which beds should be planted tomorrow?
+   [0m[38;2;177;185;249m [0m[38;2;168;168;168m1. [0m[38;2;78;186;101m[✔][0m Tomatoes by the south wall
+           [0m[38;2;168;168;168mNeeds the most sun, about 40 minutes of work. The soil is ready and the stakes[0m
+           [0m[38;2;168;168;168mare in the shed.[0m
+   [0m[38;2;168;168;168m 2. [0m[38;2;78;186;101m[✔][0m Beans
+           [0m[38;2;168;168;168mQuick to plant.[0m
+   [0m[38;2;168;168;168m 3. [0m[38;2;78;186;101m[✔][0m Pumpkins near the gate
+           [0m[38;2;168;168;168mThey spread, so nothing else fits there later.[0m
+   [0m[38;2;168;168;168m 4. [0m[ ] None
+           [0m[38;2;168;168;168mPlant none of these beds tomorrow.[0m
+   [0m[38;2;168;168;168m 5. [0m[38;2;78;186;101m[✔] [0mPeas and a row of dill
+  [0m[38;2;177;185;249m❯    [0m[1m[38;2;177;185;249mSubmit[0m
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · enter to confirm · esc to cancel[0m

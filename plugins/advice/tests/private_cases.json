@@ -1,0 +1,18 @@
+{
+  "_comment": "One table of cases for the private-pane rule, read by the Python tests (test_hd236_private_panes.py) and the app's Kotlin test. names = never_open, panes = private_panes.",
+  "match": [
+    {"id": "no marks is public", "names": [], "panes": [], "agent": "hermes", "tab": "", "label": "", "pane": "", "private": false},
+    {"id": "agent name", "names": ["hermes"], "panes": [], "agent": "hermes", "tab": "", "label": "", "pane": "", "private": true},
+    {"id": "name ignores case", "names": ["hermes"], "panes": [], "agent": "hERMES", "tab": "", "label": "", "pane": "", "private": true},
+    {"id": "family by tab", "names": ["hermes"], "panes": [], "agent": "", "tab": "Hermes-Telegram", "label": "", "pane": "", "private": true},
+    {"id": "family by label", "names": ["hermes"], "panes": [], "agent": "", "tab": "", "label": "hermes-telegram", "pane": "", "private": true},
+    {"id": "the plain name itself", "names": ["hermes"], "panes": [], "agent": "hermes-telegram", "tab": "", "label": "", "pane": "", "private": true},
+    {"id": "a hyphenated mark by tab", "names": ["writer"], "panes": [], "agent": "", "tab": "WRITER-work", "label": "", "pane": "", "private": true},
+    {"id": "unrelated pane", "names": ["hermes", "writer"], "panes": [], "agent": "claude", "tab": "lead", "label": "", "pane": "", "private": false},
+    {"id": "a longer word is not the family", "names": ["hermes"], "panes": [], "agent": "hermesx", "tab": "", "label": "", "pane": "", "private": false},
+    {"id": "copilot is public here", "names": ["hermes"], "panes": [], "agent": "copilot", "tab": "", "label": "", "pane": "", "private": false},
+    {"id": "pane id covers that tab", "names": [], "panes": ["pane-7f3a"], "agent": "writer", "tab": "t", "label": "Renamed", "pane": "pane-7f3a", "private": true},
+    {"id": "pane id does not cover another tab", "names": [], "panes": ["pane-7f3a"], "agent": "writer", "tab": "t2", "label": "Other", "pane": "pane-aaaa", "private": false},
+    {"id": "pane id with no pane given", "names": [], "panes": ["pane-7f3a"], "agent": "writer", "tab": "t", "label": "", "pane": "", "private": false}
+  ]
+}

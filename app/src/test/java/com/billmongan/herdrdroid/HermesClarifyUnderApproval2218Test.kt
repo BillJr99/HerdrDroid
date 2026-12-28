@@ -18,7 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 2.2.18 (Bill, 2026-12-16: "Hermes had a message that herdrdroid couldnt parse please fix in 2.2.18"). Hermes's log
+ * 2.2.18 (the user, 2026-12-16: "Hermes had a message that herdrdroid couldnt parse please fix in 2.2.18"). Hermes's log
  * shows a clarify question open from 06:31 to 06:40 and, from 06:33, a subagent's execute_code approval waiting at the
  * same time. Hermes's classic CLI then draws both panels: the approval box, the clarify box right under it, and the
  * approval's hint ("Enter to confirm") under both, because the approval owns the arrows and Enter. The app found

@@ -18,7 +18,7 @@ internal fun codexFooterWarningText(count: Int): String =
 internal sealed interface PaneWarningResult {
     data class Ready(val warnings: List<String>) : PaneWarningResult
     data class Unavailable(val reason: String) : PaneWarningResult
-    /** 2.2.13 (Bill: a warning tap said "The pane is busy"): the pane is working; read again once it is idle, never a refusal. */
+    /** 2.2.13 (the user: a warning tap said "The pane is busy"): the pane is working; read again once it is idle, never a refusal. */
     data object Busy : PaneWarningResult
 }
 
@@ -60,7 +60,7 @@ private fun completeCodexDiagnostic(details: String): Boolean {
         message == start + "Use /feedback with logs included before closing Codex, or run `codex doctor` for diagnostics."
 }
 
-private fun warningComposerProblem(viewport: String): String? = when {
+internal fun warningComposerProblem(viewport: String): String? = when {
     infoPanelOn("codex", viewport) != null || dismissibleUsageFrame("codex", viewport) != null ||
         detectPrompt(forPhone(viewport), false, "codex") != null || showsQuestionDialog(stripAnsi(viewport)) ->
         "The pane has an open question or panel."

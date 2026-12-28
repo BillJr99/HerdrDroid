@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.ui.SettingsPart
+import com.billmongan.herdrdroid.ui.SettingsPartScreen
 import android.app.Activity
 import android.app.Application
 import android.content.ClipboardManager
@@ -20,7 +22,6 @@ import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.diag.DiagLog
-import com.billmongan.herdrdroid.ui.SettingsScreen
 import java.io.ByteArrayOutputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -51,7 +52,7 @@ class SettingsDiagnosticLog2216UiTest {
         }.also { vm = it }
         rule.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
-                SettingsScreen(v, Screen.Home)
+                SettingsPartScreen(v, Screen.Part(SettingsPart.DIAGNOSTICS, Screen.Home))
             }
         }
     }
@@ -79,7 +80,7 @@ class SettingsDiagnosticLog2216UiTest {
         val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals(expected, rule.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text.toString() })
 
-        rule.onNodeWithText("Save…").performScrollTo().performClick()
+        rule.onNodeWithText("Save to phone").performScrollTo().performClick()
         rule.runOnIdle { picker.complete(destination) }
         assertEquals(expected, output.toString(Charsets.UTF_8.name()))
         rule.onNodeWithText("Saved.").assertExists()
@@ -87,11 +88,11 @@ class SettingsDiagnosticLog2216UiTest {
         rule.onNodeWithText("Clear").performScrollTo().performClick()
         assertEquals("", DiagLog.text())
         rule.onNodeWithText("Copy").assertIsNotEnabled()
-        rule.onNodeWithText("Save…").assertIsNotEnabled()
+        rule.onNodeWithText("Save to phone").assertIsNotEnabled()
         rule.onNodeWithText("Clear").assertIsNotEnabled()
     }
 
-    private class DocumentPicker : ActivityResultRegistryOwner {
+    internal class DocumentPicker(var prefix: String = "herdrdroid-diagnostics-") : ActivityResultRegistryOwner {
         private var pendingRequest: Int? = null
 
         override val activityResultRegistry = object : ActivityResultRegistry() {
@@ -101,7 +102,7 @@ class SettingsDiagnosticLog2216UiTest {
                 input: I,
                 options: ActivityOptionsCompat?,
             ) {
-                assertTrue(input.toString().startsWith("herdrdroid-diagnostics-"))
+                assertTrue(input.toString().startsWith(prefix))
                 pendingRequest = requestCode
             }
         }

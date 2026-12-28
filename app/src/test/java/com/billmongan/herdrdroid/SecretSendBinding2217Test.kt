@@ -269,6 +269,28 @@ class SecretSendBinding2217Test {
         }
     }
 
+    /**
+     * 2.2.20: the app typed the path into a working Claude Code at once, but Claude Code keeps a queued message that
+     * begins with "/" until its turn ends, as it does a command. The message must begin with words, so it is read in mid turn.
+     */
+    @Test fun aWorkingClaudeGetsThePathAtOnceInAMessageThatIsNotACommand() {
+        val claude = Pane("p1", "tab-p1", "w1", "claude", Status.WORKING, "", "/fixture", tabLabel = "claude", terminalId = "t-A", sessionId = "sess-A")
+        val pc = FakeComputer("p1", paneJson("p1", "claude", "t-A", "sess-A"), screenText = emptyScreen)
+        val vm = setUp(pc, claude)
+        try {
+            val result = launchSecretSend(vm, SecretTarget("fixture-srv", "p1", "Fixture", "Claude", claude, pc.connection))
+            drainUntil { result() != null }
+            val saved = result() as SecretOutcome.Saved
+            assertTrue(secretNotice(saved), saved.sent)
+            assertTrue("not in the app's queue", vm.queued.isEmpty())
+            val write = pc.promptWrites.single()
+            assertTrue(write, "'agent' 'prompt' 'p1' 'Secret file: ${saved.path}'" in write)
+            assertEquals("", vm.composerDraft("p1"))
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
     @Test fun h1_heldRetryForNonHermesPaneDropsSecretPathOnOccupantChangeWithNoDraft() {
         val claude = Pane("p1", "tab-p1", "w1", "claude", Status.IDLE, "", "/fixture", tabLabel = "claude", terminalId = "t-A", sessionId = "sess-A")
         val codex = Pane("p1", "tab-p1", "w1", "codex", Status.IDLE, "", "/fixture", tabLabel = "codex", terminalId = "t-B", sessionId = "sess-B")

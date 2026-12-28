@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * 2.1.2 (Bill, 2026-11-21: "Kiro just has the 'ask a question or describe a task' question in its
+ * 2.1.2 (the user, 2026-11-21: "Kiro just has the 'ask a question or describe a task' question in its
  * box"): a live Kiro composer row with the cursor block first and its hint in the default colour.
  */
 class KiroCursorHint212Test {

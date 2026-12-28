@@ -115,17 +115,18 @@ internal fun hasRealDialogSignal(screen: String, agent: String?): Boolean {
             vibeWaitingSessionCard(outsideComposer, true) != null ||
             vibeSubagentWait(outsideComposer, true) != null
         "claude" -> claudeAskFooterStart(withoutClaudeChromeUnderDialog(plain).lines().dropLastWhile(String::isBlank)) >= 0 ||
-            claudePermissionFooterAtBottom(plain) || claudeQuestionBehindDraft(plain)
+            claudePermissionFooterAtBottom(plain) || claudeQuestionBehindDraft(plain) || unreadDialog(plain, agent)
         "codex" -> tail.any { CODEX_STUCK_FOOTER.containsMatchIn(it.trim()) } || CodexQueuedQuestion.detect(plain) != null
-        "grok" -> grokAskQuestion(plain) != null || detectGrokPrivacyDialog(plain) != null || showsGrokBanner(plain)
+        "grok" -> grokAskQuestion(plain) != null || detectGrokPrivacyDialog(plain) != null || showsGrokBanner(plain) || unreadDialog(plain, agent)
         "agy" -> agySubagentApproval(plain) != null || agySubagentQuestion(plain) != null
         "muse" -> tail.any { MUSE_STUCK_FOOTER.matches(it) }
         "freehand" -> detectFreehandPicker(plain) != null
-        "junie" -> detectJuniePermission(plain) != null || detectJunieTrust(plain) != null ||
-            detectJunieQuestion(plain) != null
+        "junie" -> detectJunieDialog(plain) != null
         "hermes" -> hermesLiveApprovalBox(plain) != null || hermesClassicClarify(plain) != null || hermesClarifyFrame(plain) != null ||
             plain.lines().any { HERMES_INPUT_FRAME.matches(it.trimEnd()) }
-        else -> isOpenCode(agent) && (detectOpenCodeQuestion(plain, screen) != null || detectOpenCodePermission(screen, plain) != null)
+        // 2.3.0: a dialog takes the input box's place, so with the box on screen these words are only the transcript's.
+        else -> isOpenCode(agent) && openCodeComposerMode(plain.lines().takeLast(20)) < 0 &&
+            (detectOpenCodeQuestion(plain, screen) != null || detectOpenCodePermission(screen, plain) != null)
     }
 }
 
@@ -182,5 +183,5 @@ internal fun needsYouFallbackCard(
     if (status != Status.NEEDS_YOU || suppressed) return null
     if (codexActivityViewport?.let { hasCodexInputActivity(it) || codexHooksBrowserPassive(it) } == true) return null
     if (visibleScreen != null && agentId != null && isStuckComposerDraft(visibleScreen, agentId)) return null
-    return terminalReviewFallback(agent, visibleScreen)
+    return unreadWaitingCard(agent, agentId, visibleScreen)
 }

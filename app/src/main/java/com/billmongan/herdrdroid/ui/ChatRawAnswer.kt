@@ -36,9 +36,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.heldAnswer
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
-import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.stripAnsi
@@ -47,7 +47,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 /*
- * 2.2.19 (Bill, 2026-12-17: "Terminal view often works when chat view doesn't make this really robust make it
+ * 2.2.19 (the user, 2026-12-17: "Terminal view often works when chat view doesn't make this really robust make it
  * work"; "Question rendering has to be faster more reliable and more robust in 2.2.19 no refusals no failed
  * renders"). The Terminal view works whenever the pane can be read, because it shows the raw screen and sends
  * raw keys. The Chat view depends on parsers, and a parser miss used to leave a card that only said the app
@@ -71,12 +71,19 @@ internal object ChatFallback {
     fun shows(blocked: Boolean, prompt: Prompt?, promptLike: Boolean, armed: Boolean): Boolean =
         armed || ((blocked || promptLike || prompt != null) && !confident(prompt))
 
+    /**
+     * 2.2.20: [shows], but never while the question is still being read ([com.billmongan.herdrdroid.herdr.QuestionState]):
+     * only for one proven unreadable, or after a refused send.
+     */
+    fun offered(state: com.billmongan.herdrdroid.herdr.QuestionState, armed: Boolean): Boolean =
+        state == com.billmongan.herdrdroid.herdr.QuestionState.FAILED || armed && state != com.billmongan.herdrdroid.herdr.QuestionState.READING
+
     /** A question is on screen but not confirmed as a card yet: the screen is read fast until it is. */
     fun pending(prompt: Prompt?, promptLike: Boolean): Boolean =
         prompt?.readingQuestion == true || (promptLike && !confident(prompt) && prompt?.unreadQuestion != true)
 
     private val REFUSAL = Regex(
-        """^(Not sent|Couldn['’]t|Could not)|could not be verified|couldn['’]t (verify|read|confirm)|""" +
+        """^(Not sent|Waiting to send: a question is open|Couldn['’]t|Could not)|could not be verified|couldn['’]t (verify|read|confirm)|""" +
             """can['’]t verify|cannot verify|could not verify|verified read""",
         RegexOption.IGNORE_CASE,
     )
@@ -90,21 +97,35 @@ internal object ChatFallback {
      * decides whether Chat offers the terminal's keys, never a card, so a false positive costs a panel, not a send.
      */
     fun promptLike(screen: String, agent: String?): Boolean =
-        com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screen, agent) || looksLikePrompt(screen)
+        com.billmongan.herdrdroid.herdr.hasRealDialogSignal(screen, agent) || looksLikePrompt(screen) && !saidInMessage(screen, agent)
+
+    /**
+     * 2.2.33 (a pane that was done showed "Answer from the terminal"): over the agent's own input box, "Do you want to
+     * allow ..." is a sentence of its message, not a dialog. Claude draws a dialog in the place of its box, so there no hint
+     * counts, with a draft in the box or none; other agents may draw one over an empty box, so there a key hint still does.
+     */
+    private fun saidInMessage(screen: String, agent: String?): Boolean =
+        if (agent.equals("claude", true)) com.billmongan.herdrdroid.herdr.composerBoxStart(screen, agent) != null
+        else com.billmongan.herdrdroid.herdr.paneBoxEmpty(screen, agent) && !lastRowsHave(screen, KEY_HINT)
 
     /** Herdr's "waits for you", or a dialog hint on screen: the parsers read a dialog the same either way (2.2.19). */
     fun effectiveBlocked(blocked: Boolean, screen: String, agent: String?): Boolean = blocked || promptLike(screen, agent)
 
-    private val PROMPT_HINT = Regex(
+    private const val KEY_HINTS =
         """enter to (select|confirm|submit|continue)|esc to (cancel|close|go back|dismiss|reject)|space to (toggle|select)|""" +
-            """↑/↓|↑↓|\[y/n]|\(y/n\)|yes/no|allow once|always allow|don't ask again|press enter to|do you want to (proceed|continue|allow|make)|""" +
-            """would you like to proceed|ctrl\+g to edit|shift\+tab to approve|review your answers|submit answers""",
+            """↑/↓|↑↓|\[y/n]|\(y/n\)|press enter to|ctrl\+g to edit|shift\+tab to approve"""
+    private val KEY_HINT = Regex(KEY_HINTS, RegexOption.IGNORE_CASE)
+    private val PROMPT_HINT = Regex(
+        KEY_HINTS + """|yes/no|allow once|always allow|don't ask again|do you want to (proceed|continue|allow|make)|""" +
+            """would you like to proceed|review your answers|submit answers""",
         RegexOption.IGNORE_CASE,
     )
 
-    fun looksLikePrompt(screen: String): Boolean =
+    fun looksLikePrompt(screen: String): Boolean = lastRowsHave(screen, PROMPT_HINT)
+
+    private fun lastRowsHave(screen: String, hint: Regex): Boolean =
         stripAnsi(screen).replace("\r", "").lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(PROMPT_TAIL_ROWS)
-            .any { PROMPT_HINT.containsMatchIn(it) }
+            .any { hint.containsMatchIn(it) }
 
     private const val PROMPT_TAIL_ROWS = 14
 
@@ -122,13 +143,16 @@ internal object ChatFallback {
         rows.mapNotNull { NUMBERED.find(it)?.groupValues?.get(1) }.distinct().take(9)
 
     /** The fixed keys after the numbers: as Terminal's key bar names them. */
-    val FIXED_KEYS = listOf("↑" to "up", "↓" to "down", "←" to "left", "→" to "right",
+    val ARROWS = listOf("←" to "left", "↑" to "up", "↓" to "down", "→" to "right")
+    val FIXED_KEYS = listOf(
         "Enter" to "enter", "Esc" to "esc", "Tab" to "tab", "Space" to "space", "y" to "y", "n" to "n")
+
+    const val HOW = "Answer it here with the keys or text below; they go to the terminal as typed there."
+    const val OTHER_MENU = "The terminal shows another question than the one you began this for. Use it for this one, or clear it."
 
     /** The panel's first line: why it shows. */
     fun reason(prompt: Prompt?, armedNote: String?): String = when {
-        armedNote != null -> "$armedNote Answer it here with the keys or text below; they go to the terminal as typed there."
-        prompt?.readingQuestion == true -> "Answer it now with the keys or text below, as in Terminal. The card shows once the question is read."
+        armedNote != null -> "$armedNote $HOW"
         else -> "The app couldn't make a card from this question. Answer it with the keys or text below, as in Terminal."
     }
 
@@ -200,20 +224,31 @@ internal fun AppViewModel.disarmRawAnswer(paneId: String) {
 
 /** The panel, bound to the view model: Terminal's painted frame and Terminal's send path. */
 @Composable
-internal fun ChatRawAnswer(vm: AppViewModel, paneId: String, prompt: Prompt?, onShowTerminal: () -> Unit) {
+internal fun ChatRawAnswer(vm: AppViewModel, paneId: String, prompt: Prompt?, inUse: FallbackInUse, onShowTerminal: () -> Unit) {
     val frame = vm.terminalFrame(paneId)
     val note = vm.rawAnswerNote(paneId)
     RawAnswerPanel(
         screen = frame?.text,
-        reason = ChatFallback.reason(prompt, note),
+        // 2.2.20: a reason the card already gives is not said twice.
+        reason = if (note != null && note == vm.heldAnswer(vm.current?.id, paneId)?.note) ChatFallback.HOW else ChatFallback.reason(prompt, note),
         onKey = { k -> vm.sendTerminalKeys(paneId, frame, k) },
         onText = { text ->
             vm.pasteTerminalText(paneId, frame, text, delivered = { vm.sendTerminalKeys(paneId, frame, "enter") })
         },
         onShowTerminal = onShowTerminal,
         onHide = if (note != null) ({ vm.disarmRawAnswer(paneId) }) else null,
+        modifier = inUse.watchFinger,
+        onTyping = { inUse.typing = it },
+        // The card or the held answer over the panel has its own button.
+        report = if (note != null) note.takeIf { it != vm.heldAnswer(vm.current?.id, paneId)?.note }
+            else com.billmongan.herdrdroid.NO_CARD.takeIf { prompt == null },
+        question = { vm.paneText.takeIf { vm.paneTextPane == paneId && it.isNotBlank() } },
+        screenNow = { vm.terminalFrame(paneId)?.text },
     )
 }
+
+/** What [screen] asks, to tell one menu from another. */
+private fun menuOf(screen: String?): String? = screen?.let { menuRows(ChatFallback.snapshot(it)).joinToString("\n") }
 
 /** The live prompt region with tap-to-send keys and a text field that sends text then Enter. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -225,15 +260,36 @@ internal fun RawAnswerPanel(
     onText: (String) -> Unit,
     onShowTerminal: (() -> Unit)?,
     onHide: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    onTyping: (Boolean) -> Unit = {},
+    /** What Report this reports, or null for no button. */
+    report: String? = null,
+    /** The pane's latest read, which the cards are made from; [screen] is the last frame painted and may be older. */
+    question: () -> String? = { null },
+    /** [screen] as it is when Send is tapped. */
+    screenNow: () -> String? = { screen },
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     val rows = remember(screen) { screen?.let { ChatFallback.snapshot(it) } }
+    // 2.2.33: text belongs to the menu it was begun under, on the painted screen and in the pane's latest read. Under
+    // another menu it stays, but goes out only once it is said to be for that one.
+    var typedOn by rememberSaveable { mutableStateOf("") }
+    var typedFor by rememberSaveable { mutableStateOf("") }
+    val asked = question()
+    val onScreen = remember(screen) { menuOf(screen) }
+    val inRead = remember(asked) { menuOf(asked) }
+    fun bind() { typedOn = onScreen.orEmpty(); typedFor = inRead.orEmpty() }
+    fun forThis(screenMenu: String?, readMenu: String?) =
+        (screenMenu == null || screenMenu == typedOn) && (readMenu == null || typedFor.isEmpty() || readMenu == typedFor)
+    val otherMenu = text.isNotEmpty() && !forThis(onScreen, inRead)
     val ready = rows != null
+    // 2.2.20: a menu that changed or keys that moved ignore taps for a moment; a running timer above them does not count.
+    val guard = rememberPressGuard(rows?.let(::menuRows).orEmpty())
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = Palette.Card,
         border = BorderStroke(1.dp, Palette.KeyEdge),
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).testTag("raw-answer"),
+        modifier = modifier.then(guard.watchFinger).fillMaxWidth().padding(top = 10.dp).testTag("raw-answer"),
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Answer from the terminal", color = Palette.Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -250,71 +306,55 @@ internal fun RawAnswerPanel(
                         .padding(10.dp).testTag("raw-answer-screen"),
                 )
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(Modifier.optionsPlace(guard, held = false), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChatFallback.ARROWS.forEach { (label, key) ->
+                        androidx.compose.runtime.key(key) {
+                            RawKey(label, ready, Modifier.weight(1f)) { onKey(key) }
+                        }
+                    }
+                }
                 (rows?.let(ChatFallback::numberKeys).orEmpty().map { it to it } + ChatFallback.FIXED_KEYS).forEach { (label, key) ->
-                    RawKey(label, enabled = ready) { onKey(key) }
+                    androidx.compose.runtime.key(label) { RawKey(label, enabled = ready) { onKey(key) } }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = text, onValueChange = { text = it }, singleLine = true, enabled = ready,
+                    value = text, onValueChange = { if (text.isEmpty()) bind(); text = it; onTyping(it.isNotEmpty()) }, singleLine = true, enabled = ready,
                     placeholder = { Text("Type an answer") },
                     modifier = Modifier.weight(1f).testTag("raw-answer-text"),
                 )
-                Button(enabled = ready && text.isNotEmpty(), onClick = { val t = text; text = ""; onText(t) },
-                    modifier = Modifier.testTag("raw-answer-send")) { Text("Send") }
+                Button(enabled = ready && text.isNotEmpty() && !otherMenu, onClick = {
+                    // The menu may have changed since this was drawn.
+                    if (forThis(menuOf(screenNow()), menuOf(question()))) { val t = text; text = ""; onTyping(false); onText(t) }
+                }, modifier = Modifier.testTag("raw-answer-send")) { Text("Send") }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (otherMenu) {
+                Text(ChatFallback.OTHER_MENU, color = Palette.Muted, fontSize = 12.5.sp, modifier = Modifier.testTag("raw-answer-other-menu"))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(enabled = ready, onClick = { bind() }, modifier = Modifier.testTag("raw-answer-use-here")) { Text("Use it here") }
+                    TextButton(onClick = { text = ""; onTyping(false) }, modifier = Modifier.testTag("raw-answer-clear")) { Text("Clear") }
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 onShowTerminal?.let { TextButton(onClick = it, modifier = Modifier.testTag("raw-answer-terminal")) { Text("Open Terminal view") } }
                 onHide?.let { TextButton(onClick = it, modifier = Modifier.testTag("raw-answer-hide")) { Text("Hide keys") } }
+                ReportButton(report, known = true)
             }
         }
     }
 }
 
 @Composable
-private fun RawKey(label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun RawKey(label: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = Palette.Key,
         border = BorderStroke(1.dp, Palette.KeyEdge),
-        modifier = Modifier.height(40.dp).widthIn(min = 44.dp).clickable(enabled = enabled, onClick = onClick).testTag("raw-key-$label"),
+        modifier = modifier.height(40.dp).widthIn(min = 44.dp).clickable(enabled = enabled, onClick = onClick).testTag("raw-key-$label"),
     ) {
         Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
             Text(label, color = if (enabled) Palette.Ink else Palette.Muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        }
-    }
-}
-
-/**
- * 2.2.19 (Bill: a long Bash permission was unreadable in Chat and Terminal): whether Terminal view shows [p] itself
- * over its keys. Claude Code cuts the top off a permission taller than its pane and never draws it, so the terminal
- * has no rows to scroll back to.
- */
-internal fun terminalPermissionShown(p: Prompt?): Boolean =
-    p != null && ChatFallback.confident(p) && !p.claudeAsk && (p.rebuiltTallDialog || p.topOffScreen)
-
-/** The whole permission, in a box that scrolls, over its answers; pinned under the terminal, so the answers always show. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun TerminalPermission(p: Prompt, sending: Boolean, onChoice: (Choice) -> Unit) {
-    val parts = p.shownParts()
-    Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.KeyEdge),
-        modifier = Modifier.fillMaxWidth().testTag("terminal-permission")) {
-        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                (listOfNotNull(parts.command) + parts.details + listOfNotNull(parts.heading)).joinToString("\n\n"),
-                color = Palette.TerminalInk, fontFamily = Fonts.Mono, fontSize = 11.sp,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)
-                    .background(Palette.Terminal, RoundedCornerShape(10.dp))
-                    .verticalScroll(rememberScrollState()).padding(8.dp).testTag("terminal-permission-text"),
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                p.choices.forEach { c ->
-                    Button(enabled = !sending, onClick = { onChoice(c) },
-                        modifier = Modifier.testTag("terminal-permission-${c.keys}")) { Text(c.label) }
-                }
-            }
         }
     }
 }

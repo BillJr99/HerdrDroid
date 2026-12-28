@@ -55,7 +55,7 @@ import kotlin.math.abs
 internal const val TERMINAL_BOTTOM_SLOP = 24
 
 /**
- * 2.2.12 (Bill: a question dialog at the bottom of a pane could not be seen or answered in the
+ * 2.2.12 (the user: a question dialog at the bottom of a pane could not be seen or answered in the
  * Terminal view): whether the terminal view is following the live bottom of the pane. It starts
  * following, [reopen] turns it back on (the view opening, a question or approval dialog appearing,
  * a key sent), and only the user dragging the view away from the bottom turns it off.
@@ -325,7 +325,10 @@ internal fun TerminalFollowEffects(
     text: String,
     enabled: Boolean = true,
     focusedLine: Int? = null,
+    /** 2.2.20: a question card stands in this view, so only the user scrolls it. */
+    place: CardPlace? = null,
 ) {
+    val stands = place?.stands == true
     val latestText by rememberUpdatedState(text)
     val latestFocusedLine by rememberUpdatedState(focusedLine)
     LaunchedEffect(scroll, follow) {
@@ -347,8 +350,8 @@ internal fun TerminalFollowEffects(
         }
     }
     // maxValue, viewportSize, focusedLine, and isScrollInProgress are keys: relayout or post-fling idle must reach target.
-    LaunchedEffect(text, enabled, focusedLine, follow.following, follow.epoch, scroll.maxValue, scroll.viewportSize, scroll.isScrollInProgress) {
-        if (enabled && follow.following && !scroll.isScrollInProgress) {
+    LaunchedEffect(text, enabled, focusedLine, follow.following, follow.epoch, scroll.maxValue, scroll.viewportSize, scroll.isScrollInProgress, stands) {
+        if (enabled && !stands && follow.following && !scroll.isScrollInProgress) {
             val target = terminalFollowTarget(scroll, text, focusedLine)
             if (scroll.value != target) scroll.scrollTo(target)
         }
@@ -360,7 +363,8 @@ internal fun TerminalDialogFollowEffect(fullTerminal: Boolean, dialogIdentity: S
     var lastIdentity by remember(follow) { mutableStateOf<String?>(null) }
     LaunchedEffect(fullTerminal, follow) {
         if (fullTerminal) {
-            follow.reopen()
+            // 2.2.20: a terminal left scrolled up opens where it was left; a dialog still brings it down.
+            if (follow.following || dialogIdentity != null) follow.reopen()
             lastIdentity = dialogIdentity
         } else {
             lastIdentity = null

@@ -2,22 +2,19 @@ package com.billmongan.herdrdroid.update
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.ui.Palette
+import com.billmongan.herdrdroid.ui.SettingSwitch
 import java.text.DateFormat
 import java.util.Date
 
@@ -36,18 +33,9 @@ fun UpdateSettings(
     onCheckOnLaunch: (Boolean) -> Unit,
     onCheckNow: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().toggleable(value = checkOnLaunch, role = Role.Switch, onValueChange = onCheckOnLaunch),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Check for updates on launch", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
-        Switch(checked = checkOnLaunch, onCheckedChange = null)
-    }
-    Text(
-        "Once each launch when online, the app asks GitHub whether a newer " +
-            "HerdrDroid release is out. It sends nothing about you or your servers.",
-        color = Palette.Muted, fontSize = 13.sp,
-    )
+    SettingSwitch("Check for updates on launch", checkOnLaunch, "The app, and its plugins on your servers",
+        "Once each launch when online, the app asks GitHub whether a newer HerdrDroid release is out. It sends nothing about you or your servers. " +
+            "Each server is asked once for its plugins when it connects, also with this off.", onChange = onCheckOnLaunch)
     OutlinedButton(enabled = !checking, onClick = onCheckNow) {
         Text(if (checking) "Checking…" else "Check for updates now")
     }
@@ -78,7 +66,7 @@ fun UpdateDialog(
         )
         is UpdateDialogState.Downloading -> AlertDialog(
             onDismissRequest = {},
-            title = { Text("Downloading HerdrDroid ${state.release.version}") },
+            title = { Text(state.label ?: "Downloading HerdrDroid ${state.release.version}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val frac = if (state.total > 0) (state.done.toFloat() / state.total).coerceIn(0f, 1f) else 0f
@@ -101,19 +89,19 @@ fun UpdateDialog(
             text = { Text("The update passed its checks. Confirm it in Android's installer.") },
             confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
         )
-        is UpdateDialogState.Failed -> AlertDialog(
-            onDismissRequest = onClose,
-            title = { Text("Update not installed") },
-            text = { Text(state.message) },
-            confirmButton = { TextButton(onClick = onClose) { Text("OK") } },
-        )
+        // 2.3.2: a failure is a note that clears by itself ([UpdatePrompt]), not a dialog.
+        is UpdateDialogState.Failed -> {}
     }
 }
 
 /** The dialog for the app's updater, shown over any screen. */
 @Composable
-fun UpdatePrompt(updater: Updater) {
+fun UpdatePrompt(updater: Updater, failed: (String) -> Unit) {
     val state = updater.dialog ?: return
+    if (state is UpdateDialogState.Failed) {
+        LaunchedEffect(state) { failed("Update not installed. ${state.message}"); updater.dismiss() }
+        return
+    }
     UpdateDialog(
         state,
         onUpdate = updater::update,

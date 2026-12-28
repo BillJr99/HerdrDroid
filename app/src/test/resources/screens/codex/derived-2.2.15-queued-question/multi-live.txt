@@ -1,0 +1,14 @@
+• Queued follow-up inputs
+
+
+  1 of 2
+  How should the phone split a job? The proposed first version drafts three editable,
+  independent assignments, checks them all before Start, and uses a separate working copy
+  and new tab for each. You combine the results.
+
+  › 1. Use three independent assignments and manual integration (recommended)
+    2. Require support for dependent tasks before shipping
+    3. Defer job splitting
+    4. Other
+
+  enter submit   ^] skip   shift+→ main prompt   shift+← next question

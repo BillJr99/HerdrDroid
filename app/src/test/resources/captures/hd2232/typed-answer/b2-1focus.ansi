@@ -1,0 +1,26 @@
+[0m[38;2;78;186;101m● [0m[1m7 [0mbackground agents launched [0m[38;2;168;168;168m(↓ to manage)[0m
+[0m[38;2;168;168;168m   ├ [0m[1mSample one[0m
+[0m[1m   [0m[38;2;168;168;168m├ [0m[1mSample two[0m
+[0m[1m   [0m[38;2;168;168;168m├ [0m[1mSample three[0m
+[0m[1m   [0m[38;2;168;168;168m├ [0m[1mSample four[0m
+[0m[1m   [0m[38;2;168;168;168m├ [0m[1mSample five[0m
+[0m[1m   [0m[38;2;168;168;168m├ [0m[1mSample six[0m
+[0m[1m   [0m[38;2;168;168;168m└ [0m[1mSample seven[0m
+
+[0m[38;2;255;255;255m● [0mAll seven agents are started in the background. Now the menu sample.
+
+─────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk [0m Budget $240 ✔  [0m[1m[7m Expiry date [0m  Submit
+
+  [0m[2m│ [0mWhen does that print shop credit expire? I couldn't find a date in what you told the
+  [0m[2m│ [0mdesk. The ledger currently says March 31, but the earlier allotment was due to expire
+  [0m[2m│ [0mon March 23.
+   [0m[38;2;177;185;249m [0m[38;2;168;168;168m1. [0mMarch 23
+       [0m[38;2;168;168;168mThe desks use the credit up by tomorrow night.[0m
+[0m[38;2;168;168;168m    2. [0mMarch 31
+       [0m[38;2;168;168;168mThe desks use it up by the end of the month.[0m
+    [0m[38;2;168;168;168m3. [0mNot sure
+       [0m[38;2;168;168;168mI treat it as March 23, so nothing is lost if that turns out to be right.[0m
+  [0m[38;2;177;185;249m❯[0m[38;2;168;168;168m 4. [0m[2mType something else[0m
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · enter to submit · ctrl+g to edit in Vim · esc to cancel[0m

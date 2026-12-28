@@ -19,7 +19,7 @@ class ConnHealth2217Test {
     }
 
     @Test fun failedReconnectShowsErrorWithoutQueuedSuffix() {
-        // Deliberate 2.2.18 change (Bill, 2026-12-15): no " · N sends queued" suffix.
+        // Deliberate 2.2.18 change (the user, 2026-12-15): no " · N sends queued" suffix.
         assertEquals(
             "Reconnect failed: Connection refused",
             connHealth(Link.RECONNECTING, reconnectError = "Connection refused").text,

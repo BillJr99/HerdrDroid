@@ -1,6 +1,11 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
+import com.billmongan.herdrdroid.hermes.HermesNativePromptStatus
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -62,6 +67,29 @@ class HermesQuestionCard2212UiTest {
         rule.onNodeWithText("printf sample", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Deny").performClick()
         rule.runOnIdle { assertEquals(listOf("deny"), answers) }
+    }
+
+    @Test fun aRefusalRestoresTheDraftOnlyForThatPrompt() {
+        val target = HermesNativePromptTarget("tg-one", "p", 3, 0, Any(), Any())
+        val prompt = mutableStateOf(HermesNativePrompt(target, HermesNativePromptKind.CLARIFY,
+            "Which checks?", null, null, listOf("Links", "Style"), true))
+        val status = mutableStateOf<HermesNativePromptStatus?>(null)
+        rule.setContent {
+            HermesQuestionCard(card(prompt.value), now, status.value, true, {}, {}) { _, _ -> }
+        }
+        fun refuse() {
+            rule.runOnIdle { status.value = HermesNativePromptStatus.SENDING }
+            rule.onNodeWithTag("hermes-question-entry").assertDoesNotExist()
+            rule.runOnIdle { status.value = HermesNativePromptStatus.REFUSED }
+        }
+        rule.onNodeWithText("Links").performClick()
+        refuse()
+        rule.onNodeWithText("Links").assertIsOn()
+        rule.onNode(hasSetTextAction()).performTextInput("My reply")
+        refuse()
+        rule.onNodeWithText("My reply").assertExists()
+        rule.runOnIdle { prompt.value = prompt.value.copy(target = target.copy(promptId = "next")) }
+        rule.onNodeWithText("My reply").assertDoesNotExist()
     }
 
     @Test fun theEmptyViewListsAnswersFromThisPhone() {

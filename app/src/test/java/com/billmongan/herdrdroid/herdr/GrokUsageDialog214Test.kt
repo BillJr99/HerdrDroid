@@ -10,7 +10,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.1.4, Bill: "The grok pane was a usage tab probably opened by herdrdroid make sure that doesn't
+ * 2.1.4, the user: "The grok pane was a usage tab probably opened by herdrdroid make sure that doesn't
  * get stuck in the future in 2.1.4". Grok 1.0.92's session/usage dialog (reconstructed from its
  * footer, see screens/grok/reconstructed-1.0.92/usage-dialog.expect), and closing a usage dialog
  * with Esc until a fresh read shows it closed.

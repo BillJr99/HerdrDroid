@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Permission for the file_system.bash tool (subagent run)
+options: Allow once | Deny
+source: Vibe subagent tool permission, synthetic 2.2.15 fixture, read from the screen.

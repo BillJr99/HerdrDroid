@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.2 (Bill, 2026-11-22: "make sure that I can switch sessions for any agent that supports it and also
+ * 2.2.2 (the user, 2026-11-22: "make sure that I can switch sessions for any agent that supports it and also
  * make sure that I can set thinking mode and general mode meaning Auto versus plan versus accept edits
  * for all agents that support it"). Screens are from live panes on 2026-11-22 (live-2026-11-22-menus,
  * conversation text taken out); "typed" and "hint" variants are derived from them.
@@ -148,8 +148,8 @@ class PaneControls222Test {
         assertEquals("plan", spec.read(">\n────\nPlan mode: research & plan only (shift+tab to cycle)        Gemini 4 Neon · high"))
         assertEquals("accept edits", spec.read("Accept-edits mode: file edits auto-approved (shift+tab to cycle)"))
         assertEquals("auto", spec.read("Auto mode: edits & safe commands auto-approved (shift+tab to cycle)"))
-        // While it works the row shows "esc to cancel": the mode can't be read.
-        assertNull(spec.read(res("${menus("agy")}/screen.ansi")))
+        // While it works the hint turns to "esc to cancel"; any other mode would stand first on the right (1.6.1).
+        assertEquals("default", spec.read(res("${menus("agy")}/screen.ansi")))
         // Skipping permissions, if a footer ever says so, is approve-all and never offered or left by the menu.
         assertEquals("bypass", spec.read("? for shortcuts · skip permissions"))
         assertTrue(spec.options.single { it.name == "bypass" }.approvesAll)

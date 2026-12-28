@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Do you trust the contents of this project?
+options: Trust this project | Trust all projects in /home/user/Documents/workspace/active | Keep untrusted
+source: Junie trust prompt fixture from the 2.2.17 captures, read from the screen.

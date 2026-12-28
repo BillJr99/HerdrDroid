@@ -1,0 +1,4 @@
+card: options
+blocked: true
+heading: Question 1 of 3
+options: First | Second | Other | Skip

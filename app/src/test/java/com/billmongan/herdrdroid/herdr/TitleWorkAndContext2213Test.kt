@@ -149,7 +149,7 @@ class TitleWorkAndContext2213Test {
         assertNull(visibleSubagentCount("agy", res("golden/agy/captured-1.5.18-tall--interrupted-a.screen.txt")))
 
         val agyWork = WorkInfo(emptyList(), emptyList(), emptyList(), agentOwnedOnly = true, reportedSubagents = visibleSubagentCount("agy", agyWithSub))
-        assertEquals("0 sh - 1 sub", runningPill(agyWork, "agy", 0)?.label)
+        assertEquals("0 shells, 1 subagent", runningPill(agyWork, "agy", 0)?.label)
 
         val claudeWithHelperList = """
             | ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -215,9 +215,9 @@ class TitleWorkAndContext2213Test {
         val leader = """{"pid":6,"ppid":4,"pgid":6,"parent_pgid":2}"""
         val launch1 = """{"pid":9,"ppid":4,"pgid":2,"parent_pgid":2}"""
         val launch2 = """{"pid":10,"ppid":4,"pgid":2,"parent_pgid":2}"""
-        assertEquals("1 sh", pillFor("$leader,$stage"))
-        assertEquals("1 sh", pillFor(stage))
-        assertEquals("2 sh", pillFor("$stage,$launch1"))
-        assertEquals("2 sh", pillFor("$launch1,$launch2"))
+        assertEquals("1 shell", pillFor("$leader,$stage"))
+        assertEquals("1 shell", pillFor(stage))
+        assertEquals("2 shells", pillFor("$stage,$launch1"))
+        assertEquals("2 shells", pillFor("$launch1,$launch2"))
     }
 }
