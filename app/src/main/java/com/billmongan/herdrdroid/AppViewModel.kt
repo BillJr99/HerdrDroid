@@ -5135,27 +5135,18 @@ class AppViewModel internal constructor(
     private fun pollHermes() {
         if (hermesPoll?.isActive == true) return
         hermesPoll = viewModelScope.launch {
-            while (isActive) {
-                val before = hermesState
-                // 2.2.12 crash fix: one failed round is logged and the loop goes on; nothing leaves this job.
-                try {
-                    refreshHermesGatewayPrompts()
-                    readHermesPrompts()
-                    checkTimedDefaults()
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (e: Exception) {
-                    DiagLog.log("hermes", "prompt round failed (${e.javaClass.simpleName})")
-                }
-                if (!isActive) return@launch // Do not restore a closed server's snapshot after cancellation.
-                val states = hermesLiveStates
-                val next = hermesState
-                if (next != before) {
-                    DiagLog.log("hermes", "conversations: " +
-                        states.joinToString { it.status }.ifBlank { "gateway not answering" } + " -> ${next ?: "pane status"}")
-                }
-                delay(15_000)
+            val interval = {
+                val pane = hermesPaneId()
+                questionInterval(foreground && !locked && pane != null,
+                    listOnScreen || pane != null && (screen as? Screen.Agent)?.paneId == pane)
             }
+            val failed = { e: Exception ->
+                DiagLog.log("hermes", "prompt round failed (${e.javaClass.simpleName})")
+                Unit
+            }
+            pollQuestions(interval, failed) { refreshHermesGatewayPrompts() }
+            pollQuestions(interval, failed) { readHermesPrompts() }
+            pollQuestions({ 15_000L }, failed) { checkTimedDefaults() }
         }
     }
 
@@ -5210,7 +5201,7 @@ class AppViewModel internal constructor(
         val read = observer.read()
         if (observer !== hermesGatewayObserver || socket !== ssh || socket.connectionIdentity !== connection ||
             !foreground || locked || link != Link.CONNECTED) return
-        hermesLiveStates = read?.states.orEmpty()
+        // The question watcher owns aggregate status so the other socket cannot overwrite it.
         val next = read?.prompts.orEmpty()
         if (next != hermesGatewayPrompts) {
             DiagLog.log("hermes", "messaging prompts: ${next.size} (" +
@@ -5328,7 +5319,7 @@ class AppViewModel internal constructor(
         if (read == null) {
             hermesLiveStates = emptyList()
             hermesFeedFailures = (hermesFeedFailures + 1).coerceAtMost(10)
-            hermesFeedRetryAt = System.currentTimeMillis() + 30_000L * hermesFeedFailures
+            hermesFeedRetryAt = System.currentTimeMillis() + (if (foreground) 3_000L else 30_000L) * hermesFeedFailures
             return
         }
         hermesFeedFailures = 0
@@ -7934,7 +7925,9 @@ class AppViewModel internal constructor(
                 it.panes.singleOrNull { other -> other.id == pane.id }?.sameCardOccupant(pane) == true } == true
         return try {
             if (!stillCurrent()) return null
-            val fresh = client.cardPane(pane.id, connection)
+            val began = android.os.SystemClock.elapsedRealtime()
+            val first = client.readScreenThenPane(pane.id, connection, pane)
+            val fresh = first?.second ?: client.cardPane(pane.id, connection)
                 ?: return unreadable("The pane is scrolled back at the computer, so its question isn't on screen. Open the pane to answer.")
             if (!pane.sameCardOccupant(fresh)) return null
             val agent = fresh.agent
@@ -7948,8 +7941,9 @@ class AppViewModel internal constructor(
             for (n in 0..com.billmongan.herdrdroid.herdr.FALLBACK_READS) {
                 if (n > 0) delay(VOICE_CONFIRM_PAUSE_MS)
                 if (!stillCurrent()) return null
-                // 2.2.19: a big pane's read can miss the 5 s limit: one wider read before the read counts as failed.
-                var raw = try { client.readStyledViewport(pane.id, connection) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                // Retry a slow viewport once with a wider timeout.
+                val started = if (n == 0) began else android.os.SystemClock.elapsedRealtime()
+                var raw = (if (n == 0) first?.first else null) ?: try { client.readStyledViewport(pane.id, connection) } catch (e: CancellationException) { throw e } catch (_: Exception) {
                     if (!stillCurrent()) return null
                     client.readStyledViewport(pane.id, connection, timeoutSeconds = 9)
                 }
@@ -8042,7 +8036,7 @@ class AppViewModel internal constructor(
                 }
                 val v = gate.decide("questions", com.billmongan.herdrdroid.herdr.questionRead(parseText, parsed, agent, version, blocked))
                 if (v.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD) {
-                    rememberCard(src.serverId, fresh, parsed, plain)
+                    if ((cardCache.seenAt(src.serverId, pane.id) ?: 0L) <= started) rememberCard(src.serverId, fresh, parsed, plain, started)
                     if (session.current) {
                         autoReadOmpAsk(target, parsed) { listOnScreen }
                         if (listOnScreen) autoOpenCodexQueued(target, parsed, plain)
@@ -8430,8 +8424,9 @@ class AppViewModel internal constructor(
         waitPollMs: Long = answerRereadMs, waitTries: Int = 3,
     ): CardGuard? {
         sendCheckedCardInput(h, server, pane.id, shown, CardInput.Keys(moves), guard, connection, remembered = false)
-        repeat(waitTries) { _ ->
-            withContext(Dispatchers.Default) { delay(waitPollMs) }
+        // Check focus immediately on a fast redraw. Keep all scheduled rechecks for slower panes.
+        repeat(waitTries + 1) { n ->
+            if (n > 0) withContext(Dispatchers.Default) { delay(waitPollMs) }
             if (locked || !isCurrent(h)) return null
             freshAnswerGuarded(h, shown, onViewport = onViewport,
                 fits = { old, live -> com.billmongan.herdrdroid.herdr.chosenRowFocused(old, live, choice) })?.second?.let { return it }
@@ -10172,7 +10167,7 @@ class AppViewModel internal constructor(
                     if (text != null && input == CardInput.Keys(listOf("enter"))) sendSpendingEnter(h, t.server, id, fresh, g, t.connection, spent, permit = WritePermit(::current))
                     else sendCheckedCardInput(h, t.server, id, fresh, input, g, t.connection, WritePermit(::current), false)
                 },
-                look = { if (current()) queued.look(h, id, t.connection) { t.pane.sameCardOccupant(it) } else null })
+                look = { if (current()) queued.look(h, id, t.connection, text) { t.pane.sameCardOccupant(it) } else null })
             note = queued.answer(fresh, choice, text, first, io)
             if (note != null) return@answerCardInput false
             // A key acknowledgement alone cannot distinguish a dismissed picker from a
@@ -13145,12 +13140,8 @@ class AppViewModel internal constructor(
             }
             return
         }
-        if (item.report != null) {
-            if (item.mayHaveSent) sayOnRow(item.id, "Check the chat. This report may already have arrived.")
-            else queuePass()
-            return
-        }
-        // Pre-review L3: a message that may already have reached the agent is sent again only after a confirmation.
+        if (item.report != null && item.mayHaveSent)
+            return sayOnRow(item.id, "Check the chat. This report may already have arrived.")
         if (item.mayHaveSent && resendConfirm?.id != item.id) { askQueuedResend(item); return }
         if (item.mayHaveSent) { resendConfirm = null; updateQueued(item.id) { it.copy(mayHaveSent = false) } }
         val target = pane(item.paneId) ?: return sayOnRow(item.id, PANE_NOT_LISTED)
@@ -13317,6 +13308,8 @@ class AppViewModel internal constructor(
             return runQueuedCommand(item, target, force = true)
         }
         val steer = canRequestSteering(item, target)
+        if (item.report != null && !crashDelivery.permits(item, target, steer))
+            return sayOnRow(item.id, "Waiting for the verified report recipient.")
         if (steer) {
             if (queued.firstOrNull { it.serverId == item.serverId && it.paneId == item.paneId }?.id != item.id ||
                 menuAhead(target.id, item.id) || heldNeedsTap(target.id))
@@ -13384,11 +13377,11 @@ class AppViewModel internal constructor(
 
     /** Sends [item] once through [sendMessage] with all its guards; it leaves the queue only when delivered. */
     private fun dispatchQueued(item: QueuedPrompt, target: Pane, token: Long? = null, automatic: Boolean = false, then: (() -> Unit)? = null) {
-        // Pre-review M1 and M2: only a row still queued (not removed meanwhile), and, inside a Send
-        // now attempt, only that attempt's own row (a replay or a second tap never sends it again).
+        // Only this attempt may send a row that is still queued.
         val now = queuedById(item.id) ?: return
         if (token != null && now.sendToken != token) return
-        if (item.report != null && !crashDelivery.permits(now, target)) return
+        if (item.report != null && !crashDelivery.permits(now, target))
+            return sayOnRow(item.id, "Waiting for the verified report recipient.")
         if (occupantChanged(now, target)) return
         updateQueued(item.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = false, note = null) }
         val bound = if (item.report == null) item.bound() else item.bound()?.copy(

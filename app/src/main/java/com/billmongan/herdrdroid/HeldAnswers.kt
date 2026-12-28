@@ -496,11 +496,19 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
 }
 
 /** A changed check before any text. The next attempt must prove the question again at the write. */
-internal fun HeldAnswer.retryTyped(t: AnswerAttempt): Boolean {
+private fun HeldAnswer.untouchedMenu(t: AnswerAttempt): Boolean {
     val typed = act as? AnswerAct.Typed ?: return false
-    if (t.wrote || t.committed || t.delivered || t.changedRequest || mayHaveGone || closed || crossedLock ||
-        pane.sessionId.isNullOrBlank() || pane.agent.isNullOrBlank() || !isMenu(prompt) ||
-        !com.billmongan.herdrdroid.herdr.AnswerLog.plainAnswer(prompt.question, typed.text)) return false
+    return !t.wrote && !t.committed && !t.delivered && !t.changedRequest && !mayHaveGone && !closed && !crossedLock &&
+        !pane.sessionId.isNullOrBlank() && !pane.agent.isNullOrBlank() && isMenu(prompt) && !partlyRead(prompt) &&
+        com.billmongan.herdrdroid.herdr.AnswerLog.plainAnswer(prompt.question, typed.text)
+}
+
+/** A missed read has no replacement question. Keep the original response bound during the normal read retry window. */
+internal fun HeldAnswer.waitForMenu(t: AnswerAttempt): Boolean =
+    t.said == QUESTION_UNVERIFIED_NOTE && t.live == null && untouchedMenu(t)
+
+internal fun HeldAnswer.retryTyped(t: AnswerAttempt): Boolean {
+    if (!untouchedMenu(t)) return false
     val now = t.live ?: return false
     if (!isMenu(now) || partlyRead(prompt) || partlyRead(now) || prompt.question != now.question) return false
     return cardAnswerStillFits(prompt, now) || follow(now)
@@ -532,6 +540,7 @@ internal suspend fun AppViewModel.carryToWrite(
     fun waited() = android.os.SystemClock.elapsedRealtime() - began
     val visit = answerVisit
     val origin = current?.id
+    var awaitingMenu = false
     var rereading = false
     fun sameVisit() = visit == answerVisit && current?.id == origin && !locked && !a.crossedLock
     val stops = AnswerStops()
@@ -539,12 +548,12 @@ internal suspend fun AppViewModel.carryToWrite(
     var first = true
     var link: Any? = null
     while (true) {
-        if (rereading && !sameVisit()) return stopWith(CURRENT_CARD_NOTE)
+        if ((rereading || awaitingMenu) && !sameVisit()) return stopWith(CURRENT_CARD_NOTE)
         if (stillQueued?.invoke() == false) return stopWith(CURRENT_CARD_NOTE)
         if (waited() > HOLD_MS) return stopWith(ANSWER_WAITED_TOO_LONG)
         // The tap itself goes at once; later tries only with the app in front, where its checks can run.
         val target = if (first || foreground) heldTarget(a) else null
-        if (rereading && (target == null || target.connection !== link)) return stopWith(CURRENT_CARD_NOTE)
+        if ((rereading || awaitingMenu) && (target == null || target.connection !== link)) return stopWith(CURRENT_CARD_NOTE)
         if (first) link = target?.connection
         first = false
         if (target == null || target.connection !== link) a.promised = true
@@ -556,13 +565,22 @@ internal suspend fun AppViewModel.carryToWrite(
             if (!target.pane.sameCardOccupant(a.pane)) return stopWith(OCCUPANT_REFUSAL)
             if (!answerInFlight(a.server, a.pane.id)) {
                 a.phase = AnswerPhase.SENDING
-                val t = attempt(a, target, stillQueued, if (!rereading) beforeAnswer else {
+                val t = attempt(a, target, stillQueued, if (!rereading && !awaitingMenu) beforeAnswer else {
                     { sameVisit() && beforeAnswer?.invoke() != false }
                 })
                 if (t.committed || t.delivered) return t
                 if (!t.wrote) onRefused()
                 // With nothing said the question changed; a new card that already points to the same answer says so itself.
                 val why = t.said ?: CURRENT_CARD_NOTE
+                if (sameVisit() && a.waitForMenu(t)) {
+                    if (stops.spent(AnswerStop.LOOK)) return stopWith(why)
+                    awaitingMenu = true
+                    a.strict = true
+                    a.waited = true
+                    a.phase = AnswerPhase.HELD
+                    heldAnswerPause(HELD_LOOK_MS)
+                    continue
+                }
                 if (rereading) return stopWith(why)
                 if (a.act is AnswerAct.Typed && (why == CURRENT_CARD_NOTE || why == QUESTION_UNVERIFIED_NOTE)) {
                     if (!sameVisit() || !a.retryTyped(t)) return stopWith(why)

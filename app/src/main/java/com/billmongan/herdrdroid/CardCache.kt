@@ -146,7 +146,12 @@ internal fun AppViewModel.onPaneText(server: String, pane: Pane, occupant: Occup
     val version = versionFor(server, pane.agent)
     val prompt = detectPrompt(screen, blocked, pane.agent, version)?.forCard() ?: return questionClosed(server, pane, screen)
     val read = questionRead(screen, prompt, pane.agent, version, blocked)
-    if (read.topped && read.complete && !read.refused && prompt.worthKeeping()) rememberCard(server, pane, prompt, screen, readAt)
+    if (read.topped && read.complete && !read.refused && prompt.worthKeeping()) {
+        rememberCard(server, pane, prompt, screen, readAt)
+        if (listOnScreen) cardCache.get(server, pane.id, pane)?.takeIf { it.at == readAt }?.let {
+            questionsFeed.streamed("$server|${pane.id}", pane, it.prompt)
+        }
+    }
 }
 
 /**

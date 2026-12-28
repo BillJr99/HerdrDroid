@@ -146,7 +146,12 @@ fun UsageScreen(vm: AppViewModel) {
                                         // What the figure above adds to the last reading.
                                         .let { read -> if (i.estimated) read + PlotPoint(System.currentTimeMillis(), i.usedPercent, estimated = true) else read }
                                     val reset = i.resets?.takeUnless { r.past }?.let { resetMillis(it, r.at) }
-                                    if (points.size >= 2) UseChart(points, reset = reset, start = reset?.let { windowStart(i.label, it, java.time.ZoneId.systemDefault()) }) else Text("Not enough readings for a chart yet.", color = Palette.Muted, fontSize = 12.sp)
+                                    val start = reset?.let { end ->
+                                        val seconds = i.durationSeconds
+                                        if (seconds != null) seconds.takeIf { it > 0 && it <= end / 1000 }?.let { end - it * 1000 }
+                                        else windowStart(i.label, end, java.time.ZoneId.systemDefault())
+                                    }
+                                    if (points.size >= 2) UseChart(points, reset = reset, start = start) else Text("Not enough readings for a chart yet.", color = Palette.Muted, fontSize = 12.sp)
                                 }
                             }
                         }

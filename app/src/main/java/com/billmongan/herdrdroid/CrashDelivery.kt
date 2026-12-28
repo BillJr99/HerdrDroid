@@ -220,7 +220,7 @@ internal class CrashDelivery(private val vm: AppViewModel) {
     // A saved name alone says nothing about permission to receive a private report.
     private fun currentFile(id: String) = vm.coordinatorSync.files[id]?.takeIf { known[id]?.problem == null }
 
-    fun permits(row: AppViewModel.QueuedPrompt, pane: Pane): Boolean {
+    fun permits(row: AppViewModel.QueuedPrompt, pane: Pane, explicit: Boolean = false): Boolean {
         val name = row.report ?: return true
         val ticket = tickets[name] ?: return false
         if (ticket.getString("server") != row.serverId || !allowed(ticket) || !ready(row.serverId) || ticket.has("sent") || ticket.has("error") || row.mayHaveSent) return false
@@ -230,7 +230,8 @@ internal class CrashDelivery(private val vm: AppViewModel) {
         val target = reportTarget(row.serverId, "", file, vm.panes)
         val current = file.target(vm.panes) ?: return false
         return target.problem == null && target.agent == ticket.getString("agent") &&
-            current.sameCardOccupant(pane) && (current.status == Status.IDLE || current.status == Status.DONE)
+            current.sameCardOccupant(pane) && (current.status == Status.IDLE || current.status == Status.DONE ||
+                explicit && current.status == Status.WORKING && current.agent == "codex")
     }
 
     fun resume() {

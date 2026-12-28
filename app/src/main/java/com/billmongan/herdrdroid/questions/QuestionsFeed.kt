@@ -3,6 +3,8 @@ package com.billmongan.herdrdroid.questions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -88,6 +90,15 @@ class QuestionsFeed(
         val saved = if (forget) emptyMap() else aggregator.snapshotForRestore()
         aggregator = QuestionsAggregator(clock, { ++nextGeneration }, saved)
         entries = emptyList()
+    }
+
+    internal fun streamed(key: String, pane: Pane, prompt: Prompt) {
+        if (!visible) return
+        syncHolds()
+        if (aggregator.changedOnScreen(key, pane, prompt)) {
+            publish()
+            poke()
+        }
     }
 
     /** Something changed (a pane's state, an answer sent) or Refresh was tapped: a round now, through the loop's one conflated wake. */

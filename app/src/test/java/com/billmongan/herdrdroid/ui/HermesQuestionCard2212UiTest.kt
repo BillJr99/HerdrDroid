@@ -38,7 +38,7 @@ class HermesQuestionCard2212UiTest {
     private fun card(native: HermesNativePrompt? = null) =
         HermesPromptCard("server", GatewayPromptKey("tg-one", "p", 3), session, approval = true, since = now - 60_000, native = native)
 
-    @Test fun aSummaryNamesOnlyTheSourceAndShowQuestionLoadsIt() {
+    @Test fun aMissingPreviewRetriesWithoutAnswering() {
         var shown = 0
         var answered = 0
         rule.setContent {
@@ -50,11 +50,23 @@ class HermesQuestionCard2212UiTest {
         rule.onNodeWithText("Hermes · Telegram").assertIsDisplayed()
         rule.onNodeWithTag("hermes-question-summary").assertIsDisplayed()
         rule.onNodeWithText("tg-one", substring = true).assertDoesNotExist()
-        rule.onNodeWithTag("hermes-question-show").performClick()
+        rule.onNodeWithText("Show question").assertDoesNotExist()
+        rule.onNodeWithText("Retry loading").performClick()
         rule.runOnIdle {
             assertEquals(1, shown)
             assertEquals(0, answered)
         }
+    }
+
+    @Test fun telegramQuestionIsVisibleBeforeAttachment() {
+        val preview = com.billmongan.herdrdroid.questions.HermesPreview("Which garden?")
+        rule.setContent {
+            HermesQuestionCard(card().copy(approval = false, preview = preview), now, null, false,
+                onShow = { error("unexpected attachment") }, onOpen = {}) { _, _ -> error("unexpected answer") }
+        }
+        rule.onNodeWithText("Which garden?").assertIsDisplayed()
+        rule.onNodeWithText("Show question").assertDoesNotExist()
+        rule.onNodeWithText("Reply").assertIsDisplayed()
     }
 
     @Test fun anAttachedPromptShowsItsCommandAndAnswersThroughTheGivenPath() {

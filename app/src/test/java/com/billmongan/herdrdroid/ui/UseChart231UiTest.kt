@@ -45,6 +45,26 @@ class UseChart231UiTest {
         rule.onNodeWithContentDescription("Chart of use over the last week").assertExists()
     }
 
+    @Test fun halfwayThroughTheWindowShowsHalfTheBudget() {
+        show(now + 72 * hour, now - 72 * hour)
+        rule.onNodeWithText("Pro rata now 50%", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun aResetAloneDoesNotMakeTheFirstReadingTheStart() {
+        show(now + hour, null)
+        rule.onNodeWithText("Pro rata", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun anExpiredWindowHasNoPaceGuide() {
+        show(now - hour, now - 72 * hour)
+        rule.onNodeWithText("Pro rata", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun absoluteTokenCountsHaveNoPaceGuide() {
+        rule.setContent { UseChart(points, ofLimit = false, start = now - hour, reset = now + hour, now = now) }
+        rule.onNodeWithText("Pro rata", substring = true).assertDoesNotExist()
+    }
+
     @Test fun guideLinesAreLabelled() {
         show(null, null)
         // 6/6 at noon to 6/8 at noon: lines every six hours, the midnights named by their day.

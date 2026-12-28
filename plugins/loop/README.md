@@ -62,7 +62,7 @@ loop exists. The plugin leaves it out of status, list and error replies.
 
 Run `python3 -I -B loop.py info` in the plugin folder for the version, worker
 status and loop count. Use `list` for pane ids, loop ids, stop rules, due times
-and the last result. Herdr launches `run` at startup. An operator can use
+and the last result. Herdr calls `ensure` at startup. It starts a detached worker only for the enabled installation. The worker checks that installation before each pass. While the app monitors a connection, it checks about once a minute and retries if the lock is free. The Loop page checks every 30 seconds and reads the lock again after a start. Worker status and active loops are separate. Offline servers have no confirmed status. An operator can use
 `once` to check due loops when the worker is absent. Both use the same lock.
 
 The app sends JSON on standard input. The list includes the supported public

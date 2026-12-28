@@ -65,7 +65,7 @@ internal fun AppViewModel.steerQueuedCodex(item: QueuedPrompt, target: Pane) {
         it.copy(sending = true, leaving = true, sendToken = token, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = true, note = null)
     }
     fun ownsRow() = queuedById(item.id)?.sendToken == token
-    fun allowed() = ownsRow() && !locked && foreground && current?.id == server && herdr === h &&
+    fun allowed() = ownsRow() && crashDelivery.permits(item, target, explicit = true) && !locked && foreground && current?.id == server && herdr === h &&
         h.connectionIdentity === connection && link == Link.CONNECTED && (item.steerWhenReady || screen == Screen.Agent(target.id))
     viewModelScope.launch {
         var verifiedViewport: String? = null
@@ -115,7 +115,7 @@ internal fun AppViewModel.steerQueuedCodex(item: QueuedPrompt, target: Pane) {
             }
         }
         when (result.outcome) {
-            LocalPromptSend.Outcome.SENT -> leaveQueue(item.id)
+            LocalPromptSend.Outcome.SENT -> leaveQueue(item.id, delivered = true)
             LocalPromptSend.Outcome.UNCERTAIN -> {
                 updateQueued(item.id) {
                     it.copy(sending = false, leaving = false, steerWhenReady = false, mayHaveSent = true, note = "Delivery unconfirmed. Check Codex before sending again.")

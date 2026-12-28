@@ -28,7 +28,7 @@ if sys.argv[1:] != ["shutdown"]:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import private_panes
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 PLUGIN_ID = "herdrdroid.loop"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = Path(os.environ.get("HERDR_PLUGIN_STATE_DIR") or (HOME / ".local/state/herdr/plugins" / PLUGIN_ID))
@@ -44,8 +44,8 @@ MIN_INTERVAL = 5
 MAX_PHRASE_ROUNDS = 50
 TICK = 60
 MAX_REQUEST = 64_000
-COMMANDS = ("start", "stop", "stop-all", "list", "info", "once", "run", "shutdown")
-NO_STDIN = ("list", "info", "once", "run", "shutdown")
+COMMANDS = ("start", "stop", "stop-all", "list", "info", "once", "run", "ensure", "worker", "shutdown")
+NO_STDIN = ("list", "info", "once", "run", "ensure", "worker", "shutdown")
 
 
 class Failure(Exception):
@@ -698,8 +698,38 @@ def shutdown_requested():
     return read_json(STATE / "shutdown.json", {}) != {}
 
 
-def run():
+def enabled_here():
+    """Only the enabled installation selected by this herdr may launch a worker."""
+    try:
+        listing = json.loads(call("plugin", "list", "--json", timeout=4))
+        rows = [p for p in listing["result"]["plugins"] if p.get("plugin_id") == PLUGIN_ID]
+        return (len(rows) == 1 and rows[0].get("enabled") is True and rows[0].get("version") == VERSION
+                and rows[0].get("plugin_root") == str(Path(__file__).resolve().parent))
+    except (AttributeError, TypeError, KeyError, ValueError, OSError, subprocess.SubprocessError, Failure):
+        return False
+
+
+def ensure():
+    if locked():
+        return {"running": True}
+    if not enabled_here():
+        return {"running": False}
+    child = subprocess.Popen([sys.executable, "-I", "-B", str(Path(__file__).resolve()), "worker"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True, cwd=HOME)
+    for _ in range(100):
+        if locked():
+            return {"running": True}
+        if child.poll() is not None:
+            break
+        time.sleep(0.05)
+    return {"running": locked()}
+
+
+def run(managed=False):
     with state_lock():
+        if managed and not enabled_here():
+            return {"running": False}
         fd = take_lock()
         if fd is None:
             return info()
@@ -709,7 +739,7 @@ def run():
             os.close(fd)
             raise
     try:
-        while not shutdown_requested():
+        while not shutdown_requested() and (not managed or enabled_here()):
             private_directory(LOOPS)
             due_rounds(time.time())
             for _ in range(TICK):
@@ -771,6 +801,10 @@ def execute(command, data):
         return info()
     if command == "once":
         return once()
+    if command == "ensure":
+        return ensure()
+    if command == "worker":
+        return run(managed=True)
     if command == "run":
         return run()
     raise Failure("bad_request", "Unknown loop command.")
