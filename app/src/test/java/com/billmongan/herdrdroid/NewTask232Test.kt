@@ -28,6 +28,37 @@ class NewTask232Test {
 
     private fun NewTaskRig.states() = vm.newTask.steps.map { it.state }
 
+    @Test fun failedFirstSplitCopyStopsAllRowsAndRepeatedStartCannotRetryIt() = rig {
+        fill()
+        splitServer = true
+        val names = listOf("claude", "codex", "pi")
+        val draft = SplitDraft()
+        vm.newTask.agents = names
+        vm.newTask.split = draft
+        draft.independent = true
+        draft.parts.forEachIndexed { i, row ->
+            row.title = "Task $i"
+            row.agent = names[i]
+            row.paths = "src/$i"
+            row.deliverable = "Example $i"
+            row.acceptance = "Check $i"
+        }
+        vm.reviewSplit()
+        idle()
+        val plans = requireNotNull(draft.review)
+        fail["copy"] = { ExecResult(3, "", "existing folder") }
+        vm.startSplit(plans)
+        vm.startSplit(plans)
+        repeat(5) { idle() }
+        assertEquals(vm.newTask.problem, listOf("copy"), writes)
+        assertEquals(StepState.FAILED, states().first())
+        assertTrue(states().drop(1).all { it == StepState.WAITING })
+        vm.startSplit(plans)
+        idle()
+        assertEquals(listOf("copy"), writes)
+        assertTrue(cards.isEmpty())
+    }
+
     @Test fun theReviewShowsWhatWillHappenAndChangesNothing() = rig {
         fill()
         review()

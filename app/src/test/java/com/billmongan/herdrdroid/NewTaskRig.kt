@@ -65,7 +65,11 @@ internal class NewTaskRig : Herdr.Commands {
 
     fun start() { vm.startNewTask(); idle() }
 
+    var splitServer = false
+
     override suspend fun bulk(command: String): ExecResult = when {
+        splitServer && "bash -lc" in command -> ok("claude\ncodex\npi\n")
+        splitServer && "@@herdrdroid-holds@@" in command -> ok(PANES + "\n@@herdrdroid-holds@@\n{}")
         "bash -lc" in command -> ok("claude\ncodex\n")
         else -> ok(PANES)
     }
@@ -98,6 +102,10 @@ internal class NewTaskRig : Herdr.Commands {
     }
 
     override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+        if (splitServer && command.endsWith(" - probe")) return ok(
+            """{"ok":true,"launcher":true,"agents":[{"name":"claude"},{"name":"codex"},{"name":"pi"}],"private":[],"tmp":[]}"""
+        )
+        if (splitServer && "board.py" in command && "list" in command) return ok("""{"ok":true,"cards":[]}""")
         if (!command.contains("board.py") || !command.contains("create")) return ExecResult(3, """{"ok":false}""", "")
         writes += "card"
         cards += String(input)
