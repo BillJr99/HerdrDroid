@@ -40,12 +40,7 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
     val pace = reading?.let { paceStatus(it.itemsForModel(model), now.toEpochMilli(), it.estimated, it.at) }
     if (figure != null) {
         val label = drawerPace(pace, quotaAge(figure, now) != null)
-        val color = when {
-            label.startsWith("Ahead") -> Palette.Red
-            label.startsWith("Behind") -> Palette.Green
-            else -> Palette.Muted
-        }
-        Text(label, color = color, fontSize = 12.sp)
+        Text(label, color = Palette.Muted, fontSize = 12.sp)
     }
     if (held == null) {
         val status = quotaStatus(figure, reading, held, now, agent, hold, model)
