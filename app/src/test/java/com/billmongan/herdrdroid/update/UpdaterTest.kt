@@ -356,18 +356,22 @@ class UpdaterTest {
     private fun patchReleaseJson(
         version: String = "2.1.5",
         apkSize: Long = 1000,
-        metadataName: String? = "HerdrDroid-$version-updates.json",
+        metadataName: String? = "HerdrDroid-${version}-updates.json",
         metadataSize: Long = 10,
-        patchName: String? = "HerdrDroid-2.1.4-to-$version.zst",
+        patchName: String? = "HerdrDroid-2.1.4-to-${version}.zst",
         patchSize: Long = 400,
     ): String {
         val prefix = "https://github.com/BillJr99/HerdrDroid/releases/download/v$version"
         val assets = mutableListOf(
-            "{"name":"HerdrDroid-$version.apk","size":$apkSize,"browser_download_url":"$prefix/HerdrDroid-$version.apk"}",
-            "{"name":"HerdrDroid.apk","size":$apkSize,"browser_download_url":"$prefix/HerdrDroid.apk"}",
+            """{"name":"HerdrDroid-${version}.apk","size":$apkSize,"browser_download_url":"$prefix/HerdrDroid-${version}.apk"}""",
+            """{"name":"HerdrDroid.apk","size":$apkSize,"browser_download_url":"$prefix/HerdrDroid.apk"}""",
         )
-        if (metadataName != null) assets += "{"name":"$metadataName","size":$metadataSize,"browser_download_url":"$prefix/$metadataName"}"
-        if (patchName != null) assets += "{"name":"$patchName","size":$patchSize,"browser_download_url":"$prefix/$patchName"}"
+        if (metadataName != null) {
+            assets += """{"name":"$metadataName","size":$metadataSize,"browser_download_url":"$prefix/$metadataName"}"""
+        }
+        if (patchName != null) {
+            assets += """{"name":"$patchName","size":$patchSize,"browser_download_url":"$prefix/$patchName"}"""
+        }
         return """{"tag_name":"v$version","draft":false,"prerelease":false,"assets":[${assets.joinToString(",")}]}"""
     }
 
@@ -375,7 +379,7 @@ class UpdaterTest {
         version: String = "2.1.5",
         apkSize: Long = 1000,
         apkSha: String,
-        patchName: String = "HerdrDroid-2.1.4-to-$version.zst",
+        patchName: String = "HerdrDroid-2.1.4-to-${version}.zst",
         patchSize: Long = 400,
         patchSha: String,
         sourceSize: Long = 900,
@@ -384,7 +388,7 @@ class UpdaterTest {
         targetSha: String = apkSha,
         window: Long = 65536,
         from: String = "2.1.4",
-    ): String = """{"version":"$version","apk":{"name":"HerdrDroid-$version.apk","size":$apkSize,"sha256":"$apkSha"},
+    ): String = """{"version":"$version","apk":{"name":"HerdrDroid-${version}.apk","size":$apkSize,"sha256":"$apkSha"},
         "patches":[{"from":"$from","to":"$version","name":"$patchName","url":"https://github.com/BillJr99/HerdrDroid/releases/download/v$version/$patchName",
         "size":$patchSize,"sha256":"$patchSha","sourceSize":$sourceSize,"sourceSha256":"$sourceSha",
         "targetSize":$targetSize,"targetSha256":"$targetSha","window":$window}]}"""
@@ -405,8 +409,8 @@ class UpdaterTest {
         platform.archive = ArchiveFacts(UPDATE_PACKAGE, 118, setOf(RELEASE_SIGNER_SHA256))
         http.body = patchReleaseJson(version = version)
         val prefix = "https://github.com/BillJr99/HerdrDroid/releases/download/v$version"
-        http.bodies["$prefix/HerdrDroid-$version-updates.json"] = metadata.toByteArray()
-        http.bodies["$prefix/HerdrDroid-2.1.4-to-$version.zst"] = patch
+        http.bodies["$prefix/HerdrDroid-${version}-updates.json"] = metadata.toByteArray()
+        http.bodies["$prefix/HerdrDroid-2.1.4-to-${version}.zst"] = patch
         updater = Updater(prefs, http, platform, scope, cache, io = Dispatchers.Unconfined, reconstructor = reconstructor)
         updater.check(manual = true)
         assertTrue(updater.dialog is UpdateDialogState.Available)
@@ -439,7 +443,7 @@ class UpdaterTest {
         for (metadata in listOf(
             metadataJson(apkSha = sha(target), patchSha = sha(patch), sourceSha = sha(source), window = 200L * 1024 * 1024),
             metadataJson(apkSha = sha(target), patchSha = sha(patch), sourceSha = sha(source), targetSize = 1001),
-            metadataJson(apkSha = sha(target), patchSha = sha(patch), sourceSha = sha(source), apkSha = "a".repeat(64)),
+            metadataJson(apkSha = sha(target), patchSha = sha(patch), sourceSha = sha(source), targetSha = "a".repeat(64)),
         )) {
             http.downloads.clear()
             platform.installed.clear()
@@ -479,13 +483,20 @@ class UpdaterTest {
     }
 
     @Test fun aPatchWhoseHashDiffersFromTheMetadataIsRejected() = runBlocking {
-        offerPatch(FakeReconstructor(ByteArray(1000) { 2 }), patch = ByteArray(400) { 4 })
+        offerPatch(
+            FakeReconstructor(ByteArray(1000) { 2 }),
+            patch = ByteArray(400) { 4 },
+            metadata = metadataJson(
+                apkSha = sha(ByteArray(1000) { 2 }), patchSha = sha(ByteArray(400) { 3 }),
+                sourceSha = sha(ByteArray(900) { 1 }),
+            ),
+        )
         assertFalse(http.downloads.any { it.endsWith(".zst") })
         assertEquals(listOf("https://github.com/BillJr99/HerdrDroid/releases/download/v2.1.5/HerdrDroid-2.1.5.apk"), http.downloads)
     }
 
     @Test fun cancellingDuringTheRebuildStopsAndDoesNotFallBack() = runBlocking {
-        offerPatch(FakeReconstructor(ByteArray(1000) { 2 }), beforeRead = { updater.cancel() })
+        offerPatch(FakeReconstructor(ByteArray(1000) { 2 }, beforeRead = { updater.cancel() }))
         assertNull(updater.dialog)
         assertTrue(platform.installed.isEmpty())
         assertFalse(http.downloads.any { it.endsWith("HerdrDroid-2.1.5.apk") })
