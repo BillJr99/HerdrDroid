@@ -16,7 +16,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -115,7 +115,11 @@ def settings(data):
     if (not isinstance(data, dict) or data.get("mode", "always") not in ("always", "idle", "never")
             or ("agents" in data and not labels(data["agents"]))):
         raise ValueError
-    return {k: data[k] for k in ("mode", "agents") if k in data}
+    for key in ("auto_answer_questions", "auto_answer_approvals"):
+        if key in data and type(data[key]) is not bool:
+            raise ValueError
+    return {k: data[k] for k in ("mode", "agents", "auto_answer_questions", "auto_answer_approvals")
+            if k in data}
 
 
 #: The line the status card shows while the private list cannot be used.
@@ -870,6 +874,58 @@ def answered(item, routes=None):
             and str(obj.get("question", "")).split() == item["question"].split()
             and "Always allow" not in picks and bool(picks) and all(isinstance(s, str) and s.strip() and
                                     (not item["options"] or s in item["options"]) for s in picks))
+
+
+#: Slice 1 of hd238-auto-answer: the send path (a later slice) calls this after its fresh recheck.
+AUTO_ANSWER_KINDS = ("question", "approval")
+
+
+def auto_answer_eligible(cfg, kind, item, suggestion, own):
+    """The never-list gate for automatic answers. Pure: no reads, no sends.
+
+    Returns "" when the item may be answered automatically, else a short
+    reason. Queue-tool items never reach it: kind is only "question" or
+    "approval". Approval scope (one-time labels only) is checked app-side,
+    where the labels live (CardButtons.kt); the later send path also
+    revalidates the suggestion with answered() on a fresh read.
+    """
+    if kind == "question" and not cfg.get("auto_answer_questions", False):
+        return "automatic answers are off for questions"
+    if kind == "approval" and not cfg.get("auto_answer_approvals", False):
+        return "automatic answers are off for approvals"
+    if kind not in AUTO_ANSWER_KINDS:
+        return "unknown kind"
+    if ("question" in item) != (kind == "question"):
+        return "kind does not match the item"
+    if own:
+        return "the coordinator's own request"
+    if not isinstance(suggestion, dict):
+        return "no valid recommendation"
+    if kind == "approval":
+        if (suggestion.get("v") != 1 or suggestion.get("id") != item["id"]
+                or suggestion.get("digest") != item["digest"]):
+            return "no valid recommendation"
+        if suggestion.get("answer") not in ("yes", "no"):
+            return "no valid recommendation"
+        if suggestion.get("answer") == "yes" and (item.get("masked") or item.get("cut")):
+            return "the command is masked or cut"
+        if SENSITIVE.search(" ".join(str(item.get(k, "")) for k in ("command", "reason", "summary"))):
+            return "the request looks like a code"
+        return ""
+    asked = item.get("question", "")
+    asked_text = asked if isinstance(asked, str) else " ".join(str(w) for w in asked)
+    if (suggestion.get("v") != 2 or suggestion.get("pane") != item.get("pane")
+            or str(suggestion.get("question", "")).split() != asked_text.split()):
+        return "no valid recommendation"
+    answer = suggestion.get("answer")
+    picks = answer if isinstance(answer, list) else [answer]
+    options = item.get("options") or []
+    if ("Always allow" in picks or not picks or not options
+            or not all(isinstance(s, str) and s.strip() and s in options for s in picks)):
+        return "no valid recommendation"
+    if SENSITIVE.search(" ".join([asked_text] + [str(o) for o in options])):
+        return "the question looks like a code"
+    return ""
 
 
 def policy_key(cfg, setup, doc, holds):

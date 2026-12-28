@@ -43,6 +43,10 @@ internal enum class PluginSetting(val key: String, val label: String, val does: 
     APPROVAL_NOTICE("approval-notice", "Tell agents how you answer", "The app sends each agent there a short notice, when the agent is idle."),
     COORDINATOR_ADVICE("coordinator-advice", "Ask the coordinator for a recommendation",
         "The coordinator can suggest answers to approval requests and open questions. You decide what to send."),
+    AUTO_ANSWER_QUESTIONS("auto-answer-questions", "Answer ordinary questions automatically",
+        "The server sends the coordinator's recommended answer without asking you again. Both start off."),
+    AUTO_ANSWER_APPROVALS("auto-answer-approvals", "Approve commands automatically",
+        "The server approves a command the coordinator recommends without asking you again. Both start off."),
     MESSAGE_PAUSE("message-pause", "Pause messages", "Holds automatic messages for 15 minutes.", perServer = false),
     ;
 

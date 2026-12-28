@@ -307,6 +307,16 @@ class AppPrefs(context: Context) {
         get() = prefs.getStringSet("coordinatorAdviceOff", null)?.toSet().orEmpty()
         set(v) = prefs.edit().putStringSet("coordinatorAdviceOff", v).apply()
 
+    /** 2.3.10: the servers that may answer ordinary questions automatically. Both start off. */
+    var autoAnswerQuestions: Set<String>
+        get() = prefs.getStringSet("autoAnswerQuestions", null)?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("autoAnswerQuestions", v).apply()
+
+    /** 2.3.10: the servers that may approve commands automatically. Both start off. */
+    var autoAnswerApprovals: Set<String>
+        get() = prefs.getStringSet("autoAnswerApprovals", null)?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("autoAnswerApprovals", v).apply()
+
     /**
      * 2.3.6: [server]'s private names and panes, as the app last read them. The server's file is the source; this copy
      * keeps a later failed read from looking like an empty list.

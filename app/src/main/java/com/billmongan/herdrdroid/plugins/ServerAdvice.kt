@@ -23,18 +23,28 @@ internal fun supportsPermissions(info: JSONObject): Boolean {
     return major.toInt() > 1 || major.toInt() == 1 && minor.toInt() >= 4
 }
 
+/** Automatic answers came with plugin 1.5.0; every later version has them. Slice 1 only adds the settings. */
+internal fun supportsAutoAnswer(info: JSONObject): Boolean {
+    val (major, minor) = Regex("""(\d{1,4})\.(\d{1,4})\.\d{1,4}""").matchEntire(info.optString("version"))?.destructured ?: return false
+    return major.toInt() > 1 || major.toInt() == 1 && minor.toInt() >= 5
+}
+
 internal fun adviceActive(info: JSONObject, now: Long) =
     info.opt("ok") == true && info.opt("id") == AppPlugin.ADVICE.id && info.opt("interface") == 1 &&
         info.opt("running") == true && now - info.optLong("last_round", 0) in -15L..90L
 
 private val label = Regex("[A-Za-z0-9._-]{1,64}")
 
-internal fun adviceSettings(mode: AdviceMode, privateNames: List<String>?, publicNames: List<String>) =
+internal fun adviceSettings(mode: AdviceMode, privateNames: List<String>?, publicNames: List<String>,
+                            autoQuestions: Boolean = false, autoApprovals: Boolean = false) =
     JSONObject().put("mode", mode.key).apply {
         if (privateNames != null) {
             put("private", JSONArray(privateNames))
             if (publicNames.isNotEmpty()) put("agents", JSONArray(publicNames.distinct().sorted()))
         }
+        // Off stays out so an old worker never sees an unknown key.
+        if (autoQuestions) put("auto_answer_questions", true)
+        if (autoApprovals) put("auto_answer_approvals", true)
     }
 
 internal suspend fun Herdr.adviceCall(root: String, command: String, connection: Any, body: JSONObject = JSONObject()): JSONObject {
@@ -87,6 +97,11 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     }
     /** The installed plugin was read and is older than recommendations on approvals. */
     fun outdated(server: String) = status(server)?.info?.let { !supportsPermissions(it) } == true
+    /** The installed plugin was read and takes the automatic-answer settings. Unknown until read, like permissions. */
+    fun autoAnswerSupported(server: String): Boolean {
+        val check = status(server) ?: return false
+        return server !in errors && (check.info == null || supportsAutoAnswer(check.info))
+    }
     fun running(server: String) = status(server)?.info?.opt("running") == true
     fun busy(server: String) = jobs[server]?.isActive == true
     fun problem(server: String): String? = errors[server] ?: status(server)?.info?.takeIf {
@@ -242,7 +257,8 @@ internal class ServerAdvice(private val vm: AppViewModel) {
             !it.isProbe && vm.paneIsPrivate(server, it, probe) == false &&
                 vm.paneIsPrivate(server, it.copy(tabLabel = it.serverTabLabel ?: it.tabLabel), probe) == false
         }.mapNotNull { it.agent?.takeIf(label::matches) }
-        return adviceSettings(vm.coordinatorAdvice(server), names, agents)
+        return adviceSettings(vm.coordinatorAdvice(server), names, agents,
+            autoQuestions = server in vm.autoAnswerQuestions, autoApprovals = server in vm.autoAnswerApprovals)
     }
 
     fun refresh(server: String, force: Boolean = false, command: String = "info") {
