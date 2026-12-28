@@ -89,6 +89,8 @@ internal data class Summary(
     val noNews: List<String>, val waiting: List<SummaryLine>, val stuck: List<SummaryLine>, val finished: List<SummaryLine>,
     /** As the Waiting on you badge counts, without the messages that are under Stuck. */
     val waitingCount: Int,
+    /** 2.3.10: what changed on the boards since the last visit, from the cache alone. */
+    val handoff: List<SummaryLine> = emptyList(),
 )
 
 internal fun AppViewModel.summary(now: Long, clock: (Long) -> String = { "" }): Summary {
@@ -136,5 +138,13 @@ internal fun AppViewModel.summary(now: Long, clock: (Long) -> String = { "" }): 
         away.news[s.server.id]?.let { "No news from ${s.server.label} since ${clock(it)}" } ?: "No news from ${s.server.label} yet"
     }
     val finished = away.done.finishedSince(away.readAt, now).filter { e -> servers.any { it.id == e.serverId } }.map(::event)
-    return Summary(noNews, waitingRows, stuck, finished, count)
+    // The visit is when you last looked: the start of the last time away, or of the Summary you marked as read.
+    val visit = maxOf(away.card?.left ?: 0L, away.readAt)
+    val handoff = handoffLines(
+        servers.mapNotNull { s -> boardStore.state.value[s.id]?.let { HandoffBoard(s.label, it) } },
+        if (visit > 0) visit else now - SUMMARY_DAY_MS,
+        many,
+        clock,
+    ) { openBoard() }
+    return Summary(noNews, waitingRows, stuck, finished, count, handoff)
 }

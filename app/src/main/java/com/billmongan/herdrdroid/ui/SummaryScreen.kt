@@ -84,7 +84,8 @@ internal fun SummaryPage(now: Summary, onRead: () -> Unit, onBack: () -> Unit) {
             SummaryGroup("Waiting on you", now.waiting)
             SummaryGroup("Stuck", now.stuck)
             SummaryGroup("Finished", now.finished)
-            if (now.finished.isNotEmpty()) OutlinedButton(onClick = onRead) { Text("Mark as read") }
+            SummaryGroup("Handoff", now.handoff)
+            if (now.finished.isNotEmpty() || now.handoff.isNotEmpty()) OutlinedButton(onClick = onRead) { Text("Mark as read") }
         }
     }
 }
