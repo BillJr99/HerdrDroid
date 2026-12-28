@@ -1,0 +1,4 @@
+card: options
+blocked: true
+heading: Question 
+options: Use three independent assignments and manual integration (recommended) | Require support for dependent tasks before shipping | Defer job splitting | Other | Skip

@@ -127,7 +127,7 @@ class Looks235UiTest {
                 "Give one command after each “Hey Herdr.”",
             ),
             Screen.Part(SettingsPart.DIAGNOSTICS, Screen.Home) to listOf(
-                "It goes only to this phone's clipboard or share sheet.",
+                "Check the preview before sending it to the coordinator.",
             ),
         )
         for ((page, wanted) in sentences) {

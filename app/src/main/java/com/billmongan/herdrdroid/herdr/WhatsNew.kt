@@ -27,8 +27,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.8",
         listOf(
-            WhatsNewItem("Waiting on you always lists the open requests of the approval queue, on every server.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Waiting on you shows the questions the phone knows at once, then checks each one.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Waiting on you shows known questions right away and checks every server for open approvals.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("When Codex queues several questions, each card shows its number, answers and Skip button.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("A long question opens at its answers. Scroll up to read it from the first line.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("A typed answer goes out once, also when the question seems to change on the way.", WhatsNewTarget.QUESTIONS),

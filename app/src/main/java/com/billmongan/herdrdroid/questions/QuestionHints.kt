@@ -411,7 +411,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     val failures = mutableMapOf<String, String>()
                     fun failed(q: AdviceQuestion, id: String, why: String) {
                         if (failures.putIfAbsent(q.key, why) == null && rejected[server]?.get(q.key) != why)
-                            com.billmongan.herdrdroid.diag.DiagLog.log("advice", "$id $why", server)
+                            com.billmongan.herdrdroid.diag.DiagLog.log("advice", "$id recommendation rejected", server)
                     }
                     val order = vm.coordinatorSync.files[server]
                     val found = mutableMapOf<AdviceQuestion, QuestionAdvice>()

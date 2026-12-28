@@ -333,9 +333,9 @@ class PluginChecks2233Test {
     @Test fun anUpdateReplacesTheOlderCopyAndAnOwnFolderIsNotWrittenTo() = rig {
         a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("0.1.0", true, "/work/mine", PluginFiles.CHANGED)
         check()
-        assertEquals(PluginState.Installed("0.1.0", true, own = "/work/mine", newer = "1.1.0", changed = true), state(AppPlugin.APPROVALS))
+        assertEquals(PluginState.Installed("0.1.0", true, own = "/work/mine", newer = PluginSpecs.spec(AppPlugin.APPROVALS.key).version, changed = true), state(AppPlugin.APPROVALS))
         assertEquals("an update turns on nothing", "Updated and checked.", run(AppPlugin.APPROVALS, PluginAct.UPDATE).text)
-        assertEquals(PluginState.Installed("1.1.0", true), state(AppPlugin.APPROVALS))
+        assertEquals(PluginState.Installed(PluginSpecs.spec(AppPlugin.APPROVALS.key).version, true), state(AppPlugin.APPROVALS))
         assertFalse(a.plugins.ran.any { "/work/mine" in it })
     }
 
@@ -383,10 +383,10 @@ class PluginChecks2233Test {
     @Test fun withoutTheFilesOnlyTheVersionTells() = rig {
         a.plugins.hashWorks = false
         a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("0.9.0", true, ours + "cogload")
-        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.1.0", true, ours + "approvals", PluginFiles.CHANGED)
+        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry(PluginSpecs.spec(AppPlugin.APPROVALS.key).version, true, ours + "approvals", PluginFiles.CHANGED)
         check()
         assertEquals(PluginState.Installed("0.9.0", true, newer = "1.0.0"), state(AppPlugin.COGLOAD))
-        assertEquals(PluginState.Installed("1.1.0", true), state(AppPlugin.APPROVALS))
+        assertEquals(PluginState.Installed(PluginSpecs.spec(AppPlugin.APPROVALS.key).version, true), state(AppPlugin.APPROVALS))
     }
 
     // ---- the settings of a plugin ----
