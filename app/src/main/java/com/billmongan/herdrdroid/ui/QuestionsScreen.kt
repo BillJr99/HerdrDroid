@@ -433,7 +433,7 @@ internal fun TypedAnswerDialog(t: TypedAnswer, submitted: Boolean, sending: Bool
     if (submitted) return
     FieldDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Answer ${t.entry.source.pane.tabName}") },
+        title = { Text("Answer ${t.entry.source.pane.tabName} on ${t.entry.source.serverLabel}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 t.choice?.let { Text("Through “${it.label}”", color = Palette.Muted, fontSize = 13.sp) }
