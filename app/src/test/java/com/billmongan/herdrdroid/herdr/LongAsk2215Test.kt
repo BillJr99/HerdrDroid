@@ -13,7 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill: "That last question didn't render in chat view"): long Claude questions, from the two real asks of
+ * 2.2.15 (the user: "That last question didn't render in chat view"): long Claude questions, from the two real asks of
  * that night (captures/hd2215-long, asklog/long-hermes47.json and long-preauth.json) and from a synthetic call of
  * several thousand characters with 2 to 4 questions, 4 options with long descriptions and multiSelect.
  */

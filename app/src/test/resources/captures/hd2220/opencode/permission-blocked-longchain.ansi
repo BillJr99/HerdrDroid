@@ -1,0 +1,19 @@
+  ┃  ⠇ set -e
+  ┃    WT=/work/example…
+
+     Press ctrl+b to move running work to the background
+
+  ┃
+  ┃  △ Permission required
+  ┃
+  ┃  $ set -e
+  ┃  WT=/work/example
+  ┃  TMP=/tmp/example/review
+  ┃  mkdir -p "$TMP/tools/tests" "$TMP/tools/uitests" "$TMP/crates/example/src/
+  ┃  screens"
+  ┃  cp "$WT/crates/example/src/screens/groups.rs" "$TMP/crates/example/src/
+  ┃  screens/"
+  ┃
+  ┃
+  ┃   Allow once   Always allow   Reject       ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃

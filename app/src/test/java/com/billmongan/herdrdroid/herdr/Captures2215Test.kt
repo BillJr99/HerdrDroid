@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill: "everything goes into 2.2.15"): the gap-fill captures (captures/hd2215, real styled reads,
+ * 2.2.15 (the user: "everything goes into 2.2.15"): the gap-fill captures (captures/hd2215, real styled reads,
  * names and paths replaced): OpenCode's native permission buttons, Hermes's three-row Dangerous Command
  * with its ticking counter, and narrow (about 53 column) question dialogs for codex, agy, opencode and omp.
  */

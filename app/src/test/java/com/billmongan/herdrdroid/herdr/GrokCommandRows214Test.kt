@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.1.4 (Bill, 2026-11-21: "Herdrdroid still shows vertical bars for grok questions like this,
+ * 2.1.4 (the user, 2026-11-21: "Herdrdroid still shows vertical bars for grok questions like this,
  * parse then nicely maybe as newlines? Do this for 2.1.4"). His phone showed Grok's permission
  * card for `git -C … show 507e…:…/ServersScreen.kt | awk '…'` as
  * "┆ 507e…ServersScreen.kt |· ┆ awk '…'git -C … show·": the "┆" rows as the heading, then the
@@ -31,7 +31,7 @@ class GrokCommandRows214Test {
         "507e0344560ef35cbd6f843ff81c4aa499376ca7:app/src/main/java/com/billmongan/herdrdroid/ui/ServersScreen.kt | " +
         """awk 'NR>=114 && NR<=120 {printf "%d:%s\n", NR, ${'$'}0}'"""
 
-    /** What 2.1.3 showed Bill: the card's heading and command copied together. */
+    /** What 2.1.3 showed the user: the card's heading and command copied together. */
     private val before213 = "┆ 507e0344560ef35cbd6f843ff81c4aa499376ca7:app/src/main/java/com/billmongan/herdrdroid/ui/ServersScreen.kt |· " +
         """┆ awk 'NR>=114 && NR<=120 {printf "%d:%s\n", NR, ${'$'}0}'git -C /home/user/Documents/repos/HerdrDroid show·"""
 

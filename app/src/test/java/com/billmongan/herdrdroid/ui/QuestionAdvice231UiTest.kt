@@ -1,0 +1,207 @@
+package com.billmongan.herdrdroid.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.ProseWait
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.detectPrompt
+import com.billmongan.herdrdroid.questions.EntryState
+import com.billmongan.herdrdroid.questions.QuestionAdvice
+import com.billmongan.herdrdroid.questions.QuestionEntry
+import com.billmongan.herdrdroid.questions.QuestionSource
+import com.billmongan.herdrdroid.questions.AdviceQuestion
+import com.billmongan.herdrdroid.questions.readQuestionHints
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w360dp-h720dp")
+class QuestionAdvice231UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private val pane = Pane("p1", "t1", "w1", "claude", Status.NEEDS_YOU, "", "/work")
+    private val prompt = Prompt("Which color?", listOf(Choice("Red (Recommended)", "1", false), Choice("Blue", "2", false)), selected = "1")
+    private val prose = checkNotNull(TextQuestion.of("Should I plant the beans now?")).copy(recommended = "Yes")
+    private val advice = mutableStateOf<QuestionAdvice?>(null)
+    private val source = QuestionAdviceSource({ advice.value }, { advice.value })
+    private val reason = "The soil is too cold."
+
+    private fun show(card: @Composable () -> Unit) = rule.setContent {
+        CompositionLocalProvider(LocalQuestionAdvice provides source, content = card)
+    }
+
+    /** The same line the phone reads from a coordinator file, with no connection to a server. */
+    private fun hint(choices: List<String>, why: String): QuestionAdvice {
+        val q = AdviceQuestion("a".repeat(32), "b".repeat(64), pane, "Choose", choices, "")
+        val line = "coordinator/${q.id} " + JSONObject().put("v", 1).put("id", q.id).put("digest", q.digest)
+            .put("answer", choices.singleOrNull() ?: JSONArray(choices)).put("reason", why).put("by", "lead")
+        return readQuestionHints(line, listOf(q), "lead").getValue(q)
+    }
+
+    private fun answer(choice: String, agent: String, why: String) {
+        rule.runOnIdle { advice.value = hint(listOf(choice), why) }
+        val first = rule.onNodeWithText("Coordinator recommends: $choice").assertIsDisplayed()
+        rule.onNodeWithText(why).assertIsDisplayed()
+        val second = rule.onNodeWithText("Agent recommends: $agent").assertIsDisplayed()
+        assertTrue(first.getUnclippedBoundsInRoot().top < second.getUnclippedBoundsInRoot().top)
+        rule.onNodeWithContentDescription("Coordinator recommends $choice").assertIsDisplayed()
+    }
+
+    @Test fun chatKeepsTheHighlightedRowAndPositionsWhenAdviceArrives() {
+        show { PromptCard(prompt, "Agent", onChoice = { error("Sent") }, onKey = { error("Sent") }, onTypeAnswer = {}) }
+        val blue = rule.onNodeWithText("Blue")
+        val before = blue.getUnclippedBoundsInRoot()
+        answer("Blue", "Red", "Better contrast.")
+        assertEquals(before, blue.getUnclippedBoundsInRoot())
+        rule.onNodeWithTag("choice-label-focused", useUnmergedTree = true).assertTextContains("Red", substring = true)
+    }
+
+    @Test fun sharedRecommendationHasOneLabelAndPreservesTheFocusedChoice() {
+        show { HerdrTheme(dark = true) {
+            PromptCard(prompt, "Agent", onChoice = { error("Sent") }, onKey = { error("Sent") }, onTypeAnswer = {})
+        } }
+        val focused = rule.onNodeWithTag("choice-label-focused", useUnmergedTree = true)
+        val before = focused.getUnclippedBoundsInRoot()
+        rule.onNodeWithText("(Recommended)", useUnmergedTree = true).assertExists()
+        rule.runOnIdle { advice.value = hint(listOf("Red (Recommended)"), "It matches.") }
+        assertEquals(before, focused.getUnclippedBoundsInRoot())
+        rule.onNodeWithText("(Recommended)", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("Coordinator recommends", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Coordinator recommends Red").assertIsDisplayed()
+        rule.onNodeWithText("Agent recommends: Red").assertDoesNotExist()
+        rule.onNodeWithText("It matches.").assertExists()
+    }
+
+    @Test fun adviceOnTheFourthStepLeavesTheNativeTicksAlone() {
+        fun step(file: String): Prompt {
+            val screen = requireNotNull(javaClass.getResource("/screens/claude/captured-2.1.332-four-questions/$file.txt")).readText()
+            return requireNotNull(detectPrompt(screen, true, "claude"))
+        }
+        val fourth = step("q4-toggled")
+        val current = mutableStateOf(fourth)
+        val steps = QuestionAdviceSource({ if (it == fourth) advice.value else null }, { null })
+        rule.setContent {
+            CompositionLocalProvider(LocalQuestionAdvice provides steps) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    PromptCard(current.value, "Claude", onChoice = { error("Sent") }, onKey = { error("Sent") }, onTypeAnswer = {})
+                }
+            }
+        }
+        val checked = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Checked")
+        rule.onAllNodes(checked).assertCountEquals(1)
+        rule.runOnIdle { advice.value = hint(listOf("Option 4.1", "Option 4.3"), "Both are available.") }
+        rule.onNodeWithContentDescription("Coordinator recommends Option 4.1").assertExists()
+        rule.onNodeWithContentDescription("Coordinator recommends Option 4.3").assertExists()
+        rule.onAllNodes(checked).assertCountEquals(1)
+        rule.runOnIdle { current.value = step("q1") }
+        rule.onNodeWithText("Both are available.").assertDoesNotExist()
+    }
+
+    @Test fun proseInChatKeepsTheDraftAndButtons() {
+        show { TextQuestionCard(prose, onSend = { error("Sent") }, onDismiss = {}) }
+        val draft = rule.onNodeWithTag("text-question-text")
+        draft.performTextInput("Only after the frost")
+        val no = rule.onNodeWithTag("text-question-choice-1")
+        val before = no.getUnclippedBoundsInRoot()
+        answer("No", "Yes", reason)
+        assertEquals(before, no.getUnclippedBoundsInRoot())
+        draft.assertTextContains("Only after the frost")
+    }
+
+    @Test fun proseDoesNotRepeatTheAgentsMarkWhenBothRecommendYes() {
+        show { TextQuestionCard(prose, onSend = { error("Sent") }, onDismiss = {}) }
+        rule.runOnIdle { advice.value = hint(listOf("Yes"), "The ground is warm.") }
+        rule.onNodeWithContentDescription("Coordinator recommends Yes").assertIsDisplayed()
+        rule.onNodeWithText("(Recommended)", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("Agent recommends: Yes").assertDoesNotExist()
+        rule.onNodeWithText("The ground is warm.").assertExists()
+    }
+
+    @Test fun oneFreeTextReplyCannotMarkBothQuestionsOrSendThem() {
+        val several = prose.copy(questions = listOf("Should I plant the beans now?", "Should I water them?"), choices = emptyList(), recommended = null)
+        show { TextQuestionCard(several, onSend = { error("Sent") }, onDismiss = {}) }
+        rule.runOnIdle { advice.value = hint(listOf("Yes"), "The soil is warm.") }
+        rule.onNodeWithContentDescription("Coordinator recommends Yes").assertDoesNotExist()
+        rule.onNodeWithText("Coordinator recommends: Yes").assertExists()
+        rule.onNodeWithTag("send-recommended").assertDoesNotExist()
+    }
+
+    @Composable
+    private fun waiting(entries: List<QuestionEntry> = emptyList(), questions: List<ProseWait> = emptyList()) {
+        QuestionsList(entries, 100_000L, sending = { false }, onOpen = {}, onPress = { _, _ -> },
+            onChoice = { _, _, _ -> error("Sent") }, onKey = { _, _, _ -> error("Sent") }, onType = { _, _, _ -> },
+            prose = questions, onProseSend = { _, _ -> error("Sent") })
+    }
+
+    @Test fun waitingShowsAdviceForTheMenu() {
+        val entry = QuestionEntry(QuestionSource("desk", "Desk", true, pane), EntryState.READY, 90_000L, prompt = prompt, target = Any())
+        show { waiting(entries = listOf(entry)) }
+        answer("Blue", "Red", "Better contrast.")
+    }
+
+    @Test fun waitingDefersNewAdviceWhileAFingerIsDown() {
+        val wait = ProseWait("desk", "Desk", pane.copy(status = Status.DONE), prose, "m", 90_000L)
+        show { waiting(questions = listOf(wait)) }
+        val no = rule.onNodeWithTag("text-question-choice-1")
+        no.performTouchInput { down(center) }
+        rule.runOnIdle { advice.value = QuestionAdvice(listOf("No"), reason) }
+        rule.onNodeWithText(reason).assertDoesNotExist()
+        no.performTouchInput { cancel() }
+        rule.onNodeWithText(reason).assertIsDisplayed()
+    }
+
+    @Test fun waitingShowsAdviceForProse() {
+        val wait = ProseWait("desk", "Desk", pane.copy(status = Status.DONE), prose, "m", 90_000L)
+        show { waiting(questions = listOf(wait)) }
+        answer("No", "Yes", reason)
+    }
+
+    @Test fun theCardSaysThatAdviceIsAwaitedAndTheAdviceReplacesIt() {
+        val waiting = "Waiting for the coordinator's advice."
+        val noted = QuestionAdviceSource({ advice.value }, { advice.value }, { waiting }, { waiting })
+        rule.setContent {
+            CompositionLocalProvider(LocalQuestionAdvice provides noted) {
+                PromptCard(prompt, "Agent", onChoice = { error("Sent") }, onKey = { error("Sent") }, onTypeAnswer = {})
+            }
+        }
+        val blue = rule.onNodeWithText("Blue")
+        val before = blue.getUnclippedBoundsInRoot()
+        rule.onNodeWithText(waiting).assertExists()
+        rule.runOnIdle { advice.value = QuestionAdvice(listOf("Blue"), reason) }
+        rule.onNodeWithText(waiting).assertDoesNotExist()
+        rule.onNodeWithText("Coordinator recommends: Blue").assertExists()
+        assertEquals(before, blue.getUnclippedBoundsInRoot())
+    }
+}

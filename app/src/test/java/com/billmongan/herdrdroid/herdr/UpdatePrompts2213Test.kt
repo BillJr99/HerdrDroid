@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.13 (Bill, 2026-12-02: "make sure herdrdroid correctly parses update requests from agent terminal views and
+ * 2.2.13 (the user, 2026-12-02: "make sure herdrdroid correctly parses update requests from agent terminal views and
  * lets me respond to them as cards"). codex-0.172-update.ansi is codex-cli 0.172.0's own screen, read from its pane
  * on 2026-12-02 (only the dialog was on screen). Vibe's release dialog is the 2.2.11 derived capture.
  */

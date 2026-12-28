@@ -13,7 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Regression tests for Bill's four multi-select AskUserQuestion navigation bugs (2.2.18):
+ * Regression tests for the user's four multi-select AskUserQuestion navigation bugs (2.2.18):
  * 1) Multi-question cards render question bubbles (tabs) right on a checked middle tab,
  * 2) Navigation between tab bubbles works (left/right, including on checkbox rows),
  * 3) Next below "Type something else" is detected across all cursor positions and widths,

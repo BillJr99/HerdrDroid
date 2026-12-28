@@ -108,12 +108,15 @@ class Freehand2217Test {
         assertEquals("1", trustPrompt.selected)
         assertEquals(listOf("down", "enter"), menuKeys(trustPrompt, trustPrompt.choices[1]))
 
-        val undoPrompt = detectPrompt(undo, blocked = true, agent = "freehand")
+        // 2.2.20: this capture starts under the list of files, so its card points to the terminal.
+        assertTrue(detectPrompt(undo, blocked = true, agent = "freehand")!!.let { it.terminalReview && it.choices.isEmpty() })
+        val listed = undo.replace("\n Undo these changes?", "\n  Restore the files to how they were before “tidy up”:\n    restore           main.py\n\n Undo these changes?")
+        val undoPrompt = detectPrompt(listed, blocked = true, agent = "freehand")
         assertNotNull(undoPrompt)
         assertEquals(listOf("No, keep them", "Yes, restore these files"), undoPrompt!!.choices.map { it.label })
         assertTrue(undoPrompt.selected == "1")
 
-        val second = undo.replace(" ❯ No, keep them", "   No, keep them").replace("   Yes, restore these files", " ❯ Yes, restore these files")
+        val second = listed.replace(" ❯ No, keep them", "   No, keep them").replace("   Yes, restore these files", " ❯ Yes, restore these files")
         val moved = detectPrompt(second, blocked = true, agent = "freehand")
         assertNotNull(moved)
         assertEquals("2", moved!!.selected)

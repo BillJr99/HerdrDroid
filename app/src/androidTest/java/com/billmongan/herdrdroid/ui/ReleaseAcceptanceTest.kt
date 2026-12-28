@@ -73,7 +73,7 @@ class ReleaseAcceptanceTest {
             }
         }.use {
             compose.onNodeWithText("Sort").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Type your answer").performScrollTo().performClick()
+            compose.onNodeWithText("Type an answer or chat about this").performScrollTo().performClick()
             compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("A fixture answer")
             compose.onNodeWithContentDescription("Send").performScrollTo().performClick()
             compose.runOnIdle { assertEquals(listOf("A fixture answer"), sent) }
@@ -181,7 +181,7 @@ class ReleaseAcceptanceTest {
             listOf("Ribbon", "Tassel", "Next").forEach { label ->
                 compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
             }
-            compose.onNodeWithText("Type your answer").performScrollTo().performClick()
+            compose.onNodeWithText("Type an answer or chat about this").performScrollTo().performClick()
             compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("Gold fringe")
             compose.onNodeWithContentDescription("Send").performScrollTo().performClick()
             compose.onNodeWithText("Next").performScrollTo().performClick()

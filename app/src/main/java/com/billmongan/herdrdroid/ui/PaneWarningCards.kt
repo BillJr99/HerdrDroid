@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,17 +44,23 @@ internal fun PaneWarningCards(
     onGuidance: (String) -> Unit = {},
     onAction: (String) -> Unit = {},
     onCancelQueued: () -> Unit = {},
+    /** 2.2.20: Hide warnings; hides the badge and the card at once, even while a read waits. */
+    onHide: (() -> Unit)? = null,
+    /** 2.2.20: Try again after a bounded wait gave up. */
+    onRetry: (() -> Unit)? = null,
 ) {
     val height = LocalConfiguration.current.screenHeightDp.dp
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(max = height * 0.42f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Warnings", Modifier.weight(1f), color = Palette.Ink, fontWeight = FontWeight.SemiBold)
-            TextButton(onClick = onClose, enabled = !review.dispatchingAction) { Text("Close warnings") }
+            TextButton(onClick = onHide ?: onClose, enabled = !review.dispatchingAction) {
+                Text(if (onHide != null) "Hide warnings" else "Close warnings")
+            }
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // 2.2.13: what the footer says shows at once, even while the full text waits for the pane to be idle.
-            review.summary?.takeIf { review.loading }?.let { Text(it, fontSize = 14.sp, color = Palette.Ink, modifier = Modifier.testTag("warning-summary")) }
+            review.summary?.takeIf { review.loading || review.retry }?.let { Text(it, fontSize = 14.sp, color = Palette.Ink, modifier = Modifier.testTag("warning-summary")) }
             if (review.loading) Text(if (review.waitingForIdle) "The pane is working. The warning details open when it is idle."
                 else "Reading warnings…", color = Palette.Muted, modifier = Modifier.testTag("warning-loading"))
             review.queuedAction?.let {
@@ -67,29 +74,36 @@ internal fun PaneWarningCards(
                 Text(issue, color = Palette.OrangeInk)
                 TextButton(onClick = onTerminal) { Text("Show in terminal") }
             }
+            // 2.2.20: a wait that gave up offers a retry, so Show warnings is never a dead end.
+            if (review.retry && onRetry != null) {
+                TextButton(onClick = onRetry) { Text("Try again") }
+            }
             if (!review.loading && review.issue == null && review.warnings.isEmpty()) {
                 Text("No new warnings", color = Palette.Muted)
             }
             review.warnings.forEach { warning ->
-                Surface(shape = RoundedCornerShape(12.dp), color = Palette.Card,
-                    border = BorderStroke(1.dp, Palette.OrangeEdge)) {
-                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                        Text(warning.text, fontSize = 14.sp, color = Palette.Ink)
-                        if (!warning.canSubmitAction)
-                            TextButton(onClick = onTerminal) { Text("Show in terminal") }
-                        Row {
-                            TextButton(onClick = { onCopy(warning.text) }) { Text("Copy text") }
-                            TextButton(onClick = { onDismiss(warning.text) },
-                                enabled = !review.dispatchingAction && review.queuedAction == null) { Text("Dismiss") }
-                        }
-                        if (warning.actionLabel != null && warning.actionGuidance != null) {
-                            TextButton(enabled = !review.dispatchingAction && review.queuedAction == null, onClick = {
-                                if (warning.canSubmitAction) onAction(warning.text) else onGuidance(warning.actionGuidance)
-                            }) { Text(warning.actionLabel) }
-                        }
-                        if (warning.canDiagnose) {
-                            TextButton(onClick = onDiagnose) { Text("Run codex doctor") }
-                            TextButton(onClick = { onRestart(warning.text) }) { Text("Restart pane") }
+                // 2.2.20: its own slot, so a press held while a warning goes never acts on the next one.
+                key(warning.text) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = Palette.Card,
+                        border = BorderStroke(1.dp, Palette.OrangeEdge)) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                            Text(warning.text, fontSize = 14.sp, color = Palette.Ink)
+                            if (!warning.canSubmitAction)
+                                TextButton(onClick = onTerminal) { Text("Show in terminal") }
+                            Row {
+                                TextButton(onClick = { onCopy(warning.text) }) { Text("Copy text") }
+                                TextButton(onClick = { onDismiss(warning.text) },
+                                    enabled = !review.dispatchingAction && review.queuedAction == null) { Text("Dismiss") }
+                            }
+                            if (warning.actionLabel != null && warning.actionGuidance != null) {
+                                TextButton(enabled = !review.dispatchingAction && review.queuedAction == null, onClick = {
+                                    if (warning.canSubmitAction) onAction(warning.text) else onGuidance(warning.actionGuidance)
+                                }) { Text(warning.actionLabel) }
+                            }
+                            if (warning.canDiagnose) {
+                                TextButton(onClick = onDiagnose) { Text("Run codex doctor") }
+                                TextButton(onClick = { onRestart(warning.text) }) { Text("Restart pane") }
+                            }
                         }
                     }
                 }

@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -26,7 +27,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.diag.DiagLog
-import com.billmongan.herdrdroid.diag.Redact
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
@@ -40,6 +40,7 @@ import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.AgentScreen
 import com.billmongan.herdrdroid.ui.CommandForm
 import com.billmongan.herdrdroid.ui.SEND_SECRET_ITEM
+import com.billmongan.herdrdroid.ui.SecretDraft
 import kotlinx.coroutines.cancel
 import org.junit.Assert.*
 import org.junit.Before
@@ -138,7 +139,7 @@ class SendSecret227Test {
     // menu and drive the send through the view model the dialog calls; the dialog itself is tried on the phone.
 
     /**
-     * 2.2.17 (Bill, 2026-12-08: a secret went out once as Hermes's "User attached file" message and its path was
+     * 2.2.17 (the user, 2026-12-08: a secret went out once as Hermes's "User attached file" message and its path was
      * also left in the input line as a draft): one delivery is exactly one sent message holding only the path, and
      * the message box keeps only what was typed in it.
      */
@@ -163,7 +164,7 @@ class SendSecret227Test {
             rule.runOnIdle {
                 val sent = pc.writes.filter { ".herdrdroid/secrets" in it }
                 assertEquals("exactly one message: $sent", 1, sent.size)
-                assertTrue(sent[0], sent[0].contains("'agent' 'prompt' 'p1' '/home/u/.herdrdroid/secrets/") && sent[0].contains("-oauth.txt'"))
+                assertTrue(sent[0], sent[0].contains("'agent' 'prompt' 'p1' 'Secret file: /home/u/.herdrdroid/secrets/") && sent[0].contains("-oauth.txt'"))
                 assertFalse(sent[0].contains(secret))
                 assertEquals("the message box keeps only what was typed", "read this:", vm.composerDraft("p1"))
                 assertEquals("", vm.composerDraft("p2"))
@@ -181,6 +182,81 @@ class SendSecret227Test {
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
         }
+    }
+
+    // ---- 2.3.2: a turn of the phone ----
+
+    private fun chat(test: (AppViewModel, androidx.compose.ui.test.junit4.StateRestorationTester) -> Unit) {
+        val vm = setUp(Computer())
+        try {
+            val page = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
+            page.setContent { AgentScreen(vm, "p1", readScreen = {}) }
+            test(vm, page)
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    private fun turn(page: androidx.compose.ui.test.junit4.StateRestorationTester) { page.emulateSavedInstanceStateRestore(); rule.waitForIdle() }
+    private fun kept(vm: AppViewModel) = vm.keptPane.at("secret-fixture", "p1")
+    private fun openSecret(vm: AppViewModel) {
+        rule.runOnUiThread { relink(vm) }
+        rule.onNodeWithText("⋯").performClick()
+        rule.onNodeWithText(SEND_SECRET_ITEM).performClick()
+        rule.onNodeWithContentDescription("Secret text").performTextInput(secret)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h1000dp") fun aTurnKeepsTheSecretDialogAndCancelClearsIt() = chat { vm, page ->
+        openSecret(vm)
+        turn(page)
+        rule.onNodeWithContentDescription("Secret text").assertExists()
+        assertEquals(secret, kept(vm).secret?.secret)
+        rule.onNodeWithText("Cancel").performClick()
+        rule.waitForIdle()
+        assertNull(kept(vm).secret)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h1000dp") fun savingTheSecretClearsIt() = chat { vm, _ ->
+        openSecret(vm)
+        rule.runOnUiThread { relink(vm) }
+        rule.onNodeWithText("Save on server").performClick()
+        rule.waitForIdle()
+        assertNull(kept(vm).secret)
+    }
+
+    @Test fun theAppLockClearsTheSecret() = chat { vm, _ ->
+        rule.runOnUiThread { kept(vm).secret = SecretDraft().also { it.secret = secret }; vm.refreshAppLock(needsUnlock = true) }
+        assertNull(kept(vm).secret)
+    }
+
+    @Test fun leavingTheServerClearsTheSecret() = chat { vm, _ ->
+        val held = kept(vm)
+        rule.runOnUiThread { held.secret = SecretDraft(); vm.disconnect() }
+        assertNull(held.secret)
+    }
+
+    @Test fun anotherPaneClearsTheSecret() = chat { vm, _ ->
+        val held = kept(vm)
+        rule.runOnUiThread { held.secret = SecretDraft(); vm.openPane("p2") }
+        assertNull(held.secret)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h1000dp") fun aTurnKeepsWaitingForTheModelListAndCancelEndsIt() = chat { vm, page ->
+        rule.runOnUiThread { kept(vm).reading = true }
+        rule.waitForIdle()
+        turn(page)
+        rule.onNodeWithText("Reading the model menu…").assertExists()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Reading the model menu…").assertDoesNotExist()
+        assertEquals(false, kept(vm).reading)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h1000dp") fun aTurnKeepsAMessageOpenFullScreen() = chat { vm, page ->
+        rule.runOnUiThread { kept(vm).opened = "A long reply to read" }
+        rule.waitForIdle()
+        turn(page)
+        rule.onNodeWithText("A long reply to read", substring = true).assertExists()
     }
 
     @Test fun runMenuDefaultsToOpenPaneAndLetsMeChooseAnotherWithoutSending() {
@@ -217,7 +293,7 @@ class SendSecret227Test {
             rule.onNodeWithTag("command-input").performTextInput(command)
             // The exact command must be readable before tapping Run, never dots.
             rule.onNodeWithTag("command-input").assert(hasText(command))
-            rule.onNodeWithTag("command-preview").assertTextEquals(Redact.text(command))
+            rule.onNodeWithTag("command-preview").assertTextEquals("curl -H 'Authorization: Bearer sk-•••' https://example.test/x")
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
         }
@@ -240,6 +316,31 @@ class SendSecret227Test {
             rule.onNodeWithText("Not run: that pane is gone or moved. Close this and open its chat again.")
                 .assertIsDisplayed()
             assertTrue("nothing ran", pc.inputs.isEmpty())
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
+    @Test fun runWithNoLinkQueuesTheCommandAndClosesTheSheet() {
+        val pc = Computer()
+        val vm = setUp(pc)
+        var closed = false
+        fun down() = rule.runOnUiThread {
+            @Suppress("UNCHECKED_CAST")
+            (AppViewModel::class.java.getDeclaredField("link\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Link>).value = Link.OFFLINE
+        }
+        try {
+            down()
+            rule.setContent { CommandForm(vm, "p1", androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }) { closed = true } }
+            rule.onNodeWithTag("command-input").performTextInput("pwd")
+            down()
+            rule.onNodeWithTag("command-run").performClick()
+            rule.runOnIdle {
+                assertEquals(listOf("! pwd"), vm.queued.map { it.text })
+                assertTrue(closed)
+                assertNull(vm.notice)
+                assertTrue(pc.writes.isEmpty() && pc.inputs.isEmpty())
+            }
         } finally {
             rule.runOnUiThread { vm.clearForTest() }
         }

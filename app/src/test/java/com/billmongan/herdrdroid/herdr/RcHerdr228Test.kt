@@ -128,7 +128,7 @@ esac
     @Test fun forcedCoreWriteKeepsThePinnedConnection() = runBlocking {
         val host = Host(backend = Backend.CORE)
         val pane = Pane("p1", "t1", "w1", "claude", Status.NEEDS_YOU, "", "/fixture")
-        host.herdr.sendMessage(pane, "answer", expectedConnection = host.connection)
+        host.herdr.sendMessage(pane, "answer", expectedConnection = host.connection, clearBashMode = false)
         assertSame(host.connection, host.writes.single().second)
         assertTrue(host.writes.single().first.contains("'--force'"))
     }

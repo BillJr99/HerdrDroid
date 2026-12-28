@@ -9,7 +9,8 @@ import org.json.JSONObject
 
 internal const val BOARD_PLUGIN_ID = "herdrdroid.board"
 internal const val BOARD_SETUP_FOLDER = "~/.local/share/herdrdroid/plugins/board"
-internal val boardSetupFiles = listOf("board.py", "herdr-plugin.toml", "README.md")
+/** What a board setup writes: the board plugin's own file list, from its manifest. */
+internal val boardSetupFiles: List<String> get() = com.billmongan.herdrdroid.plugins.AppPlugin.BOARD.files
 
 internal data class BoardInventory(val installed: Boolean, val root: String?)
 
@@ -20,6 +21,7 @@ internal enum class BoardSetupMode(val wire: String?) { CREATE(null), ADOPT("ado
 internal enum class BoardSetupKind(val label: String, val action: String?, val mode: BoardSetupMode?) {
     NO_PLUGIN("No Board plugin", "Install plugin and create board", BoardSetupMode.CREATE),
     RETRY("Board setup did not finish", "Retry Board setup", BoardSetupMode.CREATE),
+    DISABLED_WITH_BOARD("Board plugin disabled", "Enable existing board", BoardSetupMode.INITIALIZE),
     PLUGIN_NO_BOARD("Plugin installed, no board", "Create board", BoardSetupMode.INITIALIZE),
     EXISTING_STORE("Existing board found", "Use existing board", BoardSetupMode.ADOPT),
     UNVERIFIED("Board data was found but could not be verified. Review it on the server.", null, null),
@@ -48,6 +50,7 @@ internal fun parseBoardProbe(reply: JSONObject): BoardProbe {
  *  disabled registration that a confirmed retry may re-enable. */
 internal fun boardSetupKind(probe: BoardProbe, ownRetry: Boolean = false): BoardSetupKind = when {
     probe.plugin == "disabled" && (ownRetry || probe.retry && probe.setupFolder) -> BoardSetupKind.RETRY
+    probe.plugin == "disabled" && probe.store == "valid" -> BoardSetupKind.DISABLED_WITH_BOARD
     probe.plugin != "none" -> BoardSetupKind.PLUGIN_NO_BOARD
     probe.retry -> BoardSetupKind.RETRY
     probe.store == "valid" -> BoardSetupKind.EXISTING_STORE
@@ -67,7 +70,9 @@ internal fun boardSetupConfirmation(kind: BoardSetupKind, label: String, user: S
         "Install and enable the Board plugin bundled with this app for $label as $user, and use the board " +
             "already stored on that server. The plugin files go to $BOARD_SETUP_FOLDER. The existing board's " +
             "cards and history are kept as they are; nothing is overwritten or reinitialized."
-    BoardSetupMode.INITIALIZE ->
+    BoardSetupMode.INITIALIZE -> if (kind == BoardSetupKind.DISABLED_WITH_BOARD)
+        "Enable the installed Board plugin on $label as $user and open the existing board. Cards and history are preserved."
+    else
         "Enable the Board plugin already installed on $label (if it is disabled) and ask Herdr to create its " +
             "board, as $user. Existing files and boards are preserved."
     else ->

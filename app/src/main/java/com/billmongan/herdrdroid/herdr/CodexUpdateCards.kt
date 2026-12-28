@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.8 (Bill: codex "sat blocked" on its own update prompt, which the app showed nothing for): Codex's
+ * 2.2.8 (the user: codex "sat blocked" on its own update prompt, which the app showed nothing for): Codex's
  * "Update available · <from> → <to>" prompt, its release-notes row, then "› 1. Update now (runs `…`)",
  * "2. Skip", "3. Skip until next version" and the footer "enter continue · esc skip". A card with the
  * three options, "Update now" with the exact command it runs; answered with the arrows from the
@@ -54,7 +54,7 @@ private val CODEX_RESUME_FOOTER = Regex("""^enter continue · esc use session ·
 private val CODEX_RESUME_OPTION = Regex("""^(›\s*)?(\d)\.\s+(\S.*)$""")
 
 /**
- * 2.2.17 (Bill: "codex update card says runs and then does black background text in the card"): after an update Codex
+ * 2.2.17 (the user: "codex update card says runs and then does black background text in the card"): after an update Codex
  * asks which directory to resume in. Its exact heading, four options and footer as the screen's last row prove its own
  * frame; the generic menu read finds no top edge above it (its header rows join into one run-on question), so the card
  * never left "reading" and the chat showed the raw screen in its dark terminal box. This reads the heading whole.

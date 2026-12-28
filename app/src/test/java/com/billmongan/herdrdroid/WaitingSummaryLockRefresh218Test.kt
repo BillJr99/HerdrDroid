@@ -69,7 +69,7 @@ class WaitingSummaryLockRefresh218Test {
         val prompt = Prompt("List files?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)))
         vm.questionsFeed.aggregator.update(listOf(source))
         vm.questionsFeed.aggregator.applyRead(source, QuestionRead(prompt, Any()))
-        vm.refreshWaitingSummaryAndTile()
+        vm.questionsFeed.publish()
         assertTrue("the unlocked summary shows the question", summaryText().contains(prompt.question))
 
     }

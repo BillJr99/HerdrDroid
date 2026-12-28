@@ -1,97 +1,46 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.sameCardOccupant
+
+import com.billmongan.herdrdroid.plugins.pluginCommand
 import com.billmongan.herdrdroid.board.BoardCommand
 import com.billmongan.herdrdroid.board.BoardEndpoint
 import com.billmongan.herdrdroid.board.BoardInventory
 import com.billmongan.herdrdroid.board.parseBoardInventory
+import com.billmongan.herdrdroid.providerusage.PROVIDER_USAGE_MAX_BYTES
+import com.billmongan.herdrdroid.providerusage.PROVIDER_USAGE_READ_COMMAND
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.transcript.Transcript
 import com.billmongan.herdrdroid.transcript.TranscriptRead
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-enum class Status { NEEDS_YOU, WORKING, DONE, IDLE, UNKNOWN }
-
-data class Pane(
-    val id: String,
-    val tabId: String,
-    val workspaceId: String,
-    val agent: String?,
-    val status: Status,
-    val title: String,
-    val cwd: String,
-    /** herdr's own window has this pane in front, so someone may be typing in it at the computer. */
-    val focused: Boolean = false,
-    /** The label of the tab the pane is in ("claude", "opencode-2", …). */
-    val tabLabel: String = "",
-    /**
-     * How many rows the pane is scrolled back from the bottom at the computer (herdr's
-     * `scroll.offset_from_bottom`); 0 at the bottom, null when herdr doesn't say (1.3.1).
-     */
-    val scrollOffset: Int? = null,
-    val sessionId: String? = null,
-    val terminalId: String? = null,
-    val backgroundBusy: Boolean = false,
-    /**
-     * What herdr itself said (done or idle) when the app marks an OpenCode pane as needing you
-     * because its screen shows a permission dialog (2.1.2). herdr skips screen detection for
-     * OpenCode, so [status] then says NEEDS_YOU for the drawer, the list and the alert only:
-     * sends keep the route herdr's own status picks ([sendStatus]), and herdr waits use it too.
-     */
-    val screenNeedsYouFrom: Status? = null,
-    /**
-     * herdr calls this OpenCode pane blocked, but its screen shows OpenCode's normal input box and
-     * no question or permission dialog (2.2.0): after a failed turn (llmproxy with no free model,
-     * for one) herdr keeps the pane blocked until the next turn. [status] stays herdr's, so every
-     * send keeps its guards; only the display shows the pane as idle ([com.billmongan.herdrdroid.AppViewModel.shownStatus]).
-     */
-    val openCodeStaleBlock: Boolean = false,
-    val quotaReading: PaneQuotaReading? = null,
-    /** 2.2.13: the pane's screen shows the agent's own update prompt (Codex, Vibe); shown as "Update waiting". */
-    val updatePrompt: Boolean = false,
-    /**
-     * 2.2.17: herdr says working but the screen has not changed for 10 minutes ([StaleStatus]).
-     * Display only: [status] stays herdr's own, so sends and waits use it unchanged.
-     */
-    val stale: Boolean = false,
-) {
-    /** Disposable probes use a reserved tab label, independent of pane titles and agent output. */
-    val isProbe: Boolean get() = tabLabel.startsWith("probe-")
-
-    /** The status that picks how a message goes out: herdr's own, not the screen's (2.1.2). */
-    val sendStatus: Status get() = screenNeedsYouFrom ?: status
-
-    val agentName: String
-        // 2.2.7: a named launch of OpenCode is OpenCode, with its name kept so two can be told apart.
-        get() = if (isOpenCode(agent) && agent!!.lowercase() != "opencode") "OpenCode (${agent.substringAfter('-')})" else when (agent?.lowercase()) {
-            null, "" -> title.ifBlank { "Shell" }
-            "claude" -> "Claude"
-            "codex" -> "Codex"
-            "hermes" -> "Hermes"
-            "opencode" -> "OpenCode"
-            "agy", "antigravity" -> "Antigravity"
-            "grok" -> "Grok"
-            "pi" -> "pi"
-            "omp" -> "Oh My Pi"
-            "copilot" -> "Copilot"
-            "gemini" -> "Gemini"
-            "kiro" -> "Kiro"
-            "vibe" -> "Vibe"
-            "muse" -> "Muse"
-            "freehand" -> "Freehand"
-            "junie" -> "Junie"
-            else -> agent.replaceFirstChar { it.uppercase() }
-        }
-
-    val initial: String get() = agentName.take(1).uppercase()
-    val folder: String get() = cwd.trimEnd('/').substringAfterLast('/')
-}
+/** The computer had no free channel (sshd takes 10 sessions on one connection): nothing ran, and the link is fine. */
+internal const val NO_CHANNEL = -3
 
 /** Single-quotes a value for the remote shell. */
 fun shq(s: String): String = "'" + s.replace("'", "'\"'\"'") + "'"
+
+/**
+ * A remote call that fell back to [default] on any failure except cancellation (races-36d7d7ef38):
+ * cancellation is never a normal result, so it still propagates.
+ */
+internal suspend fun <T> cancelPropagating(block: suspend () -> T, default: suspend () -> T): T =
+    try {
+        block()
+    } catch (c: CancellationException) {
+        throw c
+    } catch (_: Throwable) {
+        default()
+    }
 
 /**
  * A program path from the server settings as one shell word (1.3.0, from a code review: it went
@@ -179,6 +128,12 @@ class Herdr internal constructor(
     /** 2.2.6: the connection this client runs on, so a failure can be matched to it. */
     internal val transport: HerdrSsh get() = ssh
 
+    /**
+     * Where pane lists are parsed (2.3.5 step 3). Tests swap in a recorder; the app parses
+     * off the main thread while state is still written where the caller runs.
+     */
+    internal var parseDispatcher: CoroutineDispatcher = Dispatchers.Default
+
     internal interface Commands {
         val connection: Any?
         suspend fun bulk(command: String): com.billmongan.herdrdroid.ssh.ExecResult
@@ -190,6 +145,10 @@ class Herdr internal constructor(
         /** The transcript reader's follow mode. Production uses [HerdrSsh.execStream]. */
         suspend fun follow(command: String, input: ByteArray, onLine: suspend (String) -> Unit): Int =
             error("Unexpected follow")
+
+        /** A program at a terminal of its own. Production uses [HerdrSsh.execTerminal]. */
+        suspend fun terminal(command: String, expectedConnection: Any, typed: kotlinx.coroutines.channels.ReceiveChannel<String>, onText: (String) -> Unit): Int =
+            error("Unexpected terminal")
     }
     // The path is the user's setting; "~" stays unquoted so the remote shell expands it.
     // Left at the default, herdr is looked up the way hc is: on the PATH, else in ~/.local/bin, where
@@ -198,10 +157,10 @@ class Herdr internal constructor(
         if (p.isBlank() || p == "herdr") "\"\$(command -v herdr || echo \"\$HOME/.local/bin/herdr\")\"" else programPath(p)
     }
     private val hc = hcPath?.takeIf { it.isNotBlank() }?.let(::shq) ?: "\"\$(command -v hc || echo \"\$HOME/.local/bin/hc\")\""
-    private val core get() = backend == Backend.CORE
+    internal val core get() = backend == Backend.CORE
 
     internal fun cmd(vararg args: String) = herdr + " " + args.joinToString(" ") { shq(it) }
-    private fun hcCmd(vararg args: String) = hc + " " + args.joinToString(" ") { shq(it) }
+    internal fun hcCmd(vararg args: String) = hc + " " + args.joinToString(" ") { shq(it) }
 
     /** herdr-core has no way to rename a terminal, so the app hides Rename there. */
     val canRename: Boolean get() = !core
@@ -216,11 +175,11 @@ class Herdr internal constructor(
      * The transcript reader sent compressed (about a quarter of its size): python3 inflates it
      * from standard input and runs it, with the same arguments as before.
      */
-    private val PYZ = "$PY -c 'import sys,zlib;exec(compile(zlib.decompress(sys.stdin.buffer.read()),\"transcript.py\",\"exec\"))'"
+    internal val PYZ = "$PY -c 'import sys,zlib;exec(compile(zlib.decompress(sys.stdin.buffer.read()),\"transcript.py\",\"exec\"))'"
     private var zFrom: ByteArray? = null
     private var zTo: ByteArray? = null
 
-    private fun z(script: ByteArray): ByteArray {
+    internal fun z(script: ByteArray): ByteArray {
         if (zFrom === script) return zTo!!
         val out = java.io.ByteArrayOutputStream()
         java.util.zip.DeflaterOutputStream(out, java.util.zip.Deflater(9)).use { it.write(script) }
@@ -234,11 +193,11 @@ class Herdr internal constructor(
      * keys, closes a tab). Only these mark the action's [com.billmongan.herdrdroid.ssh.SendTrace] as
      * started, so a guard read earlier in the same action never makes a send look already sent.
      */
-    private suspend fun runWrite(command: String, timeoutSeconds: Long = 30, expectedConnection: Any? = null, permit: WritePermit? = null): String =
+    internal suspend fun runWrite(command: String, timeoutSeconds: Long = 30, expectedConnection: Any? = null, permit: WritePermit? = null): String =
         kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.WriteCommand.MARK) { runNow(command, timeoutSeconds, expectedConnection, permit) }
 
     /** 2.2.8: a write whose exit and output the caller reads itself (the bound send's markers). */
-    private suspend fun runWriteResult(command: String, expectedConnection: Any?, permit: WritePermit?,
+    internal suspend fun runWriteResult(command: String, expectedConnection: Any?, permit: WritePermit?,
         timeoutSeconds: Long = 30): com.billmongan.herdrdroid.ssh.ExecResult =
         kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.WriteCommand.MARK) {
             commands?.let { permit.admit(); it.immediate(command, timeoutSeconds, expectedConnection) }
@@ -246,7 +205,7 @@ class Herdr internal constructor(
         }
 
     /** A command on the send lane: it doesn't wait behind reads. */
-    private suspend fun runNow(command: String, timeoutSeconds: Long = 30, expectedConnection: Any? = null, permit: WritePermit? = null): String {
+    internal suspend fun runNow(command: String, timeoutSeconds: Long = 30, expectedConnection: Any? = null, permit: WritePermit? = null): String {
         // The test seam claims the permit itself, so fakes see the same no-write-after-revoke rule.
         val r = commands?.let { permit.admit(); it.immediate(command, timeoutSeconds, expectedConnection) }
             ?: ssh.execNow(command, timeoutSeconds, expectedConnection, permit)
@@ -264,17 +223,26 @@ class Herdr internal constructor(
      */
     suspend fun followTranscript(pane: Pane, cursor: String, script: ByteArray, seconds: Int, onRead: suspend (TranscriptRead) -> Unit) {
         val agent = pane.agent ?: return
-        val live = Transcript.withLive(cursor, pane.id, pane.sessionId)
+        val live = Transcript.withLive(cursor, pane.id, pane.namedSession, pane.chain)
         val command = "$PYZ __follow__ ${shq(agent)} ${shq(pane.cwd)} ${shq(live)} $seconds"
         val scriptBytes = z(script)
         val deliver: suspend (String) -> Unit = { line ->
-            runCatching { Transcript.parseRead(line) }.getOrNull()?.let { onRead(it) }
+            runCatching { Transcript.parseRead(line).readIn(pane) }.getOrNull()?.let { onRead(it) }
         }
         val seam = commands
-        if (seam != null) seam.follow(command, scriptBytes, deliver) else ssh.execStream(command, scriptBytes, deliver)
+        if (seam != null) seam.follow(command, scriptBytes, deliver) else ssh.execStream(command, scriptBytes, onLine = deliver)
     }
 
-    private suspend fun run(command: String): String {
+    /**
+     * 2.2.20: runs `pane_stream.py` ([script]) for up to [seconds] on its own channel: one line per changed pane to
+     * [onLine], leaving out the rows whose digests are in [known]. It ends an earlier one of the same [phone]. Returns its exit status, or [NO_CHANNEL].
+     */
+    suspend fun streamPanes(seconds: Int, slow: Int, known: Map<String, String>, phone: String, script: ByteArray, over: Any? = null, onLine: suspend (String) -> Unit): Int {
+        val command = "$PYZ __panes__ $seconds $slow ${shq(JSONObject(known).toString())} ${shq(phone)}"
+        return commands?.follow(command, z(script), onLine) ?: ssh.execStream(command, z(script), over, onLine)
+    }
+
+    internal suspend fun run(command: String): String {
         val r = commands?.bulk(command) ?: ssh.exec(command)
         if (r.exit != 0) {
             val msg = (r.err.ifBlank { r.out }).trim().lines().lastOrNull { it.isNotBlank() } ?: "exit ${r.exit}"
@@ -290,6 +258,16 @@ class Herdr internal constructor(
     @Volatile var herdrStates: Map<String, Status> = emptyMap()
         private set
 
+    /** 2.2.33: the pane stream saw herdr give [pane] another status since that read. */
+    internal fun turned(pane: String, status: Status) = synchronized(statesLock) {
+        turns[pane] = ++turnCount to status
+        herdrStates = herdrStates + (pane to status)
+    }
+    private val statesLock = Any()
+    private var turnCount = 0L
+    /** The last turn of each pane, numbered in the order they were seen: a list read that began before one doesn't take it back. */
+    private val turns = HashMap<String, Pair<Long, Status>>()
+
     /** The last pane list read, for a follow-up read on the same connection. */
     @Volatile var panes0Cache: List<Pane> = emptyList()
         private set
@@ -304,42 +282,33 @@ class Herdr internal constructor(
     /** 2.2.6: the read is named "list-read" in the diagnostic log. */
     suspend fun panes(): List<Pane> = paneSnapshot().panes
 
-    private val paneQuotaSource = PaneQuotaSource({ connectionIdentity }, { command, connection ->
+    internal val paneQuotaSource = PaneQuotaSource({ connectionIdentity }, { command, connection ->
         commands?.immediate(command, QUOTA_TIMEOUT_SECONDS, connection)?.let { it.exit to it.out.toByteArray() }
             ?: kotlinx.coroutines.withTimeoutOrNull(QUOTA_TIMEOUT_SECONDS * 1_000) {
                 ssh.execBytes(command, QUOTA_TIMEOUT_SECONDS, QUOTA_OUTPUT_LIMIT, expectedConnection = connection)
             } ?: (-2 to ByteArray(0))
     })
 
-    internal suspend fun paneSnapshot(quotaCommand: String? = null): PaneSnapshot =
-        kotlinx.coroutines.withContext(com.billmongan.herdrdroid.diag.ReadLabel("list-read")) {
-            val connection = connectionIdentity
-            val snapshot = panesRead()
-            if (quotaCommand == null || !snapshot.complete) snapshot else {
-                val panes = paneQuotaSource.decorate(snapshot.panes, quotaCommand, connection) {
-                    kotlinx.coroutines.withTimeoutOrNull(QUOTA_TIMEOUT_SECONDS * 1_000) {
-                        tuiPaneList().takeIf { it.raw == it.panes.size }?.panes
-                    }.orEmpty()
-                }
-                snapshot.copy(panes = panes)
-            }
-        }
-
-    private suspend fun tuiPaneList(): TuiPaneList {
+    internal suspend fun tuiPaneList(withHolds: Boolean = false): TuiPaneList {
         // Panes and tab labels in one round trip; a tab list failure only loses the labels.
         // 2.2.5: the pane list's own exit status comes back after the marker. Before, the line's
         // status was the tab list's (always 0), so a failed pane list reached the parser as empty
         // text and its error was lost.
-        return parseTuiPaneList(run(paneTabListCommand()))
+        val projection = if (withHolds) "; printf '\\n$HOLDS_MARK\\n'; $PY -IB -c ${shq(PANE_HOLD_SCRIPT)} 2>/dev/null || true" else ""
+        return parseTuiPaneList(run(paneTabListCommand() + projection))
     }
 
-    private suspend fun panesRead(): PaneSnapshot {
+    /** The holds last read, for a list whose hold file could not be read (2.2.32): kept a few minutes, since one may be lifted unseen. */
+    @Volatile private var lastHolds: Map<String, PaneQuotaHold>? = null
+
+    internal suspend fun panesRead(): PaneSnapshot {
         if (core) {
             val panes = corePanes(run(hcCmd("ls", "--json")))
             lastListCounts = PaneListCounts(panes.size, panes.size)
             return PaneSnapshot(panes, complete = false)
         }
-        val read = tuiPaneList()
+        val turnsBefore = synchronized(statesLock) { turnCount }
+        val read = tuiPaneList(withHolds = true)
         lastListCounts = PaneListCounts(read.raw, read.panes.size)
         val list = read.panes
         // herdr doesn't always mark a Claude question dialog (AskUserQuestion) as blocked, so the
@@ -349,21 +318,35 @@ class Herdr internal constructor(
         // Claude's sessions list with a session awaiting input counts as needing you too.
         // 2.1.2: herdr skips screen detection for OpenCode and calls a pane with a permission dialog
         // done or idle, so those panes are read in the same round trip and marked for display only.
-        herdrStates = list.associate { it.id to it.status }
+        // 2.3.5 step 3: the screen parsing below is the list read's heavy CPU work (a freeze with
+        // much free memory). Heavy screens run on [parseDispatcher] while the state writes
+        // afterwards run where the caller runs; the turn check still drops a read a newer turn
+        // overtook. Small screens stay inline, so a caller draining only the main thread still
+        // sees the result (2.3.5 review 2 A).
         // 2.2.0: an OpenCode pane herdr calls blocked is read too, to tell a real dialog from a stale block.
         val askable = screenAskable(list) + list.filter { isOpenCode(it.agent) && it.status == Status.NEEDS_YOU } +
+            // Check for a stale blocked status after an answer on another device.
+            list.filter { it.status == Status.NEEDS_YOU && (it.agent.equals("omp", true) ||
+                it.agent.equals("muse", true) && !it.isProbe && (it.scrollOffset ?: 0) == 0) } +
             updateReadable(list)
-        val marked = if (askable.isEmpty()) list else {
-            val tails = runCatching { previews(askable.map { it.id }, CLAUDE_STATUS_READ_LINES) }.getOrDefault(emptyMap())
-            // 2.2.5: a screen this app can't read must not cost the whole list; herdr's states stand.
-            try {
+        val tails = if (askable.isEmpty()) emptyMap() else {
+            cancelPropagating({ previews(askable.map { it.id }, CLAUDE_STATUS_READ_LINES) }, { emptyMap() })
+        }
+        val marked = if (askable.isEmpty()) list else try {
+            val check: () -> List<Pane> = {
+                // 2.2.5: a screen this app can't read must not cost the whole list; herdr's states stand.
                 markScreenNeedsYou(list, tails.mapValues { it.value.tail })
-            } catch (c: kotlinx.coroutines.CancellationException) {
-                throw c
-            } catch (e: Exception) {
-                com.billmongan.herdrdroid.diag.DiagLog.log("link", "stage=parse result=screen-check-skipped error=${e.javaClass.simpleName}")
-                list
             }
+            if (tails.values.sumOf { it.tail.length } > 32 * 1024) withContext(parseDispatcher) { check() }
+            else check()
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            com.billmongan.herdrdroid.diag.DiagLog.log("link", "stage=parse result=screen-check-skipped error=${e.javaClass.simpleName}")
+            list
+        }
+        synchronized(statesLock) {
+            herdrStates = list.associate { p -> p.id to (turns[p.id]?.takeIf { it.first > turnsBefore }?.second ?: p.status) }
         }
         val order = listOf(Status.NEEDS_YOU, Status.WORKING, Status.DONE, Status.IDLE, Status.UNKNOWN)
         panes0Cache = marked
@@ -384,20 +367,37 @@ class Herdr internal constructor(
         val status = statusWord.toIntOrNull()
         if (status != null && status != 0) throw HerdrError("herdr pane list exited $status", status)
         val tabsText = if (status != null) after.substringAfter('\n', "") else after
+        val marker = "\n$HOLDS_MARK\n"
+        val holds = paneHolds(tabsText.substringAfter(marker, ""), java.time.Instant.now())?.also { lastHolds = it }
+            ?: lastHolds?.takeIf { last -> last.isNotEmpty() && last.values.all { it.observed.plusSeconds(HOLDS_KEPT_SECONDS) > java.time.Instant.now() } }
+        val holdsRead = holds != null
         val labels = runCatching {
-            val tabs = JSONObject(tabsText.trim()).getJSONObject("result").getJSONArray("tabs")
+            val tabs = JSONObject(tabsText.substringBefore(marker).trim()).getJSONObject("result").getJSONArray("tabs")
             (0 until tabs.length()).associate { tabs.getJSONObject(it).let { t -> t.optString("tab_id") to t.optString("label") } }
         }.getOrDefault(emptyMap())
         val start = paneText.indexOf('{')
-        if (start < 0) throw HerdrError("herdr pane list printed no JSON", -3)
+        if (start < 0) throw HerdrError("herdr pane list printed no JSON", -4)
         val arr = JSONObject(paneText.substring(start)).getJSONObject("result").getJSONArray("panes")
         val panes = (0 until arr.length()).mapNotNull { i ->
             runCatching {
                 val p = arr.getJSONObject(i)
-                tuiPane(p, (if (p.isNull("label")) "" else p.optString("label")).ifBlank { labels[p.optString("tab_id")].orEmpty() })
+                val tab = labels[p.optString("tab_id")].orEmpty()
+                val nickname = if (p.isNull("label")) "" else p.optString("label")
+                val pane = tuiPane(p, nickname.ifBlank { tab })
+                if (tab.isNotBlank() && tab != pane.tabLabel) pane.copy(serverTabLabel = tab, holdsRead = holdsRead) else if (holdsRead) pane.copy(holdsRead = true) else pane
             }.getOrNull()
         }
-        return TuiPaneList(panes, arr.length())
+        if (holds.isNullOrEmpty() || arr.length() != panes.size) return TuiPaneList(panes, arr.length())
+        // A pane nickname is not a tab identity. Never guess between duplicate labels or split panes.
+        val labelCounts = labels.values.groupingBy { it }.eachCount()
+        val paneCounts = panes.groupingBy { it.tabId }.eachCount()
+        val matched = panes.map { pane ->
+            val tab = labels[pane.tabId]
+            val hold = tab?.let { holds[it] }
+            if (hold != null && pane.agent != null && !pane.isProbe && labelCounts[tab] == 1 && paneCounts[pane.tabId] == 1)
+                pane.copy(quotaHold = hold) else pane
+        }
+        return TuiPaneList(shareAgentHolds(matched), arr.length())
     }
 
     private fun tuiPane(p: JSONObject, tabLabel: String = panes0Cache.firstOrNull {
@@ -432,8 +432,13 @@ class Herdr internal constructor(
             } ?: "junie".takeIf { agent == "junie" }?.let {
                 p.optJSONObject("tokens")?.optString("bill_session")?.takeIf { it.isNotBlank() }
             },
+            sessionLog = p.optJSONObject("agent_session")?.takeIf { it.optString("kind") == "path" && it.optString("agent") == p.optString("agent") }
+                ?.optString("value")?.takeIf { it.endsWith(".jsonl") },
             focused = p.optBoolean("focused", false),
+            // 2.2.20: herdr says working for Claude's background agents too; its title shows "✳" then, a spinner in a turn.
+            backgroundBusy = agent == "claude" && p.optString("agent_status") == "working" && p.optString("terminal_title").startsWith("✳ "),
             scrollOffset = p.optJSONObject("scroll")?.takeIf { it.has("offset_from_bottom") }?.optInt("offset_from_bottom"),
+            stateChangeSeq = (p.opt("state_change_seq") as? Number)?.toLong(),
             terminalId = p.opt("terminal_id")?.takeUnless { it == JSONObject.NULL }?.toString()?.takeIf { it.isNotBlank() },
         )
     }
@@ -447,6 +452,8 @@ class Herdr internal constructor(
         private val occupants = java.util.concurrent.ConcurrentHashMap<String, String>()
         override suspend fun viewport(id: String, connection: Any) =
             runNow(cmd("pane", "read", id, "--source", "visible", "--format", "ansi"), 5, connection)
+        override suspend fun settled(pane: Pane, viewport: String, connection: Any, allowed: () -> Boolean) =
+            withoutProvenSuggestion(pane, viewport, connection, allowed)
         override suspend fun noticeHistory(pane: Pane, cursor: String, connection: Any): TranscriptRead? =
             this@Herdr.noticeHistory(pane, cursor, script, connection)
 
@@ -461,16 +468,16 @@ class Herdr internal constructor(
             return !counts.optBoolean("ok") || counts.optJSONObject("busy")?.opt(pane.id) != 0
         }
         override suspend fun send(pane: Pane, text: String, connection: Any) =
-            sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection)
+            sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, clearBashMode = false)
         // The permit is checked by the SSH transport after it has the connection (2.0.1 finding 4).
         override suspend fun send(pane: Pane, text: String, connection: Any, permit: WritePermit) =
             sendPermitted(pane, text, connection, permit)
         // 2.2.2: Force Send's prompt to a working agent, still herdr's agent prompt (it reaches a working agent), never --force.
         override suspend fun sendForced(pane: Pane, text: String, connection: Any, permit: WritePermit) =
-            sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, busyOk = true)
+            sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, busyOk = true, clearBashMode = false)
         override suspend fun sendRelayed(pane: Pane, text: String, connection: Any, permit: WritePermit, force: Boolean) =
             sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, busyOk = force,
-                occupant = occupants[pane.id])
+                occupant = occupants[pane.id], clearBashMode = false)
         // 2.2.7: a message too long to type, as a checked file in this computer's inbox.
         override suspend fun upload(name: String, bytes: ByteArray, connection: Any) = uploadVerified(name, bytes, connection)
     }
@@ -483,19 +490,65 @@ class Herdr internal constructor(
     }
 
     /**
-     * 2.2.7 (Bill, "check right before send"): [cardPane] with its occupant digest
+     * 2.2.7 (the user, "check right before send"): [cardPane] with its occupant digest
      * ([cardOccupantDigest], from the same `pane get` reply [CARD_SEND_CHECK] reads on the
      * computer). herdr-core has no such reply: the digest is null there.
      */
     internal suspend fun cardPaneGuarded(id: String, connection: Any): Pair<Pane, String?>? {
         if (core) return cardPane(id, connection)?.let { it to null }
-        val p = JSONObject(runNow(cmd("pane", "get", id), 5, connection)).getJSONObject("result").getJSONObject("pane")
+        return guardedPane(id, runNow(cmd("pane", "get", id), 5, connection))
+    }
+
+    private fun guardedPane(id: String, details: String): Pair<Pane, String?>? {
+        val p = JSONObject(details).getJSONObject("result").getJSONObject("pane")
         val pane = tuiPane(p).takeIf { it.id == id && p.optJSONObject("scroll")?.opt("offset_from_bottom") == 0 } ?: return null
         return pane to cardOccupantDigest(p)
     }
 
+    /** [cardPaneGuarded] with the live screen read right after it; [viewport] is null where the two are separate reads. */
+    internal class CardRead(val pane: Pane, val occupant: String?, val viewport: String?)
+
     /**
-     * 2.2.7 (Bill, "check right before send"): a card's answer, sent by one command on the computer
+     * 2.2.20 (asked for: "fewer network calls for live user interactions means less latency"): the pane's details and its
+     * live screen in one command, so an answer takes one read and one checked send. The send still compares both on
+     * the computer ([CARD_SEND_CHECK]), so a pane that changed between or after these two reads gets nothing.
+     */
+    internal suspend fun cardRead(id: String, connection: Any): CardRead? {
+        if (core || commands != null) return cardPaneGuarded(id, connection)?.let { (pane, occupant) -> CardRead(pane, occupant, null) }
+        val (details, screen) = splitCardRead(runNow(cardReadCommand(id), 10, connection)) ?: return null
+        return guardedPane(id, details)?.let { (pane, occupant) -> CardRead(pane, occupant, screen) }
+    }
+
+    internal fun cardReadCommand(id: String) = cmd("pane", "get", id) + " && echo $CARD_READ_MARK && { " + visibleSnapshot(id, ansi = true) + "; }"
+
+    /**
+     * 2.3.0: the live screen and its pane record in one command, screen first, so a pane reused between the two fails
+     * the occupant check. Returns null on a parse problem, a missing part, an empty screen, or a non-zero exit, so
+     * the caller falls back to the two separate reads. A fake [commands] seam runs the same command, so a test sees
+     * the one round trip too. herdr-core has one view and no TUI read, so it falls back.
+     */
+    internal suspend fun readScreenThenPane(id: String, connection: Any, expected: Pane? = null, timeoutSeconds: Long = 3): Pair<String, Pane>? {
+        if (core) return null
+        // A fresh mark: a screen that happens to hold the constant mark or a forged record cannot be mistaken for the split.
+        val mark = "$CARD_READ_MARK-${java.util.UUID.randomUUID()}"
+        val out = try {
+            runNow(visibleSnapshot(id, ansi = true) + " && echo $mark && " + cmd("pane", "get", id), timeoutSeconds, connection)
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            return null
+        }
+        val at = out.indexOf("$mark\n").takeIf { it >= 0 } ?: return null
+        val pane = runCatching { guardedPane(id, out.substring(at + mark.length + 1)) }.getOrNull()?.first ?: return null
+        // The record is read after the screen, so a pane reused between the two is the record's, not the screen's.
+        if (expected != null && !pane.sameCardOccupant(expected)) return null
+        val screen = out.substring(0, at)
+        screen.takeIf { it.isNotBlank() }?.let { return it to pane }
+        return null
+    }
+
+    /**
+     * 2.2.7 (the user, "check right before send"): a card's answer, sent by one command on the computer
      * that first reads the pane again ([CARD_SEND_CHECK]) and types only when its occupant and
      * screen still match [guard]. [CardChanged] when they don't, [CardCheckFailed] when the check
      * itself failed (nothing was typed either way). Without a guard (herdr-core), the input goes
@@ -539,7 +592,8 @@ class Herdr internal constructor(
         // line with its exit means the question changed; anything else, the check failed.
         val why = (r.err.ifBlank { r.out }).trim().lines().lastOrNull { it.isNotBlank() && it.trim() != CARD_PASSED_MARK } ?: "exit ${r.exit}"
         when {
-            r.exit == -2 || CARD_PASSED_MARK in lines -> throw DeliveryUncertain(why)
+            r.exit == NO_CHANNEL -> throw CardCheckFailed("Not sent. ${r.err}", busy = true)
+            r.exit < 0 || CARD_PASSED_MARK in lines -> throw DeliveryUncertain(why)
             r.exit == CARD_CHANGED_EXIT && CARD_REFUSED_MARK in lines -> throw CardChanged()
             else -> throw CardCheckFailed()
         }
@@ -571,6 +625,21 @@ class Herdr internal constructor(
         return if (shellOnly) "( $shell )"
             else "( $PY -c ${shq(CARD_SEND_CHECK)} $args; st=\$?; " +
                 "if [ \"\$st\" -eq 126 ] || [ \"\$st\" -eq 127 ]; then echo $SHELL_CHECK_MARK; $shell; else exit \"\$st\"; fi )"
+    }
+
+    /**
+     * 2.3.0: [press] on Grok's screen only: the computer reads the live screen in the same command and types nothing
+     * unless the occupant is the same and the screen still has what the key needs ([GrokDashboard]).
+     */
+    internal suspend fun sendGrokKey(paneId: String, press: GrokKey, occupant: String, connection: Any, permit: WritePermit): Boolean {
+        if (core) return false
+        val rules = JSONObject().put("need", org.json.JSONArray(press.need)).put("not", org.json.JSONArray(press.not)).toString()
+        val command = occupantCheckCommand(paneId, occupant) + " && $PY -c ${shq(GROK_SCREEN_CHECK)} $herdr ${shq(paneId)} ${shq(rules)}" +
+            " && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "send-keys", paneId, press.key)
+        val result = runWriteResult(command, connection, permit)
+        if (result.exit == 0) return true
+        if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }) throw DeliveryUncertain("The key may have gone through.")
+        return false
     }
 
     /**
@@ -618,7 +687,7 @@ class Herdr internal constructor(
         else forPhone(run(cmd("pane", "read", paneId, "--source", "visible", "--lines", lines.toString())))
 
     /**
-     * The bottom of a pane's screen. On its own channel (1.4.2, Bill's Codex card that showed
+     * The bottom of a pane's screen. On its own channel (1.4.2, the user's Codex card that showed
      * nothing): a read never waits behind a long command such as a big session log being read, so
      * the screen, and the question on it, show while that runs.
      */
@@ -678,7 +747,7 @@ class Herdr internal constructor(
         else try {
             runNow(recentSnapshot(paneId, lines), timeoutSeconds = 5)
         } catch (e: HerdrError) {
-            if (e.exit == -2) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL) throw e
             runNow(visibleSnapshot(paneId, ansi = true, lines = lines), timeoutSeconds = 5)
         }
 
@@ -691,7 +760,7 @@ class Herdr internal constructor(
             else mergeHistoryReads(styled, runNow(cmd("pane", "read", paneId, "--source", "recent", "--lines", lines.toString(),
                 "--format", "text"), timeoutSeconds = 5, expectedConnection = connection))
         } catch (e: HerdrError) {
-            if (e.exit == -2) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL) throw e
             null
         }
 
@@ -702,7 +771,7 @@ class Herdr internal constructor(
             val command = cmd("pane", "read", paneId, "--source", "recent-unwrapped", "--lines", lines.toString(), "--format", "ansi")
             stripAnsi(runNow(command, timeoutSeconds = 5, expectedConnection = connection)).takeIf { it.isNotBlank() }
         } catch (e: HerdrError) {
-            if (e.exit == -2 || e.isMissingPane(paneId)) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL || e.isMissingPane(paneId)) throw e
             null // An older Herdr may not support this source.
         }
     }
@@ -719,7 +788,7 @@ class Herdr internal constructor(
             parseHistoryPage(runNow("$PY -I -B -c ${shq(TERMINAL_HISTORY_READ)} ${shq(paneId)} $args", timeoutSeconds = 10,
                 expectedConnection = connection))
         } catch (e: HerdrError) {
-            if (e.exit == -2) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL) throw e
             null
         }
     }
@@ -729,7 +798,7 @@ class Herdr internal constructor(
         else try {
             screenText(runNow(recentSnapshot(paneId, lines), timeoutSeconds = 5, expectedConnection = expectedConnection), preserveGlyphs)
         } catch (e: HerdrError) {
-            if (e.exit == -2 || e.isMissingPane(paneId)) throw e
+            if (e.exit == -2 || e.exit == NO_CHANNEL || e.isMissingPane(paneId)) throw e
             screenText(runNow(visibleSnapshot(paneId, ansi = preserveGlyphs, lines = lines), timeoutSeconds = 5, expectedConnection = expectedConnection), preserveGlyphs)
         }
 
@@ -746,17 +815,16 @@ class Herdr internal constructor(
     data class Wake(val paneId: String, val screen: Boolean)
 
     /**
-     * [waitForChange], and also (2.1.4, Bill: the drawer's yellow badge lit late) a wait on the
+     * [waitForChange], and also (2.1.4, the user: the drawer's yellow badge lit late) a wait on the
      * screen of each pane in [screens] for the footer of a Claude or OpenCode dialog herdr doesn't
-     * report (`herdr pane wait-output`, which herdr checks on the computer, so nothing crosses the
-     * link until it matches). One command on the send lane, as before.
+     * report. The server checks the visible screens together and sends only a wake marker.
      */
     suspend fun waitForWake(panes: List<Pane>, timeoutMs: Long, screens: List<Pane> = emptyList()): Wake? {
         if (core) return null
         val script = waitScript(panes, timeoutMs, screens) ?: return null
         val command = "bash -c " + shq(script)
         val seconds = timeoutMs / 1000 + 20
-        val r = runCatching { commands?.immediate(command, seconds, null) ?: ssh.execNow(command, timeoutSeconds = seconds) }.getOrNull() ?: return null
+        val r = runCatching { commands?.immediate(command, seconds, null) ?: ssh.execNow(command, timeoutSeconds = seconds) }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; return null }
         // A change is the pane that changed. Anything else (a timeout, a wait that failed, herdr
         // without agent wait) is null, and the caller polls with its usual gap instead of starting
         // another wait straight away (1.4.1, from two code reviews).
@@ -774,23 +842,42 @@ class Herdr internal constructor(
             body.append("( $herdr agent wait ${shq(p.id)} $until --timeout $timeoutMs >/dev/null 2>&1 && echo ${shq("@@chg " + p.id)} ) & pids=\"\$pids \$!\"; ")
         }
         val ids = agents.map { it.id }.toSet()
-        for (p in screens.filter { it.id in ids }.distinctBy { it.id }) {
-            val regex = screenWakeRegex(p.agent) ?: continue
-            // A herdr without wait-output, or one that fails, sleeps out the round instead of ending it,
-            // so the state waits still stand.
-            val wait = cmd("pane", "wait-output", "--regex", regex, "--source", "visible", "--timeout", timeoutMs.toString(), p.id)
-            body.append("( $wait >/dev/null 2>&1 && echo ${shq("@@scr " + p.id)} || sleep ${timeoutMs / 1000 + 5} ) & pids=\"\$pids \$!\"; ")
+        val watched = screens.distinctBy { it.id }.filter { it.id in ids }.mapNotNull { p ->
+            screenWakeRegex(p.agent)?.let { p.id to it }
+        }
+        if (watched.isNotEmpty()) {
+            body.append("if $SCREEN_MATCHER; then ( trap 'exit 1' TERM; set -o pipefail; while :; do ")
+            for ((index, pair) in watched.withIndex()) {
+                val (id, regex) = pair
+                // Ignore even matching output from a failed read. Older herdr versions sit out the
+                // rest of this round without ending the agent waits or delaying the other screens.
+                val read = visibleSnapshot(id, ansi = false)
+                body.append("if [[ ! \${skip[$index]} ]]; then if $read | ${screenMatchCommand(regex)}; then " +
+                    "echo ${shq("@@scr $id")}; exit 0; elif (( \${PIPESTATUS[0]} != 0 )); then skip[$index]=1; fi; fi; ")
+            }
+            body.append("sleep 2; done ) 2>/dev/null & reader=\$!; pids=\"\$pids \$reader\"; else ")
+            for ((id, regex) in watched) {
+                val wait = cmd("pane", "wait-output", "--regex", regex, "--source", "visible", "--timeout", timeoutMs.toString(), id)
+                body.append("( $wait >/dev/null 2>&1 && echo ${shq("@@scr $id")} || sleep ${timeoutMs / 1000 + 5} ) & pids=\"\$pids \$!\"; ")
+            }
+            body.append("fi; ")
         }
         // The first wait's own status is the script's (1.4.1, from a second review: a trailing
         // "true" made a failed wait look like a timeout). 2.1.4: the waits still running are stopped
         // with their herdr processes, not only their subshells, so none is left behind on the computer.
-        // 2.2.8 (Bill: a closed app's watch still held a `herdr agent wait` on the computer): a watchdog
+        // 2.2.8 (the user: a closed app's watch still held a `herdr agent wait` on the computer): a watchdog
         // reads the command's standard input, which only ends when the phone closes the channel (the
         // app closed, the link dropped, the wait was cancelled); then it stops every wait at once, so
         // none outlives the phone's interest in it. It is stopped too when the waits end normally.
         // (A background job's standard input is /dev/null unless it is given one, so it reads a copy, fd 3.)
-        val dog = "( cat <&3 >/dev/null 2>&1; for p in \$pids; do pkill -P \"\$p\" 2>/dev/null; done; kill \$pids 2>/dev/null ) >/dev/null 2>&1 & dog=\$!; "
-        return "exec 3<&0; pids=; ${body}${dog}wait -n 2>/dev/null; rc=\$?; for p in \$pids; do pkill -P \"\$p\" 2>/dev/null; done; kill \$pids 2>/dev/null; " +
+        // Signal the loop before stopping its current pipeline so it cannot start another read.
+        val stop = "if [[ -n \$reader ]]; then kill \$reader 2>/dev/null; fi; " +
+            "for p in \$pids; do pkill -P \"\$p\" 2>/dev/null; done; kill \$pids 2>/dev/null; "
+        val dog = "( cat <&3 >/dev/null 2>&1; ${stop}) >/dev/null 2>&1 & dog=\$!; "
+        // The system Bash on older Macs lacks wait -n. Only the parent checks for a finished job.
+        val first = "if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3) )); then wait -n; " +
+            "else while true; do for p in \$pids \$dog; do kill -0 \$p || break 2; done; sleep 0.1; done; wait \$p; fi 2>/dev/null; "
+        return "exec 3<&0; pids=; reader=; ${body}${dog}${first}rc=\$?; ${stop}" +
             "pkill -P \"\$dog\" 2>/dev/null; kill \$dog 2>/dev/null; exit \$rc"
     }
 
@@ -800,7 +887,7 @@ class Herdr internal constructor(
      * --version at once under one 10-second cap (1.4.1, from a code review: one at a time on the
      * connection's lock, pane reads waited up to a minute).
      */
-    suspend fun agentVersions(): Map<String, String> = runCatching { AgentVersions.parse(ssh.execNow(AgentVersions.script(), timeoutSeconds = 10).out) }.getOrDefault(emptyMap())
+    suspend fun agentVersions(): Map<String, String> = cancelPropagating({ AgentVersions.parse(ssh.execNow(AgentVersions.script(), timeoutSeconds = 10).out) }, { emptyMap() })
 
     /** The last few lines of every pane, fetched in one round trip. */
     suspend fun previews(ids: List<String>, lines: Int = 12): Map<String, Peek> {
@@ -854,23 +941,24 @@ class Herdr internal constructor(
      * when it holds the connection: no forced answer, no typed fallback, no replay (2.0.1 finding 4).
      */
     internal suspend fun sendPermitted(pane: Pane, text: String, connection: Any, permit: WritePermit, typedFallback: Boolean = false) =
-        sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, typedFallback = typedFallback)
+        sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, typedFallback = typedFallback, clearBashMode = false)
 
     /**
      * [occupant] (2.2.8): the pane's occupant digest the message is bound to. Each write then goes in one
      * command behind [occupantCheckCommand], so the computer types it only into that occupant;
      * [OccupantChanged] when another one is there, [CardCheckFailed] when the check couldn't run.
      * [shellOnly]: this computer has no python3. [admission] (2.2.19) is asked right before each write starts.
+     * [clearBashMode]: Claude's box shows an empty "!" mode, which is left first. No default: a caller that forgets it could run a message in the shell.
      */
     suspend fun sendMessage(pane: Pane, text: String, allowTerminalFallback: Boolean = true, expectedConnection: Any? = null,
-                            occupant: String? = null, shellOnly: Boolean = false, clearBashMode: Boolean = false,
+                            occupant: String? = null, shellOnly: Boolean = false, clearBashMode: Boolean,
                             admission: (() -> Boolean)? = null) =
         sendMessage(pane, text, allowTerminalFallback, expectedConnection, permit = null, occupant = occupant, shellOnly = shellOnly, clearBashMode = clearBashMode, admission = admission)
 
     private suspend fun sendMessage(
         pane: Pane, text: String, allowTerminalFallback: Boolean, expectedConnection: Any?, permit: WritePermit?,
         busyOk: Boolean = false, occupant: String? = null, shellOnly: Boolean = false, typedFallback: Boolean = false,
-        clearBashMode: Boolean = false, admission: (() -> Boolean)? = null,
+        clearBashMode: Boolean, admission: (() -> Boolean)? = null,
     ) {
         // A permit is for one write, so each step asks [admission] with its own.
         fun next() = permit ?: admission?.let(::WritePermit)
@@ -888,7 +976,8 @@ class Herdr internal constructor(
             val lines = r.out.lines().map { it.trim() }
             val why = (r.err.ifBlank { r.out }).trim().lines().lastOrNull { it.isNotBlank() && it.trim() != OCCUPANT_PASSED_MARK } ?: "exit ${r.exit}"
             when {
-                r.exit == -2 || OCCUPANT_PASSED_MARK in lines -> throw DeliveryUncertain(why)
+                r.exit == NO_CHANNEL -> throw HerdrError(why, r.exit)
+                r.exit < 0 || OCCUPANT_PASSED_MARK in lines -> throw DeliveryUncertain(why)
                 r.exit == OCCUPANT_CHANGED_EXIT && OCCUPANT_REFUSED_MARK in lines -> throw OccupantChanged()
                 else -> throw CardCheckFailed()
             }
@@ -905,7 +994,7 @@ class Herdr internal constructor(
             pane.agent != null && status != Status.NEEDS_YOU -> "herdr agent prompt"
             else -> "herdr pane run"
         }
-        // 2.2.7 (Bill: "make sure herdrdroid can tell omp about the cross server session"): Oh My Pi
+        // 2.2.7 (the user: "make sure herdrdroid can tell omp about the cross server session"): Oh My Pi
         // and Copilot draw no cursor, so a blank box may hold typed spaces; their own delete-to-line-start
         // key (Ctrl+U, a no-op on an empty line) goes first, in the same command, so the prompt never
         // follows stray spaces and the send no longer waits for a box it can't prove empty.
@@ -918,7 +1007,7 @@ class Herdr internal constructor(
             return
         }
         if (pane.agent != null && status != Status.NEEDS_YOU) {
-            // 2.2.15 (Bill: Vibe sends and its model picker did not go out): herdr refuses `agent prompt` for an
+            // 2.2.15 (the user: Vibe sends and its model picker did not go out): herdr refuses `agent prompt` for an
             // agent it does not run itself (Vibe: "agent_not_ready", before any input). Where the caller has
             // proved the box empty (a menu write) or the send may be typed anyway (a message or a bound send),
             // the same command then types it with `pane run`, so one write, one permit, nothing typed twice.
@@ -929,11 +1018,15 @@ class Herdr internal constructor(
                 write((clear?.let { cmd("pane", "send-keys", pane.id, it) + " && " } ?: "") + prompt)
                 return
             } catch (e: HerdrError) {
-                if (!allowTerminalFallback) throw e
+                if (!allowTerminalFallback || e.exit == NO_CHANNEL) throw e
+                // No answer from the computer: the prompt may be in, so it is never typed a second time.
+                if (e.exit < 0) throw DeliveryUncertain(e.message.orEmpty())
                 // Fall through to typing it in, which works in any pane.
                 lastSendRoute = "agent prompt refused; submitted with pane run"
             }
         }
+        // 2.2.20: the refused prompt may not have left Claude's "!" mode; in a box out of it the key does nothing.
+        if (clearBashMode) write(cmd("pane", "send-keys", pane.id, "backspace"))
         if (occupant != null) { write(terminalSubmitCommand(pane.id, text)); return }
         typeAndEnter(pane.id, text, expectedConnection, admission = admission)
     }
@@ -972,7 +1065,7 @@ class Herdr internal constructor(
             val result = runWriteResult(terminalSubmitCommand(paneId, text), expectedConnection, permit)
             if (result.exit == 0) return
             val problem = HerdrError(result.terminalFailureMessage(), result.exit)
-            if (problem.isMissingPane(paneId)) throw problem
+            if (problem.isMissingPane(paneId) || problem.exit == NO_CHANNEL) throw problem
             throw DeliveryUncertain("The terminal submission could not be confirmed.")
         }
         // The Grok picker needs its slash command to settle before Enter. This explicit legacy
@@ -1034,9 +1127,9 @@ class Herdr internal constructor(
         }
     }
 
-    suspend fun sendKeys(paneId: String, vararg keys: String, expectedConnection: Any? = null) =
-        if (core) runWrite(hcCmd("keys", paneId, *keys), expectedConnection = expectedConnection)
-        else runWrite(cmd("pane", "send-keys", paneId, *keys), expectedConnection = expectedConnection)
+    internal suspend fun sendKeys(paneId: String, vararg keys: String, expectedConnection: Any? = null, permit: WritePermit? = null) =
+        if (core) runWrite(hcCmd("keys", paneId, *keys), expectedConnection = expectedConnection, permit = permit)
+        else runWrite(cmd("pane", "send-keys", paneId, *keys), expectedConnection = expectedConnection, permit = permit)
 
     /** Bracket the screen read so an unrelated occupant at a reused public ID is never painted. */
     internal suspend fun <T> readTerminalFrame(pane: Pane, connection: Any, read: suspend (Pane) -> T): Pair<Pane, T> {
@@ -1100,6 +1193,7 @@ class Herdr internal constructor(
                 throw DeliveryUncertain(why)
             }
             if (result.exit == -2) throw DeliveryUncertain(why)
+            if (result.exit == NO_CHANNEL) throw problem
             throw HerdrError("the terminal could not be verified. Reopen it from the pane list.", result.exit)
         }
         val original = try { boundOccupant(pane.id, connection) } catch (e: HerdrError) {
@@ -1132,20 +1226,70 @@ class Herdr internal constructor(
             (if (screenIdle) " screenidle" else "")
     }
 
+    /** Per pane: the text a probe did not prove a suggestion (null: any text), and until when it is not probed again. */
+    private val probedUntil = java.util.concurrent.ConcurrentHashMap<String, Pair<String?, Long>>()
+
+    internal val probeLetters = ProbeLetters()
+
+    /**
+     * 2.3.0: the screen a send's guards judge. It is [screen] itself, unless Oh My Pi's box holds only suggestion-coloured
+     * text and a probe ([SUGGESTION_PROBE]) just proved that nothing is typed there: then the same screen with that box
+     * empty. The box shows the suggestion again afterwards, and the message replaces it as typing does. Every send path
+     * calls this right after its read, holding the pane's dispatch lane; no question may be open and [allowed] is asked
+     * as the probe starts. A failure of any kind leaves the draft standing, so the message is held.
+     */
+    internal suspend fun withoutProvenSuggestion(pane: Pane, screen: String, connection: Any?, allowed: () -> Boolean): String {
+        val box = AgentComposers.maybeSuggestion(screen, pane.agent) ?: return screen
+        if (core || connection == null || !allowed()) return screen
+        val shown = forPhone(screen)
+        if (detectPrompt(shown, false, pane.agent) != null || detectUnnumberedMenu(shown) != null) return screen
+        probedUntil[pane.id]?.let { (text, until) -> if ((text == null || text == box) && System.currentTimeMillis() < until) return screen }
+        val key = probeChar(box) ?: return screen
+        try {
+            val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return screen
+            if (occupant == null || !sameOccupant(pane, live) || live.status == Status.NEEDS_YOU || live.status == Status.UNKNOWN) return screen
+            val command = occupantCheckCommand(pane.id, occupant) + " && " +
+                "$PY -c ${shq(SUGGESTION_PROBE)} $herdr ${shq(pane.id)} ${shq(key.toString())} ${probeDigest(box)} $occupant"
+            val permit = WritePermit(allowed)
+            // Not marked as the action's write: a send that fails after this has not typed its message.
+            val r = commands?.let { permit.admit(); it.immediate(command, PROBE_SECONDS, connection) }
+                ?: ssh.execNow(command, PROBE_SECONDS, connection, permit)
+            if (r.exit > 0 || r.exit == NO_CHANNEL) return screen // a check refused, or it never ran: nothing was typed
+            val read = r.out.lines().lastOrNull { it.startsWith("{") }?.let { runCatching { JSONObject(it) }.getOrNull() }
+            fun part(name: String) = read?.opt(name) as? String
+            val verdict = judgeProbe(box, key, part("seen"), part("after"))
+            if (verdict == ProbeVerdict.SUGGESTION) return AgentComposers.withoutSuggestion(screen)
+            // A lost answer (a negative exit) proves nothing either, but the probe went on and pressed its Backspace.
+            if (verdict == ProbeVerdict.UNSURE) probeLetters.left(pane.id, key)
+            probedUntil[pane.id] = if (verdict == ProbeVerdict.UNSURE && r.exit == 0) null to System.currentTimeMillis() + PROBE_LEFT_MS
+                else box to System.currentTimeMillis() + PROBE_AGAIN_MS
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // Not proven. The probe presses its Backspace on the computer, whatever happened to the link.
+        }
+        return screen
+    }
+
     /** Draft keys only after the host compares the app's last ANSI viewport byte for byte. */
     internal suspend fun sendCheckedDraftKeys(
         paneId: String, keys: List<String>, viewport: String, occupant: String, connection: Any, permit: WritePermit,
         requireBottom: Boolean = false,
         /** 2.2.15: the agent whose draft is checked; with it, only the draft's box is compared ([draftRegion]). */
-        agent: String? = null,
+        agent: String? = null, automaticTab: String? = null,
     ): Boolean {
         if (core || viewport.isBlank()) return false
         val region = if (agent != null && !requireBottom) draftRegion(viewport, agent) else null
-        val screenCheck = if (region == null) exactViewportCheck(paneId, viewport, requireBottom)
+        val screenCheck = if (region == null) exactViewportCheck(paneId, viewport, requireBottom, requireIdle = automaticTab != null)
             else "$PY -c ${shq(DRAFT_REGION_CHECK)} $herdr ${shq(paneId)} " + draftRegionArgs(viewport, region).joinToString(" ") { shq(it) }
         val check = occupantCheckCommand(paneId, occupant) + " && " + screenCheck
         val send = cmd("pane", "send-keys", paneId, *keys.toTypedArray())
-        val result = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && $send", connection, permit)
+        val checked = "$check && echo $OCCUPANT_PASSED_MARK && $send"
+        val command = if (automaticTab == null) checked else {
+            val label = automaticTab.ifBlank { paneId }
+            "$PY -c ${shq(DRAFT_SEND_LOCK)} ${shq(label)} ${shq(checked)}"
+        }
+        val result = runWriteResult(command, connection, permit)
         if (result.exit == 0) return true
         val lines = result.out.lineSequence().map(String::trim).toSet()
         if (result.exit == -2 || OCCUPANT_PASSED_MARK in lines) throw DeliveryUncertain("The key may have gone through.")
@@ -1234,7 +1378,13 @@ class Herdr internal constructor(
     }
 
     /** 2.2.15: why a "!" command card typed nothing, or that it went ([submitBangCommand]). */
-    internal enum class BangSend { SENT, DRAFT, NOT_IDLE, NOT_CHECKED, HELPER_VIEW, NO_SHELL_MODE, UNCONFIRMED }
+    internal enum class BangSend {
+        SENT, DRAFT, NOT_IDLE, ASKING, NOT_CHECKED, HELPER_VIEW, NO_SHELL_MODE, UNCONFIRMED,
+        /** Herdr accepted the command and Codex left shell mode. Output may have scrolled away. */
+        SUBMITTED,
+        /** 2.2.20: the "!" is (or may be) in the box, but the link or the screen went before the command could follow. */
+        BANG_LEFT,
+    }
 
     /** 2.2.19: reads after "!" (for the shell mode) and after Enter (for the command), [bangReadPauseMs] apart. */
     @Volatile internal var bangReads = 6
@@ -1257,52 +1407,136 @@ class Herdr internal constructor(
     }
 
     /**
-     * 2.2.15: a "!" command an agent asked you to run ([BangCommands]): [text] ("! " and one line) typed into [pane]
-     * only when a fresh read shows an agent whose composer runs "!" in the shell, idle, with its input box
-     * positively empty and no question open, and the occupant and screen are byte for byte what that read saw (the
-     * checks of an update's quit command). 2.2.19: "!" goes first and alone; the command, with Enter, only once a
-     * fresh read shows the agent's shell mode ([NO_SHELL_MODE][BangSend.NO_SHELL_MODE] otherwise); [SENT][BangSend.SENT]
-     * only once a read shows it ran ([UNCONFIRMED][BangSend.UNCONFIRMED] otherwise). [DeliveryUncertain] when the
-     * command may have gone.
+     * Verify the occupant and empty composer before sending ! alone. Only type a command after
+     * a fresh read shows empty shell mode. Resume only the bang this row owns. [typing] marks
+     * the first possible write. [BangSend.SENT] has a visible receipt. [BangSend.SUBMITTED]
+     * confirms submission without claiming a result. Never replay a write of uncertain outcome.
      */
-    internal suspend fun submitBangCommand(pane: Pane, text: String, connection: Any, allowed: () -> Boolean): BangSend {
+    internal suspend fun submitBangCommand(pane: Pane, text: String, connection: Any, force: Boolean = false,
+                                           ownBang: Boolean = false, onBang: (Boolean) -> Unit = {}, typing: () -> Unit = {},
+                                           allowed: () -> Boolean): BangSend {
         if (core || !allowed() || !BangCommands.sendable(text)) return BangSend.NOT_CHECKED
-        val (live, occupant) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
-        if (occupant == null || !sameOccupant(pane, live) || !allowed()) return BangSend.NOT_CHECKED
-        val viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
-        val (after, afterOccupant) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
-        if (occupant != afterOccupant || !sameOccupant(live, after) || !allowed()) return BangSend.NOT_CHECKED
+        // A refused check typed nothing: the screen moved after the read (a timer, a new row), so it is read again.
+        repeat(BANG_TRIES) { tryBangCommand(pane, text, connection, force, ownBang, onBang, typing, allowed)?.let { return it } }
+        return BangSend.NOT_CHECKED
+    }
+
+    /** The check that runs on the computer right before a write: Claude's input box alone (timers tick around it), else the whole screen. */
+    private fun bangScreenCheck(pane: Pane, viewport: String, screenIdle: Boolean): String {
+        val box = if (judgedByScreen(pane)) claudeBoxRegion(viewport) else null
+        return if (box == null) exactViewportCheck(pane.id, viewport, requireBottom = true, screenIdle = screenIdle && !judgedByScreen(pane))
+        else "$PY -c ${shq(DRAFT_REGION_CHECK)} $herdr ${shq(pane.id)} " + draftRegionArgs(viewport, box).joinToString(" ") { shq(it) }
+    }
+
+    /** A blocked status herdr left behind is not judged here: that pane keeps the whole-screen check. */
+    private fun judgedByScreen(pane: Pane) = takesInputDuringBackgroundWork(pane.agent) && pane.status != Status.NEEDS_YOU
+
+    private fun checkRefused(r: com.billmongan.herdrdroid.ssh.ExecResult) =
+        r.exit == CARD_CHANGED_EXIT && r.out.lineSequence().none { it.trim() == OCCUPANT_PASSED_MARK }
+
+    /** One attempt of [submitBangCommand]; null when nothing was typed because the screen moved between the read and the check. */
+    private suspend fun tryBangCommand(pane: Pane, text: String, connection: Any, force: Boolean, ownBang: Boolean, onBang: (Boolean) -> Unit, typing: () -> Unit, allowed: () -> Boolean): BangSend? {
+        val viewport: String
+        val after: Pane
+        val occupant: String?
+        try {
+            val (live, digest) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
+            if (digest == null || !sameOccupant(pane, live) || !allowed()) return BangSend.NOT_CHECKED
+            viewport = readStyledViewport(pane.id, connection, timeoutSeconds = 2)
+            val (now, nowDigest) = cardPaneGuarded(pane.id, connection) ?: return BangSend.NOT_CHECKED
+            if (digest != nowDigest || !sameOccupant(live, now) || !allowed()) return BangSend.NOT_CHECKED
+            // 2.2.19: the status of this read, never the one the chat row held at the tap (it can be a turn behind).
+            if (!takesInputDuringBackgroundWork(now.agent) && live.status == Status.WORKING) return BangSend.NOT_IDLE
+            after = now
+            occupant = digest
+        } catch (_: HerdrError) {
+            return BangSend.NOT_CHECKED
+        }
         val agent = after.agent ?: return BangSend.NOT_CHECKED
         if (!BangCommands.runsInComposer(agent)) return BangSend.NOT_CHECKED
-        // 2.2.19 (Bill: "It says that the pane is busy or asking a question even though it is not"): like Terminal
-        // view's send, the fresh read decides. Not the status the chat row held at the tap (it can be a turn
-        // behind), and not herdr's blocked left over after a dialog was dismissed. Refused: herdr says working, the
-        // footer says working, or a dialog is on the screen now.
-        if (live.status == Status.WORKING || after.status == Status.WORKING || composerFooterSaysWorking(viewport, agent) ||
-            detectPrompt(viewport, blocked = after.status == Status.NEEDS_YOU, agent = agent) != null) return BangSend.NOT_IDLE
+        if (detectPrompt(viewport, blocked = after.status == Status.NEEDS_YOU, agent = agent) != null) return BangSend.ASKING
+        val working = if (takesInputDuringBackgroundWork(agent)) claudeBusy(viewport) && !force
+            else after.status == Status.WORKING || composerFooterSaysWorking(viewport, agent)
+        if (working) return BangSend.NOT_IDLE
         if (claudeSubagentView(viewport) != null) return BangSend.HELPER_VIEW
-        val line = inputLineOf(viewport, agent) ?: return BangSend.NOT_CHECKED
-        if (line != "" || composerDraftOf(viewport, agent) != null) return BangSend.DRAFT
-        // 2.2.19 (Bill: "Run as command doesn't work"): typed in one write, "! cmd" reached OpenCode and Antigravity
+        // Already in its shell mode: taken over only when this command's own earlier try left the "!" there, alone.
+        val inShellMode = shellModeText(viewport, agent)?.also { if (!ownBang || it.isNotEmpty()) return BangSend.DRAFT } != null
+        if (!inShellMode) onBang(false)
+        if (!inShellMode && inputLineOf(viewport, agent) == null) return BangSend.NOT_CHECKED
+        if (!inShellMode && inputLineOf(viewport, agent) != "" || composerDraftOf(viewport, agent) != null) return BangSend.DRAFT
+        // 2.2.19 (the user: "Run as command doesn't work"): typed in one write, "! cmd" reached OpenCode and Antigravity
         // as a message to their model, because their shell mode starts only when "!" is typed into an empty box. So
         // "!" goes alone, a fresh read must show the shell mode, and only then the command goes, with Enter. A last
         // read confirms the command left the input box and shows on the screen.
-        val check = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, viewport, requireBottom = true, screenIdle = true)
-        val bang = runWriteResult("$check && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "send-text", pane.id, "!"), connection, WritePermit(allowed))
-        if (bang.exit != 0) {
-            return if (bang.exit == -2 || bang.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }) BangSend.NO_SHELL_MODE
-            else BangSend.NOT_CHECKED
+        val sameAgent = occupantCheckCommand(pane.id, checkNotNull(occupant)) + " && "
+        suspend fun write(screen: String, idle: Boolean, vararg keys: String) = runWriteResult(
+            sameAgent + bangScreenCheck(after, screen, idle) + " && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", *keys), connection, WritePermit(allowed))
+        if (!inShellMode) {
+            onBang(true)
+            typing()
+            val bang = try { write(viewport, true, "send-text", pane.id, "!") } catch (_: WriteRevoked) {
+                onBang(false)
+                return BangSend.NOT_CHECKED
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                return BangSend.BANG_LEFT // only the "!" was on its way, never the command
+            }
+            if (checkRefused(bang)) { onBang(false); return null }
+            if (bang.exit != 0) {
+                if (bang.exit < 0 && bang.exit != NO_CHANNEL || bang.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK }) return BangSend.BANG_LEFT
+                onBang(false)
+                return BangSend.NOT_CHECKED
+            }
         }
-        val mode = readUntil(pane.id, connection) { bangModeShown(viewport, it) } ?: return BangSend.NO_SHELL_MODE
         val command = text.removePrefix("!").trim()
-        val modeCheck = occupantCheckCommand(pane.id, occupant) + " && " + exactViewportCheck(pane.id, mode, requireBottom = true)
-        val result = runWriteResult("$modeCheck && echo $OCCUPANT_PASSED_MARK && " + cmd("pane", "run", pane.id, command), connection, WritePermit(allowed))
-        if (result.exit != 0) {
-            if (result.exit == -2 || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
-                throw DeliveryUncertain("The command may have gone through.")
-            return BangSend.NO_SHELL_MODE
+        repeat(BANG_TRIES) {
+            // Every read of the shell mode must show its box empty: what was typed there meanwhile is not ours to send.
+            var read = false
+            var typed: String? = null
+            val mode = (if (inShellMode && it == 0) viewport else readUntil(pane.id, connection) { s ->
+                read = true
+                typed = shellModeText(s, agent)
+                typed != null
+            }) ?: return if (read) BangSend.NO_SHELL_MODE else BangSend.BANG_LEFT
+            if (!typed.isNullOrEmpty()) return BangSend.DRAFT
+            // Resuming our own shell prompt skips the initial bang write.
+            if (inShellMode) typing()
+            // The preceding "!" cannot tell us whether the command itself reached the pane.
+            val trace = com.billmongan.herdrdroid.ssh.SendTrace()
+            val result = try {
+                kotlinx.coroutines.withContext(trace) { write(mode, false, "run", pane.id, command) }
+            } catch (_: WriteRevoked) {
+                return BangSend.BANG_LEFT
+            } catch (e: Exception) {
+                if (!trace.started && (e is com.billmongan.herdrdroid.ssh.ConnectionChanged || e is com.billmongan.herdrdroid.ssh.LinkDown)) {
+                    com.billmongan.herdrdroid.diag.DiagLog.log("recover", "${pane.id}: command interrupted before submission")
+                    return BangSend.BANG_LEFT
+                }
+                throw e
+            }
+            if (checkRefused(result)) return@repeat
+            if (result.exit != 0) {
+                if (result.exit < 0 && result.exit != NO_CHANNEL || result.out.lineSequence().any { it.trim() == OCCUPANT_PASSED_MARK })
+                    throw DeliveryUncertain("The command may have gone through.")
+                return BangSend.BANG_LEFT
+            }
+            // A fast command can scroll its own receipt out of the viewport. Only after a successful
+            // guarded run can a return from shell mode to the same Codex session confirm submission.
+            var returned = false
+            val receipt = readUntil(pane.id, connection) { screen ->
+                returned = canonicalAgent(agent) == "codex" && inputLineOf(screen, agent) == "" &&
+                    shellModeText(screen, agent) == null
+                bangCommandShown(screen, command, agent)
+            }
+            if (receipt != null) return BangSend.SENT
+            if (returned && allowed()) {
+                val current = try { cardPaneGuarded(pane.id, connection) } catch (_: HerdrError) { null }
+                if (current != null && current.second == occupant && sameOccupant(after, current.first)) return BangSend.SUBMITTED
+            }
+            return BangSend.UNCONFIRMED
         }
-        return if (readUntil(pane.id, connection) { bangCommandShown(it, command, agent) } != null) BangSend.SENT else BangSend.UNCONFIRMED
+        return BangSend.BANG_LEFT
     }
 
     /** How a resume launch after an update ended. */
@@ -1460,12 +1694,14 @@ class Herdr internal constructor(
      * written there. Null when the pane has no agent.
      */
     /** 2.2.6: the read is named "log-read" in the diagnostic log. */
-    suspend fun transcript(pane: Pane, cursor: String, script: ByteArray): TranscriptRead? =
-        kotlinx.coroutines.withContext(com.billmongan.herdrdroid.diag.ReadLabel("log-read")) { transcriptRead(pane, cursor, script) }
+    suspend fun transcript(pane: Pane, cursor: String, script: ByteArray, open: Boolean = false): TranscriptRead? =
+        kotlinx.coroutines.withContext(com.billmongan.herdrdroid.diag.ReadLabel("log-read").let { if (open) it + com.billmongan.herdrdroid.ssh.OpenPane else it }) {
+            transcriptRead(pane, cursor, script)
+        }
 
     private suspend fun transcriptRead(pane: Pane, cursor: String, script: ByteArray): TranscriptRead? {
         val agent = pane.agent ?: return null
-        val command = "$PYZ ${shq(agent)} ${shq(pane.cwd)} ${shq(Transcript.withLive(cursor, pane.id, pane.sessionId))}"
+        val command = "$PYZ ${shq(agent)} ${shq(pane.cwd)} ${shq(Transcript.withLive(cursor, pane.id, pane.namedSession, pane.chain))}"
         val scriptBytes = z(script)
         val seam = commands
         val r = if (seam != null) seam.input(command, scriptBytes, checkNotNull(seam.connection))
@@ -1474,13 +1710,16 @@ class Herdr internal constructor(
             val why = r.err.trim().lines().lastOrNull { it.isNotBlank() } ?: "the reader exited ${r.exit}"
             return TranscriptRead(false, why, "", false, false, null, emptyList())
         }
-        return Transcript.parseRead(r.out)
+        return Transcript.parseRead(r.out).readIn(pane)
     }
+
+    /** The report of the live session, marked with the terminal it was read in. */
+    private fun TranscriptRead.readIn(pane: Pane) = copy(live = live?.copy(terminal = pane.terminalId))
 
     /** A short receipt read bound to the notice's connection, with no automatic reconnect. */
     internal suspend fun noticeHistory(pane: Pane, cursor: String, script: ByteArray, connection: Any): TranscriptRead? {
         val agent = pane.agent ?: return null
-        val command = "$PYZ ${shq(agent)} ${shq(pane.cwd)} ${shq(Transcript.withLive(cursor, pane.id, pane.sessionId))}"
+        val command = "$PYZ ${shq(agent)} ${shq(pane.cwd)} ${shq(Transcript.withLive(cursor, pane.id, pane.namedSession))}"
         val input = z(script)
         val result = commands?.input(command, input, connection) ?: ssh.execInput(command, input, 3, connection)
         return if (result.exit == 0 && result.out.isNotBlank()) Transcript.parseRead(result.out) else null
@@ -1502,8 +1741,8 @@ class Herdr internal constructor(
         return java.util.Base64.getMimeDecoder().decode(o.getString("data"))
     }
 
-    /** A file on the computer, up to [maxBytes]; "~/" paths are taken from the home folder. */
-    suspend fun fetchFile(path: String, maxBytes: Long = 50L * 1024 * 1024): ByteArray {
+    /** Bounded bytes for preview and sharing. Save as uses [FileTransfer] instead. */
+    suspend fun fetchPreview(path: String, maxBytes: Long = 50L * 1024 * 1024): ByteArray {
         val p = if (path.startsWith("~/")) "\"\$HOME\"/" + shq(path.removePrefix("~/")) else shq(path)
         // The type too (1.3.0, from a code review): /dev/zero, /dev/urandom or a pipe has size 0 and
         // would be read forever, so only a regular file is fetched, and never more than [maxBytes].
@@ -1515,7 +1754,7 @@ class Herdr internal constructor(
             (f.getOrNull(0)?.toLongOrNull(16) ?: -1L) to (f.getOrNull(1)?.toLongOrNull() ?: 0L)
         }
         if (mode < 0 || (mode and 0xF000L) != 0x8000L) throw HerdrError("That isn't a regular file, so it isn't fetched.", 0)
-        if (size > maxBytes) throw HerdrError("That file is ${size / (1024 * 1024)} MB, over the ${maxBytes / (1024 * 1024)} MB limit.", 0)
+        if (size > maxBytes) throw HerdrError("That file is too large to preview. Choose Download to save it.", 0)
         val (exit, bytes) = ssh.execBytes("head -c ${maxBytes} -- $p", maxBytes = (maxBytes + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
         if (exit != 0) throw HerdrError("That file couldn't be read.", exit)
         return bytes
@@ -1528,7 +1767,7 @@ class Herdr internal constructor(
     suspend fun upload(name: String, bytes: ByteArray): String = uploadVerified(name, bytes).path
 
     /**
-     * 2.2.7 (Bill: "I'm not sure if that attached file actually got to you"): [upload] with a
+     * 2.2.7 (the user: "I'm not sure if that attached file actually got to you"): [upload] with a
      * receipt. The same command that writes the file reads back its size and SHA-256 on the
      * computer; a mismatch is written again once, then refused ([UploadMismatch]), so a message
      * never points at a missing or partial file. Logged with the inbox file name, size and result only.
@@ -1602,17 +1841,57 @@ class Herdr internal constructor(
     internal fun endSecretSend() = ssh.endSend()
 
     /** Automatic usage collection must never write to a pane. No inline-command fallback. */
-    internal suspend fun readQuota(paneIds: List<String>, profile: QuotaProfile): List<QuotaItem>? {
-        if (profile.cliCommand != null) return cliQuota(profile)
+    internal suspend fun readQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? =
+        withReportFallback(profile, liveQuota(paneIds, profile))
+
+    internal suspend fun liveQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? =
+        if (profile.cliCommand != null) cliQuota(profile) else screenQuota(paneIds, profile)
+
+    private suspend fun screenQuota(paneIds: List<String>, profile: QuotaProfile): QuotaReading? {
         val parse = profile.screenUsage ?: return null
         if (core) return null
         return paneIds.firstNotNullOfOrNull { pane ->
             try {
-                parse(readVisible(pane)).takeIf { it.isNotEmpty() }
-            } catch (_: HerdrError) {
+                parse(readVisible(pane)).takeIf { it.isNotEmpty() }?.let { QuotaReading(System.currentTimeMillis(), it) }
+            } catch (e: HerdrError) {
+                if (e.exit == NO_CHANNEL) throw e
                 null
             }
         }
+    }
+
+    private val reportLock = kotlinx.coroutines.sync.Mutex()
+    private val providerUsageLock = kotlinx.coroutines.sync.Mutex()
+    internal var usagePolls = UsagePolls()
+    private var lastReport: String? = null
+
+    /** Both the complete report and the per-agent fallback use this server's schedule. */
+    internal suspend fun savedReport(request: UsageRequest = UsageRequest.NORMAL): String? = reportLock.withLock {
+        if (!usagePolls.report.start(usagePolls.now(), request)) return@withLock lastReport
+        lastReport = null
+        var noChannel = false
+        try {
+            val r = pollExec(SAVED_QUOTA_REPORT_COMMAND, timeoutSeconds = 30)
+            noChannel = r.exit == NO_CHANNEL
+            lastReport = r.out.takeIf { r.exit == 0 && it.length <= 256 * 1024 }
+            lastReport
+        } catch (e: CancellationException) {
+            noChannel = true
+            throw e
+        } finally {
+            usagePolls.reportRead(lastReport, noChannel)
+        }
+    }
+
+    /**
+     * 2.3.5 (hd235-provider-usage): the server's provider-usage file, over the connection the app already has.
+     * Null when there is no file, it is a link, or it is over [PROVIDER_USAGE_MAX_BYTES]; a bad file never raises.
+     */
+    internal suspend fun readProviderUsageFile(): String? = providerUsageLock.withLock {
+        val r = pollExec(PROVIDER_USAGE_READ_COMMAND, timeoutSeconds = 30)
+        if (r.exit == NO_CHANNEL) throw HerdrError(r.err, r.exit)
+        if (r.exit != 0) return@withLock null
+        r.out.takeIf { it.length <= PROVIDER_USAGE_MAX_BYTES }
     }
 
     /** 2.2.12: each agent session's context use by tab label; empty when the report is missing or fails. */
@@ -1622,57 +1901,14 @@ class Herdr internal constructor(
         return parseContextUse(r.out, System.currentTimeMillis())
     }
 
-    private suspend fun cliQuota(profile: QuotaProfile): List<QuotaItem>? {
+    private suspend fun cliQuota(profile: QuotaProfile): QuotaReading? {
         val cmd = profile.cliCommand ?: return null
         val parse = profile.parseCli ?: return null
         val r = pollExec("PATH=\"\$HOME/.local/bin:\$PATH\" $cmd", timeoutSeconds = 60)
+        if (r.exit == NO_CHANNEL) throw HerdrError(r.err, r.exit)
         if (r.exit != 0) return null
-        return runCatching { parse(r.out) }.getOrNull()
-    }
-
-    /**
-     * Starts an agent in a new tab: makes the tab in [workspace] at [cwd] (created if missing),
-     * then `herdr agent start` in its pane, which returns once the agent is ready for input.
-     * Returns the new pane's id. Agents started this way are not in the boot launcher.
-     */
-    suspend fun startAgent(kind: String, cwd: String, label: String, name: String, workspace: String?): String {
-        ssh.exec("mkdir -p " + (if (cwd.startsWith("~/")) "\"\$HOME\"/" + shq(cwd.removePrefix("~/")) else shq(cwd)))
-        val dir = if (cwd.startsWith("~/")) ssh.exec("printf %s \"\$HOME\"").out.trim() + "/" + cwd.removePrefix("~/") else cwd
-        if (core) {
-            // A new terminal named for the helper, running the agent; hc returns its address.
-            val o = JSONObject(run(hcCmd("run", "--bg", "--json", "--name", label, "--cwd", dir, agentExecutable(kind))).trim().lines().last { it.startsWith("{") })
-            return o.getString("address")
-        }
-        // A herdr server with no workspace yet (nobody has opened the TUI there) can't make a tab:
-        // make the first workspace instead and start the agent in its pane.
-        var ws = workspace
-        if (ws.isNullOrBlank()) {
-            val list = runCatching { JSONObject(run(cmd("workspace", "list"))).getJSONObject("result").optJSONArray("workspaces") }.getOrNull()
-            if (list == null || list.length() == 0) {
-                val made = JSONObject(run(cmd("workspace", "create", "--cwd", dir, "--label", label)))
-                val pane = made.getJSONObject("result").getJSONObject("root_pane").getString("pane_id")
-                delay(800)
-                launchIn(pane, kind, name)
-                return pane
-            }
-            ws = list.getJSONObject(0).optString("workspace_id").ifBlank { null }
-        }
-        val args = mutableListOf("tab", "create", "--cwd", dir, "--label", label, "--no-focus")
-        if (!ws.isNullOrBlank()) args.addAll(listOf("--workspace", ws))
-        val created = JSONObject(run(cmd(*args.toTypedArray())))
-        val pane = created.getJSONObject("result").getJSONObject("root_pane").getString("pane_id")
-        delay(800)
-        launchIn(pane, kind, name)
-        return pane
-    }
-
-    /**
-     * Starts an agent in a fresh pane.  herdr starts the kinds it knows (`agent start` waits until
-     * the agent is ready); Vibe isn't one of them, so its command is typed into the pane's shell.
-     */
-    private suspend fun launchIn(pane: String, kind: String, name: String) {
-        if (kind in HERDR_KINDS) run(cmd("agent", "start", name, "--kind", kind, "--pane", pane, "--timeout", "90000"))
-        else run(cmd("pane", "run", pane, agentExecutable(kind)))
+        val items = runCatching { parse(r.out) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+        return QuotaReading(System.currentTimeMillis(), items)
     }
 
     /** Closes a tab and everything in it (a helper made with [startAgent]). */
@@ -1719,10 +1955,11 @@ class Herdr internal constructor(
         val names = INSTALLED_AGENT_NAMES
         // A login shell finds most; the usual per-user install folders catch the rest.  The check
         // is by program name (Kiro's is kiro-cli); what comes back is the agent's name.
-        val r = ssh.exec("bash -lc " + shq(names.joinToString("; ") {
+        val command = "bash -lc " + shq(names.joinToString("; ") {
             val exe = agentExecutable(it)
             "{ command -v $exe || test -x \"\$HOME/.local/bin/$exe\" || test -x \"\$HOME/.$it/bin/$exe\"; } >/dev/null 2>&1 && echo $it"
-        }))
+        })
+        val r = commands?.bulk(command) ?: ssh.exec(command)
         return r.out.lines().map { it.trim() }.filter { it in names }
     }
 
@@ -1752,6 +1989,7 @@ class Herdr internal constructor(
         check(!core)
         val command = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(script)} probe"
         val result = commands?.input(command, ByteArray(0), connection) ?: ssh.execInputNow(command, ByteArray(0), 30, connection)
+        if (result.exit == NO_CHANNEL) throw HerdrError(result.err, result.exit)
         if (result.exit != 0) throw HerdrError("The Board state could not be read. Check Python 3.12 on the server.", result.exit)
         return JSONObject(result.out)
     }
@@ -1763,16 +2001,16 @@ class Herdr internal constructor(
         check(!core)
         val command = "HERDR_BIN_PATH=$herdr $PY -I -B -c ${shq(script)}" + (mode.wire?.let { " $it" } ?: "")
         val result = commands?.input(command, bundle, connection) ?: ssh.execInputNow(command, bundle, 75, connection)
+        if (result.exit == NO_CHANNEL) throw HerdrError(result.err, result.exit)
         if (result.exit != 0) throw HerdrError("The Board installer could not run. Check Python 3.12 on the server.", result.exit)
         return JSONObject(result.out)
     }
 
     internal fun boardEndpoint(root: String, connection: Any) = BoardEndpoint { operation, body ->
-        val script = shq(root.trimEnd('/') + "/board.py")
-        val command = "HERDR_BIN_PATH=$herdr $PY -I -B $script ${operation.wire}"
+        val command = pluginCommand(root, "board.py", operation.wire)
         val payload = body.toString().toByteArray(Charsets.UTF_8)
         val result = commands?.input(command, payload, connection)
-            ?: ssh.execInputNow(command, payload, if (operation == BoardCommand.Wait) 32 else 15, connection)
+            ?: ssh.execInputNow(command, payload, if (operation == BoardCommand.Wait) 32 else 15, connection, gives = operation == BoardCommand.Wait)
         val reply = runCatching { JSONObject(result.out) }.getOrNull()
         if (reply == null || (result.exit == 0) != (reply.opt("ok") == true))
             throw HerdrError("The Board plugin did not return a valid reply.", result.exit)
@@ -1793,20 +2031,8 @@ class Herdr internal constructor(
     }
 
     /** The shell form of a path, with "~" taken from the home folder. */
-    private fun shellPath(path: String) =
+    internal fun shellPath(path: String) =
         if (path == "~") "\"\$HOME\"" else if (path.startsWith("~/")) "\"\$HOME\"/" + shq(path.removePrefix("~/")) else shq(path)
-
-    /** Copies a file from the phone into [dir] (never over an existing file) and returns its path. */
-    suspend fun uploadTo(dir: String, name: String, bytes: ByteArray): String {
-        val safe = safeName(name) ?: throw HerdrError("That name can't be used for a file.", 0)
-        val target = shellPath(dir.trimEnd('/') + "/" + safe)
-        val r = ssh.execInput(
-            "set -C; [ -e $target ] && { echo 'A file with that name is already there.' >&2; exit 3; }; cat > $target && printf %s $target",
-            bytes, timeoutSeconds = 120,
-        )
-        if (r.exit != 0) throw HerdrError(r.err.trim().lines().lastOrNull { it.isNotBlank() } ?: "The upload failed (exit ${r.exit}).", r.exit)
-        return r.out.trim()
-    }
 
     /** Makes a folder inside [dir]. */
     suspend fun makeFolder(dir: String, name: String) {
@@ -1845,50 +2071,49 @@ class Herdr internal constructor(
      * and the refusal that came back declared the link lost in the middle of a test
      * (hd-flaky-stalestatus-1215).
      */
-    private suspend fun pollInput(command: String, input: ByteArray, timeoutSeconds: Long = 60): com.billmongan.herdrdroid.ssh.ExecResult {
+    internal suspend fun pollInput(command: String, input: ByteArray, timeoutSeconds: Long = 60): com.billmongan.herdrdroid.ssh.ExecResult {
         val seam = commands
         return if (seam != null) seam.input(command, input, checkNotNull(seam.connection))
             else ssh.execInput(command, input, timeoutSeconds = timeoutSeconds)
     }
 
-    /** The same for a background read without stdin (context use, a CLI usage report). */
-    private suspend fun pollExec(command: String, timeoutSeconds: Long): com.billmongan.herdrdroid.ssh.ExecResult {
+    private val pollLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Counts the background reads that got no answer (no connection, no free channel, out of time), as opposed to an answer without a figure. */
+    @Volatile internal var pollsWithoutAnswer = 0
+        private set
+
+    /**
+     * The same for a background read without stdin (context use, a CLI usage report). 2.2.20: on a channel of its own,
+     * one at a time, so a slow report never holds up the chat, the pane list or another read.
+     */
+    private suspend fun pollExec(command: String, timeoutSeconds: Long): com.billmongan.herdrdroid.ssh.ExecResult = pollLock.withLock {
         val seam = commands
-        return if (seam != null) seam.immediate(command, timeoutSeconds, seam.connection)
-            else ssh.exec(command, timeoutSeconds = timeoutSeconds)
+        val connection = ssh.connectionIdentity
+        val r = if (seam != null) seam.immediate(command, timeoutSeconds, seam.connection)
+            else if (connection == null) com.billmongan.herdrdroid.ssh.ExecResult(-1, "", "not connected")
+            else ssh.execInputNow(command, null, timeoutSeconds, connection, optional = true)
+        if (r.exit < 0) pollsWithoutAnswer++
+        r
     }
 
     /**
      * The model each Claude pane last answered with, read from the end of its newest session log
      * ("message":{"model":"claude-…"}), since Claude's footer doesn't show it. One short python3
      * run for all of them; nothing is written. Panes without a log are left out.
+     * 2.2.32: a pi pane's footer names only its route, so the model that answered its last reply is read
+     * from its log in the same run and kept in [readLogModels], as every answer is: a pane's log is read about
+     * once a minute, whoever asks. [listed]: every pane the server has; what was read for any other is dropped.
      */
-    suspend fun logModels(panes: List<Pane>): Map<String, String> {
-        val want = panes.filter { it.agent?.lowercase() == "claude" && it.cwd.isNotBlank() }
-        if (want.isEmpty()) return emptyMap()
-        val py = """
-import glob, json, os, re, sys
-out = {}
-for arg in sys.argv[1:]:
-    pid, cwd = arg.split("\t", 1)
-    d = os.path.join(os.path.expanduser("~"), ".claude", "projects", re.sub(r"[^A-Za-z0-9]", "-", cwd))
-    fs = glob.glob(os.path.join(d, "*.jsonl"))
-    if not fs:
-        continue
-    f = max(fs, key=os.path.getmtime)
-    with open(f, "rb") as h:
-        h.seek(max(0, os.path.getsize(f) - 262144))
-        tail = h.read().decode("utf-8", "replace")
-    ms = [m for m in re.findall(r'"model"\s*:\s*"([^"]+)"', tail) if m.startswith("claude")]
-    if ms:
-        out[pid] = ms[-1]
-print(json.dumps(out))
-""".trimIndent()
-        val args = want.joinToString(" ") { shq(it.id + "\t" + it.cwd) }
-        val r = pollInput("$PY - $args", py.toByteArray())
-        if (r.exit != 0) return emptyMap()
-        val o = runCatching { JSONObject(r.out.trim()) }.getOrNull() ?: return emptyMap()
-        return o.keys().asSequence().associateWith { prettyClaudeModel(o.getString(it)) }
+    suspend fun logModels(panes: List<Pane>, listed: Collection<Pane>? = null, now: Long = System.currentTimeMillis()): Map<String, String> {
+        val server = ssh.diagServerId.orEmpty()
+        listed?.let { forgetLogModels(server, it) }
+        val want = panes.filter { logModelDue(server, it, now) }
+        if (want.isNotEmpty()) {
+            val r = pollInput("$PY - " + want.joinToString(" ") { shq(it.id + "\t" + it.cwd + "\t" + (it.sessionLog?.takeIf { _ -> isPiFooterAgent(it.agent) } ?: it.sessionId.orEmpty())) }, LOG_MODELS_PY.toByteArray())
+            keepLogModels(server, want, if (r.exit != 0) null else runCatching { JSONObject(r.out.trim()) }.getOrNull(), now)
+        }
+        return panes.mapNotNull { p -> readLogModels[logKey(server, p)]?.claude?.let { p.id to it } }.toMap()
     }
 
     // ---- Work under a pane (the reader's __work__, __workcounts__, __tail__ and __stop__ modes) ----
@@ -1941,7 +2166,7 @@ print(json.dumps(out))
     suspend fun search(query: String, script: ByteArray): List<SearchHit> {
         val r = ssh.execInput("$PYZ __search__ ${shq(query)}", z(script), timeoutSeconds = 60)
         if (r.out.isBlank()) throw HerdrError(r.err.trim().lines().lastOrNull { it.isNotBlank() } ?: "The search didn't finish.", r.exit)
-        return parseSearch(r.out)
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { parseSearch(r.out) }
     }
 
     /** Confirms the command exists before the app shows any tabs. */
@@ -2072,6 +2297,8 @@ data class Choice(
     val pressEnter: Boolean,
     val ambiguous: Boolean = false,
     val description: String? = null,
+    /** 2.2.20: picking it changes files, drops a conversation or removes a sign-in: a second tap first, and no alert button. */
+    val changes: Boolean = false,
 )
 /**
  * A question on screen. [selected] is the number of the highlighted menu option (the ❯ line),
@@ -2124,6 +2351,10 @@ data class Prompt(
     internal val hermesClarify: Boolean = false,
     internal val hermesTypedClarify: Boolean = false,
     internal val hermesExpandCommand: Boolean = false,
+    /** hd236: a four-option Dangerous Command box whose command stays cut; Allow once confirms first. */
+    internal val hermesCutApproval: Boolean = false,
+    /** Whole visible command for matching a Telegram copy. Never a send target. */
+    internal val hermesCommand: String? = null,
     /**
      * 2.2.15: a prompt block of the herdr "Hermes Telegram" pane ([HermesTelegramPrompt]); each choice's keys are the
      * pane command typed for it ("/approve 3 once"), then Enter, never arrows or digits.
@@ -2131,8 +2362,10 @@ data class Prompt(
     internal val hermesTelegram: Boolean = false,
     /** Codex request_user_input overlay, not a numbered approval menu. */
     internal val codexQuestion: Boolean = false,
-    /** 2.2.15: a Codex question queued under "Queued follow-up inputs" ([CodexQueuedQuestion]); answered by shift+Left, then the picker. */
+    /** Codex queued question. Only a collapsed picker needs Shift+Left. */
     internal val codexQueued: Boolean = false,
+    internal val codexPickerOpen: Boolean = false,
+    internal val codexQueuePosition: String? = null,
     /**
      * 2.2.17: Codex's own resume-directory picker after an update ("Working directory · resume", four options,
      * the footer "enter continue · esc use session · ^c quit"). Its heading is no dialog edge and its header rows
@@ -2144,6 +2377,12 @@ data class Prompt(
     internal val museQuota: Boolean = false,
     /** 2.2.12: Muse's "Do you trust this workspace?" dialog, matched by its exact two options (no frame to prove). */
     internal val museTrust: Boolean = false,
+    /** 2.2.32: Muse's question dialog or its review step ([detectMuseAsk]). */
+    internal val museAsk: Boolean = false,
+    /** 2.2.20: Junie's permission, trust or question dialog, read whole and live at the bottom by its own parser (JunieApproval.kt). */
+    internal val junieDialog: Boolean = false,
+    /** 2.2.20: Freehand's picker, read whole from its own footer up and live at the bottom ([detectFreehandPicker]). */
+    internal val freehandPicker: Boolean = false,
     /** Claude's session moved to the background behind its sessions list (2.1.1): Esc returns to it. */
     internal val claudeBackground: Boolean = false,
     /**
@@ -2151,6 +2390,8 @@ data class Prompt(
      * says so and offers Show terminal; it sends nothing (see [withNeedsYouCard]).
      */
     internal val unreadQuestion: Boolean = false,
+    /** 2.3.0: Grok is blocked and the screen asks nothing: the card offers "Show it" ([GrokDashboard]). */
+    internal val grokElsewhere: Boolean = false,
     /**
      * 2.2.2: the question is on screen but not yet confirmed (a complete dialog, read the same twice):
      * a neutral card with no options and no keys, only Show terminal (see [readingQuestionCard]).
@@ -2167,11 +2408,13 @@ data class Prompt(
     /** 2.2.7: Oh My Pi's or pi's multi-question Ask dialog, as [OmpAsk] read it. */
     internal val ompAsk: OmpAsk.State? = null,
     /**
-     * 2.2.8 (Bill: "grok has a question but keeps saying it changed"): Grok shows only part of the
+     * 2.2.8 (the user: "grok has a question but keeps saying it changed"): Grok shows only part of the
      * command ("… Ctrl+F to expand"). The card offers no answer until the command is shown whole:
      * only Ctrl+F, which expands it in Grok's own box, after which the card reads it again.
      */
     internal val clipped: Boolean = false,
+    /** 2.3.0: Grok's approval box: its card lists plain Yes and No first, and its numbers may skip one ([skipsRows]). */
+    internal val grokBox: Boolean = false,
     /** AGY subagent Bash approval takes only the explicitly displayed Ctrl+K shortcut. */
     internal val agyApproval: Boolean = false,
     internal val agyFileAccess: Boolean = false,
@@ -2198,12 +2441,18 @@ data class Prompt(
     val preview: String? = null,
     /** 2.2.12: Oh My Pi's tool approval box, read whole by [ompToolApproval]: its options go only as keys. */
     internal val ompApproval: Boolean = false,
+    /** hd235: this omp approval's whole command was recovered from the pane's log, so no "part is hidden" note. */
+    internal val ompCallId: String? = null,
     /** 2.2.12: Oh My Pi's form Ask with one text field, as [OmpAsk.form] read it. */
     internal val ompForm: OmpAsk.FormState? = null,
     val claudeWriteIn: String? = null,
     internal val claudeWriteInFocused: Boolean = false,
     /** Longest replacement the parser can read back on this screen width; 0 when unknown. */
     internal val claudeWriteInMax: Int = 0,
+    /** 2.3.8: the dialog draws its own note affordance beside a picked option (claude `n`, codex/muse `Tab`). */
+    internal val noteWithChoice: Boolean = false,
+    /** The note text this screen already shows; null while the field is closed. */
+    internal val noteText: String? = null,
     /** 2.2.15: Copilot's ask_user dialog ("↑/↓ select · enter accept · ctrl+d decline · esc cancel"), read by [copilotAskUser]. */
     internal val copilotAsk: Boolean = false,
     /**
@@ -2233,7 +2482,19 @@ data class Prompt(
      * It still drives the arrow keys, but it never vouches for a "(Recommended)" marker.
      */
     internal val selectedAssumed: Boolean = false,
+    /** 2.2.33: pi's permission prompt taller than its pane ([withPiLog]): the log's id of the command it asks about, "" when unread. */
+    internal val piCall: String? = null,
+    /** 2.3.7: log-backed card kept while the live screen is unreadable; displays Checking and never sends keys alone. */
+    internal val logChecking: Boolean = false,
 ) {
+    /** 2.2.33: an Oh My Pi Ask of which only the rows on the screen are known yet ([OmpAskWhole]). */
+    internal val ompPart: Boolean get() = ompAsk?.part == true
+
+    /** 2.3.8: longest note the dialog can hold on this screen width; 0 when unknown. Not in Prompt
+     * equality or [copy]: it is a width, not the card's identity, and the same dialog read with and
+     * without styles is the same card. */
+    internal var noteMax: Int = 0
+
     internal val guardedShortcutApproval: Boolean get() = agyApproval || agyFileAccess || kiroOnceShortcuts || claudeModelControl || claudeExitControl || copilotPermissionControl || vibeRelease || codexHooksReview || recoveredClaudeAsk || recoveredClippedApproval || hermesExpandCommand
     internal val historyReviewOnly: Boolean get() = (topOffScreen || rebuiltTallDialog) && terminalReview
 
@@ -2246,23 +2507,36 @@ data class Prompt(
      */
     internal var dialogRows: DialogRows? = null
 
-    /** This card with [other]'s [dialogRows] (a [copy] of a parsed card made in a parser). */
-    internal fun withSpanOf(other: Prompt): Prompt = also { it.dialogRows = other.dialogRows }
+    /** 2.3.7: display-only words from the session log; not in Prompt equality, carried by [withSpanOf]. */
+    internal var logDisplay: LogDisplayWords? = null
+
+    /** This card with [other]'s [dialogRows], [logDisplay] and [noteMax] (a [copy] of a parsed card made in a parser). */
+    internal fun withSpanOf(other: Prompt): Prompt = also {
+        it.dialogRows = other.dialogRows
+        it.logDisplay = other.logDisplay
+        it.noteMax = other.noteMax
+    }
 
     /**
      * Never an empty card (1.4.2): a prompt with no choices always has something to show, the
      * screen region or, when the screen couldn't be read, a note saying so, with the generic keys.
      */
     fun forCard(): Prompt = when {
+        // The guarded note writer needs the live options. A displayed card must not send keys into the editor.
+        codexQuestion && noteText != null && choices.isNotEmpty() -> copy(
+            choices = emptyList(), terminalReview = true, noteWithChoice = false,
+            parts = shownParts().let { it.copy(blocks = it.blocks + choices.map { c -> QBlock(QKind.TEXT, c.label) }) }
+        ).withSpanOf(this)
         choices.isNotEmpty() || region.orEmpty().any { it.isNotBlank() } -> this
-        else -> copy(region = listOf(UNREAD_SCREEN))
+        else -> copy(region = listOf(UNREAD_SCREEN)).withSpanOf(this)
     }
 
     /** [parts], or the same layout read from the question's text. */
     fun shownParts(): QuestionParts = parts ?: questionParts(listOf(QLine(question)))
 
     /** Include the native navigation button in Chat only, not in notifications or answer history. */
-    internal fun answerRows(): List<Choice> = claudeCheckboxAction?.let { action ->
+    internal fun answerRows(): List<Choice> = if (grokBox) choices.sortedBy { if (approvesFromNowOn(it) || isRefusalStanding(it.label)) 1 else 0 }
+    else claudeCheckboxAction?.let { action ->
         val (beforeAction, afterAction) = choices.partition {
             isCheckbox(it.label) || isClaudeTypeSomethingLabel(it.label) || compactAsk != null
         }
@@ -2270,11 +2544,17 @@ data class Prompt(
     } ?: choices
 }
 
+/** A standing refusal ("Never allow: …"): listed after the plain Yes and No. */
+private fun isRefusalStanding(label: String) = label.startsWith("Never allow", ignoreCase = true)
+
+/** Grok's approval skips a number ("1", "3", "4"): an arrow moves one drawn row, not one number. */
+internal val Prompt.skipsRows: Boolean get() = grokBox && choices.mapNotNull { it.keys.toIntOrNull() }.zipWithNext().any { (a, b) -> b != a + 1 }
+
 /** What a card with no options shows when the app couldn't read the screen (1.4.2). */
 const val UNREAD_SCREEN = "(The app couldn't read this pane's screen yet.)"
 
 /**
- * The card for a pane the app shows as needing you (2.1.4, Bill: "it showed the orange you know
+ * The card for a pane the app shows as needing you (2.1.4, the user: "it showed the orange you know
  * waiting on you icon but didn't actually render the question in chat"): [prompt] when a parser
  * read one; otherwise, while [status] is NEEDS_YOU, a card that says the app couldn't read the
  * question and offers Show terminal, so the orange state never comes without a card. [suppressed]:
@@ -2288,7 +2568,7 @@ internal fun withNeedsYouCard(
 
 /** [withNeedsYouCard]'s card: no options and no keys, only the way to the terminal. */
 internal fun unreadQuestionCard(agent: String): Prompt = Prompt(
-    "$agent is waiting for you, but the app couldn't read the question from its screen.",
+    "$agent waits for you, but the app can't read the question",
     emptyList(), terminalReview = true, unreadQuestion = true,
 )
 
@@ -2334,6 +2614,8 @@ internal fun claudeChatAnswerFits(shown: Prompt, fresh: Prompt): Boolean {
 internal fun cardAnswerStillFits(shown: Prompt, fresh: Prompt?): Boolean {
     if (shown.terminalReview || shown.historyReviewOnly || shown.readingQuestion ||
         fresh == null || fresh.terminalReview || fresh.historyReviewOnly || fresh.readingQuestion) return false
+    if (shown.codexQueuePosition != fresh.codexQueuePosition) return false
+    if (shown.loneCheckbox) return claudeChatAnswerFits(shown, fresh)
     val s = shown.forCard()
     val f = fresh.forCard()
     if (s.region == listOf(UNREAD_SCREEN)) return false
@@ -2375,7 +2657,7 @@ data class QLine(val text: String, val cmd: Boolean = false, val gapBefore: Bool
                   */
                  val row: Boolean = false, val cont: Boolean = false, val wraps: Boolean = false,
                  /**
-                  * 2.2.8 (Bill: "make sure all the question text is visible and well formatted
+                  * 2.2.8 (the user: "make sure all the question text is visible and well formatted
                   * especially code"): a row of a fenced block the agent wrote ("```bash" … "```"),
                   * the fences too, kept as it is: its own line, its indentation, a blank row as "".
                   */
@@ -2506,7 +2788,7 @@ internal const val CLAUDE_TITLE_OFF_NOTE = CLIPPED_TOP_UNAVAILABLE_NOTE
 internal class ClaudeFramed(val lines: List<QLine>, val topOffScreen: Boolean, /** 2.2.7: the top rule's row, or -1 when off the read. */ val top: Int = -1)
 
 /**
- * 2.2.4 (Bill: "herdrDroid failed to render that yes no question"): Claude Code 2.1.330's permission
+ * 2.2.4 (the user: "herdrDroid failed to render that yes no question"): Claude Code 2.1.330's permission
  * dialog read by its structure, however tall its command is. From the options up: "Do you want to
  * …?" (a row or two), the explanation (a rule's or a hook's reason, in the "│" gutter or not), a
  * dashed rule, the command's rows, all in the "│" gutter, a dashed rule, the description and the
@@ -2684,7 +2966,7 @@ private fun firstQuestionEnd(s: String): Int {
 }
 
 /**
- * Lays a question out for the app (1.2.9, Bill: "improve the formatting ... Format questions from
+ * Lays a question out for the app (1.2.9, the user: "improve the formatting ... Format questions from
  * other agents nicely too"): Claude's tab bar becomes steps; the question is the heading; a command
  * (Codex's "$ …", Grok's and Copilot's boxed line, the line under Antigravity's "Requesting
  * permission for:" or Vibe's "Permission for the … tool") is its own block; the rest is context.
@@ -2699,7 +2981,7 @@ private val APPROVAL_ASK = Regex("""^(?:Run this command\?|Would you like to run
 private val LIST_ROW = Regex("""^(?:[-*•·◦]|\d{1,3}[.)])\s+\S""")
 
 /**
- * 2.2.8 (Bill: "make sure all the question text is visible and well formatted especially code"):
+ * 2.2.8 (the user: "make sure all the question text is visible and well formatted especially code"):
  * rows indented four or more columns past the question's margin right after a blank row (code a
  * terminal drew as Markdown, without its fences) as a fenced block of their own, their relative
  * indentation kept. The margin is where the question's sentences start; rows of unknown column,
@@ -2780,7 +3062,7 @@ fun questionParts(lines: List<QLine>): QuestionParts {
                 continue
             }
         }
-        // A Grok command row (2.1.4, Bill: "parse them nicely maybe as newlines"): a line of its own
+        // A Grok command row (2.1.4, the user: "parse them nicely maybe as newlines"): a line of its own
         // in the command block, its indentation and every character kept, a ")" or "}" row too.
         if (l.row) {
             val t = l.text.trimEnd()
@@ -2885,7 +3167,7 @@ fun questionParts(lines: List<QLine>): QuestionParts {
 }
 
 /**
- * 2.2.13 (Bill, 2026-11-30: "Match placeholder text too"): a box holds a placeholder, not a draft, only when its text is
+ * 2.2.13 (the user, 2026-11-30: "Match placeholder text too"): a box holds a placeholder, not a draft, only when its text is
  * drawn in the agent's placeholder style ([placeholderStyled]) AND is one of that agent's own placeholder phrases. Text
  * in that style that is not a known phrase is a draft (a theme may draw typed text faint or in the same grey); a known
  * phrase in any other style is typing. Sources (the installed programs, 2026-11-30):
@@ -2964,6 +3246,8 @@ private val PLACEHOLDER_PATTERNS: Map<String, List<Regex>> = mapOf(
         Regex("""^(?:Explain this codebase|Find and fix a bug in @filename)$"""),
     ),
     "kiro" to KIRO_PLACEHOLDERS,
+    // Antigravity 1.6.1 after Shift+Tab: "Plan mode: research & plan only (shift+tab to cycle)".
+    "agy" to listOf(Regex("""^[A-Z][a-z-]+ mode: [^()]{3,80} \(shift\+tab to cycle\)$""")),
 )
 
 /** True when [text] is one of [agent]'s own placeholder phrases ([COMPOSER_HINTS], [STYLED_HINTS], [MUSE_TIPS], [PLACEHOLDER_PATTERNS]). */
@@ -2983,8 +3267,10 @@ internal fun isPlaceholderPhrase(agent: String?, text: String): Boolean {
  * or a pane with no known agent, is typing (from Grok's review: never type over real text).
  */
 fun isComposerHint(agent: String?, text: String): Boolean {
-    val hints = agent?.lowercase()?.let(::canonicalAgent)?.let { COMPOSER_HINTS[it] } ?: return false
-    return text.trim().replace(Regex("""\s+"""), " ") in hints
+    val key = agent?.lowercase()?.let(::canonicalAgent) ?: return false
+    val norm = text.trim().replace(Regex("""\s+"""), " ")
+    // 2.2.33: Claude's `Try "..."` examples count on a plain read too, by their exact forms.
+    return norm in COMPOSER_HINTS[key].orEmpty() || key == "claude" && PLACEHOLDER_PATTERNS["claude"].orEmpty().any { it.matches(norm) }
 }
 
 /**
@@ -3007,21 +3293,24 @@ fun inputLineOf(screen: String, agent: String? = null, menuWrite: Boolean = fals
     if (AgentComposers.handles(agent)) return AgentComposers.line(screen, agent)?.let {
         if (it.isEmpty() && !menuWrite && AgentComposers.clearKey(agent) != null) AgentComposers.UNSURE_BLANK else it
     }
-    val (raw, typed) = inputRow(screen) ?: return null
+    // 2.2.33: in "!" mode Claude's box has no prompt glyph: a queued "❯" row above it is not the input line.
+    if (agent.equals("claude", true) && claudeBashModeComposer(screen)) return null
+    val (raw, typed, above) = inputRow(screen) ?: return null
     if (typed.isEmpty()) return ""
     // A row read with its styles is judged only by how it is drawn: the same words as a known hint
     // in normal type are typing (from Grok's review). The hint list is for plain reads.
     // 2.2.13: a Claude box of several rows is never empty, whatever its first row is drawn like (composerDraftOf counts the rows).
     if (raw.contains('\u001B')) return if (isPlaceholderText(raw, typed, agent) &&
         !(agent.equals("claude", ignoreCase = true) && composerDraftOf(screen, agent) != null)) "" else typed
-    return if (isComposerHint(agent, typed)) "" else typed
+    return if (plainHint(agent, typed, raw, above)) "" else typed
 }
 
 private val INPUT_LEAD = Regex("""^[\s\u00A0│┃|]*[>❯›»][\s\u00A0]*""")
 private val ANSI_SEQ = Regex("""\u001B\[[0-9;?]*[ -/]*[@-~]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)""")
 
 /** The composer's row as read (styles kept) and the text typed in it, or null with no input line (see [inputLineOf]). */
-private fun inputRow(screen: String): Pair<String, String>? {
+/** The composer row as read, what is typed on it, and the row above it. */
+private fun inputRow(screen: String): Triple<String, String, String?>? {
     val lead = INPUT_LEAD
     // Not an input line (from a review): a menu row ("❯ 1. Yes"), a ">>" or ">>>" prompt or nested quote.
     // 2.2.12: a bracketed menu row ("❯ [1] Switch anyway", Hermes's confirm panel) is no input row either.
@@ -3041,11 +3330,11 @@ private fun inputRow(screen: String): Pair<String, String>? {
         ?: return null
     val row = rows[i]
     val content = if (framed.matches(row)) row.trimEnd().dropLast(1) else row
-    return rawRows[i] to content.replace(lead, "").trim()
+    return Triple(rawRows[i], content.replace(lead, "").trim(), rows.getOrNull(i - 1))
 }
 
 /**
- * 2.2.1 (Bill: "try to be robust to harness version changes"): the chips of the status row under
+ * 2.2.1 (the user: "try to be robust to harness version changes"): the chips of the status row under
  * an agent's boxed input line, found by structure, not by wording or version: the lowest prompt
  * row with a rule right above it, the next rule under it (the box's bottom edge), then up to three
  * non-blank rows under that, each split at "·". Claude Code 2.1.329 and 2.1.330 draw "⏵⏵ auto mode
@@ -3090,7 +3379,7 @@ internal val JUNIE_WORKING = Regex("""^\s*[⠀-⣿]\s+.+esc to stop\s*$""")
 internal fun junieWorking(screen: String): Boolean = stripAnsi(screen).lines().any { JUNIE_WORKING.containsMatchIn(it) }
 
 /**
- * What is typed in an agent's input box, all of its lines (2.1.0, Bill: "when a draft is in the pane
+ * What is typed in an agent's input box, all of its lines (2.1.0, the user: "when a draft is in the pane
  * text box, maybe show it in chat view and give me the option to send or clear it there"). The first
  * row is found and judged the way [inputLineOf] judges it (prompt glyph, box edges, placeholders);
  * the rows under it count as the draft only inside a box whose end the screen shows:
@@ -3111,6 +3400,10 @@ internal data class ComposerDraft(
     val text: String, val bounded: Boolean, val menu: Boolean = false,
     /** 2.2.19: the box holds more rows than the screen shows, so no key is ever offered for it. */
     val partial: Boolean = false,
+    /** 2.2.20: a Muse draft that is the words of a paste label typed as text, not a real fold (see [museLiteralLabel]). */
+    val literalLabel: Boolean = false,
+    /** 2.3.0: an automatic message the app typed itself, still in the box after its first 20 seconds. */
+    val automaticNotice: Boolean = false,
 )
 
 /** A pi draft taller than its box ([AgentComposers.piPart]): shown, and holding every send, but never sent or cleared. */
@@ -3133,10 +3426,10 @@ private val CLAUDE_MODE_ROW = Regex("""^ {1,4}(⏵⏵|⏸|⏵)\s+\S.*$""")
 /** The "  ↓ 13 more" row that ends Claude Code's background-agent list when it is longer than the screen allows. */
 private val CLAUDE_AGENT_LIST_MORE = Regex("""^ {1,4}↓\s*\d+\s+more\s*$""")
 /** The last rows of a Claude dialog: its key hints, or one of its option rows. */
-private val CLAUDE_DIALOG_END = Regex("""\bEsc to (cancel|reject)\b|^Esc cancel\b|Enter to select|↑/↓ to navigate|^([❯›]\s*)?\d{1,2}[.)]\s+\S|^ctrl\+g to edit\b""", RegexOption.IGNORE_CASE)
+private val CLAUDE_DIALOG_END = Regex("""\bEsc to (cancel|reject)\b|^Esc cancel\b|Enter to (select|submit)|↑/↓ to navigate|^([❯›]\s*)?\d{1,2}[.)]\s+\S|^ctrl\+g to edit\b""", RegexOption.IGNORE_CASE)
 
 /**
- * [text] without the rows Claude Code 2.1.329 can keep under a dialog (2.1.4, Bill: "a claude pane
+ * [text] without the rows Claude Code 2.1.329 can keep under a dialog (2.1.4, the user: "a claude pane
  * ... showed the orange you know waiting on you icon but didn't actually render the question in
  * chat"): its mode row ("⏵⏵ auto mode on · 4 shells") and the list of the session and its helpers
  * ("● main", "◯ general-purpose  …"). Those rows have words and Claude's own bullets, so the parser
@@ -3215,7 +3508,7 @@ private fun withoutGhost(raw: String, text: String, from: Int, agent: String?, m
         if (c.ch.isWhitespace() || placeholderStyled(agent, c)) keep-- else break
     }
     // 2.2.13: a trailing run in the placeholder style is dropped only when it is that agent's own placeholder phrase.
-    // Claude's and Grok's faint suggestions are the exception (Bill, "Claude-only exception" extended to Grok hd2217): a trailing faint run after normal text is never typed text. A wholly styled row is kept here (so a multi-row box stays a draft); the one-row case is judged by [isPlaceholderText]. Grok's ghost style is faint or its dim 128 grey only, so text typed in a 150/170 grey theme is never stripped (hd2217 review).
+    // Claude's and Grok's faint suggestions are the exception (the user, "Claude-only exception" extended to Grok hd2217): a trailing faint run after normal text is never typed text. A wholly styled row is kept here; the one-row case is judged by [isPlaceholderText]. Grok's ghost style is faint or its dim 128 grey only, so text typed in a 150/170 grey theme is never stripped (hd2217 review).
     // 2.2.17 (hd2217 review H2): this runs on the composer row inside the input box only, never on a
     // footer or any other row. The live capture shows Grok draws 128 grey in the footer chrome ("Grok
     // 4.7 (high)"), which is not a ghost and must not be read as one.
@@ -3231,7 +3524,8 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
     // only, so a transcript row that starts with a glyph ("❯ git status" in a tool's output) is never their draft.
     if (AgentComposers.handles(agent)) return AgentComposers.line(screen, agent)
         ?.takeIf { it.isNotBlank() }?.let { ComposerDraft(it, bounded = true, menu = false) } ?: piPartDraft(screen, agent)
-    if (agent.equals("claude", true)) claudeBashModeDraft(screen)?.let { return it }
+    // 2.2.33: a box in "!" mode is the box, empty or not: a queued message above it is not looked at instead.
+    if (agent.equals("claude", true) && claudeBashModeComposer(screen)) return claudeBashModeDraft(screen)
     val rawRows = withoutClaudeAgentList(screen.lines().map { it.replace("\r", "") }).takeLast(48)
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
     /** Where a box rule starts and how wide it is, or null for any other row. */
@@ -3298,7 +3592,7 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
             // A placeholder shows only in an empty box, so it is judged on a one-row draft only.
             if (rawTyped.isEmpty()) return null
             if (raw.contains('\u001B')) { if (isPlaceholderText(raw, rawTyped, agent)) return null }
-            else if (isComposerHint(agent, rawTyped)) return null
+            else if (plainHint(agent, rawTyped, row, rows.getOrNull(first - 1))) return null
         }
         val typed = withoutGhost(raw, rawTyped, leadLen, agent, multiRow)
         val text = (listOf(typed) + more).joinToString("\n").trim('\n')
@@ -3321,7 +3615,7 @@ internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDra
         val close = (if (agyTasks) closes.first() else closes.lastOrNull { footer(it) != null }) ?: continue
         val under = if (agyTasks) rows.drop(close + 1) else footer(close) ?: continue
         val rest = (c + 1 until close).toList()
-        // 2.2.15 (Bill: Vibe drafts did not go out): a row of the draft that is only a path ("/srv/notes.md.", a
+        // 2.2.15 (the user: Vibe drafts did not go out): a row of the draft that is only a path ("/srv/notes.md.", a
         // long relayed message's own line) is text; a list inside the box shows a description or a selector.
         return build(c, rest, bounded = closes.first() == close, menu = menuIn(under) || rest.any { draftMenuEvident(rows[it]) })
     }
@@ -3427,7 +3721,7 @@ internal fun composerBoxStart(screen: String, agent: String?): Int? {
 }
 
 /** One character of a styled row and how it is drawn (1.4.6). */
-internal data class Styled(val ch: Char, val faint: Boolean, val italic: Boolean, val grey: Boolean, val background: List<Int>, val colored: Boolean = false, val reverse: Boolean = false, val rgb: Int = -1, val idx: Int = -1)
+internal data class Styled(val ch: Char, val faint: Boolean, val italic: Boolean, val grey: Boolean, val background: List<Int>, val colored: Boolean = false, val reverse: Boolean = false, val rgb: Int = -1, val idx: Int = -1, val bold: Boolean = false)
 
 /** A colour that reads as grey: the three channels within 28 of each other, of middle brightness. */
 private fun greyRgb(r: Int, g: Int, b: Int): Boolean =
@@ -3445,6 +3739,8 @@ private fun grey256(n: Int): Boolean = when (n) {
 internal fun styledChars(row: String): List<Styled> {
     val out = ArrayList<Styled>(row.length)
     var faint = false; var italic = false; var grey = false
+    // Bold (SGR 1), which Muse draws a real paste label in (2.2.20).
+    var bold = false
     // A foreground colour other than the terminal's default is set (2.1.1).
     var colored = false
     // Reverse video (SGR 7): how Kiro draws its cursor block (2.1.2).
@@ -3464,16 +3760,17 @@ internal fun styledChars(row: String): List<Styled> {
                 var k = 0
                 while (k < ps.size) {
                     when (val c = ps[k]) {
-                        0 -> { faint = false; italic = false; grey = false; colored = false; reverse = false; rgb = -1; idx = -1; background = emptyList() }
+                        0 -> { bold = false; faint = false; italic = false; grey = false; colored = false; reverse = false; rgb = -1; idx = -1; background = emptyList() }
+                        1 -> bold = true
                         2 -> faint = true
-                        22 -> faint = false
+                        22 -> { faint = false; bold = false }
                         3 -> italic = true
                         23 -> italic = false
                         7 -> reverse = true
                         27 -> reverse = false
                         39 -> { grey = false; colored = false; rgb = -1; idx = -1 }
                         in 30..37 -> { grey = false; colored = true; rgb = -1; idx = -1 }
-                        90 -> { grey = true; colored = true; rgb = -1; idx = -1 }
+                        90 -> { grey = true; colored = true; rgb = -1; idx = 8 }
                         in 91..97 -> { grey = false; colored = true; rgb = -1; idx = -1 }
                         38 -> {
                             if (ps.getOrNull(k + 1) == 2 && k + 4 < ps.size) { grey = greyRgb(ps[k + 2], ps[k + 3], ps[k + 4]); colored = true; rgb = (ps[k + 2] shl 16) or (ps[k + 3] shl 8) or ps[k + 4]; idx = -1; k += 4 }
@@ -3493,10 +3790,38 @@ internal fun styledChars(row: String): List<Styled> {
             i = m.range.last + 1
             continue
         }
-        out += Styled(row[i], faint, italic, grey, background, colored, reverse, rgb, idx)
+        out += Styled(row[i], faint, italic, grey, background, colored, reverse, rgb, idx, bold)
         i++
     }
     return out
+}
+
+/**
+ * 2.2.20 (live check on a throwaway Muse 1.5.0 tab): a real Muse paste label is drawn bold in grey 138,144,152; the
+ * same words typed as text are drawn in the ordinary 204,211,219, not bold. True only for a label-only Muse draft whose
+ * every label, in the composer's own rows (between the last two box rules, never the transcript above), is drawn exactly
+ * in that plain style, read through [styledChars] so combined codes and escape order do not matter. Any other style, a
+ * screen without styles or a box the rows of which can't be told is unknown: false, and the card keeps its cautious words.
+ */
+internal fun museLiteralLabel(screen: String, agent: String?, draft: ComposerDraft): Boolean {
+    if (!agent.equals("muse", true) || !isPasteLabelOnly(draft.text) || '\u001B' !in screen) return false
+    val raw = screen.lines().map { it.replace("\r", "") }.takeLast(48)
+    val rules = raw.indices.filter { DRAFT_BOX_RULE.matches(raw[it].replace(ANSI_SEQ, "")) }
+    if (rules.size < 2) return false
+    // The box's own prompt row is right under its opening rule; a region without it is not read as the composer.
+    if (!INPUT_LEAD.containsMatchIn(raw[rules[rules.size - 2] + 1].replace(ANSI_SEQ, ""))) return false
+    val labels = Regex(PASTE_LABEL_BODY)
+    var found = 0
+    for (row in raw.subList(rules[rules.size - 2] + 1, rules.last())) {
+        val chars = styledChars(row).filterNot { it.ch.isWhitespace() }
+        for (m in labels.findAll(chars.joinToString("") { it.ch.toString() })) {
+            found++
+            val plain = m.range.all { k -> chars[k].let { c -> c.rgb == (204 shl 16 or (211 shl 8) or 219) && !c.bold && !c.faint && !c.italic && !c.reverse } }
+            if (!plain) return false
+        }
+    }
+    // A label wrapped over two rows is found by neither row, so it is counted in the draft and not here: unknown.
+    return found > 0 && found == labels.findAll(draft.text.filterNot(Char::isWhitespace)).count()
 }
 
 /**
@@ -3511,13 +3836,14 @@ internal fun placeholderStyled(agent: String?, c: Styled): Boolean = c.faint || 
     "kiro" -> c.rgb == (158 shl 16 or (158 shl 8) or 158)
     // Freehand 0.1.5 draws its placeholder in xterm-256 grey 247 (not faint).
     "freehand" -> c.idx == 247
+    "agy" -> c.idx == 8
     "grok" -> c.rgb == (128 shl 16 or (128 shl 8) or 128)
     else -> false
 }
 
 /**
  * True when [typed], the text of the composer row [raw] (as read with its styles), is drawn the
- * way agents draw a placeholder (1.4.6, Bill: "ask codex to do anything" is "the greyed out text in
+ * way agents draw a placeholder (1.4.6, the user: "ask codex to do anything" is "the greyed out text in
  * the input pane that just appears for you to type over"): every visible character of it faint
  * (Claude Code and Codex draw theirs with SGR 2) or in a grey colour (Kiro's 158,158,158), or, for
  * Hermes, italic (its gold italic examples). Text with any character in normal type is typed,
@@ -3537,7 +3863,7 @@ fun isPlaceholderText(raw: String, typed: String, agent: String?): Boolean {
     val seen = chars.subList(start, start + typed.length).filter { !it.ch.isWhitespace() }
     if (seen.isEmpty()) return false
     if (seen.all { placeholderStyled(agent, it) } && isPlaceholderPhrase(agent, typed)) return true
-    // 2.2.13 (Bill, 2026-11-30, "Claude-only exception"): Claude Code draws its own free-text prompt suggestion faint
+    // 2.2.13 (the user, 2026-11-30, "Claude-only exception"): Claude Code draws its own free-text prompt suggestion faint
     // (SGR 2), alone on the row of an otherwise empty box; typed text is normal colour and replaces it. So for Claude only,
     // a row drawn wholly faint is empty. Any normal-colour character on the row, faint text after normal text, or a
     // multi-row box (judged by the caller, one row only) is a draft; every other agent keeps the phrase rule above.
@@ -3549,7 +3875,7 @@ fun isPlaceholderText(raw: String, typed: String, agent: String?): Boolean {
 }
 
 /**
- * 2.1.2 (Bill, 2026-11-21: "Kiro just has the 'ask a question or describe a task' question in its
+ * 2.1.2 (the user, 2026-11-21: "Kiro just has the 'ask a question or describe a task' question in its
  * box"): Kiro can draw its hint in the default colour, after the cursor block (one reverse-video
  * space right after the marker). Typed text puts the cursor after the text, so the row is empty
  * only when the first cell after the marker is that cursor cell and the rest is exactly the
@@ -3573,7 +3899,7 @@ private fun cursorBeforeHint(chars: List<Styled>, leadEnd: Int, start: Int, type
 /** A choice that grants standing permission ("always allow", "don't ask again"); the card adds a caution (1.4.0). */
 // 1.4.9 (the card audit): "in the future", "permanent allowlist", "allow rule ... future", "for the rest of",
 // "approve all tools", "disable the sandbox", "for this repo" grant standing permission too.
-private val ALWAYS_LABEL = Regex("""\balways\b|don'?t ask again|\btrust\b|remainder of this session|always-approve|for this (session|conversation)|don'?t ask me again|(never|don'?t) show again|in the future|permanent|allowlist|allow rule|for the rest of|approve all|disable the sandbox|future similar|during this session|(from|for|in) this (project|repo)|auto-accept""", RegexOption.IGNORE_CASE)
+private val ALWAYS_LABEL = Regex("""\balways\b|don'?t ask again|\btrust\b|remainder of this session|always-approve|for (this )?session\b|for this conversation|don'?t ask me again|(never|don'?t) show again|in the future|permanent|allowlist|allow rule|for the rest of|approve all|disable the sandbox|future similar|during this session|(from|for|in) this (project|repo)|auto-accept""", RegexOption.IGNORE_CASE)
 // 1.4.1 (from a code review): a refusal ("No, don't trust this", "Never allow") grants nothing.
 private val REFUSAL_LABEL = Regex("""^\W*(no|deny|reject|cancel|never|quit|don'?t (trust|allow))\b|\b(don'?t|do not|not|never) (trust|always)\b|\bdeny rule\b|^\W*block\b""", RegexOption.IGNORE_CASE)
 // A curly apostrophe ("don’t ask again", Claude's MCP and skill rows) reads as a straight one (1.4.9).
@@ -3585,7 +3911,9 @@ fun grantsStandingPermission(label: String): Boolean = label.replace('\u2019', '
 
 /** A choice that means "I'll type my own answer" ("Type something.", "Other", "Something else"), 1.4.0. */
 /** 2.2.8: Oh My Pi's tool approval footer, and the card's typed answer that denies the tool and steers. */
-internal val OMP_APPROVAL_FOOTER = Regex("""↑/↓ choose · ⏎ select\b.*⎋ deny""")
+// 2.3.1: a narrow pane cuts the row with "…", also before "⎋ deny".
+internal const val OMP_APPROVAL_FOOTER_PATTERN = """↑/↓ choose · ⏎ select\b.*(?:⎋ deny|…\s*│?\s*$)"""
+internal val OMP_APPROVAL_FOOTER = Regex(OMP_APPROVAL_FOOTER_PATTERN)
 private val OMP_APPROVAL_INNER = ThreadLocal<Boolean>()
 const val OMP_STEER = "omp:steer"
 const val OMP_STEER_LABEL = "Type to deny and steer"
@@ -3595,7 +3923,7 @@ private val OTHER_LABEL = Regex("""^(type to deny and steer|type a new \S.*|skip
 fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim().replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), ""))
 
 /**
- * 2.1.4, Bill: "some question cards show type something and also chat about this as separate
+ * 2.1.4, the user: "some question cards show type something and also chat about this as separate
  * options they seem redundant ... I'd like to merge them anytime that they would appear". Claude's
  * AskUserQuestion ends with "Type something." (a free-text answer) and "Chat about this" (leave
  * the question and talk instead); Oh My Pi's ask dialog ends with "Other (type your own)" and
@@ -3605,7 +3933,7 @@ fun isTypedAnswerChoice(label: String): Boolean = OTHER_LABEL.matches(label.trim
  * reachable through Terminal and the card's keys. [Prompt.choices] keep both rows, so keys, alert
  * identity and option checks are unchanged. With only one of the two, nothing changes.
  */
-const val TYPED_ANSWER_LABEL = "Type your answer"
+const val TYPED_ANSWER_LABEL = "Type an answer or chat about this"
 private val CHAT_INSTEAD_LABEL = Regex("""^chat about this\.?$""", RegexOption.IGNORE_CASE)
 private val CHOICE_BOX = Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+""")
 
@@ -3655,84 +3983,6 @@ private val WORKING_LINE = Regex("""\[stop]|⇣\s*[\d.]+k?""")
 /** An agent's input row ("│ ❯ ", "› ", "> "), not a numbered option row (1.4.9). */
 private val INPUT_ROW_UNDER = Regex("""^[\s\u00A0│┃|]*[>❯›»](?![\s\u00A0]*\d{1,2}[.)\s])""")
 /**
- * Buttons on one row, with a "⇆ select" or "←→ select" hint on that row or the next (1.4.9): OpenCode's
- * permission prompt ("Allow once   Always allow   Reject") and Vibe's folder trust ("Yes   No"). The
- * first button has the focus when the prompt opens (the focus is drawn only in colour), and left and
- * right move it; Esc answers a refusal.
- */
-fun detectButtonRow(text: String, numberedOk: Boolean = false): Prompt? {
-    val lines = text.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(14)
-    // 2.2.15: Vibe 3.2.1 says "←→ navigate  Enter select" and prints the settings path under it.
-    val hint = Regex("""(⇆|←→)\s*(select|navigate)""")
-    fun buttons(l: String): List<String> = l.trim().trim { it in "│┃|" }.substringBefore("⇆").substringBefore("←→")
-        .trim().split(Regex("""\s{3,}""")).map { it.trim() }.filter { it.isNotEmpty() }
-    // Vibe 3.2.1 numbers its buttons ("1. Trust folder    2. Don't trust"); at a small size its hint is scrolled off.
-    val numberedButton = Regex("""^(\d)\.\s+(\S.*)$""")
-    fun numbered(b: List<String>) = b.size >= 2 && b.withIndex().all { (i, x) -> numberedButton.find(x)?.groupValues?.get(1) == "${i + 1}" }
-    var at = lines.indexOfLast { hint.containsMatchIn(it) }
-    if (at < 0 || at < lines.size - 7) {
-        // Final review of 2.2.15 (agy finding 5): the hint-less numbered row is Vibe's dialog only ([numberedOk]);
-        // two numbered columns in any other agent's output are not buttons.
-        if (!numberedOk) return null
-        at = lines.indexOfLast { numbered(buttons(it)) }
-        if (at < 0 || at < lines.size - 4) return null
-    } else if (at < lines.size - 4 && lines.drop(at + 1).none { it.contains("Setting will be saved", true) }) return null
-    val here = buttons(lines[at])
-    // The buttons are on the hint's row or just above it; Vibe 3.2.1 draws an empty box row between them.
-    val (row, raw) = if (here.size >= 2) at to here else {
-        val r = (at - 1 downTo maxOf(0, at - 2)).firstOrNull { buttons(lines[it]).size >= 2 } ?: (at - 1)
-        r to (if (r >= 0) buttons(lines[r]) else emptyList())
-    }
-    val labels = if (numbered(raw)) raw.map { numberedButton.find(it)!!.groupValues[2].trim() } else raw
-    if (labels.size !in 2..5 || labels.any { it.length > 40 || !it.first().isLetter() }) return null
-    // Not when the agent went on under it (from Grok's review): an old prompt in the scrollback. Vibe 3.2.1's
-    // "Setting will be saved in:" and its path under the hint are part of the dialog.
-    if (agentWentOn(lines.drop(at + 1).filterNot {
-            it.contains("Setting will be saved in", true) || it.trim().trim { c -> c in "│┃| " }.endsWith("trusted_folders.toml")
-        })) return null
-    val clean = { l: String -> l.trim().trim { it in "│┃|△ " }.trim() }
-    val above = (row - 1 downTo maxOf(0, row - 10)).map { clean(lines[it]) }.filter { it.any(Char::isLetterOrDigit) }.reversed()
-    val question = above.lastOrNull { it.endsWith("?") } ?: above.firstOrNull { it.contains("required", true) || it.endsWith("?") } ?: above.firstOrNull() ?: "Choose"
-    val parts = questionParts(above.map { QLine(it) })
-    // 2.2.15 (live Vibe 3.2.1 trust dialog, captures/hd2215-cards/vibe/trust-after-esc): Esc answers the refusal only
-    // where the dialog names Esc; Vibe's trust dialog ignores it, so its refusal goes as arrows and Enter.
-    val namesEsc = lines.drop(maxOf(0, row - 10)).any { Regex("""(?i)\besc\b|⎋""").containsMatchIn(it) }
-    return Prompt(question, labels.mapIndexed { i, l -> Choice(l, (i + 1).toString(), false) }, "1", escRejects = namesEsc,
-        parts = parts.takeIf { above.isNotEmpty() }, horizontal = true)
-}
-
-/**
- * Options answered by a letter (1.4.9): Grok's folder trust ("y  Yes, proceed" / "n  No, quit") and its plan
- * review footer ("a:approve  │  s:request changes  │  c:comment  │  …  │  q:quit plan").
- */
-fun detectLetterMenu(text: String, blocked: Boolean): Prompt? {
-    val lines = text.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(14)
-    if (lines.isEmpty()) return null
-    val foot = lines.last()
-    // The plan review's own whole footer row (GROK_PLAN_FOOTER_ROW, the running filter's own rule):
-    // never prose that mentions its keys, and never a partial footer (Codex's per-commit review of 573e426).
-    if (GROK_PLAN_FOOTER_ROW.matches(foot)) {
-        val pairs = Regex("""\b([a-z]):([a-z][a-z ]*[a-z])""").findAll(foot).map { it.groupValues[1] to it.groupValues[2] }
-            .filter { (k, _) -> k in setOf("a", "s", "c", "q") }.toList()
-        if (pairs.size < 2) return null
-        // The plan review's key line is the last line of the screen; nothing of the agent's own comes after it.
-        val heading = lines.firstOrNull { it.trimStart().startsWith("#") }?.trim()?.trimStart('#')?.trim()
-        return Prompt(heading?.let { "Approve the plan: $it?" } ?: "Approve the plan?",
-            pairs.map { (k, l) -> Choice(l.replaceFirstChar { it.uppercase() }, k, false) }, letterKeys = true)
-    }
-    val row = Regex("""^\s*([a-z])\s{2,}(\S.{0,80})$""")
-    val rows = lines.withIndex().filter { row.matches(it.value) }
-    if (rows.size !in 2..6) return null
-    // One run, near the bottom, with the letters named in the hint under it ("Enter or y to trust · n or Esc to quit").
-    if (rows.zipWithNext().any { (a, b) -> b.index != a.index + 1 } || !letterMenuTail(lines.drop(rows.last().index + 1))) return null
-    val letters = rows.map { row.find(it.value)!!.groupValues[1] }
-    val hint = lines.drop(rows.last().index + 1).joinToString(" ")
-    if (!blocked && letters.none { Regex("""\b$it\b""").containsMatchIn(hint) }) return null
-    val question = lines.take(rows.first().index).lastOrNull { it.trim().endsWith("?") }?.trim() ?: "Choose"
-    return Prompt(question, rows.map { r -> row.find(r.value)!!.let { m -> Choice(m.groupValues[2].trim(), m.groupValues[1], false) } }, letterKeys = true)
-}
-
-/**
  * Whether the agent went on after a card (1.4.9): its activity line, its working line or its input row
  * among [below], the lines under the card's options and hint.
  */
@@ -3766,6 +4016,7 @@ private val SHORTCUT_LABEL = Regex("""\(([a-z])\)\s*$""")
 /** The keys that pick [choice]: arrows from the highlighted option, then Enter; null to type it. */
 fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     if (prompt.terminalReview || prompt.historyReviewOnly || prompt.compactAsk != null) return null
+    if (prompt.piCall != null) return piKeys(prompt, choice)
     // 2.2.15: the Hermes Telegram pane is answered by its typed command ([Choice.keys], then Enter), never by keys.
     if (prompt.hermesTelegram) return null
     // 2.2.12: Oh My Pi's form: Enter (in its one field, or on Submit) submits it; the rest is typed.
@@ -3788,7 +4039,9 @@ fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     if (prompt.openCodeForm) {
         if (choice !in prompt.choices) return null
         if (choice.keys == "enter") return listOf("enter")
-        val from = prompt.selected?.toIntOrNull() ?: return null
+        // The highlight may stand on the custom row, whose key is no digit: its place in the list counts.
+        val from = prompt.selected?.toIntOrNull() ?: prompt.choices.indexOfFirst { it.keys == OPENCODE_FORM_CUSTOM && it.keys == prompt.selected }
+            .takeIf { it >= 0 }?.plus(1) ?: return null
         val to = choice.keys.toIntOrNull() ?: return null
         return List(kotlin.math.abs(to - from)) { if (to > from) "down" else "up" } + "enter"
     }
@@ -3805,7 +4058,7 @@ fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
         val key = if (to > from) "down" else "up"
         return List(kotlin.math.abs(to - from)) { key } + if (isCheckbox(choice.label)) "space" else "enter"
     }
-    // 2.2.15 (Bill, 2026-12-04: "an option: arrows to the option, then Enter"): Hermes's clarify card moves the
+    // 2.2.15 (the user, 2026-12-04: "an option: arrows to the option, then Enter"): Hermes's clarify card moves the
     // highlight it was read with to the option and locks it with Enter, as at the keyboard; Other opens the answer
     // line the same way ("✎ ❯ type your answer here"), which the card then shows to type into.
     if (prompt.hermesClarify && !prompt.hermesTypedClarify && choice in prompt.choices) {
@@ -3823,9 +4076,13 @@ fun menuKeys(prompt: Prompt, choice: Choice): List<String>? {
     // Codex names each option's own key at the end of its label: "Yes, proceed (y)", "Yes, and don't
     // ask again for these files (a)". That key answers it directly (1.4.2).
     if (prompt.shortcuts && prompt.choices.any { it.keys == choice.keys }) SHORTCUT_LABEL.find(choice.label)?.let { return listOf(it.groupValues[1]) }
-    val from = prompt.selected?.toIntOrNull() ?: return null
-    val to = choice.keys.toIntOrNull() ?: return null
+    var from = prompt.selected?.toIntOrNull() ?: return null
+    var to = choice.keys.toIntOrNull() ?: return null
     if (prompt.choices.none { it.keys == choice.keys }) return null
+    if (prompt.skipsRows) {
+        from = prompt.choices.indexOfFirst { it.keys == prompt.selected }.takeIf { it >= 0 } ?: return null
+        to = prompt.choices.indexOfFirst { it.keys == choice.keys }
+    }
     val step = if (prompt.horizontal) (if (to > from) "right" else "left") else if (to > from) "down" else "up"
     // A checkbox row is toggled with Space, not picked with Enter (1.4.0); "Submit" is Enter.
     val last = if (prompt.multi && isCheckbox(choice.label)) "space" else "enter"
@@ -3843,6 +4100,18 @@ fun moveKeys(prompt: Prompt, choice: Choice): List<String>? =
     else menuKeys(prompt, choice)?.dropLast(1)?.let { keys ->
         if (prompt.codexQuestion) keys + "tab" else keys
     }
+
+/**
+ * 2.2.20: Junie's and Freehand's rows have no keys of their own, only arrows and Enter. The arrows go alone, and Enter only
+ * once a new read shows the chosen row focused ([chosenRowFocused]): a lost or doubled arrow must never pick another row.
+ */
+internal val Prompt.movesThenConfirms: Boolean get() = loneCheckbox || junieDialog || freehandPicker || museAsk || ompAsk?.tall == true || hermesCutApproval
+
+/** Whether [live] is the dialog [shown] with the focus on [choice]. A long Freehand list scrolls as the focus moves. */
+internal fun chosenRowFocused(shown: Prompt, live: Prompt, choice: Choice): Boolean =
+    if (shown.loneCheckbox || shown.hasNativeClaudeChatAnswer()) live.selected == choice.keys && choice in live.answerRows() && claudeChatAnswerFits(shown, live)
+    else live.selected == choice.keys && choice in live.choices &&
+        (cardAnswerStillFits(shown, live) || shown.freehandPicker && cardAnswerStillFits(shown.copy(choices = live.choices), live))
 
 /**
  * Looks at the bottom of a pane for a question the agent is waiting on:
@@ -3899,7 +4168,7 @@ internal fun vibeStyledSelection(styled: String, p: Prompt): Prompt {
     val focused = reverse.singleOrNull()
         ?: p.choices.lastOrNull()?.takeIf { reverse.isEmpty() && isTypedAnswerChoice(it.label) &&
             stripAnsi(styled).lines().any { l -> VIBE_WRITE_IN_FOOTER.containsMatchIn(l) } }?.keys
-    // 2.2.15 (Bill: "I can click approve but it just comes back up again"): keep the parser's dialog
+    // 2.2.15 (the user: "I can click approve but it just comes back up again"): keep the parser's dialog
     // rows. A plain copy dropped them, so the card's guard fell back to the whole screen, where Vibe's
     // spinner over the dialog changes every frame: the check refused every answer and nothing was typed.
     return p.copy(selected = focused?.takeIf { k -> p.choices.any { it.keys == k } }).withSpanOf(p)
@@ -3940,7 +4209,7 @@ internal fun isNamedDialogHeading(row: String): Boolean {
     val c = row.trim().trim('│', '┃', '|', '║', ' ').trim()
     return CODEX_COMMAND_HEADING.matches(c) || CODEX_OTHER_APPROVAL.matches(c) || COMMAND_INTRO.matches(c) ||
         CLAUDE_COMMAND_TITLE.matches(c) || TOOL_PERMISSION.matches(c) || HERMES_COMMAND_HEADING.matches(c) ||
-        CODEX_QUESTION_PROGRESS.containsMatchIn(c) || c == "Select Model and Effort"
+        CODEX_QUESTION_PROGRESS.containsMatchIn(c) || c == "Select Model and Effort" || c == "Enter plan mode?"
 }
 
 /** 2.2.2: the agent's own running status row ("… 0.1s 16m4s ⇣90.2k [↓][stop]", "esc to interrupt"), drawn above its prompt. */
@@ -3957,7 +4226,7 @@ internal fun isDialogHeaderRow(row: String): Boolean {
         CODEX_QUESTION_PROGRESS.matches(c) || c.startsWith("Question ") && CODEX_QUESTION_PROGRESS.containsMatchIn(c) ||
         CLAUDE_COMMAND_TITLE.matches(c) || TOOL_PERMISSION.matches(c) || HERMES_COMMAND_HEADING.matches(c) ||
         CODEX_OTHER_APPROVAL.matches(c) || c.endsWith(" requires approval", ignoreCase = true) ||
-        c == "Select Model and Effort"
+        c == "Select Model and Effort" || c == "Enter plan mode?"
 }
 
 /**
@@ -4033,7 +4302,7 @@ internal const val UPDATE_PROMPT_OPEN = "an update prompt is open"
 
 /**
  * 2.2.13: Vibe's release dialog, read as [detectVibeRelease] reads it (the complete live modal only).
- * 2.2.15 (Bill: "Vibe shows Idle even though it has a question card open and should be Yellow Blocked"):
+ * 2.2.15 (the user: "Vibe shows Idle even though it has a question card open and should be Yellow Blocked"):
  * herdr reports Vibe done or idle while its permission or question dialog waits, so the dialog itself,
  * live at the bottom of the screen ([vibeLiveDialogAtBottom]) and read as a card, marks it as needing you.
  */
@@ -4077,17 +4346,15 @@ internal fun codexNeedsYouReason(tail: String): String? {
     }
 }
 
-internal val PI_SELECT_FOOTER = Regex("""↑↓\s+navigate\s+enter select\s+escape/ctrl\+c cancel""", RegexOption.IGNORE_CASE)
-
 /** A row of pi's dialog border (its DynamicBorder): one run of "─" across the pane. */
-private val PI_DIALOG_RULE = Regex("""^\s*─{3,}\s*$""")
+internal val PI_DIALOG_RULE = Regex("""^\s*─{3,}\s*$""")
 /** pi 1.6.0's footer folder row: the folder ("~/…" or "/…"), then its git branch and session name. */
-private val PI_FOOTER_FOLDER = Regex("""^(?:~|/)\S*(?:\s.*)?$""")
+internal val PI_FOOTER_FOLDER = Regex("""^(?:~|/)\S*(?:\s.*)?$""")
 /** pi 1.6.0's footer stats row: "↑3.9M ↓143k R16M W2k CH99.8% 76.2%/128k (auto)  (provider) model". */
-private val PI_FOOTER_STATS = Regex(
+internal val PI_FOOTER_STATS = Regex(
     """^(?:(?:(?:↑|↓|R|W|CH)[0-9.]+[kM%]?|\$[0-9.]+(?:\s+\(sub\))?)\s+)*(?:\d+(?:\.\d+)?%|\?)/\d+(?:\.\d+)?[kM]?(?:\s.*)?$""")
 /** The same row cut to the pane's width by pi ("truncateToWidth(..., "...")"): a stats token first, "..." last. */
-private val PI_FOOTER_STATS_CUT = Regex("""^(?:↑|↓|R\d|W\d|CH\d|\$\d|\d+(?:\.\d+)?%/)\S*(?:\s.*)?\.\.\.$""")
+internal val PI_FOOTER_STATS_CUT = Regex("""^(?:↑|↓|R\d|W\d|CH\d|\$\d|\d+(?:\.\d+)?%/)\S*(?:\s.*)?\.\.\.$""")
 /** pi's select title while a timeout runs: " (30s)" is added each second (extension-selector.js). */
 private val PI_COUNTDOWN = Regex("""\s*\(\d+s\)\s*$""")
 private fun stripPiCountdown(s: String) = s.replace(PI_COUNTDOWN, "")
@@ -4097,7 +4364,7 @@ private fun stripPiCountdown(s: String) = s.replace(PI_COUNTDOWN, "")
  * then up to three more rows (extension statuses or a widget under the editor). The caller has already
  * seen the dialog's closing rule first and no further rule below.
  */
-private fun onlyPiFooter(rows: List<String>): Boolean {
+internal fun onlyPiFooter(rows: List<String>): Boolean {
     val r = rows.map { it.trim() }.filter { it.isNotEmpty() }
     return r.size in 2..5 && PI_FOOTER_FOLDER.matches(r[0]) &&
         (PI_FOOTER_STATS.matches(r[1]) || PI_FOOTER_STATS_CUT.matches(r[1])) &&
@@ -4113,13 +4380,13 @@ private fun piTailRejected(under: List<String>) {
 
 /**
  * The row of pi's live select hint ("↑↓ navigate  enter select  escape/ctrl+c cancel"), or -1. It is live
- * when it is the last row with text, or (2.2.12, Bill: pi's approval gate showed on neither view) when
+ * when it is the last row with text, or (2.2.12, the user: pi's approval gate showed on neither view) when
  * under it come only blank rows, the dialog's closing rule and pi's own footer rows (its folder row
  * over its stats row): pi 1.6.0 draws an extension's dialog in place of its editor, above that footer.
  * Anything else under it (newer output, another rule) makes the hint old output.
  */
 internal fun piLiveSelectHint(plain: String): Int {
-    val rows = plain.lines()
+    val rows = joinPiHint(plain).lines()
     val last = rows.indexOfLast { !isChrome(it) }
     if (last < 0) return -1
     if (PI_SELECT_FOOTER.matches(rows[last].trim())) return last
@@ -4150,8 +4417,8 @@ internal fun piDialogQuestion(plain: String, p: Prompt): Prompt? {
     while (optEnd >= 0 && (rows[optEnd].isBlank() || Regex("""^\s*\(\d+/\d+\)\s*$""").matches(rows[optEnd]))) optEnd--
     if (optEnd < 0) return null
     var opt = optEnd
-    while (opt - 1 >= 0 && rows[opt - 1].isNotBlank() && !PI_DIALOG_RULE.matches(rows[opt - 1])) opt--
-    val top = (opt - 1 downTo maxOf(0, opt - TALL_QUESTION_ROWS)).firstOrNull { PI_DIALOG_RULE.matches(rows[it]) } ?: (if (opt <= TALL_QUESTION_ROWS) -1 else return null)
+    while (opt - 1 >= 0 && rows[opt - 1].isNotBlank() && !PI_TOP_RULE.matches(rows[opt - 1])) opt--
+    val top = (opt - 1 downTo maxOf(0, opt - TALL_QUESTION_ROWS)).firstOrNull { PI_TOP_RULE.matches(rows[it]) } ?: (if (opt <= TALL_QUESTION_ROWS) -1 else return null)
     val title = rows.subList(top + 1, opt).map { it.removePrefix(" ").trimEnd() }.dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
     if (title.isEmpty()) return null
     // pi puts a blank row between the title and a separate description; a message folded into the title
@@ -4181,6 +4448,7 @@ internal fun activePiQuestion(text: String, version: String?): Prompt? {
     // 2.2.7 (Grok's review): pi's Ask dialog is a live question too, whatever its footer.
     val plain = stripAnsi(text)
     OmpAsk.prompt(plain)?.let { return it }
+    piCutPrompt(plain)?.let { return it }
     if (piLiveSelectHint(plain) < 0) return null
     return detectPrompt(text, blocked = false, agent = "pi", version = version)?.takeIf { it.choices.isNotEmpty() }
 }
@@ -4193,7 +4461,9 @@ private val OPENCODE_AGENT_ROW = Regex("""^\s*[┃│]\s+(Build|Plan)\s+·\s+\S"
  * Claude in its default mode shows none, which reads as "default"; other agents return null.
  */
 fun agentMode(agent: String?, screen: String): String? {
-    val tail = screen.lines().filter { it.isNotBlank() }.takeLast(8).joinToString("\n")
+    // 2.2.33: Claude's mode row stands right under its input box, over any list of helper agents.
+    val under = if (agent.equals("claude", true)) claudeBoxRegion(screen)?.let { screen.lines().drop(it.last + 1).filter { r -> r.isNotBlank() }.take(2) } else null
+    val tail = (under ?: screen.lines().filter { it.isNotBlank() }.takeLast(8)).joinToString("\n")
     // 2.2.0: OpenCode's agent ("Build" or "Plan"), on its input box's bottom row: "┃  Build · <model>".
     if (isOpenCode(agent)) return stripAnsi(screen).lines().takeLast(12)
         .asReversed().firstNotNullOfOrNull { OPENCODE_AGENT_ROW.find(it)?.groupValues?.get(1)?.lowercase() }
@@ -4231,7 +4501,7 @@ fun agentMode(agent: String?, screen: String): String? {
 /**
  * Whether an agent's footer says every tool runs without asking: Grok's always-approve, Hermes's
  * --yolo, Codex's full access, Copilot's allow-all, Antigravity's skipped permissions. Display only:
- * the app never turns such a mode on (Bill, 2026-11-13). Only the bottom three lines are read, key
+ * the app never turns such a mode on (the user, 2026-11-13). Only the bottom three lines are read, key
  * hints such as "Ctrl+o:always-approve" are removed first, and an approval card's own options
  * ("1 (○) Yes, and don't ask again ... (always-approve mode)") are skipped, so neither counts.
  */
@@ -4279,8 +4549,9 @@ fun detectUnnumberedMenu(text: String): Prompt? {
     // 2.2.19 (Claude Code 2.1.352): with the input box empty ("❯" alone between its rules), the last marked row is
     // the transcript's echo of your sent message, wrapped onto a second row ("❯ Call the tool again ... Do nothing"
     // over "  else."). An unframed marked row above an input box is that echo, never a menu.
-    val emptyBox = Regex("""^\s*[❯›>]\s*$""")
-    if (!framed(at) && (at + 1 until raw.size).any { j -> emptyBox.matches(raw[j]) && inputBox(j) }) return null
+    // Claude also draws a suggested reply after a nonbreaking space in the input box.
+    val composer = Regex("""^\s*[❯›>](?:\s*|\u00a0.*)$""")
+    if (!framed(at) && (at + 1 until raw.size).any { j -> composer.matches(raw[j]) && inputBox(j) }) return null
     val m = marker.find(raw[at])!!
     val col = raw[at].length - m.groupValues[3].length
     fun row(l: String): String? {
@@ -4317,7 +4588,7 @@ fun detectUnnumberedMenu(text: String): Prompt? {
     // omp draws a radio before each label ("◉ SQLite", "○ Postgres"): the label is the words (1.4.9).
     val labels = rows.map { (_, r) -> r.split(Regex("""\s{2,}""")).filter { it.isNotBlank() }.joinToString(" · ").take(90).replace(Regex("""^[◉○●◯]\s+"""), "") }
     // 2.2.15 (Oh My Pi's /model browser): rows split by a column rule are a two-pane browser, not one menu.
-    if (labels.any { Regex("""\S\s*[│┃┆]\s*\S""").containsMatchIn(it) }) return null
+    if (labels.any { Regex("""(?:^|\S\s*)[│┃┆]\s*\S""").containsMatchIn(it) }) return null
     val nearby = (top - 1 downTo maxOf(0, top - 16))
         .map { idx -> idx to raw[idx].trim().trim { c -> c in border || c.isWhitespace() } }
         .filter { (_, row) -> row.any(Char::isLetter) && !row.all { c -> c in "─━═ " } && row != "Security guide" && !searchRow.matches(row) }
@@ -4342,7 +4613,9 @@ fun detectUnnumberedMenu(text: String): Prompt? {
         // 2.2.12 (Kiro V3): "<what> requires approval" over "shell → <command>"; the arrow row is the
         // tool's echo, not the question, so the heading above it is.
         val echo = near.firstOrNull()?.takeIf { (_, r) -> Regex("""^\w+ → \S""").containsMatchIn(r) }
-        val head = near.getOrNull(1)?.second?.takeIf { it.endsWith("requires approval") }
+        // 2.2.33: in a narrow pane that heading wraps over several rows, down from the rule.
+        val head = near.drop(1).takeWhile { (idx, _) -> (idx until (near.first().first)).none { raw[it].trim().let { r -> r.length >= 3 && r.all { c -> c in "─━═" } } } }
+            .asReversed().joinToString(" ") { it.second }.takeIf { it.endsWith("requires approval") }
         if (echo != null && head != null) head
         else near.firstOrNull()?.second?.substringBefore("  ")?.trimEnd(':')?.ifBlank { null } ?: "Choose"
     }
@@ -4403,7 +4676,7 @@ fun detectUnnumberedMenu(text: String): Prompt? {
  * the defaults are used, as before.
  */
 /**
- * An agent's error on screen (1.4.2, Bill's opencode and omp panes: herdr said "blocked", the screen
+ * An agent's error on screen (1.4.2, the user's opencode and omp panes: herdr said "blocked", the screen
  * showed a failed compaction or a rate limit, and the app showed an empty question card): a short
  * summary such as "compaction failed; model rate-limited", or null.
  *
@@ -4436,7 +4709,7 @@ private fun agentErrorLines(text: String): Pair<String, List<String>>? {
         // A row inside a box (a code view, a table) is the agent's content, never its error (1.4.2, from review).
         if (raw.trimStart().firstOrNull()?.let { it in "│┃|╭╰┌└├" } == true) { carry = false; inYourTurn = false; continue }
         val l = stripResultGutter(raw.trim().trim('│', '┃', '|', ' ').trim())
-        // 2.2.13 (Bill, 2026-12-03: "out of credits" typed by him raised a red card): a message of yours that wraps
+        // 2.2.13 (the user, 2026-12-03: "out of credits" typed by him raised a red card): a message of yours that wraps
         // continues on indented rows with no marker of their own; those rows are still yours, so "out of credits"
         // opening a wrapped row is not an error.
         // Only a row that is provably a wrap continuation counts: the row above reaches the screen's right edge
@@ -4478,7 +4751,7 @@ internal const val NO_MODEL = "no model is available for this tier right now"
 internal const val LLMPROXY_NO_MODEL = "llmproxy has no available model for this tier right now"
 
 /**
- * An agent's error as its own card in the chat (2.2.0, Bill: "a different kind of card not a
+ * An agent's error as its own card in the chat (2.2.0, the user: "a different kind of card not a
  * question card in the pane chat view that I can acknowledge and clear"). Never a question: no
  * choices and no keys. [identity] is what acknowledging it keys on, with the server, pane and
  * session, so the same error stays cleared and a new one shows again. [retryText] is the user's
@@ -4581,7 +4854,7 @@ fun agentErrorNotice(screen: String, agent: String?, agentName: String): AgentEr
 }
 
 /**
- * Up to three marks (a bullet, a gutter, a glyph) before an error that opens a row. 2.2.18 (Bill, 2026-12-16: "Sometimes
+ * Up to three marks (a bullet, a gutter, a glyph) before an error that opens a row. 2.2.18 (the user, 2026-12-16: "Sometimes
  * a false usage-limit card appears"): never a quote mark, so a row of the agent's prose that opens by quoting an error
  * (`"usage limit reached" is the card's summary`) is not that error.
  */
@@ -4596,7 +4869,7 @@ private val YOUR_CONTINUATION = Regex("""^\s{2,}\S""")
 private val AGENT_GLYPH = Regex("""^(●|•|✗|⚠|×|✖|❌|■|‼|!|⏺|✻|✢)""")
 private val YOUR_LINE = Regex("""^(>|❯|›|»)(\s|$)""")
 /**
- * A line that is an error itself. 2.2.13 (Bill, 2026-12-01: a red quota card on a Claude pane that was fine): Claude
+ * A line that is an error itself. 2.2.13 (the user, 2026-12-01: a red quota card on a Claude pane that was fine): Claude
  * Code's "⎿" is the gutter of every tool result, not an error mark, so a result row is judged by what follows it
  * ([stripResultGutter]); and "Error:" counts only near the start of the line ("Error: …", "API Error: …",
  * "stream error: …"), never inside quoted text such as "'reason': 'quota or rate-limit error: │ 402│…'".
@@ -4788,6 +5061,10 @@ private fun stripOpenCodeDialogSidebar(rows: MutableList<String>) {
     for (i in rows.indices) rows[i] = rows[i].take(splitAtWidth(rows[i], width)).trimEnd()
 }
 
+/** 2.3.5: a dialog's rows without OpenCode's sidebar beside them, for a reader of the [plain] screen itself. */
+internal fun withoutOpenCodeSidebar(plain: String): String =
+    openCodeGettingStartedColumn(plain).lines().toMutableList().also(::stripOpenCodeDialogSidebar).joinToString("\n")
+
 /** Strip the right column only from a session frame whose composer and sidebar both identify it. */
 internal fun openCodeChatColumn(screen: String): String {
     val rows = stripAnsi(screen).lines()
@@ -4835,7 +5112,7 @@ internal fun openCodeEmptyComposer(screen: String): Boolean {
 }
 
 /**
- * OpenCode's box with nothing typed in it inside a session (2.1.5, Bill: "herdrdroid couldn't send
+ * OpenCode's box with nothing typed in it inside a session (2.1.5, the user: "herdrdroid couldn't send
  * the other OpenCode the cross server info 5 times"). There OpenCode shows no placeholder: the box is
  * its top padding row, its one text row and a gap row, all a bare "┃", over the "Build · <model>"
  * row. The rows are cut at the width of the box's "╹▀▀▀" bottom edge, so OpenCode's sidebar beside
@@ -4847,7 +5124,26 @@ internal fun openCodeEmptyComposer(screen: String): Boolean {
 internal fun openCodeSessionComposerEmpty(screen: String): Boolean {
     val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(40)
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
-    val mode = openCodeComposerMode(rows)
+    return openCodeBoxEmpty(rawRows, rows, openCodeComposerMode(rows))
+}
+
+private val OPENCODE_SHELL_MODE = Regex("""^\s*[┃│]\s+Shell(?:\s{2,}.*|\s*)$""")
+
+/** 2.2.20: what OpenCode's box holds while it is in its shell mode ("┃  Shell" under it, "esc exit shell mode" in the footer), "" when it is empty; null in another mode. */
+internal fun openCodeShellText(screen: String): String? {
+    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(40)
+    val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
+    val mode = rows.indexOfLast { OPENCODE_SHELL_MODE.matches(it) }
+    if (mode < 0 || rows.drop(mode + 1).none { "exit shell mode" in it }) return null
+    if (openCodeBoxEmpty(rawRows, rows, mode)) return ""
+    val bar = rows[mode].indexOfFirst { it == '┃' || it == '│' }
+    val width = rows.drop(mode + 1).firstOrNull { it.trimStart().startsWith("╹") }?.let { it.lastIndexOf('▀') + 1 } ?: rows[mode].length
+    return rows.take(mode).takeLastWhile { it.getOrNull(bar) == rows[mode][bar] && it.take(bar).isBlank() }
+        .joinToString("\n") { it.take(width).drop(bar + 1).trim() }.trim().ifEmpty { "\u2026" }
+}
+
+/** The box over the row [mode], as [openCodeSessionComposerEmpty] describes it. */
+private fun openCodeBoxEmpty(rawRows: List<String>, rows: List<String>, mode: Int): Boolean {
     if (mode < 3) return false
     val bar = rows[mode].indexOfFirst { it == '┃' || it == '│' }
     val edge = rows.subList(mode + 1, rows.size).firstOrNull { it.trimStart().startsWith("╹") } ?: return false
@@ -5029,7 +5325,13 @@ internal fun detectOpenCodePermission(styled: String, text: String): Prompt? {
     fun cleanBody(i: Int) = clean(bodyRow(i))
     val control = clean(rows[footer])
     val hint = OPENCODE_PERMISSION_HINT.find(control) ?: openCodeClippedPermissionHint(rows, footer, control)
-    val title = (footer downTo maxOf(0, footer - 60)).firstOrNull { OPENCODE_PERMISSION_TITLE.matches(clean(rows[it])) }
+    val title = (footer downTo maxOf(0, footer - TALL_QUESTION_ROWS)).firstOrNull {
+        OPENCODE_PERMISSION_TITLE.matches(clean(rows[it]))
+    }?.takeIf { start ->
+        footer - start <= 60 || (start until footer).all {
+            OPENCODE_PERMISSION_GUTTER.containsMatchIn(rows[it]) && !OPENCODE_PERMISSION_HINT.containsMatchIn(rows[it])
+        }
+    }
     if (hint == null && (title == null || openCodePermissionRan(text))) return null
     // A shell command wrapped inside the dialog can start a row with ">" (">/dev/null 2>&1"): it is
     // the command being asked about, not an input row under the dialog (2.1.2).
@@ -5087,7 +5389,7 @@ internal fun detectOpenCodePermission(styled: String, text: String): Prompt? {
     return Prompt(heading, labels.mapIndexed { i, label -> Choice(label, (i + 1).toString(), false) }, focused,
         escRejects = openCodePermissionEscRejects(control, hint), parts = details,
         horizontal = true, approvalIdentity = rows.subList(title, buttonRow).joinToString("\n"), openCodePermission = true).also { p ->
-        // 2.2.12 (Bill: a tap on OpenCode's permission said the question changed): the send guard reads the
+        // 2.2.12 (the user: a tap on OpenCode's permission said the question changed): the send guard reads the
         // dialog's own rows, the title down to the buttons, not the spinner, the background hint or the footer.
         p.dialogRows = DialogRows(rows.subList(title, buttonRow + 1).map(::cardRegionRow), emptyList())
     }
@@ -5101,7 +5403,10 @@ private val OPENCODE_QUESTION_CHECKBOX = Regex("""^\[[ ✓]\]\s+""")
 /** OpenCode 2.3.2's question form, in edit mode on its own answer row: "enter submit  esc close". */
 private val OPENCODE_QUESTION_EDIT_FOOTER = Regex("""enter\s+submit\s+esc\s+close""")
 private const val OPENCODE_CUSTOM = "Type your own answer"
-private const val OPENCODE_FORM_CUSTOM = "opencode:form-custom"
+internal const val OPENCODE_FORM_CUSTOM = "opencode:form-custom"
+
+/** The key the highlighted form row answers with: its digit, or the custom-answer key when it is that row. */
+internal fun opencodeFormSelectedKey(options: List<Choice>, focusedIndex: Int): String = options[focusedIndex].keys
 
 /**
  * The rows of an OpenCode question frame with the pane's inset taken off (2.1.2): OpenCode 2.3.2
@@ -5132,11 +5437,11 @@ private fun openCodeFrame(text: String): OpenCodeFrame? {
     val pad = " ".repeat(inset)
     // Rows of another column (the transcript beside it) are not the frame's: mark them unusable.
     val rows = raw.map { if (it.startsWith("$pad┃")) it.substring(inset) else "\u0000$it" }.toMutableList()
-    // 2.2.15 (Bill: "It still doesn't render all questions"): on a narrow pane OpenCode wraps each footer
+    // 2.2.15 (the user: "It still doesn't render all questions"): on a narrow pane OpenCode wraps each footer
     // hint's word under its key ("↑↓ select  enter        esc dismiss" over "             submit"), so the
     // footer spans two rows and no footer matched. Put each wrapped word back after the key above it.
     if (last > 0) openCodeWrappedFooter(rows[last - 1], rows[last])?.let { rows[last - 1] = it; rows[last] = "┃"; last-- }
-    // 2.2.13 (Bill: OpenCode's question "says wait for a verified read" and never became a card): OpenCode
+    // 2.2.13 (the user: OpenCode's question "says wait for a verified read" and never became a card): OpenCode
     // 2.4.3 draws the working folder at the right of the frame's last row, under the dialog's footer
     // hint ("┃      ~/dir"). Without the getting-started column (whose folder row is stripped with it)
     // that row was taken as the footer, so the question was never read. A row holding only a folder,
@@ -5217,9 +5522,12 @@ private fun openCodeTabbedQuestion(frame: OpenCodeFrame, styled: String, action:
     if (action == "submit") {
         val summaries = body.filter { it != "┃" }.map { it.removePrefix("┃  ") }
         if (summaries.size != titles.size - 1 || summaries.indices.any { !summaries[it].startsWith(titles[it] + ": ") }) return null
-        val ready = summaries.none { it.endsWith("(not answered)") }
+        val reviewTabs = tabs.mapIndexed { i, tab ->
+            if (tab.submit) tab else tab.copy(done = !summaries[i].endsWith("(not answered)"))
+        }
+        val ready = reviewTabs.all { it.submit || it.done }
         return Prompt("Review answers", if (ready) listOf(Choice("Submit answers", "enter", false)) else emptyList(),
-            region = summaries, parts = QuestionParts(tabs, summaries.map { QBlock(QKind.TEXT, it) }),
+            region = summaries, parts = QuestionParts(reviewTabs, summaries.map { QBlock(QKind.TEXT, it) }),
             openCodeForm = true, openCodeQuestionFrame = identity)
     }
     val split = (bar + 2 until footer - 1).firstOrNull { rows[it] == "┃" } ?: return null
@@ -5245,7 +5553,8 @@ private fun openCodeTabbedQuestion(frame: OpenCodeFrame, styled: String, action:
         focuses += prominence(index, listOf("$digit."))?.single() ?: return null
     }
     if (!custom || options.size < 2) return null
-    val focused = focuses.indices.singleOrNull { focuses[it] }?.let { (it + 1).toString() } ?: return null
+    // security-c9995f3f25 @5417: a custom row's key is not its digit; it is OPENCODE_FORM_CUSTOM.
+    val focused = focuses.indices.singleOrNull { focuses[it] }?.let { opencodeFormSelectedKey(options, it) } ?: return null
     return Prompt(question, options, selected = focused, multi = action == "toggle",
         parts = QuestionParts(tabs, listOf(QBlock(QKind.HEADING, question))),
         openCodeForm = true, openCodeQuestionFrame = identity)
@@ -5315,7 +5624,7 @@ internal fun detectOpenCodeQuestion(text: String, styled: String = text): Prompt
     val heading = panel.subList(top + 1, divider)
     if (heading.isEmpty() || heading.any { !it.startsWith("┃  ") || OPENCODE_QUESTION_OPTION.matches(it.removePrefix("┃  ")) }) return fullReview()
     // 2.3.2 titles its form "Questions" above the question; the question tool always adds the
-    // "Type your own answer" row there, last. 2.2.12 (Bill: "long question cards must show the whole
+    // "Type your own answer" row there, last. 2.2.12 (the user: "long question cards must show the whole
     // question"): the title marks where the question starts, so a question of several paragraphs, a
     // code block or a table is read whole, not only its last paragraph.
     val title = openCodeQuestionsTitle(panel, top)
@@ -5425,7 +5734,7 @@ private fun foregrounds(row: String): List<Pair<Char, String?>> {
 }
 
 /**
- * 2.2.12 (Bill: "do what you need to do to scroll and read the whole question"): OpenCode 2.3.2's
+ * 2.2.12 (the user: "do what you need to do to scroll and read the whole question"): OpenCode 2.3.2's
  * single-question form when it is taller than the terminal. OpenCode draws it from its top down and
  * cuts it at the bottom of the screen: no footer, often no options, and nothing of it in scrollback,
  * and no key scrolls it (the agent lab tried arrows, Page Down, End and the mouse wheel). The card
@@ -5559,24 +5868,25 @@ private fun detectOpenCodeWebSearch(text: String): Prompt? {
     return Prompt(question, choices, numberKeys = true)
 }
 
-private val HERMES_APPROVAL_FOOTER =
+internal val HERMES_APPROVAL_FOOTER =
     Regex("""^↑/↓ to select, Enter to confirm(?:\s*\(\d+s\))?$""", RegexOption.IGNORE_CASE)
 /**
- * The "⚠ ❯" input row under a live approval or confirm panel, empty. 2.2.12 (Bill, 2026-11-28: the
+ * The "⚠ ❯" input row under a live approval or confirm panel, empty. 2.2.12 (the user, 2026-11-28: the
  * "Switch anyway" confirm after a /model switch showed in neither view): under a slash-command confirm
  * Hermes fills the row with its own hint, locales/en.yaml cli.tui.placeholder_choice ("type 1/2/3, or
  * use ↑/↓ then Enter"), which a plain read can't tell from typing; that exact hint is the empty row too.
  */
-private val HERMES_EMPTY_INPUT = Regex("""^⚠(?:️)?\s*[❯›](?:\s+type [0-9/]+, or use ↑/↓ then Enter)?$""")
-private val HERMES_HIDDEN_COMMAND = Regex("""^[.…]+\s*\(choose Show full command\)$""", RegexOption.IGNORE_CASE)
+internal val HERMES_EMPTY_INPUT = Regex("""^⚠(?:️)?\s*[❯›](?:\s+type [0-9/]+, or use ↑/↓ then Enter)?$""")
+internal val HERMES_HIDDEN_COMMAND = Regex("""^[.…]+\s*\(choose Show full command\)$""", RegexOption.IGNORE_CASE)
 /** The panel's "Show full command" row: the fifth of five, or (2.2.15) the third of Hermes's three-row form. */
-private val HERMES_SHOW_COMMAND = Regex("""^(?:[❯›>]\s*)?[35]\. Show full command$""", RegexOption.IGNORE_CASE)
-private val HERMES_COMMAND_HEADING = Regex("""^(?:⚠️?\s*)?Dangerous Command$""")
+internal val HERMES_SHOW_COMMAND = Regex("""^(?:[❯›>]\s*)?[35]\. Show full command$""", RegexOption.IGNORE_CASE)
+internal val HERMES_COMMAND_HEADING = Regex("""^(?:⚠️?\s*)?Dangerous Command$""")
 private val CODEX_COMMAND_HEADING = Regex("""^Would you like to run the following command\?$""", RegexOption.IGNORE_CASE)
 private val CODEX_OTHER_APPROVAL = Regex(
     """^(?:Would you like to (?:make the following edits|run the following tool|allow network access|grant these permissions)|Do you want to approve network access to .+|Approve app tool call)\?$""",
     RegexOption.IGNORE_CASE,
 )
+internal fun isCodexApprovalHeading(text: String) = CODEX_COMMAND_HEADING.matches(text) || CODEX_OTHER_APPROVAL.matches(text)
 private val HIDDEN_CODEX_COMMAND = Regex(
     """^(?:…|\.{3})(?:\s|$)|^(?:\[|\()?(?:\d+\s+(?:lines?|characters?)\s+(?:omitted|hidden)|command (?:truncated|hidden))\b|(?:…|\.{3})$""",
     RegexOption.IGNORE_CASE,
@@ -5607,7 +5917,7 @@ private fun codexCommandParts(rows: List<String>): QuestionParts? {
     return intro.copy(blocks = intro.blocks.take(1) + QBlock(QKind.COMMAND, command.joinToString("\n")) + intro.blocks.drop(1))
 }
 
-private fun terminalCommandReview(command: String?): Prompt = Prompt(
+internal fun terminalCommandReview(command: String?): Prompt = Prompt(
     question = "Review the full command",
     choices = emptyList(),
     parts = QuestionParts(emptyList(), listOf(QBlock(QKind.HEADING, "Review the full command")) +
@@ -5616,61 +5926,7 @@ private fun terminalCommandReview(command: String?): Prompt = Prompt(
     terminalReview = true,
 )
 
-private fun detectHermesCommandPreview(text: String): Prompt? {
-    val lines = text.lines().takeLast(80)
-    val footer = lines.indexOfLast { HERMES_APPROVAL_FOOTER.matches(it.trim()) }
-    if (footer < 0 || lines.drop(footer + 1).filter { it.isNotBlank() }.let { tail ->
-            tail.size > 1 || tail.any { !HERMES_EMPTY_INPUT.matches(it.trim()) }
-        }) return null
-    val bottom = (footer - 1 downTo 0).firstOrNull { lines[it].isNotBlank() } ?: return null
-    if (!lines[bottom].trimStart().startsWith("╰")) return null
-    val top = (bottom - 1 downTo 0).firstOrNull { lines[it].trimStart().startsWith("╭") } ?: return null
-    val rows = lines.subList(top + 1, bottom).map { it.trim() }
-    if (rows.any { !it.startsWith("│") || !it.endsWith("│") }) return null
-    val body = rows.map { it.removePrefix("│").removeSuffix("│").trimEnd().removePrefix(" ") }
-    if (!HERMES_COMMAND_HEADING.matches(body.firstOrNull()?.trim().orEmpty())) return null
-    val hidden = body.indexOfFirst { HERMES_HIDDEN_COMMAND.matches(it.trim()) }
-    if (hidden < 1 || body.drop(hidden + 1).none { HERMES_SHOW_COMMAND.matches(it.trim()) }) return null
-    val shownCommand = body.subList(1, hidden).dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
-    val preview = terminalCommandReview(shownCommand.joinToString("\n"))
-    val optionRows = body.drop(hidden + 1).mapNotNull { row -> HERMES_APPROVAL_OPTION.matchEntire(row) }
-    val focus = optionRows.singleOrNull { it.groupValues[1].isNotEmpty() } ?: return preview
-    val labels = optionRows.map { it.groupValues[3].trim() }
-    if (optionRows.map { it.groupValues[2] } != (1..labels.size).map { "$it" } || labels !in HERMES_APPROVAL_LABELS) return preview
-    // 2.2.15 (Bill, 2026-12-04: "For hermes sometimes it just says show full command as a button"): the card offers
-    // every option the panel does, Allow once first; Show full command is one of them, never the only one. The
-    // cut command is shown as Hermes shows it, its "… (choose Show full command)" row included.
-    val reason = body.drop(body.indexOfLast { HERMES_APPROVAL_OPTION.matches(it) } + 1).map { it.trim() }.filter { it.isNotEmpty() }
-    val heading = body.first().trim()
-    // Final review round 2 (codex R1-8): the cut command's hidden part is in no screen row and Hermes's panel carries no
-    // request id, so two different commands with the same visible start would draw the same card, and a stale tap
-    // could approve the newer one. A cut command is therefore never approved from the card: Allow once, Allow for this
-    // session and Add to permanent allowlist are withheld; Deny and Show full command stay. Show full command expands
-    // the panel, and the whole command then gets the usual card with every option (docs/refusals.md, Withheld).
-    val approves = setOf("Allow once", "Allow for this session", "Add to permanent allowlist")
-    val blocks = listOf(QBlock(QKind.HEADING, heading), QBlock(QKind.COMMAND, (shownCommand + body[hidden].trim()).joinToString("\n"))) +
-        listOfNotNull(reason.takeIf { it.isNotEmpty() }?.let { QBlock(QKind.TEXT, it.joinToString(" ")) }) +
-        QBlock(QKind.TEXT, HERMES_CUT_COMMAND_NOTE)
-    return Prompt(
-        question = (listOf(heading) + shownCommand.map { it.trim() } + body[hidden].trim()).joinToString(" "),
-        choices = optionRows.map { Choice(it.groupValues[3].trim(), it.groupValues[2], false) }.filter { it.label !in approves },
-        selected = focus.groupValues[2],
-        parts = QuestionParts(emptyList(), blocks),
-        approvalIdentity = body.joinToString("\n"),
-    )
-}
-
-/** The card's note on a Hermes approval whose command is cut ([detectHermesCommandPreview]). */
-internal const val HERMES_CUT_COMMAND_NOTE =
-    "The command is cut. The app is showing the whole command; Allow once, Always and Deny come with it."
-
-/** One option row of Hermes's Dangerous Command panel: "❯ 1. Allow once", "  4. Deny". */
-private val HERMES_APPROVAL_OPTION = Regex("""^\s*(❯\s+)?([1-9])\.\s+(.+)$""")
-/** The option lists Hermes draws on its Dangerous Command panel: five rows (v0.23.6), or three (captures/hd2215/hermes/20-approval-try). */
-private val HERMES_APPROVAL_LABELS = setOf(
-    listOf("Allow once", "Allow for this session", "Add to permanent allowlist", "Deny", "Show full command"),
-    listOf("Allow once", "Deny", "Show full command"),
-)
+/** hd236: the Hermes command preview detector and the four-option cut box live in HermesCutCard.kt. */
 
 /** Hermes's slash-command confirm hint, under its panel as the approval hint is (2.2.7). */
 private val HERMES_CONFIRM_HINT =
@@ -5752,15 +6008,24 @@ internal fun hasCodexInputActivity(text: String): Boolean {
 private val COPILOT_PENDING_INPUT_ROW = Regex("""^\s+└ \[pending · ↑ recall]\s*$""")
 
 /**
- * The card for [text]. 2.2.15 (Bill: "It still doesn't render all questions"): a Claude card answered in Terminal
+ * The card for [text]. 2.2.15 (the user: "It still doesn't render all questions"): a Claude card answered in Terminal
  * that has no options of its own lists the numbered rows Claude draws under its question ([withDrawnOptions]).
  */
 fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? =
+    // 2.2.33: blank rows padded to the pane's width read as blank, whatever parser takes them ([emptyBlankRows]).
+    PromptMemo.of(text, blocked, agent, version) {
+        detectPromptNow(emptyBlankRows(text, agent), blocked, agent, version)
+    }
+
+private fun detectPromptNow(text: String, blocked: Boolean, agent: String?, version: String?): Prompt? =
     // 2.2.19: a Claude Ask bar wrapped over two rows reads as one ([unwrapClaudeAskBar]).
-    // 2.2.19 (Bill: "These questions did not render"): the background-agent list Claude Code keeps under a dialog
+    // 2.2.19 (the user: "These questions did not render"): the background-agent list Claude Code keeps under a dialog
     // while subagents run is not part of the dialog; with it the Ask parsers missed the footer.
-    (if (agent.equals("claude", true)) withoutClaudeChromeUnderDialog(withoutClaudeStatusNotices(unwrapClaudeAskBar(text))) else text).let { screen ->
-        suppressPromptForStuckDraft(screen, agent, detectPromptCore(screen, blocked, agent, version))
+    (if (agent.equals("claude", true)) claudeDialogText(text) else text).let { screen ->
+        // 2.2.33: whatever parser read it, an option shows whole and a dialog only part drawn is no card ([wholeOptions]).
+        val p = suppressPromptForStuckDraft(screen, agent, detectPromptCore(screen, blocked, agent, version)) ?: return@let null
+        val plain = stripAnsi(screen)
+        if (partDrawn(plain, p, agent)) null else wholeOptions(plain, p, agent)
     }
 
 private fun detectPromptCore(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
@@ -5768,8 +6033,10 @@ private fun detectPromptCore(text: String, blocked: Boolean, agent: String? = nu
     if (agent.isNullOrBlank()) HermesTelegramPrompt.detect(text)?.let { return it }
     // 2.2.15: Upgrade/Buy rows: Dismiss card or none.
     if (agent.equals("grok", true) && grokLimitOffersShown(stripAnsi(text))) return grokLimitNotice(stripAnsi(text), agent)
+    // 2.3.8: Antigravity Google AI Pro/Ultra quota-limit menu: Switch model and Not now only, never Upgrade or credits.
+    if (agent?.let(::canonicalAgent) == "agy" && agyLimitOffersShown(stripAnsi(text))) return agyLimitNotice(stripAnsi(text), agent)
     if (agent.equals("vibe", true)) {
-        // 2.2.15 (Bill, 2026-12-05: "Vibe thinks there is a question but I don't see one in chat view or terminal view"):
+        // 2.2.15 (the user, 2026-12-05: "Vibe thinks there is a question but I don't see one in chat view or terminal view"):
         // an "Asked" block Vibe already answered (its subagent's ask refused with "Only the main agent can ask the user
         // a question", or the agent went on after it) is history, never a card.
         val plain = stripAnsi(text)
@@ -5791,11 +6058,15 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     rebuiltClippedDialog(text, blocked, agent, version)?.let { return it }
     val unstyled = stripAnsi(text).let { if (isOpenCode(agent)) openCodeGettingStartedColumn(it) else it }
     if (agent.equals("codex", true)) CodexQueuedQuestion.detect(unstyled)?.let { return it }
+    if (agent.equals("pi", true)) piCutPrompt(unstyled, blocked)?.let { return it }
     val queueRows = if (agent.equals("codex", true)) codexFollowUpRows(unstyled) else emptySet()
     val plain = when {
+        agent.equals("pi", true) -> joinPiHint(unstyled)
         queueRows.isNotEmpty() -> unstyled.lines().mapIndexed { index, row ->
             if (index in queueRows) "" else row
         }.joinToString("\n")
+        // 2.2.32: a running or finished tool's box is never a prompt ([ompWithoutToolBoxes]).
+        agent.equals("omp", true) -> ompWithoutToolBoxes(unstyled)
         // A pending Copilot follow-up has an indented recall hint under its echoed input.
         // This row is queue chrome and must not become an unnumbered menu choice.
         agent?.let(::canonicalAgent) == "copilot" -> unstyled.lines().joinToString("\n") { row ->
@@ -5853,9 +6124,9 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     }
     // Before the styles are stripped: they are the only mark of Muse's highlighted option (2.1.0).
     if (agent.equals("muse", true)) detectMuseQuotaDialog(text)?.let { return it }
-    if (agent.equals("muse", true)) detectMuseTrustDialog(plain)?.let { return it }
+    if (agent.equals("muse", true)) (detectMuseTrustDialog(plain) ?: detectMuseAsk(plain))?.let { return it }
     if (agent == null || agent.equals("vibe", true)) detectVibeRelease(text, allowGenericReview = true)?.let { return it }
-    // 2.2.7 (Bill: "show the whole question"): Oh My Pi's and pi's boxed multi-question Ask dialog.
+    // 2.2.7 (the user: "show the whole question"): Oh My Pi's and pi's boxed multi-question Ask dialog.
     if (agent?.lowercase() in setOf("omp", "pi")) OmpAsk.prompt(plain)?.let { return it }
     if (agent?.lowercase() in setOf("omp", "pi")) OmpAsk.form(plain)?.let { return it }
     // 2.2.12: pi's extension dialogs (the approval and rm gates' confirm, any select): the card's question
@@ -5864,12 +6135,12 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         val p = detectPlainPrompt(plain, blocked, agent, version)
         if (p != null && p.choices.isNotEmpty() && !p.terminalReview) return piDialogQuestion(plain, p) ?: p.copy(question = stripPiCountdown(p.question))
     }
-    // 2.2.8 (Bill: "OMP popped up another question it won't let me answer"): Oh My Pi's tool approval
+    // 2.2.8 (the user: "OMP popped up another question it won't let me answer"): Oh My Pi's tool approval
     // box ("Allow tool: bash", "↑/↓ choose · ⏎ select · … · ⎋ deny · … · type to deny and steer") waits
     // for you whatever herdr reports (it runs the tool, so herdr may call it working, and the spinner
     // under the box read as the agent going on). Its card also takes a typed answer that denies and
     // steers, as the box's own hint offers.
-    // 2.2.12 (Bill: approving from the card "says question updated or already sent"): the box read
+    // 2.2.12 (the user: approving from the card "says question updated or already sent"): the box read
     // whole, by its own rows only, so its card and guard never depend on the rows ticking around it.
     if (agent?.lowercase() in setOf("omp", "pi")) ompToolApproval(plain)?.let { return it }
     if (agent?.lowercase() in setOf("omp", "pi") && OMP_APPROVAL_INNER.get() != true &&
@@ -5894,17 +6165,16 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
             return permission
         }
         if (openCodePermissionRan(plain)) return null
+        detectOpenCodeWebSearch(plain)?.let { return it }
     }
-    // 2.2.8 (Bill: "grok is stuck on a question I can't answer"): Grok working under its own rows.
+    // 2.2.8 (the user: "grok is stuck on a question I can't answer"): Grok working under its own rows.
     // 2.2.15: Grok's ask dialog is the screen's bottom (its own bottom row last), so a working row above it
     // ("◆ Waiting for answers ...") does not hide it.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
     // Junie 26.12.1's permission dialog ("Allow running this command?") and trust prompt
     // ("Do you trust the contents of this project?"), read whole from their rows.
-    if (agent.equals("junie", true)) detectJuniePermission(plain)?.let { return it }
-    if (agent.equals("junie", true)) detectJunieTrust(plain)?.let { return it }
-    if (agent.equals("junie", true)) detectJunieQuestion(plain)?.let { return it }
-    // 2.2.18 (Bill: "Junie had a phantom question card"): an answered picker keeps its footer and
+    if (agent.equals("junie", true)) detectJunieDialog(plain)?.let { return it }
+    // 2.2.18 (the user: "Junie had a phantom question card"): an answered picker keeps its footer and
     // its "○ Label" rows in scrollback, and the generic parser below would still read them as a
     // menu. The footer only exists for Junie's ask_user picker, so it is history when the picker is
     // not live at the bottom ([detectJunieQuestion] already refused it).
@@ -5912,7 +6182,13 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     if (agent.equals("grok", true) && grokWorkingBelowAnyQuestion(plain)) return null
     // 2.2.15: Grok's ask dialog, its numbered rows and its "z" write-in row.
     if (agent.equals("grok", true)) (grokAskQuestion(plain) ?: grokAskReview(plain))?.let { return it }
-    if (agent.equals("freehand", true)) detectFreehandPicker(plain)?.let { return it }
+    if (agent.equals("freehand", true)) {
+        detectFreehandPicker(plain)?.let { return it }
+        // 2.2.20: a picker footer above newer rows ends an answered picker; only the rows under it can ask anything.
+        val old = plain.lines().indexOfLast { FREEHAND_PICKER_FOOTER.matches(it) }
+        val under = plain.lines().drop(old + 1)
+        if (old >= 0) return if (under.all { it.isBlank() }) null else detectPrompt(under.joinToString("\n"), blocked, agent, version)
+    }
     val p = detectPlainPrompt(
         if (agent.equals("grok", true)) grokWithoutThinkingPanel(plain) else plain,
         blocked,
@@ -5920,6 +6196,14 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         version,
         styled = if (agent.equals("claude", true)) text else null,
     )
+    if (p != null && isOpenCode(agent) && !p.terminalReview && p.choices.isNotEmpty() && openCodeFrame(plain) != null) {
+        // Older dialogs show the focused row and take arrows and Enter. A generic
+        // letter or digit in a framed dialog could instead edit the answer.
+        if (p.choices.any { choice ->
+            val keys = menuKeys(p, choice)
+            keys == null || keys.lastOrNull() != "enter" || keys.dropLast(1).any { it != "up" && it != "down" }
+        }) return null
+    }
     if (p != null && agent.equals("grok", true)) return grokApproval(plain, p)
     if (p != null && agent.equals("agy", true) && !p.terminalReview) agyClippedQuestion(plain)?.let { return it }
     if (p != null && agent.equals("vibe", true) && !p.vibeRelease) return vibeStyledSelection(text, p)
@@ -6044,7 +6328,7 @@ private val GROK_COMPOSER_BOTTOM = Regex("""^\s*╰""")
 private val GROK_COMPOSER_FRAME = Regex("""^\s*│""")
 
 /**
- * 2.2.8 (Bill: "grok is stuck on a question I can't answer"): Grok draws its live thinking panel in the
+ * 2.2.8 (the user: "grok is stuck on a question I can't answer"): Grok draws its live thinking panel in the
  * same "┃" gutter as its approval box ("┃  ◆ Thinking…", "┃  …", its thought text), with its running
  * row under it ("⠧ Thinking… 44s   22m58s ⇣121k [stop]") and the message box below. That is Grok at
  * work, not a question: a card there could not be answered. True when Grok's running row, or the bottom
@@ -6091,6 +6375,15 @@ internal fun grokWorkingBelowAnyQuestion(plain: String): Boolean {
     return running > maxOf(question, grokPlanOrTrustBottom(rows))
 }
 
+/** 2.3.0: Grok 1.0.116 can leave a number out of its approval rows ("1 (○)", "3 (●)"): two radio rows close by still make one menu. */
+private fun grokRowSkipped(lines: List<String>, at: Int, number: Int, nextAt: Int, next: Int): Boolean =
+    next > number && nextAt - at <= 2 && GROK_RADIO_ROW.containsMatchIn(lines[at]) && GROK_RADIO_ROW.containsMatchIn(lines[nextAt])
+
+/** A row of Grok's box cut short with its "… Ctrl+F" mark at the right edge, the command's own expand hint aside. */
+private val GROK_CUT_ROW = Regex("""^\s*┃.*…\s+Ctrl\+F\s*$""")
+private val GROK_COMMAND_ROW = Regex("""^\s*┃\s+[│┆]""")
+internal const val GROK_CUT_NOTE = "Grok cut a line above short (…). Ctrl+F in Terminal shows all of it."
+
 /** 2.2.8: Grok's "… Ctrl+F to expand" row inside its approval box: the command is cut there. */
 internal val GROK_EXPAND_HINT = Regex("""^(?:…|\.\.\.)\s*ctrl[-+]f to expand$""", RegexOption.IGNORE_CASE)
 private val GROK_RADIO_ROW = Regex("""^\s*[│┃|]?\s*\d{1,2}\s+\([○●]\)\s+\S""")
@@ -6102,7 +6395,7 @@ const val GROK_ALWAYS_APPROVE = "grok:always-approve"
 /**
  * 2.2.8: why a choice is shown but can't be tapped, or null. Grok's "Yes, and don't ask again for
  * anything (always-approve mode)" switches Grok to approve every tool from then on, which is never
- * done without Bill's say (the shared rules): the card shows it disabled, alerts and voice leave it
+ * done without the user's say (the shared rules): the card shows it disabled, alerts and voice leave it
  * out, and an answer for it is refused.
  */
 /**
@@ -6157,7 +6450,7 @@ internal const val AMBIGUOUS_CHOICE_REASON =
     "Not sent: the pane cut this option's label off, so it could be the one that approves everything. Widen the pane, or use the terminal."
 
 /**
- * Why [c] is never sent from the app, or null. Bill (2026-11-25): an approve-from-now-on option is
+ * Why [c] is never sent from the app, or null. The user (2026-11-25): an approve-from-now-on option is
  * offered behind its own confirmation ([approveAllAsk]); only what the app can't show or reach is
  * never sent: a label cut off so it could be the approve-everything option ([Choice.ambiguous], or a
  * cut-off start of Grok's), and Grok's unnumbered always-approve row, which no key the app sends selects.
@@ -6171,13 +6464,13 @@ fun blockedChoiceReason(c: Choice): String? = when {
 }
 
 /**
- * Bill (2026-11-25): an option that approves from now on, on any agent (Grok's "Yes, and don't ask
+ * the user (2026-11-25): an option that approves from now on, on any agent (Grok's "Yes, and don't ask
  * again for anything", Claude's and Codex's "don't ask again", "always", Oh My Pi's "for this session",
  * OpenCode's "Always allow", Hermes's allowlist), and any option the app won't send: a tap opens
- * "Approve everything from now on?" with its full label first.
+ * "Approve everything from now on?" with its full label first. 2.2.20: an option that [Choice.changes] something counts too.
  */
 fun approvesFromNowOn(c: Choice): Boolean =
-    c.ambiguous || c.keys == GROK_ALWAYS_APPROVE || grantsStandingPermission(c.label) || blockedChoiceReason(c) != null
+    c.changes || c.ambiguous || c.keys == GROK_ALWAYS_APPROVE || grantsStandingPermission(c.label) || blockedChoiceReason(c) != null
 
 /** The confirmation for [c] on [p]: its full label, the keys Confirm sends, or why it can't be sent. */
 data class ApproveAllAsk(val label: String, val keys: List<String>?, val reason: String?)
@@ -6199,7 +6492,7 @@ private val GROK_ANSWER_FOOTER = Regex("""^\s*\d{1,2}/\d{1,2}:answer\b""")
 private val GROK_APPROVAL_FRAME = Regex("""^\s*[│┃|]""")
 
 /**
- * 2.2.8 (Bill: "grok has a question but keeps saying it changed and won't send"): Grok 4.7's approval
+ * 2.2.8 (the user: "grok has a question but keeps saying it changed and won't send"): Grok 4.7's approval
  * box as it draws it now: numbered radio rows ("2 (●) Yes, proceed", "3 (○) No, reject (type to add
  * feedback)") and, under them, an unnumbered "(○) Yes, and don't ask again for anything
  * (always-approve mode)" row, which the card shows disabled ([blockedChoiceReason]). A box whose
@@ -6240,15 +6533,25 @@ internal fun grokApproval(plain: String, parsed: Prompt): Prompt {
     // Walk only the approval frame when looking above the options for clipped command text.
     var i = first - 1
     var clipped = false
+    var cut = false
     while (i >= 0 && GROK_APPROVAL_FRAME.containsMatchIn(rows[i])) {
+        if (GROK_CUT_ROW.matches(rows[i])) {
+            cut = true
+            // A cut row of the command itself: Approve needs the whole command. A cut reason only gets the note.
+            if (GROK_COMMAND_ROW.containsMatchIn(rows[i])) clipped = true
+        }
         if (GROK_EXPAND_HINT.matches(rows[i].trimStart().drop(1).trim().trimEnd('│', '┃', '|').trimEnd())) clipped = true
         i--
+    }
+    if (approval) {
+        val shown = out.shownParts()
+        out = out.copy(grokBox = true, parts = if (!cut) out.parts else shown.copy(blocks = shown.blocks + QBlock(QKind.TEXT, GROK_CUT_NOTE))).withSpanOf(p)
     }
     return if (clipped) out.copy(clipped = true).withSpanOf(p) else out
 }
 
 /**
- * Claude Code's sessions list (2.1.1, Bill: "Claude might have had a question in chat that was not a
+ * Claude Code's sessions list (2.1.1, the user: "Claude might have had a question in chat that was not a
  * card but I couldn't see it in terminal view"). Left on an empty composer ("← for agents") moves the
  * session to the background and fills the screen with the list, and a question the session asks
  * then waits there ("Needs input", "1 awaiting input") without its dialog on screen. Captured from
@@ -6336,6 +6639,16 @@ internal fun claudeQuestionBehindDraft(text: String): Boolean =
         row == CLAUDE_DRAFT_CUE || row == CLAUDE_DRAFT_FOOTER || row.startsWith("$CLAUDE_DRAFT_FOOTER · ")
     }
 
+// The cards of detectPlainPrompt, built out here: a call of Prompt takes a register for each of its fields, and that method
+// has none to spare (tools/dex-register-check.sh).
+private fun menuCard(question: String, choices: List<Choice>, selected: String?, escRejects: Boolean, parts: QuestionParts?, multi: Boolean,
+    shortcuts: Boolean, approvalIdentity: String?, action: Choice?, topOff: Boolean, rebuiltTall: Boolean, region: List<String>?) =
+    Prompt(question, choices, selected, escRejects = escRejects, parts = parts, multi = multi, shortcuts = shortcuts,
+        approvalIdentity = approvalIdentity, claudeCheckboxAction = action, topOffScreen = topOff, rebuiltTallDialog = rebuiltTall, region = region)
+private fun openCard(question: String?, region: List<String>) = Prompt(question ?: "This agent is waiting for you.", emptyList(), region = region)
+private fun terminalCard(question: String, parts: QuestionParts?, region: List<String>) =
+    Prompt(question, emptyList(), terminalReview = true, parts = parts, region = region)
+
 private fun detectPlainPrompt(
     text: String,
     blocked: Boolean,
@@ -6371,8 +6684,10 @@ private fun detectPlainPrompt(
             // fall through as a generic actionable menu based on its numbered rows.
             if (newer != null) return detectPlainPrompt(rows.drop(newer).joinToString("\n"), false, agent, version)
             if (footer < 0 && !confirmation) return null
+            // 2.3.8: the notes box opens as a "› Add notes" selector row beside the options; it is not
+            // an option, so the first option is the first numbered row.
             val firstOpt = if (confirmation || head < 0) footer
-                else (head + 1 until footer).firstOrNull { CODEX_QUESTION_OPTION.matches(rows[it].trim()) } ?: footer
+                else (head + 1 until footer).firstOrNull { CODEX_QUESTION_NUMBERED.matches(rows[it].trim()) } ?: footer
             val question = when {
                 confirmation -> CODEX_UNANSWERED_TITLE
                 head < 0 -> "Codex has a question"
@@ -6380,7 +6695,7 @@ private fun detectPlainPrompt(
                     .takeWhile { it.isNotBlank() && !CODEX_QUESTION_OPTION.matches(it) }
                     .joinToString(" ").ifBlank { "Codex has a question" }
             }
-            // 2.2.8 (Bill: "make sure all the question text is visible"): the card shows the whole
+            // 2.2.8 (the user: "make sure all the question text is visible"): the card shows the whole
             // question, every paragraph and code block up to its options, not only its first paragraph.
             val qLines = if (confirmation || head < 0) emptyList()
                 else dialogQuestionLines(rows.subList(head + 1, firstOpt)) { it.trim() }
@@ -6391,13 +6706,20 @@ private fun detectPlainPrompt(
                 var focusedCount = 0
                 var lastContentCol = -1
                 var valid = true
-                // 2.2.15 (Bill: "It still doesn't render all questions"): on a narrow pane Codex puts each footer
+                // 2.2.15 (the user: "It still doesn't render all questions"): on a narrow pane Codex puts each footer
                 // hint on its own row ("tab to add notes" over "enter to submit answer"); hint rows above the
                 // submit row end the options, they are not option text.
-                val optEnd = (firstOpt until footer).firstOrNull { at ->
+                val hintEnd = (firstOpt until footer).firstOrNull { at ->
                     (at until footer).all { rows[it].isBlank() || CODEX_QUESTION_HINT_ROW.matches(rows[it].trim()) } &&
                         rows[at].isNotBlank()
                 } ?: footer
+                // 2.3.8: the notes box opens after the options as a "› Add notes" selector row (the typed note
+                // replaces the placeholder), so it ends the options and is read as the note.
+                val noteRowIdx = (firstOpt until footer).firstOrNull { at ->
+                    val t = rows[at].trimStart()
+                    (t.startsWith("> ") || t.startsWith("› ")) && !CODEX_QUESTION_NUMBERED.matches(rows[at].trim())
+                }
+                val optEnd = listOfNotNull(noteRowIdx, hintEnd).min()
                 for (rIdx in firstOpt until optEnd) {
                     val line = rows[rIdx]
                     if (line.isBlank()) continue
@@ -6441,6 +6763,17 @@ private fun detectPlainPrompt(
                     val identity = java.security.MessageDigest.getInstance("SHA-256")
                         .digest(identityRows.joinToString("\n").toByteArray(Charsets.UTF_8))
                         .joinToString("") { "%02x".format(it) }
+                    // 2.3.8: Codex's own note affordance is the "tab to add notes" hint; once Tab is
+                    // pressed the same frame shows "› Add notes" (or the typed note) after the options.
+                    val noteHint = (footer..rows.lastIndex).any { rows[it]?.contains("to add notes") == true } ||
+                        noteRowIdx != null
+                    val drawnNote = noteRowIdx?.takeIf {
+                        rows.drop(it + 1).joinToString(" ") { row -> row.trim() }.contains("tab or esc to clear notes")
+                    }?.let { at ->
+                        val value = rows[at].trim().drop(1).trim()
+                        if (value == "Add notes") "" else value
+                    }
+                    val noteMax = (rows.maxOf { it?.length ?: 0 } - 10).coerceAtLeast(20)
                     return Prompt(
                         question,
                         parsedOpts.map { (_, num, label) -> Choice(label, num.toString(), false) },
@@ -6448,8 +6781,11 @@ private fun detectPlainPrompt(
                         parts = builtParts,
                         codexQuestion = true,
                         shortcuts = false,
+                        noteWithChoice = noteHint,
+                        noteText = drawnNote,
                         approvalIdentity = identity,
                     ).also { p ->
+                        p.noteMax = noteMax
                         p.dialogRows = DialogRows(rows.subList(head, footer + 1).map(::cardRegionRow), parsedOpts.map { it.first - head })
                     }
                 }
@@ -6464,9 +6800,6 @@ private fun detectPlainPrompt(
         detectClippedCodexQuestion(rows)?.let { return it }
     }
     val openCode = isOpenCode(agent)
-    if (openCode) {
-        detectOpenCodeWebSearch(text)?.let { return it }
-    }
     if (agent.equals("hermes", true)) {
         // 2.2.18: a clarify panel stacked under a live approval (HermesClarify.kt): the approval is the card, with
         // the waiting question shown in it; the clarify gets its own card once the approval closes.
@@ -6529,7 +6862,7 @@ private fun detectPlainPrompt(
         pastDialog = true
     }
     var lines = raw.filter { it.isNotBlank() }.takeLast(40)
-    if (lines.isEmpty()) return if (blocked) Prompt("This agent is waiting for you.", emptyList(), region = listOf(UNREAD_SCREEN)) else null
+    if (lines.isEmpty()) return if (blocked) openCard(null, listOf(UNREAD_SCREEN)) else null
 
     val clean = { s: String -> s.trim().trim('│', '┃', '|', '╭', '╰', '╮', '╯', '─', ' ').trim() }
     if (agent.equals("codex", true) && CODEX_FOOTER.matches(lines.last().trim())) {
@@ -6591,9 +6924,13 @@ private fun detectPlainPrompt(
     // screen isn't mixed into the menu.
     val run = mutableListOf<Triple<Int, String, String>>()
     for (o in optionRows) {
-        if (run.isNotEmpty() && o.second.toInt() != run.last().second.toInt() + 1) run.clear()
+        if (run.isNotEmpty() && o.second.toInt() != run.last().second.toInt() + 1 &&
+            !(agent.equals("grok", true) && grokRowSkipped(lines, run.last().first, run.last().second.toInt(), o.first, o.second.toInt()))) run.clear()
         run += o
     }
+    // 2.2.33: a list in the agent's last message is not the menu of the dialog drawn under it (Pi's "Yes" and "No",
+    // Vibe's folder trust): a tap there would have answered the dialog with words that it does not show.
+    if (run.isNotEmpty() && !agent.equals("claude", true) && ownMenuUnder(raw.drop(rawAt[run.last().first] + 1), agent, blocked)) run.clear()
     // An option's label wrapped onto the next line goes on there (1.4.9, from Grok's review: Copilot's
     // "(Manual" over "Approval for this session; …)"): the next line, when it is not an option row, while a
     // "(" is still open or it starts in lower case. A description under it (capitalised, its own sentence) is not.
@@ -6642,9 +6979,12 @@ private fun detectPlainPrompt(
                         wrapWidth = claudeWrapWidth,
                     )) break
             } else {
-                if (KEY_HINT_LINE.containsMatchIn(next) || (parenRow && (labelCol < 0 || nextCol != labelCol)) ||
+                // 2.2.33: Claude's "Yes, and …" has no description, so a row in its label's column is what it allows
+                // ("Skill(name)", "/folder", "(auto-approve file edits and"); cut off, the option did not say it.
+                val grants = agent.equals("claude", true) && labelCol >= 0 && nextCol == labelCol && full.startsWith("Yes, and ")
+                if (KEY_HINT_LINE.containsMatchIn(next) || !grants && (parenRow && (labelCol < 0 || nextCol != labelCol) ||
                     !(full.count { it == '(' } > full.count { it == ')' } || next.first().isLowerCase() ||
-                        (parenRow && next.endsWith(")")) || keyTail)) break
+                        (parenRow && next.endsWith(")")) || keyTail))) break
             }
             full = "$full $next"
             prevLabelRowLen = lines[j].trimEnd().length
@@ -6719,7 +7059,7 @@ private fun detectPlainPrompt(
             var gaps = 0
             var edgeRow = -1
             var gap = false
-            // 2.2.8 (Bill: "make sure all the question text is visible and well formatted especially
+            // 2.2.8 (the user: "make sure all the question text is visible and well formatted especially
             // code"): a long question with code blocks was cut at its third blank line or 20th line.
             // A fenced block ("```" … "```") is read row by row, its rows and the blank lines around
             // it never end the question; inside a dialog drawn in a frame (the option rows start with
@@ -6779,14 +7119,14 @@ private fun detectPlainPrompt(
                 // The agent's activity always ends the question; an echoed prompt does after a blank
                 // line (1.2.7: before, Codex's card took in the conversation above it).
                 // A status line (Grok's "… 7.5s 26s ⇣87.0k [↓][stop]", "esc to interrupt") ends it too,
-                // wherever its marker is (1.2.7, Bill: "make sure you parse it correctly").
+                // wherever its marker is (1.2.7, the user: "make sure you parse it correctly").
                 // Grok's "›" title inside its box's frame is not an echoed prompt, blank row or not (2.1.4).
                 val framedTitle = grokRows && l.trimStart().firstOrNull()?.let { it == '┃' || it == '│' } == true
                 if (got.isNotEmpty() && (ACTIVITY.containsMatchIn(c) || STATUS_LINE.containsMatchIn(c) ||
                         (agent.equals("codex", true) && (c.startsWith("■ ") || got.any { it.text == "Select Model and Effort" } && gap)) ||
                         (gap && PROMPT_ECHO.containsMatchIn(c) && !framedTitle))) break
                 gap = false
-                // Grok's command rows (2.1.4, Bill: "Herdrdroid still shows vertical bars for grok questions
+                // Grok's command rows (2.1.4, the user: "Herdrdroid still shows vertical bars for grok questions
                 // like this, parse then nicely maybe as newlines?"): read in any frame, each without its
                 // gutter and wrap mark; a "┆" row joins the row above it only when that row wrapped.
                 val cmdRow = if (grokRows) GrokMeta.commandRow(l, raw.getOrNull(i + 1)) else null
@@ -6799,7 +7139,7 @@ private fun detectPlainPrompt(
                 val tl = l.trimStart()
                 val inner = tl.drop(1).trimStart()
                 // Grok's wrapped command goes on over rows with a "┆" gutter and a "·" at the end of each
-                // wrapped row (2.1.3, Bill: "Notice the vertical pipe glyphs coming through"): command rows
+                // wrapped row (2.1.3, the user: "Notice the vertical pipe glyphs coming through"): command rows
                 // too, without the gutter or the marks, so the card shows one command under its title.
                 val gutter = tl.startsWith("┃") && inner.firstOrNull()?.let { it in GROK_GUTTER } == true
                 val isCmd = (tl.startsWith("┃") || tl.startsWith("│")) && inner.startsWith("│") || gutter
@@ -6811,6 +7151,8 @@ private fun detectPlainPrompt(
                     else if (isCmd && tl.startsWith("┃")) c.trimEnd().removeSuffix("·").trimEnd() else c
                 if (row.any(Char::isLetterOrDigit) && !row.contains("narrow scope") && !row.contains("widen scope") && !(grokRows && GROK_EXPAND_HINT.matches(row.trim()))) got.add(0, QLine(row.trimStart('›', '❯', ' ').replace(Regex("""^\?\s+"""), ""), isCmd, bar = !isCmd && tl.startsWith("│"), indent = bodyCol))
                 i--
+                // 2.2.33: an approval starts at its own heading; a list or a reply right above it is the chat's.
+                if (approvalHeadAt(agent, got)) break
             }
             walkTop = if (edgeRow >= 0) edgeRow else i + 1
             // A "┆" row goes on the line above only when that row ends in Grok's "·" wrap mark; else
@@ -6860,7 +7202,7 @@ private fun detectPlainPrompt(
 
     // A numbered list is a menu only when the screen shows a real one: a highlight on one of its
     // rows (❯ › > ▶, or a filled radio), a question dialog's footer, or Vibe's card footer. A reply
-    // that lists steps and ends with "?" is prose, not a question card (1.2.7, Bill: "choices like
+    // that lists steps and ends with "?" is prose, not a question card (1.2.7, the user: "choices like
     // first, second, then, but they weren't mutually exclusive options").
     // Claude Code 2.1.326 renders Next/Submit separately from the numbered inputs. Down from
     // the final checkbox focuses it; Enter activates only the focused button. The label in the
@@ -6894,13 +7236,13 @@ private fun detectPlainPrompt(
         }
     } else null
     if (dialogAt >= 0 && run.none { it.first in marked } && actionButton == null) {
-        return Prompt(question ?: "This agent is waiting for you.", emptyList(), region = raw.takeLast(16))
+        return openCard(question, raw.takeLast(16))
     }
     val vibeCard = lines.takeLast(6).any { VIBE_CARD_FOOTER.containsMatchIn(it) }
     val realMenu = run.any { it.first in marked } || actionButton != null || showsQuestionDialog(activeText) || vibeCard
     // A card is at the bottom of the screen: under its last option only a few lines (a description,
     // a footer, the card's frame). A card with more under it is an old one left in the scrollback
-    // after it was answered (1.4.9, Bill: "Grok is stuck on another fake question box"): Grok's
+    // after it was answered (1.4.9, the user: "Grok is stuck on another fake question box"): Grok's
     // "(●)" stays drawn there, so it looked like a live question while Grok was back at work.
     val below = run.lastOrNull()?.let { (at, _, _) ->
         lines.drop(maxOf(at, actionButton?.first ?: at) + 1)
@@ -6912,9 +7254,13 @@ private fun detectPlainPrompt(
     val wentOn = agentWentOn(below)
     val codex = agent.equals("codex", true)
     val beforeMenu = raw.take(firstOption.coerceAtLeast(0))
-    val approvalRows = if (codex) beforeMenu.drop(beforeMenu.indexOfLast { CODEX_FOOTER.matches(it.trim()) } + 1)
+    // The parser reads 80 rows. An Agy diff can begin higher up, so bind the tap to
+    // every visible row above the choices and use the full screen for the final check.
+    val agyEdit = agent.equals("agy", true) && beforeMenu.lastOrNull { it.isNotBlank() }?.trim() == "Accept this file edit?"
+    val approvalRows = if (agyEdit) text.lines().dropLast(raw.size - firstOption)
+        else if (codex) beforeMenu.drop(beforeMenu.indexOfLast { CODEX_FOOTER.matches(it.trim()) } + 1)
         else beforeMenu
-    val approvalStart = approvalRows.indexOfLast { row ->
+    val approvalStart = if (agyEdit) 0 else approvalRows.indexOfLast { row ->
         val body = clean(row)
         when (agent?.lowercase()) {
             "codex" -> CODEX_COMMAND_HEADING.matches(body) || CODEX_OTHER_APPROVAL.matches(body)
@@ -6970,17 +7316,25 @@ private fun detectPlainPrompt(
             val blocks = listOf(QBlock(QKind.HEADING, heading)) +
                 finalChoices.map { QBlock(QKind.TEXT, "${it.keys}. ${it.label}") } +
                 QBlock(QKind.TEXT, "More models are available in Terminal.")
-            return Prompt(heading, emptyList(), terminalReview = true, parts = QuestionParts(emptyList(), blocks), region = raw)
+            return terminalCard(heading, QuestionParts(emptyList(), blocks), raw)
         }
-        return Prompt(question ?: "Choose an option", finalChoices, selected, escRejects = vibeCard, parts = parts, multi = multi,
-            shortcuts = shortcuts && !codexPicker, approvalIdentity = approvalIdentity, claudeCheckboxAction = checkboxAction, topOffScreen = topOff,
-            rebuiltTallDialog = rebuiltTall, region = if (topOff || rebuiltTall) raw else null)
+        return menuCard(question ?: "Choose an option", finalChoices, selected, vibeCard, parts, multi, shortcuts && !codexPicker,
+            approvalIdentity, checkboxAction, topOff, rebuiltTall, if (topOff || rebuiltTall) raw else null)
+            .let { card ->
+                if (agent != "hermes" || approvalStart < 0 || topOff || finalChoices.any { it.label == "Show full command" }) card
+                else {
+                    val command = approvalRows.drop(approvalStart + 1).map { row ->
+                        row.trim().removeSurrounding("│").trim()
+                    }.joinToString("\n").trim()
+                    card.copy(hermesCommand = command.takeIf { it.isNotBlank() && "…" !in it && "..." !in it })
+                }
+            }
             .also { p ->
                 // 2.2.8 (Codex's review 4B): the parser's exact rows, the question block it read down to the
                 // last option's last row, with each option's own row; none when they can't be mapped.
                 val bottom = rawAt.getOrNull(lastOptionEnd) ?: -1
                 val at = run.map { rawAt.getOrNull(it.first) ?: -1 }
-                p.dialogRows = if (aboveText != null && walkTop in 0..firstOption && firstOption == at.firstOrNull() &&
+                p.dialogRows = if (!agyEdit && aboveText != null && walkTop in 0..firstOption && firstOption == at.firstOrNull() &&
                     bottom >= firstOption && at.all { it in walkTop..bottom } && run.size == numbered.size)
                     DialogRows(raw.subList(walkTop, bottom + 1).map { cardRegionRow(it) }, at.map { it - walkTop }) else null
             }
@@ -6998,6 +7352,7 @@ private fun detectPlainPrompt(
 
     // A menu without numbers, as Kiro draws its approval card ("❯ Yes, single permission" over
     // "  Trust, always allow in this session" and "  No (Tab to edit)"); arrows and Enter answer it.
+    if (blocked && agent?.let(::canonicalAgent) == "agy") agyUpgradeMenu(raw)?.let { return it }
     if (blocked) detectUnnumberedMenu(activeText)?.takeUnless { p ->
         rejectEcho && p.choices.any { Regex("""^\d{1,2}[.)]\s""").containsMatchIn(it.label) }
     }?.let { return it }
@@ -7045,7 +7400,7 @@ private fun detectPlainPrompt(
     if ((footer && !rejectEcho) || (blocked && asks && !pastDialog && !openCode)) {
         val region = raw.dropLastWhile { it.isBlank() }.takeLast(16).map { clean(it) }.dropWhile { it.isEmpty() }
         val fallbackQuestion = if (rejectEcho) askingLine?.value?.let(clean) else question
-        return Prompt(fallbackQuestion ?: "This agent is waiting for you.", emptyList(), region = region.takeIf { r -> r.any { it.isNotBlank() } } ?: listOf(UNREAD_SCREEN))
+        return openCard(fallbackQuestion, region.takeIf { r -> r.any { it.isNotBlank() } } ?: listOf(UNREAD_SCREEN))
     }
     return null
 }
@@ -7225,52 +7580,13 @@ internal fun screenAgent(screen: String): String? {
     return null
 }
 
-private val FREEHAND_PICKER_FOOTER = Regex("""^\s*↑↓ move · enter select · esc cancel\s*$""")
-
 /**
- * Freehand 0.1.5's picker (tui.py picker_body): a title, then rows " ❯ label  detail" with the chosen
- * one marked, then "↑↓ move · enter select · esc cancel". The label is the first column; the detail
- * after two or more spaces is left off the card.
+ * The keys row of Freehand's picker. A list that filters adds " · type to filter", or what was typed. A narrow pane cuts
+ * the row anywhere from "↑↓ move · ent…" on; only a cut of exactly these words counts, so another program's keys do not.
  */
-internal fun detectFreehandPicker(text: String): Prompt? {
-    val lines = text.lines().map { it.trimEnd() }
-    val footer = lines.indexOfLast { FREEHAND_PICKER_FOOTER.containsMatchIn(it) }
-    if (footer < 0) return null
-    val marked = lines.subList(0, footer).indexOfLast { it.trimStart().startsWith("❯") }
-    if (marked < 0) return null
-    val labelCol = lines[marked].indexOf("❯") + 1
-    fun labelAt(line: String): String? {
-        if (line.length <= labelCol) return null
-        val prefix = line.substring(0, labelCol)
-        if (prefix.any { !it.isWhitespace() && it != '❯' }) return null
-        val rest = line.substring(labelCol).trimStart()
-        if (rest.isEmpty()) return null
-        return Regex("""\s{2,}""").split(rest).first().trim().ifEmpty { null }
-    }
-    val rows = mutableListOf<Pair<Int, String>>()
-    var up = marked
-    while (up >= 0) {
-        val label = labelAt(lines[up]) ?: break
-        rows.add(0, up to label)
-        up--
-    }
-    var down = marked + 1
-    while (down < footer) {
-        val label = labelAt(lines[down]) ?: break
-        rows.add(down to label)
-        down++
-    }
-    if (rows.size !in 2..20) return null
-    val choices = rows.mapIndexed { n, (_, label) -> Choice(label, (n + 1).toString(), pressEnter = true) }
-    // The question is the nearest line above the options that ends in a question mark, so a long
-    // warning line between the question and the list ("Either way, commands run with your
-    // permissions...") does not replace it. Without a question mark the nearest plain line is used.
-    val above = (rows.first().first - 1 downTo 0).map { lines[it].trim() }
-        .filter { it.isNotEmpty() && !it.startsWith("├") && !it.startsWith("│") && !it.startsWith("╰") }
-    val question = above.firstOrNull { it.endsWith("?") } ?: above.firstOrNull() ?: "Choose"
-    val markedIndex = rows.indexOfFirst { it.first == marked }
-    return Prompt(question, choices, selected = if (markedIndex >= 0) (markedIndex + 1).toString() else "1")
-}
+internal val FREEHAND_PICKER_FOOTER_PATTERN = "er select · esc cancel · type to filter".foldRight("") { c, rest -> "(?:$c$rest)?" }
+    .let { cut -> """^\s*↑↓ move · ent(?:er select · esc cancel(?: · type to filter| · f(?:ilter: .*|[ilter:]*…))?|$cut…)\s*$""" }
+internal val FREEHAND_PICKER_FOOTER = Regex(FREEHAND_PICKER_FOOTER_PATTERN)
 
 /** The agents the app knows by name; any other program in a herdr-core terminal is a plain shell. */
 private val KNOWN_AGENTS = setOf("claude", "codex", "pi", "omp", "grok", "agy", "copilot", "hermes", "opencode", "gemini", "cursor", "amp", "kiro", "vibe", "muse", "freehand", "junie")
@@ -7325,16 +7641,26 @@ suspend fun detectBackend(ssh: HerdrSsh, herdrPath: String): Detected =
     kotlinx.coroutines.withContext(com.billmongan.herdrdroid.diag.ReadLabel("probe")) { detectBackendRead(ssh, herdrPath) }
 
 private suspend fun detectBackendRead(ssh: HerdrSsh, herdrPath: String): Detected {
+    val script = backendProbeScript(herdrPath)
+    val out = ssh.exec(script).out.lines().firstOrNull { it.startsWith("@@detect") } ?: return Detected(true, false, false, false, null)
+    return parseDetect(out)
+}
+
+/**
+ * races-ae32c12e37: the probe must not match itself. `pgrep -f` sees this script's own command line, so a
+ * stale socket could report core present. The script therefore never holds the whole word: the pattern has a
+ * bracket and the path a pair of quotes. (Not `-x`: the server's process may have another name.)
+ */
+internal fun backendProbeScript(herdrPath: String): String {
     val h = programPath(herdrPath.trim().ifBlank { "herdr" })
     val script = """
 h=${'$'}(command -v $h 2>/dev/null || command -v herdr 2>/dev/null || { [ -x "${'$'}HOME/.local/bin/herdr" ] && echo "${'$'}HOME/.local/bin/herdr"; })
 c=${'$'}(command -v hc 2>/dev/null || { [ -x "${'$'}HOME/.local/bin/hc" ] && echo "${'$'}HOME/.local/bin/hc"; })
 tr=0; [ -n "${'$'}h" ] && "${'$'}h" status server 2>/dev/null | grep -q "status: running" && tr=1
-cr=0; [ -S "${'$'}HOME/.local/state/herdr-core/default/default.sock" ] && pgrep -u "${'$'}(id -u)" -f herdr-core >/dev/null 2>&1 && cr=1
+cr=0; [ -S "${'$'}HOME/.local/state/herdr-""core/default/default.sock" ] && pgrep -u "${'$'}(id -u)" -f '[h]erdr-core' >/dev/null 2>&1 && cr=1
 echo "@@detect ${'$'}{h:+1} ${'$'}tr ${'$'}{c:+1} ${'$'}cr ${'$'}c"
 """.trimIndent()
-    val out = ssh.exec(script).out.lines().firstOrNull { it.startsWith("@@detect") } ?: return Detected(true, false, false, false, null)
-    return parseDetect(out)
+    return script
 }
 
 fun parseDetect(line: String): Detected {
@@ -7347,7 +7673,7 @@ fun parseDetect(line: String): Detected {
 /**
  * The status a pane shows once what runs under it is known: an agent herdr calls idle, done or
  * unknown (Vibe) while its subagents, background tasks or shells still run is working. Used for
- * the open server and, since 1.2.8, every watched one (Bill: "showing an agent as idle when it has
+ * the open server and, since 1.2.8, every watched one (the user: "showing an agent as idle when it has
  * active shells running", the Claude pane on another server).
  */
 fun withBusy(list: List<Pane>, busy: Map<String, Int>): List<Pane> = list.map { p ->
@@ -7380,7 +7706,7 @@ internal fun inboxUploadCommand(rel: String, size: Int): String {
         "{ sha256sum $f 2>/dev/null || shasum -a 256 $f 2>/dev/null || echo nosum; } | cut -d' ' -f1"
 }
 
-/** 2.2.7 (Bill, "check right before send"): what a card's answer types. */
+/** 2.2.7 (the user, "check right before send"): what a card's answer types. */
 internal sealed class CardInput {
     data class Keys(val keys: List<String>) : CardInput()
     data class Text(val text: String, val enter: Boolean) : CardInput()
@@ -7393,9 +7719,12 @@ internal data class CardGuard(val occupant: String, val screen: String)
 /** Nothing was typed: the card's pane, or its screen, changed after the card's last read. */
 internal class CardChanged : Exception("The question changed; not sent.")
 /** Nothing was typed: the check on the computer couldn't run or couldn't read the pane. */
-internal class CardCheckFailed : Exception("Not sent. The check on the computer failed.")
+internal class CardCheckFailed(message: String = "Not sent. The check on the computer failed.", val busy: Boolean = false) : Exception(message)
 
 internal const val CARD_CHANGED_EXIT = 3
+
+/** 2.2.20: how often a "!" command is read and checked again while the screen keeps moving. */
+internal const val BANG_TRIES = 3
 /** Printed by the card check command when python3 was missing and the shell check ran instead. */
 internal const val SHELL_CHECK_MARK = "@@herdrdroid-shell-check@@"
 
@@ -7405,6 +7734,14 @@ internal val CARD_SEND_CHECK_SH: String by lazy {
         .use { it.readBytes().toString(Charsets.UTF_8) }
 }
 internal const val CARD_CHECK_FAILED_EXIT = 4
+/** 2.2.20: between the pane's details and its screen in [Herdr.cardReadCommand]'s output. */
+internal const val CARD_READ_MARK = "@@herdrdroid-card-read@@"
+
+/** The details and the screen, byte for byte, of one [Herdr.cardReadCommand]; null when the mark is missing. */
+internal fun splitCardRead(out: String): Pair<String, String>? {
+    val at = out.indexOf("$CARD_READ_MARK\n").takeIf { it >= 0 } ?: return null
+    return out.substring(0, at) to out.substring(at + CARD_READ_MARK.length + 1)
+}
 /** 2.2.8: the occupant-only check ([occupantCheckCommand]) found another occupant: nothing was typed. */
 internal const val OCCUPANT_CHANGED_EXIT = 5
 
@@ -7465,7 +7802,7 @@ private val CARD_TIMER_LINE = Regex("""^(?:(type [0-9/]+, or )?↑/↓ to select
 /** Hermes's hint row under a live prompt, with or without its countdown (a clarify with no deadline has none). */
 private val CARD_HERMES_HINT = Regex("""^(?:(type [0-9/]+, or )?↑/↓ to select, enter to confirm|↑/↓ to select, enter to lock, tab next question|type your answer and press enter)(?:[ \t\r\u000B\u000C]*\([0-9]+s\))?$""")
 /**
- * 2.2.15 (Bill, 2026-12-04: "Hermes has a question it won't let me answer in herdrdroid the button does nothing"):
+ * 2.2.15 (the user, 2026-12-04: "Hermes has a question it won't let me answer in herdrdroid the button does nothing"):
  * a long question's title on the rule is cut by Hermes with "..." where the rule's last "─" would be, so the
  * rule ends in "─", "..." or "…". Without that, the rule's spinner and running time made every check refuse.
  */
@@ -7483,7 +7820,7 @@ private fun asciiFold(s: String) = buildString(s.length) { for (c in s) append(i
 private val CARD_NO_MATCH = "0".repeat(64)
 
 /**
- * 2.2.8 (Bill: "OMP popped up another question it won't let me answer"): two rows Oh My Pi redraws every
+ * 2.2.8 (the user: "OMP popped up another question it won't let me answer"): two rows Oh My Pi redraws every
  * second while its approval box waits, neither part of the question: its status row (a spinner and a
  * running time: "⠙ 4m > ⬢ <model> > 📁 <folder> ▶────"), which stands for itself as one fixed row, and a
  * tool box's bottom edge with its running time ("╰─── elapsed 3m46s ───╯"), whose time is left out.
@@ -7494,17 +7831,19 @@ private val CARD_NO_MATCH = "0".repeat(64)
  * isn't proven (two box tops, a row inside it that isn't the box's, no bottom edge), no row is left out.
  * [CARD_SEND_CHECK] and card-check.sh apply exactly these rules.
  */
-private val CARD_OMP_STATUS = Regex("""^[^ ]+ ([^ ]+ )?> .* > 📁 [^ ]+ (> .* )?▶─.*$""", RegexOption.DOT_MATCHES_ALL)
+private val CARD_OMP_STATUS = Regex("""^[^ ]+ ([^ ]+ )?> (.* > )?📁 [^ ]+ (> .* )?▶─.*$""", RegexOption.DOT_MATCHES_ALL)
 /**
  * 2.2.13 (Codex review): only the status row's two changing cells (the spinner and the running time) are left
  * out; the model, folder, Git segment (branch and dirty counts) and the gauge stay in the digest, so a changed
  * branch or dirty count refuses the send. The second cell is present only while the agent is working. The
  * same steps in [CARD_SEND_CHECK] and card-check.sh.
+ * 2.3.1: the gauge fills the row, so it is a "─" shorter once the time goes from "9m" to "10m": a run of "─" counts as one.
  */
+private val CARD_OMP_GAUGE = Regex("─+")
 internal fun cardOmpStatusRow(row: String): String {
     var rest = row.substringAfter(' ')
     if (!rest.startsWith("> ")) rest = rest.substringAfter(' ')
-    return "<status> $rest"
+    return "<status> " + CARD_OMP_GAUGE.replace(rest, "─")
 }
 private val CARD_OMP_ASK_TOP = Regex("""^╭─+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*─*╮$""")
 private val CARD_OMP_ASK_STATUS = Regex("""^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸|◑) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%kKmM]|╎|┃)*$""")
@@ -7560,7 +7899,7 @@ internal fun ompApprovalRegion(shown: List<String>): OmpRegion? {
 }
 
 /**
- * 2.2.8 (Bill: "Hermes will ask a question occasionally that does not render in chat"): the two rows of
+ * 2.2.8 (the user: "Hermes will ask a question occasionally that does not render in chat"): the two rows of
  * Hermes's modern composer that it redraws every second while a prompt waits, neither part of the
  * question: the composer's top rule (a spinner frame and the turn's running time on its left) and the
  * footer under it (the model, context gauge and timers). Only when they are proven to be the composer
@@ -7601,7 +7940,7 @@ private fun ompAskStatusRow(shown: List<String>): Int? {
 }
 
 /**
- * 2.2.12 (Bill: tapping a button on OpenCode's question said it changed and sent nothing): OpenCode keeps
+ * 2.2.12 (the user: tapping a button on OpenCode's question said it changed and sent nothing): OpenCode keeps
  * redrawing under a live dialog (its status footer "~/dir  12K (6%)  ctrl+p commands", the right sidebar's
  * counters, a path). Under the dialog's own last hint row ("⇆ select  enter confirm" on a permission,
  * "enter submit  esc dismiss" on a question) only identified chrome rows are normalized ([openCodeChromeRow]). The dialog's rows, down to
@@ -7677,19 +8016,8 @@ internal fun cardScreenDigest(raw: String, agent: String? = null): String {
     return sha256Hex(t.toByteArray(Charsets.UTF_8))
 }
 
-/** Compare everything except the verified Codex working clock and its spinner. */
-internal fun codexSteeringGuard(raw: String): String? {
-    if ('\u0000' in raw || !codexSteeringReady(raw)) return null
-    val rows = cardRows(raw)
-    val at = rows.indexOfLast { CODEX_WORKING_ROW.matches(stripAnsi(it).trimEnd()) }
-    if (at < 0) return null
-    val payload = rows.mapIndexed { i, row -> if (i == at) "<codex-working>" else row }
-        .joinToString("\n", postfix = "\n")
-    return "c:${rows.lastIndex - at}:${sha256Hex(payload.toByteArray(Charsets.UTF_8))}"
-}
-
 /**
- * 2.2.8 (Bill: "I don't like the 'question changed, won't send' in general; just render the question
+ * 2.2.8 (the user: "I don't like the 'question changed, won't send' in general; just render the question
  * and then give the buttons so that can't happen"): the guard compares the dialog, not the screen.
  * The dialog's rows are the rows from its question down to its last option, found in the very read
  * the card was checked against ([cardRegion]); the check on the computer takes the same rows of its
@@ -7704,8 +8032,10 @@ internal fun codexSteeringGuard(raw: String): String? {
 internal data class CardRegion(val below: Int, val count: Int)
 
 /** A read's rows as the checks count them: split at each newline, with no empty row after the last one. */
-internal fun cardRows(raw: String): List<String> =
-    unwrapClaudeAskBarRows(raw.split("\n").let { if (raw.endsWith("\n")) it.dropLast(1) else it })
+internal fun cardRows(raw: String): List<String> = unwrapClaudeAskBarRows(cardRawRows(raw))
+
+/** [cardRows] as they are on the screen: the digests' rows, since the check on the computer never joins a wrapped tab bar. */
+private fun cardRawRows(raw: String): List<String> = raw.split("\n").let { if (raw.endsWith("\n")) it.dropLast(1) else it }
 
 /**
  * One dialog row as the region digest takes it: only its ends trimmed, every space inside kept (Grok's
@@ -7756,6 +8086,8 @@ internal fun cardRegion(raw: String, p: Prompt): CardRegion? {
             if (copilotOptionLabel(plain[top + o]) != c.label) return null
             continue
         }
+        // 2.2.20: Junie's rows carry no numbers either; its parser names the rows, and they matched exactly above.
+        if (p.junieDialog || p.museAsk) continue
         // 2.2.12: Oh My Pi's approval options carry no numbers: the row is the option's own label.
         if (p.ompApproval) {
             if (ompApprovalOptionLabel(plain[top + o]) != c.label) return null
@@ -7857,7 +8189,7 @@ internal const val CARD_UNDER_MARK = "@@under@@"
 /** The digest of [r]'s rows in [raw], as [CARD_SEND_CHECK] and card-check.sh compute it; null when they aren't there. */
 internal fun cardRegionDigest(raw: String, r: CardRegion, agent: String? = null): String? {
     if ('\u0000' in raw) return null
-    val rows = cardScreenRows(cardRows(raw), agent)
+    val rows = cardScreenRows(cardRawRows(raw), agent)
     val start = rows.size - r.below - r.count
     if (r.count < 1 || r.below < 0 || start < 0) return null
     val t = rows.subList(start, rows.size - r.below).joinToString("") { cardRegionRow(it) + "\n" } +
@@ -7865,12 +8197,14 @@ internal fun cardRegionDigest(raw: String, r: CardRegion, agent: String? = null)
     return sha256Hex(t.toByteArray(Charsets.UTF_8))
 }
 
-/**
- * The screen argument of a card's guard for [raw] read as [p]: "r:<rows under>:<rows>:<digest>"
- * for the dialog's rows, or the whole screen's digest when they can't be found.
- */
+/** Guard the dialog rows when known, otherwise the whole screen. */
 internal fun cardGuardScreen(raw: String, p: Prompt?, agent: String? = null): String {
-    val r = if (p?.codexQueued == true) CodexQueuedQuestion.queuedRegion(raw) else p?.let { cardRegion(raw, it) }
+    val r = when {
+        p?.piCall != null -> null
+        p?.codexPickerOpen == true -> CodexQueuedQuestion.pickerRegion(raw)
+        p?.codexQueued == true -> CodexQueuedQuestion.queuedRegion(raw)
+        else -> p?.let { cardRegion(raw, it) }
+    }
     return r?.let { cardGuardScreen(raw, it, agent) } ?: cardScreenDigest(raw, agent)
 }
 
@@ -7879,299 +8213,13 @@ internal fun cardGuardScreen(raw: String, r: CardRegion, agent: String?): String
 
 /** Whether [raw] still matches a guard's [screen] argument, as the checks on the computer decide it. */
 internal fun cardGuardScreenMatches(raw: String, screen: String, agent: String? = null): Boolean {
+    // 2.2.34 (LongCat sweep): a NUL read digests to the no-match sentinel, so two different
+    // unreadable screens compared equal. A screen with a NUL byte never matches, as the comment
+    // on [CARD_NO_MATCH] and card-check.sh both say.
+    if ('\u0000' in raw) return false
     val m = Regex("""^r:([0-9]{1,6}):([1-9][0-9]{0,5}):([0-9a-f]{64})$""").matchEntire(screen) ?: return cardScreenDigest(raw, agent) == screen
     return cardRegionDigest(raw, CardRegion(m.groupValues[1].toInt(), m.groupValues[2].toInt()), agent) == m.groupValues[3]
 }
-
-/**
- * 2.2.7 (Bill, "check right before send"): run on the computer just before a card's keys, in the
- * same command. Reads the pane's occupant, its visible screen and its occupant again; exits 0 only
- * when both occupant reads and the screen match the digests the card was checked against, 3 when
- * anything changed, 4 when it couldn't read. Takes no prompt text: only the pane id and two digests.
- */
-internal val CARD_SEND_CHECK = """
-    import hashlib, json, re, subprocess, sys
-    herdr, pane, occupant, screen = sys.argv[1:5]
-    def call(*args):
-        return subprocess.check_output([herdr, 'pane', *args])
-    def v(x):
-        if isinstance(x, str):
-            b = x.encode('utf-8')
-        elif type(x) is int:
-            b = str(x).encode('ascii')
-        else:
-            return b'-\n'
-        return str(len(b)).encode('ascii') + b':' + b + b'\n'
-    # 2.2.8: a screen digest of '-' checks the occupant only, wherever the pane is scrolled.
-    ANYSCROLL = screen == '-'
-    # The pane's agent as herdr names it, from the last occupant read (Hermes's composer rule only for 'hermes').
-    SEEN = {}
-    def identity():
-        p = json.loads(call('get', pane))['result']['pane']
-        if p.get('pane_id') != pane or (not ANYSCROLL and (p.get('scroll') or {}).get('offset_from_bottom') != 0):
-            return None
-        s = p.get('agent_session')
-        s = s if isinstance(s, dict) else {}
-        f = [p.get(k) for k in ('pane_id', 'tab_id', 'workspace_id', 'agent', 'foreground_cwd', 'cwd', 'terminal_id')]
-        f += [s.get(k) for k in ('kind', 'agent', 'value')]
-        SEEN['agent'] = p.get('agent')
-        return hashlib.sha256(b''.join(v(x) for x in f)).hexdigest()
-    # Only the agent's own timer line (cardTimerLine in Herdr.kt): its last (Ns), nothing else.
-    ARROWS = '\u2191/\u2193'.encode('utf-8')
-    HINTS = (b'(?:(type [0-9/]+, or )?' + ARROWS + b' to select, enter to confirm|' + ARROWS +
-             b' to select, enter to lock, tab next question|type your answer and press enter)')
-    TIMER_LINE = re.compile(b'^' + HINTS + rb'[ \t\r\x0b\x0c]*\([0-9]+s\)$')
-    # Hermes's composer under a live prompt (hermesComposerRows in Herdr.kt): its top rule and footer only.
-    HERMES_HINT = re.compile(b'^' + HINTS + rb'(?:[ \t\r\x0b\x0c]*\([0-9]+s\))?$')
-    RULE = '\u2500'.encode('utf-8')
-    HERMES_RULE = re.compile(b'^' + RULE + RULE + b'.*(?:' + RULE + rb'|\.\.\.|' + '\u2026'.encode('utf-8') + b')$')
-    HERMES_INPUT = re.compile(b'^(?:' + b'|'.join(re.escape(c.encode('utf-8')) for c in ('\u26a0', '?', '\u270e', '\U0001f510', '\U0001f511', '\u2699')) +
-                              b')(?:' + '\ufe0f'.encode('utf-8') + b')?[ \t]*(?:' + '\u276f'.encode('utf-8') + b'|' + '\u203a'.encode('utf-8') + b')(?:[ \t].*)?$')
-    HERMES_BOTTOM = re.compile(b'^(?:' + RULE + b')+$')
-    HERMES_FOOTER = re.compile('^\u2624 [^ ]+ \u00b7 ~?[0-9][0-9.,]*[km]?/[0-9][0-9.,]*[km]?(?: \u00b7 .*)?$'.encode('utf-8'))
-    OMP_STATUS = re.compile(rb'^[^ ]+ ([^ ]+ )?> .* > ' + '\U0001f4c1'.encode('utf-8') + rb' [^ ]+ (> .* )?' + '\u25b6\u2500'.encode('utf-8') + rb'.*$')
-    OMP_ASK_TOP = re.compile(r'^╭(?:─)+[ \t]*ask([ \t]*·[ \t]*[0-9]+[ \t]+of[ \t]+[0-9]+[ \t]+answered)?([ \t]*\([0-9]+s\))?[ \t]*(?:─)*╮$'.encode('utf-8'))
-    OMP_ASK_STATUS = re.compile(r'^❓ [0-9]+[hms]( ?[0-9]+[hms]){0,2} > ((⬢|⦸|◑) [^>]+ > )?📁 [^ \t]+ ▶─(─|[0-9.%kKmM]|╎|┃)*$'.encode('utf-8'))
-    ELAPSED_ROW = re.compile('\u2570'.encode('utf-8') + b'(?:' + '\u2500'.encode('utf-8') + rb')+ elapsed [0-9hms.]+ (?:' +
-                             '\u2500'.encode('utf-8') + b')+' + '\u256f'.encode('utf-8') + b'$')
-    # Oh My Pi's approval box (cardScreenRows in Herdr.kt): its rows count as they are.
-    BOX_TOP = re.compile(('\u256d\u2500 allow tool: ').encode('utf-8') + b'.*' + '\u256e'.encode('utf-8') + b'$')
-    BOX_BOTTOM = re.compile('\u2570'.encode('utf-8') + b'(?:' + '\u2500'.encode('utf-8') + b')+' + '\u256f'.encode('utf-8') + b'$')
-    def shown(line):
-        return re.sub(rb'\x1b\[[0-9;?]*[ -/]*[@-~]', b'', line).lower().strip(b' \t\r\x0b\x0c')
-    DIGIT = re.compile(rb'[0-9]')
-    GLYPH = re.compile(rb'\xe2[\xa0-\xa3][\x80-\xbf]|' + b'|'.join(re.escape(c.encode('utf-8')) for c in
-                       '\u00b7\u2722\u2733\u2736\u273b\u273d\u25d0\u25d3\u25d1\u25d2\u25c6\u25c7\u25c8\u2022'))
-    SPIN = rb'\xe2[\xa0-\xa3][\x80-\xbf]'
-    def alt(cs):
-        return b'|'.join(re.escape(c.encode('utf-8')) for c in cs)
-    # cardUnderRow's CARD_STATUS_ROW in Herdr.kt: Grok's, Claude's / Codex's / Antigravity's, Hermes's.
-    STATUS = re.compile(rb'^(?:(?:' + SPIN + b'|' + alt('\u25c6\u25c7\u25c8') + rb') .*\[stop\]$|(?:' + SPIN + b'|' +
-                        alt('\u273b\u2736\u2733\u2722\u00b7\u273d\u25c7\u25c6\u2022') + rb') .*\(.*esc to interrupt\)$|' +
-                        b'(?:' + '\u2500'.encode('utf-8') + b')+ ' + SPIN + b' Working)')
-    CSI = re.compile(rb'\x1b\[[0-9;?]*[ -/]*[@-~]')
-    COUNTER = re.compile(rb'(?:' + alt('\u21e3\u2193') + rb') ?[0-9]+(\.[0-9]+)?[kKM]?')
-    RUNTIME = re.compile(rb'([0-9]+h ?)?([0-9]+m ?)?[0-9]+(\.[0-9]+)?[smh]')
-    WORD = b'0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
-    def tokens(t, rx, before, to):
-        # cardTokens in Herdr.kt: one left-to-right scan, a match only where it stands on its own.
-        out = b''
-        i = 0
-        while True:
-            m = rx.search(t, i)
-            if m is None:
-                return out + t[i:]
-            st, en = m.start(), m.end()
-            ok = (en == len(t) or t[en] not in WORD) and (not before or st == 0 or not (t[st - 1] in WORD or t[st - 1:st] == b'.'))
-            if ok:
-                out += t[i:st] + to(m.group(0))
-                i = en
-            else:
-                out += t[i:st + 1]
-                i = st + 1
-    QUEUE_AGE = re.compile(rb'^(\? [1-9][0-9]* questions?)(?: ' + '\u00b7'.encode('utf-8') + rb' (?:[0-9]+[dhms] ?)+)?$')
-    QUEUE_WORKING = re.compile(rb'^((?:' + alt('\u2022\u25e6') + rb') .+ \()(?:[0-9]+h )?(?:[0-9]+m )?[0-9]+s( ' +
-                               '\u2022'.encode('utf-8') + rb' esc to interrupt\) ' + '\u00b7'.encode('utf-8') +
-                               rb' [0-9]+ background terminals? running ' + '\u00b7'.encode('utf-8') + rb' /ps to view ' +
-                               '\u00b7'.encode('utf-8') + rb' /stop to close)$')
-    def shape(line, agent):
-        # cardUnderRow in Herdr.kt: a running status row's moving parts as tokens, every other byte as it is.
-        x = line.strip(b' \t\r\x0b\x0c')
-        shown = CSI.sub(b'', x).strip(b' \t\r\x0b\x0c')
-        queue_age = QUEUE_AGE.fullmatch(shown) if agent == 'codex' else None
-        if queue_age:
-            return queue_age.group(1)
-        queue_clock = QUEUE_WORKING.fullmatch(shown) if agent == 'codex' else None
-        if queue_clock:
-            return queue_clock.group(1) + b'T' + queue_clock.group(2)
-        if not STATUS.search(shown):
-            return x
-        out = b''
-        spun = False
-        for k, seg in enumerate(re.split(rb'(\x1b\[[0-9;?]*[ -/]*[@-~])', x)):
-            if k % 2:
-                out += seg
-                continue
-            if not spun:
-                g = GLYPH.search(seg)
-                if g:
-                    seg = seg[:g.start()] + b'*' + seg[g.end():]
-                    spun = True
-            seg = tokens(seg, COUNTER, False, lambda v: re.match(rb'[^0-9]*', v).group(0) + b'N')
-            seg = tokens(seg, RUNTIME, True, lambda v: b'T')
-            out += seg
-        return out
-    def timer(line, t):
-        return re.sub(rb'(?s)^(.*)\([0-9]+s\)', rb'\1(Ns)', line, count=1) if TIMER_LINE.match(t) else line
-    V = '\u2502'.encode('utf-8')
-    T = '\u251c'.encode('utf-8')
-    TL = '\u256d'.encode('utf-8')
-    BL = '\u2570'.encode('utf-8')
-    def region(t):
-        # The one proven approval box (ompApprovalRegion in Herdr.kt), or None.
-        tops = [i for i, x in enumerate(t) if BOX_TOP.match(x)]
-        if len(tops) != 1:
-            return None
-        top = tops[0]
-        bottom = -1
-        for i in range(top + 1, len(t)):
-            if BOX_BOTTOM.match(t[i]):
-                bottom = i
-                break
-            if not (t[i].startswith(V) or t[i].startswith(T)):
-                return None
-        if bottom < 0 or any(BOX_BOTTOM.match(x) for x in t[bottom + 1:]):
-            return None
-        elapsed = -1
-        for i in range(top - 1, max(0, top - 3) - 1, -1):
-            if ELAPSED_ROW.match(t[i]):
-                elapsed = i
-                break
-            if t[i].startswith((TL, BL, V, T)):
-                break
-        if elapsed >= 0:
-            j = elapsed - 1
-            while j >= 0 and t[j].startswith(V):
-                j -= 1
-            if j < 0 or not t[j].startswith(TL):
-                elapsed = -1
-        return top, bottom, elapsed
-    def omp_ask_status(t, corner):
-        if corner < 4 or t[corner] != '╰─'.encode('utf-8') or not OMP_ASK_STATUS.match(t[corner - 1]) or not t[corner - 2].startswith('⎋ '.encode('utf-8')):
-            return -1
-        bottom = corner - 3
-        while bottom >= 0 and not t[bottom]:
-            bottom -= 1
-        if bottom < 2 or not BOX_BOTTOM.match(t[bottom]):
-            return -1
-        top = bottom - 1
-        while top >= 0 and t[top].startswith(V) and t[top].endswith(V):
-            top -= 1
-        return corner - 1 if top >= 0 and top < bottom - 1 and OMP_ASK_TOP.match(t[top]) else -1
-    # OpenCode's hint rows (openCodeUnderStart in Herdr.kt): every row under the last one is one fixed row.
-    OC_HINT = re.compile(('(?:\u21c6|\u2190\u2192)[ \t]+select[ \t]+enter[ \t]+confirm$|enter[ \t]+(?:submit|confirm|toggle)[ \t]+esc[ \t]+dismiss$').encode('utf-8'))
-    # OpenCode's positively identified chrome under the hint (openCodeChromeRow in Herdr.kt); every other row stays as it is.
-    OC_FOOTER = re.compile(rb'^(?:~(?:/[^ ]*)?|/[^ /]+/[^ ]*)(?: +[0-9][0-9.,]*[km]?(?: \([0-9]+%\))?)? +ctrl\+p commands$')
-    OC_SIDE = re.compile(rb'^(?:[0-9][0-9.,]*[km]? tokens|[0-9]+% used|\$[0-9][0-9.,]* spent)$')
-    OC_SPIN = re.compile(rb'^\xe2[\xa0-\xa3][\x80-\xbf] .', re.S)
-    def oc_chrome(line, x):
-        c = x[3:] if x.startswith('\u2503'.encode('utf-8')) else x
-        c = c.lstrip(b' \t\r\x0b\x0c')
-        if c == b'' or OC_FOOTER.match(c):  # a footer needs the native hint on its row; a bare path is not chrome
-            return b'<opencode-quiet>'
-        if c == b'press ctrl+b to move running work to the background':
-            return b'<opencode-bg>'
-        if OC_SIDE.match(c):
-            return b'<opencode-side>'
-        if OC_SPIN.match(c):
-            return re.sub(rb'\xe2[\xa0-\xa3][\x80-\xbf]', b'*', line, count=1)
-        return None
-    def rows(lines, agent):
-        t = [shown(line) for line in lines]
-        oc_under = -1
-        if isinstance(agent, str) and (agent == 'opencode' or agent.startswith('opencode-')):
-            hints = [i for i, x in enumerate(t) if OC_HINT.search(x)]
-            oc_under = hints[-1] + 1 if hints else -1
-        r = region(t)
-        f = max((i for i, x in enumerate(t) if x), default=-1)
-        hermes = (f - 3, f) if agent == 'hermes' and f >= 4 and HERMES_FOOTER.match(t[f]) and HERMES_BOTTOM.match(t[f - 1]) and \
-            HERMES_INPUT.match(t[f - 2]) and HERMES_RULE.match(t[f - 3]) and HERMES_HINT.match(t[f - 4]) else (-1, -1)
-        omp_ask = omp_ask_status(t, f) if agent == 'omp' else -1
-        out = []
-        for i, line in enumerate(lines):
-            if i == hermes[0]:
-                out.append(b'<hermes-rule>')
-            elif i == hermes[1]:
-                out.append(b'<hermes-footer>')
-            elif i == omp_ask:
-                out.append(b'<omp-ask-status>')
-            elif oc_under >= 0 and i >= oc_under and oc_chrome(line, t[i]) is not None:
-                out.append(oc_chrome(line, t[i]))
-            elif r is None:
-                out.append(timer(line, t[i]))
-            elif r[0] <= i <= r[1]:
-                out.append(line)
-            elif i == r[2]:
-                out.append(re.sub(rb'elapsed [0-9hms.]+', b'elapsed N', line, count=1))
-            elif i == r[1] + 1 and OMP_STATUS.match(t[i]):
-                rest = t[i].partition(b' ')[2]
-                if not rest.startswith(b'> '):
-                    rest = rest.partition(b' ')[2]
-                out.append(b'<status> ' + rest)
-            else:
-                out.append(timer(line, t[i]))
-        return out
-    codex = re.fullmatch(r'c:([0-9]{1,6}):([0-9a-f]{64})', screen)
-    CODEX_WORKING = re.compile(r'(?:•|◦) Working \(([0-9]+h )?([0-9]+m )?[0-9]+s • esc to interrupt\)'.encode())
-    # 2.2.8: "r:<rows under>:<rows>:<digest>" compares the dialog's rows only (cardGuardScreen).
-    REGION = None
-    m = re.fullmatch(r'r:([0-9]{1,6}):([1-9][0-9]{0,5}):([0-9a-f]{64})', screen)
-    if m:
-        REGION = (int(m.group(1)), int(m.group(2)), m.group(3))
-    if screen == '-':
-        # 2.2.8: the occupant only (a message queued behind a question): 0, 5 when it changed, 4.
-        try:
-            before = identity()
-            after = identity()
-        except Exception:
-            sys.exit(4)
-        if before is not None and before == after == occupant:
-            sys.exit(0)
-        print('@@herdrdroid-occupant-refused@@', flush=True)
-        sys.exit(5)
-    try:
-        before = identity()
-        visible = call('read', pane, '--source', 'visible', '--format', 'ansi')
-        after = identity()
-        if b'\x00' in visible:
-            print('@@herdrdroid-card-refused@@', flush=True)
-            sys.exit(3)  # a NUL never matches (the shell check can't hold one); as cardScreenDigest
-        if codex is not None:
-            lines = visible.split(b'\n')
-            if visible.endswith(b'\n'):
-                lines.pop()
-            at = len(lines) - 1 - int(codex.group(1))
-            if SEEN.get('agent') == 'codex' and at >= 0 and CODEX_WORKING.fullmatch(
-                re.sub(rb'\x1b\[[0-9;?]*[ -/]*[@-~]', b'', lines[at]).rstrip(b' \t\r\v\f')
-            ):
-                lines[at] = b'<codex-working>'
-                seen = hashlib.sha256(b'\n'.join(lines) + b'\n').hexdigest()
-                if before == after == occupant and seen == codex.group(2):
-                    sys.exit(0)
-            print('@@herdrdroid-card-refused@@', flush=True)
-            sys.exit(3)
-        if REGION is not None:
-            # 2.2.8: the dialog's rows only, each with only its ends trimmed (cardRegionDigest in Herdr.kt).
-            below, count, want = REGION
-            lines = visible.split(b'\n')
-            if visible.endswith(b'\n'):
-                lines = lines[:-1]
-            r = rows(lines, SEEN.get('agent'))
-            start = len(r) - below - count
-            seen = None
-            if start >= 0:
-                seg = r[start:len(r) - below]
-                # Codex's review 4B: the rows under the dialog by their shape (cardUnderRow in Herdr.kt).
-                under = r[len(r) - below:]
-                seen = hashlib.sha256(b''.join(x.strip(b' \t\r\x0b\x0c') + b'\n' for x in seg) + b'@@under@@\n' +
-                                      b''.join(shape(x, SEEN.get('agent')) + b'\n' for x in under)).hexdigest()
-            if before == after == occupant and seen == want:
-                sys.exit(0)
-            # The dialog's rows changed or aren't there: refused, as the whole-screen check refuses.
-            print('@@herdrdroid-card-refused@@', flush=True)
-            sys.exit(3)
-        visible = b'\n'.join(rows(visible.split(b'\n'), SEEN.get('agent')))
-        if visible and not visible.endswith(b'\n'):
-            visible += b'\n'
-        seen = hashlib.sha256(visible).hexdigest()
-    except Exception:
-        sys.exit(4)
-    if before == after == occupant and seen == screen:
-        sys.exit(0)
-    # 2.2.8 (Codex's re-review 6): the refusal says so, so a failed key write is never taken for it.
-    print('@@herdrdroid-card-refused@@', flush=True)
-    sys.exit(3)
-""".trimIndent()
 
 /** 2.2.7: the line before an upload's results, so text a shell prints at login is skipped. */
 internal const val UPLOAD_MARKER = "@@herdrdroid-upload@@"

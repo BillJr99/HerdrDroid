@@ -94,4 +94,21 @@ class HeaderModel214Test {
     @Test fun knownModelComesBeforeTheScreen() {
         assertEquals("Opus 5.5", headerModel("claude", "Opus 5.5", "▝▜█████▛▘  Sonnet 5.1 · Claude Max"))
     }
+
+    @Test fun agyKeepsTheModelAndEffortWithoutTaskOrAttentionChips() {
+        val model = "Gemini Neon · high"
+        val busy = "$model · 1 task(s) · /tasks"
+        assertEquals(model, footerModel("agy", "? for shortcuts       $busy"))
+        assertEquals(model, footerModel("agy", "esc to cancel       $busy · ⚑ 1 needs you · alt+[ agents"))
+        assertEquals(model, headerModel("agy", "$model · 2 tasks · /tasks"))
+        assertEquals("Orchestrator · $model", headerModel("agy", "Orchestrator · $busy"))
+    }
+
+    @Test fun onlyTheProxyLosesTheOpenCodeLocalLabel() {
+        val label = "llmproxy LongCat llmproxy"
+        assertEquals(label, footerModel("opencode", "  ┃  Build · $label (local)"))
+        assertEquals(label, headerModel("opencode", "$label (local)"))
+        assertEquals("Ollama (local)", footerModel("opencode", "  ┃  Build · Ollama (local)"))
+        assertEquals("notllmproxy (local)", headerModel("opencode", "notllmproxy (local)"))
+    }
 }

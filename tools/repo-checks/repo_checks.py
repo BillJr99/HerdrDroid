@@ -29,7 +29,8 @@ CONFIG_NAME = ".repo-checks.json"
 LOCAL_PATTERNS = "info/repo-checks-patterns.txt"
 MAX_SCAN_BYTES = 2 * 1024 * 1024
 RULES = ("private-pattern", "ip", "email", "home-path", "private-key", "token",
-         "em-dash", "readme-path", "size-budget", "test-idle-rule")
+         "em-dash", "readme-path", "size-budget", "test-idle-rule", "loop-key",
+         "plugin-manifest")
 # Findings of these rules can only be allowlisted occurrence by occurrence (a "lines" fingerprint),
 # never by a path glob alone, so a real key added later next to a fixture is still caught.
 EXACT_ONLY = ("token", "private-key")
@@ -177,6 +178,9 @@ def load_config(repo, rev=None):
             for r in rules:
                 if r in EXACT_ONLY:
                     raise ValueError("allowlist entry %d: rule %s needs 'lines' fingerprints" % (i, r))
+    for i, e in enumerate(cfg.get("loop_key_exceptions", []), 1):
+        if not all(str(e.get(k, "")).strip() for k in ("file", "loop", "reason")):
+            raise ValueError("loop_key_exceptions entry %d needs file, loop and a reason" % i)
     for i, s in enumerate(cfg.get("size_budgets", []), 1):
         if not str(s.get("reason", "")).strip() or not s.get("paths") or "kb" not in s:
             raise ValueError("size_budgets entry %d needs paths, kb and a reason" % i)
@@ -264,6 +268,238 @@ def blank_spans(line, spans):
     for rx in spans:
         line = rx.sub(lambda m: " " * len(m.group(0)), line)
     return line
+
+
+PLUGIN_RE = re.compile(r"^plugins/[^/]+/plugin\.toml$")
+PLUGIN_TOP_KEYS = ("id", "name", "version", "runs", "description", "min_herdr_version",
+                   "needs", "better", "shows", "answers", "home")
+PLUGIN_TOP_REQUIRED = ("id", "name", "version", "runs", "description", "needs", "shows", "home")
+PLUGIN_RUNS = ("herdr", "hermes")
+PLUGIN_NEEDS = ("python3", "python3.12", "usr-python3", "ps", "git", "hermes", "queue")
+PLUGIN_SCOPES = ("per-server", "all")
+PLUGIN_LIFECYCLE = {
+    "herdr": {"install": "link", "update": "relink", "remove": "unlink", "check": "info"},
+    "hermes": {"install": "validate-enable", "update": "revalidate-enable",
+               "remove": "disable", "check": "list"},
+}
+PLUGIN_ID_RE = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)*$")
+PLUGIN_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
+PLUGIN_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+PLUGIN_KEY_RE = re.compile(r"^[a-z0-9-]+$")
+PLUGIN_FILE_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+PLUGIN_LEAF_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+# A command in ~/.local/bin: always with this prefix, so that it can never stand in for another program.
+PLUGIN_LINK_RE = re.compile(r"^user(-[a-z0-9]+)+$")
+PLUGIN_FOLDER_RE = re.compile(r"^plugins/([^/]+)(?:/(.*))?$")
+PLUGIN_IGNORED_FILES = ("plugin.toml", "README.md")
+PLUGIN_IGNORED_DIRS = ("tests",)
+
+
+def check_plugin_tree(tracked, read_text, out):
+    """Across every plugins/<key>/ folder: one manifest each, no two ids or titles
+    alike, and no file on disk that its manifest does not list (plugin.toml, README.md
+    and a tests/ folder excepted). read_text(relpath) is text or None; a manifest that
+    cannot be read is left to check_plugin_manifest, which reports it."""
+    specs = {}
+    for path in sorted(tracked):
+        m = PLUGIN_FOLDER_RE.match(path)
+        if not m:
+            continue
+        key, rest = m.group(1), m.group(2)
+        if rest is None or rest == "":
+            continue
+        specs.setdefault(key, {"manifest": "plugins/%s/plugin.toml" % key, "files": set()})
+        specs[key]["files"].add(rest)
+
+    seen_id, seen_title = {}, {}
+    for key, info in sorted(specs.items()):
+        manifest = info["manifest"]
+        if manifest not in tracked:
+            out.append(Finding(manifest, 0, "plugin-manifest", "missing-manifest", key,
+                               fingerprint(manifest, "plugin-manifest", "missing-manifest %s" % key)))
+            continue
+        text = read_text(manifest)
+        if text is None:
+            continue
+        tables, errors = parse_plugin_toml(text)
+        if errors:
+            continue  # the manifest is malformed; its own check names the line
+        top = tables[""]
+        ident = top.get("id")
+        if ident and ident in seen_id:
+            out.append(Finding(manifest, 0, "plugin-manifest", "duplicate-id", ident,
+                               fingerprint(manifest, "plugin-manifest", "duplicate-id %s" % ident)))
+        elif ident:
+            seen_id[ident] = key
+        title = top.get("name")
+        if title and title in seen_title:
+            out.append(Finding(manifest, 0, "plugin-manifest", "duplicate-title", title,
+                               fingerprint(manifest, "plugin-manifest", "duplicate-title %s" % title)))
+        elif title:
+            seen_title[title] = key
+        listed = set(entry.get("path", "") for entry in tables["files"])
+        for rest in sorted(info["files"]):
+            if rest in listed or rest in PLUGIN_IGNORED_FILES:
+                continue
+            parts = rest.split("/")
+            if parts[0] in PLUGIN_IGNORED_DIRS:
+                continue
+            out.append(Finding("plugins/%s/%s" % (key, rest), 0, "plugin-manifest", "unlisted-file", rest,
+                               fingerprint("plugins/%s/%s" % (key, rest), "plugin-manifest",
+                                           "unlisted-file %s" % rest)))
+
+
+def parse_plugin_toml(text):
+    """The fixed plugin.toml subset: top-level scalars, [lifecycle], [[files]],
+    [[settings]], [[links]], [[leaves]]. Returns (tables, errors); tables maps section names
+    to dicts (or lists of dicts for [[...]])."""
+    tables = {"": {}, "lifecycle": {}, "files": [], "settings": [], "links": [], "leaves": []}
+    cur = ""
+    errors = []
+    for ln, raw in enumerate(text.split("\n"), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.match(r"^\[\[([A-Za-z]+)\]\]$", line)
+        if m:
+            cur = m.group(1)
+            if cur not in ("files", "settings", "links", "leaves"):
+                errors.append((ln, "unknown-section", cur))
+                cur = ""
+            else:
+                tables[cur].append({})
+            continue
+        m = re.match(r"^\[([A-Za-z]+)\]$", line)
+        if m:
+            cur = m.group(1)
+            if cur != "lifecycle":
+                errors.append((ln, "unknown-section", cur))
+                cur = ""
+            continue
+        m = re.match(r'^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"(.*)"$', line)
+        if m and cur in ("", "lifecycle", "files", "settings", "links", "leaves"):
+            key = m.group(1)
+            val = m.group(2)
+            target = tables[cur] if isinstance(tables[cur], dict) else tables[cur][-1]
+            if key in target:
+                errors.append((ln, "duplicate-key", key))
+            target[key] = val
+            continue
+        m = re.match(r"^([A-Za-z_]+)\s*=\s*\[(.*)\]$", line)
+        if m and cur == "" and m.group(1) in ("needs",):
+            inner = m.group(2).strip()
+            items = re.findall(r'"([^"]*)"', inner)
+            if inner and not re.match(r'^"[^"]*"(\s*,\s*"[^"]*")*$', inner):
+                errors.append((ln, "bad-list", m.group(1)))
+            tables[""][m.group(1)] = items
+            continue
+        errors.append((ln, "bad-line", raw.strip()[:60]))
+    return tables, errors
+
+
+def check_plugin_manifest(path, text, sibling_bytes, out):
+    """One plugins/*/plugin.toml: fixed shape, known values, files that exist with
+    matching checksums. sibling_bytes(relpath) is bytes or None. A finding's rule is
+    always plugin-manifest; the name says which check failed."""
+
+    def add(ln, name, note):
+        out.append(Finding(path, ln, "plugin-manifest", name, note,
+                           fingerprint(path, "plugin-manifest", "%s %s" % (name, note))))
+
+    if not PLUGIN_RE.match(path):
+        return
+    key = path.split("/")[1]
+    if not PLUGIN_KEY_RE.match(key):
+        add(0, "bad-key", key)
+    tables, errors = parse_plugin_toml(text)
+    for ln, name, note in errors:
+        add(ln, name, note)
+    top = tables[""]
+    for k in PLUGIN_TOP_REQUIRED:
+        if k not in top:
+            add(0, "missing-key", k)
+    for k in top:
+        if k not in PLUGIN_TOP_KEYS:
+            add(0, "unknown-key", k)
+    runs = top.get("runs", "")
+    if "runs" in top and runs not in PLUGIN_RUNS:
+        add(0, "bad-runs", runs)
+    want_home = (".hermes/plugins/" if runs == "hermes"
+                   else ".local/share/herdrdroid/plugins/") + key
+    if "home" in top and top["home"] != want_home:
+        add(0, "bad-home", top["home"] or "(empty)")
+    if "version" in top and not PLUGIN_VERSION_RE.match(top["version"]):
+        add(0, "bad-version", top["version"])
+    if "id" in top and not PLUGIN_ID_RE.match(top["id"]):
+        add(0, "bad-id", top["id"])
+    for need in top.get("needs", []):
+        if need not in PLUGIN_NEEDS:
+            add(0, "unknown-need", need)
+    if "better" in top and top["better"] not in PLUGIN_NEEDS:
+        add(0, "unknown-need", top["better"])
+    if "min_herdr_version" in top and not PLUGIN_VERSION_RE.match(top["min_herdr_version"]):
+        add(0, "bad-version", "min_herdr_version=" + top["min_herdr_version"])
+    life = tables["lifecycle"]
+    if not life:
+        add(0, "missing-key", "lifecycle")
+    want = PLUGIN_LIFECYCLE.get(runs, {})
+    for k in life:
+        if k not in ("install", "update", "remove", "check"):
+            add(0, "unknown-key", "lifecycle." + k)
+        elif want and life[k] != want.get(k):
+            add(0, "bad-lifecycle", "%s must be %s" % (k, want.get(k)))
+    seen_paths = set()
+    for entry in tables["files"]:
+        for ek in entry:
+            if ek not in ("path", "sha256"):
+                add(0, "unknown-key", "files." + ek)
+        p = entry.get("path", "")
+        if not p or p == "." or not PLUGIN_FILE_RE.match(p) or ".." in p.split("/"):
+            add(0, "bad-path", p or "(empty)")
+            continue
+        if p in seen_paths:
+            add(0, "duplicate-path", p)
+        seen_paths.add(p)
+        sha = entry.get("sha256", "")
+        if not PLUGIN_SHA_RE.match(sha):
+            add(0, "bad-sha", p)
+            continue
+        data = sibling_bytes(p)
+        if data is None:
+            add(0, "missing-file", p)
+        elif hashlib.sha256(data).hexdigest() != sha:
+            add(0, "sha-mismatch", p)
+    if "answers" in top and top["answers"] not in seen_paths:
+        add(0, "bad-answers", top["answers"])
+    for entry in tables["settings"]:
+        for ek in entry:
+            if ek not in ("key", "label", "text", "scope"):
+                add(0, "unknown-key", "settings." + ek)
+        if "key" not in entry or "label" not in entry:
+            add(0, "missing-key", "settings.key/label")
+        if entry.get("scope", "per-server") not in PLUGIN_SCOPES:
+            add(0, "bad-scope", entry.get("scope", ""))
+    link_names = set()
+    for entry in tables["links"]:
+        for ek in entry:
+            if ek not in ("name", "file"):
+                add(0, "unknown-key", "links." + ek)
+        name = entry.get("name", "")
+        if runs != "herdr" or not PLUGIN_LINK_RE.match(name) or name in link_names or entry.get("file") not in seen_paths:
+            add(0, "bad-link", name or "(empty)")
+        link_names.add(name)
+    for entry in tables["leaves"]:
+        for ek in entry:
+            if ek not in ("path",):
+                add(0, "unknown-key", "leaves." + ek)
+        p = entry.get("path", "")
+        state_below = ".local/state/herdr/plugins/%s/" % top.get("id", "")
+        state_single = ".local/state/herdr-%s" % key
+        if (not p or p == "." or not PLUGIN_LEAF_RE.match(p) or ".." in p.split("/")
+                or not (p == top.get("home", "") or p == state_single
+                        or (state_below != ".local/state/herdr/plugins//"
+                            and p.startswith(state_below)))):
+            add(0, "bad-leaves", p or "(empty)")
 
 
 def scan_text(path, text, cfg, private, enabled, out):
@@ -381,6 +617,59 @@ def check_test_idle_rule(path, text, out, counts):
             "Compose class without `@get:Rule(order = OUTERMOST_RULE) val ... = IdleMainLooperRule()`")
 
 
+# 2.2.20: a Compose loop whose body can be tapped must give each turn its own key. Without one, the slot of a row
+# that goes is reused for the next row, and a press held meanwhile acts on that next row.
+LOOP_HEAD = re.compile(r"\.forEach(?:Indexed)?\s*\{|\bfor\s*\(|\bitems(?:Indexed)?\s*\(")
+# The last four are the app's own buttons, which take their tap as a trailing lambda with no name to look for.
+LOOP_TAP = re.compile(r"\bon[A-Z]\w*\s*=(?!=)|\b(?:clickable|combinedClickable|selectable|toggleable|"
+                      r"ComposerChip|ControlRow|KeyButton|RawKey)\b")
+LOOP_KEYED = re.compile(r"\bkey\s*\(|\bkey\s*=(?!=)")
+KOTLIN_NOISE = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])\'|//[^\n]*|/\*[\s\S]*?\*/')
+
+
+def close_of(code, at):
+    """The index after the bracket that closes the one at [at]."""
+    pairs = {"{": "}", "(": ")"}
+    shut, depth = pairs[code[at]], 0
+    for i in range(at, len(code)):
+        depth += (code[i] == code[at]) - (code[i] == shut)
+        if not depth:
+            return i + 1
+    return len(code)
+
+
+def tappable_loops_without_key(text):
+    """[(line, the loop's own line)] for each loop that draws something tappable and gives it no key."""
+    # Strings and comments go, at the same length, so brackets and words in them do not count.
+    code = KOTLIN_NOISE.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), text)
+    lines, found = text.split("\n"), []
+    for m in LOOP_HEAD.finditer(code):
+        start = end = m.end() - 1
+        if code[start] == "(":
+            end = close_of(code, start)
+        # The body: a trailing lambda or block on the same line, else the one statement after the loop's head.
+        body = re.compile(r"[ \t]*(?:key\s*\([^\n]*)?\{").match(code, end)
+        end = close_of(code, body.end() - 1) if body else max(end, code.find("\n", end))
+        if LOOP_TAP.search(code, start, end) and not LOOP_KEYED.search(code, start, end):
+            line = code.count("\n", 0, m.start())
+            found.append((line + 1, lines[line].strip()))
+    return found
+
+
+def check_loop_key(path, text, cfg, out, used):
+    if not (path.startswith("app/src/main/java/") and path.endswith(".kt") and "@Composable" in text):
+        return
+    for ln, loop in tappable_loops_without_key(text):
+        known = next((i for i, e in enumerate(cfg.get("loop_key_exceptions", []))
+                      if path.endswith("/" + e["file"]) and e["loop"] in loop), None)
+        if known is None:
+            note = "each turn needs key(id) { ... }, or a named exception with its reason: " + loop[:100]
+            out.append(Finding(path, ln, "loop-key", "tappable-loop-without-key", note,
+                               fingerprint(path, "loop-key", loop)))
+        else:
+            used.add(known)
+
+
 def collect(args, repo):
     """(entries, tracked) where entries = [(path, size, bytes or None)].
 
@@ -433,6 +722,33 @@ def collect(args, repo):
     return entries, set(paths)
 
 
+def sibling_reader(args, repo, base_path):
+    """Bytes of a sibling of base_path, or None. Revisions read the tree; working-tree
+    modes (including --staged, whose siblings sit on disk next to the change) read disk."""
+    if args.rev:
+        rev = args.rev
+    elif args.range:
+        m = re.match(r"^(.*?)(\.\.\.?)(.*)$", args.range)
+        rev = (m.group(3) if m else "") or "HEAD"
+    else:
+        rev = None
+
+    def get(rel):
+        sib = posixpath.join(posixpath.dirname(base_path), rel)
+        if rev:
+            try:
+                return bytes(read_batch(repo, [rev + ":" + sib])[0])
+            except RuntimeError:
+                return None
+        try:
+            with open(os.path.join(repo, sib), "rb") as h:
+                return h.read()
+        except OSError:
+            return None
+
+    return get
+
+
 def size_budget_for(cfg, path):
     """(budget in KB or 0 for none)."""
     for s in cfg.get("size_budgets", []):
@@ -481,6 +797,8 @@ def run(args):
 
     idle_counts = {"robolectric": 0, "compose": 0}
     skipped_env = 0
+    loops_used = set()
+    version = ""
     findings = []
     for path, size, data in entries:
         if is_env_file(path):
@@ -494,11 +812,33 @@ def run(args):
         if data is None or b"\0" in data[:8000]:
             continue
         text = data.decode("utf-8", "replace")
+        if path == "app/build.gradle.kts":
+            version = (re.search(r'versionName\s*=\s*"([^"]+)"', text) or ["", ""])[1]
         scan_text(path, text, cfg, private, enabled, findings)
         if enabled("readme-path") and doc_file(path):
             check_doc_paths(path, text, exists, findings)
         if enabled("test-idle-rule"):
             check_test_idle_rule(path, text, findings, idle_counts)
+        if enabled("loop-key"):
+            check_loop_key(path, text, cfg, findings, loops_used)
+        if enabled("plugin-manifest") and PLUGIN_RE.match(path):
+            check_plugin_manifest(path, text, sibling_reader(args, repo, path), findings)
+
+    if enabled("plugin-manifest"):
+        def manifest_text(rel):
+            if args.rev or args.range:
+                rev = args.rev or ((re.match(r"^(.*?)(\.\.\.?)(.*)$", args.range)
+                                    or [None, None, "HEAD"])[3])
+                try:
+                    return read_batch(repo, [rev + ":" + rel])[0].decode("utf-8", "replace")
+                except (RuntimeError, IndexError):
+                    return None
+            try:
+                with open(os.path.join(repo, rel), encoding="utf-8") as h:
+                    return h.read()
+            except OSError:
+                return None
+        check_plugin_tree(tracked, manifest_text, findings)
 
     # Only full scans see both complete source trees, including when scanning a revision.
     if args.all and enabled("test-idle-rule"):
@@ -507,6 +847,17 @@ def run(args):
                 note = f"Found {idle_counts[kind]} {kind} test classes, expected at least {minimum}"
                 findings.append(Finding("app/src", 0, "test-idle-rule", "too-few-" + kind, note,
                                         fingerprint("app/src", "test-idle-rule", note)))
+
+    # An exception that matches no loop any more is out of date: it must go, so the list stays true.
+    if args.all and enabled("loop-key"):
+        for i, e in enumerate(cfg.get("loop_key_exceptions", [])):
+            if i not in loops_used:
+                findings.append(Finding(CONFIG_NAME, 0, "loop-key", "stale-exception",
+                                        "matches no loop, remove it: %s: %s" % (e["file"], e["loop"]), None))
+            # A loop put off to this very version: the version can't go out with it.
+            if version and re.search(r"\bTODO %s\b" % re.escape(version), e["reason"]):
+                findings.append(Finding(CONFIG_NAME, 0, "loop-key", "overdue-exception",
+                                        "due in %s: %s: %s" % (version, e["file"], e["loop"]), None))
 
     kept, used = [], set()
     for f in findings:

@@ -10,6 +10,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class LoopbackForward228Test {
     @Test fun startupFailureClosesTheBoundSocketWithoutReturningAPort() = runBlocking {
@@ -25,6 +26,42 @@ class LoopbackForward228Test {
         assertTrue(result.exceptionOrNull() is IOException)
         assertEquals(failure.message, result.exceptionOrNull()?.message)
         assertTrue(bound.isClosed)
+    }
+
+    @Test fun aForwardUsesOnePlacePerAcceptedSocketUntilItCloses() = runBlocking {
+        val held = AtomicInteger()
+        val stopped = CountDownLatch(1)
+        val forward = startLoopbackForward(reserve = {
+            held.incrementAndGet()
+            return@startLoopbackForward { held.decrementAndGet() }
+        }) { server ->
+            try {
+                server.accept().use { first ->
+                    first.getOutputStream().write(held.get())
+                    server.accept().use { second ->
+                        second.getOutputStream().write(held.get())
+                        second.close()
+                    }
+                    first.getOutputStream().write(held.get())
+                }
+            } finally {
+                stopped.countDown()
+            }
+        }
+        try {
+            assertEquals(0, held.get())
+            Socket("127.0.0.1", forward.localPort).use { first ->
+                first.soTimeout = 3000
+                assertEquals(1, first.getInputStream().read())
+                Socket("127.0.0.1", forward.localPort).use { second ->
+                    second.soTimeout = 3000
+                    assertEquals(2, second.getInputStream().read())
+                }
+                assertEquals(1, first.getInputStream().read())
+            }
+            assertTrue(stopped.await(3, TimeUnit.SECONDS))
+            assertEquals(0, held.get())
+        } finally { forward.close() }
     }
 
     @Test fun closingTheForwardStopsTheListenerAndReleasesTheLoopbackPort() = runBlocking {

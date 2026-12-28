@@ -509,6 +509,62 @@ class ThisRepository(unittest.TestCase):
         self.assertIn("persist-credentials: false", job)
 
 
+class LoopKey(Base):
+    """2.2.20: a Compose loop that can be tapped gives its rows a key, or is a named exception with its reason."""
+
+    PATH = "app/src/main/java/x/Rows.kt"
+
+    def found(self, body, cfg=None, *args):
+        cfg = dict({"checks": {"test-idle-rule": False}}, **(cfg or {}))
+        d = self.repo({self.PATH: "package x\n@Composable\nfun Rows() {\n" + body + "\n}\n"}, cfg)
+        return self.kit(d, *(args or ("--all",)))
+
+    def test_flags_each_kind_of_tappable_loop(self):
+        for loop in ("rows.forEach { r -> TextButton(onClick = { pick(r) }) { Text(r) } }",
+                     "rows.forEachIndexed { i, r ->\n  Row(Modifier.clickable { pick(r) }) { Text(r) }\n}",
+                     "for (r in rows) {\n  Button(onClick = { pick(r) }) { Text(r) }\n}",
+                     "items(rows) { r -> TextButton(onClick = { pick(r) }) { Text(r) } }",
+                     "rows.forEach { r -> Card(r, onApprove = { pick(r) }) }",
+                     "rows.forEach { r -> KeyButton(r) { pick(r) } }",
+                     "rows.forEach { r -> RawKey(r, enabled = ready) { pick(r) } }",
+                     "rows.forEach { r ->\n  ControlRow(r.title, null, false, true) {\n    pick(r)\n  }\n}"):
+            r = self.found(loop)
+            self.assertEqual(r.returncode, 1, loop)
+            self.assertIn(self.PATH + ":4: [loop-key/", r.stdout, loop)
+
+    def test_a_key_or_nothing_to_tap_is_fine(self):
+        for loop in ("rows.forEach { r -> key(r.id) { TextButton(onClick = { pick(r) }) { Text(r) } } }",
+                     "for (r in rows) key(r.id) {\n  Button(onClick = { pick(r) }) { Text(r) }\n}",
+                     "items(rows, key = { it.id }) { r -> TextButton(onClick = { pick(r) }) { Text(r) } }",
+                     "rows.forEach { r -> Text(r) }",
+                     "rows.forEach { r -> Text(\"clickable { onClick = \") } // onClick = { }"):
+            r = self.found(loop)
+            self.assertEqual(r.returncode, 0, loop + r.stdout)
+
+    def test_an_exception_needs_a_reason_and_must_still_match(self):
+        loop = "arrows.forEach { r -> TextButton(onClick = { pick(r) }) { Text(r) } }"
+        entry = {"file": "Rows.kt", "loop": "arrows.forEach", "reason": "a fixed list"}
+        self.assertEqual(self.found(loop, {"loop_key_exceptions": [entry]}).returncode, 0)
+        self.assertEqual(self.found(loop, {"loop_key_exceptions": [dict(entry, reason=" ")]}).returncode, 2)
+        r = self.found(loop, {"loop_key_exceptions": [entry, dict(entry, loop="gone.forEach")]})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("[loop-key/stale-exception]", r.stdout)
+        # A partial scan sees only some files, so it never calls an exception out of date.
+        r = self.found(loop, {"loop_key_exceptions": [entry, dict(entry, loop="gone.forEach")]}, "--staged")
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_an_exception_put_off_to_this_version_fails_the_release(self):
+        loop = "arrows.forEach { r -> TextButton(onClick = { pick(r) }) { Text(r) } }"
+        entry = {"file": "Rows.kt", "loop": "arrows.forEach", "reason": "TODO 2.2.20: waits"}
+        for version, code in (("2.2.19", 0), ("2.2.20", 1)):
+            d = self.repo({self.PATH: "package x\n@Composable\nfun Rows() {\n" + loop + "\n}\n",
+                           "app/build.gradle.kts": 'android { defaultConfig { versionName = "%s" } }\n' % version},
+                          {"checks": {"test-idle-rule": False}, "loop_key_exceptions": [entry]})
+            r = self.kit(d, "--all")
+            self.assertEqual(r.returncode, code, r.stdout)
+            self.assertEqual("[loop-key/overdue-exception]" in r.stdout, bool(code))
+
+
 class TestIdleRuleDiscovery(unittest.TestCase):
     def test_ci_entry_point_discovers_idle_rule_tests(self):
         case = "TestIdleRule.test_reports_a_compose_class_whose_idle_rule_is_not_outermost"
@@ -621,6 +677,278 @@ class TestIdleRule(Base):
         r = self.kit(ROOT, "--all", "--generic-only")
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertNotIn("[test-idle-rule/", r.stdout)
+
+
+
+GOOD_MANIFEST_BODY = "print('ok')\n"
+
+
+def manifest_toml(sha, **over):
+    fields = {
+        "id": '"herdrdroid.demo"',
+        "name": '"Demo"',
+        "version": '"1.0.0"',
+        "runs": '"herdr"',
+        "description": '"Does the demo thing."',
+        "min_herdr_version": '"0.9.5"',
+        "needs": '["python3"]',
+        "shows": '"the demo place"',
+        "answers": '"demo.py"',
+        "home": '".local/share/herdrdroid/plugins/demo"',
+    }
+    fields.update(over)
+    head = "\n".join("%s = %s" % kv for kv in fields.items())
+    return (head + '\n\n[lifecycle]\ninstall = "link"\nupdate = "relink"\n'
+            'remove = "unlink"\ncheck = "info"\n\n'
+            '[[files]]\npath = "demo.py"\nsha256 = "%s"\n' % sha)
+
+
+class PluginManifest(Base):
+    def repo_with(self, toml_text, body=GOOD_MANIFEST_BODY, extra=None):
+        import hashlib
+        files = {"plugins/demo/plugin.toml": toml_text,
+                 "plugins/demo/demo.py": body}
+        files.update(extra or {})
+        return self.repo(files)
+
+    def test_good_manifest_passes(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        d = self.repo_with(manifest_toml(sha))
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("[plugin-manifest/", r.stdout)
+
+    def test_missing_key_fails(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        bad = manifest_toml(sha).replace('version = "1.0.0"\n', "")
+        d = self.repo_with(bad)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/missing-key]", r.stdout)
+
+    def test_unknown_key_fails(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        bad = manifest_toml(sha) + 'frobnicate = "yes"\n'
+        d = self.repo_with(bad)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/unknown-key]", r.stdout)
+
+    def test_bad_version_fails(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        bad = manifest_toml(sha, version='"1.0"')
+        d = self.repo_with(bad)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/bad-version]", r.stdout)
+
+    def test_unknown_need_fails(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        bad = manifest_toml(sha, needs='["python3", "telepathy"]')
+        d = self.repo_with(bad)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/unknown-need]", r.stdout)
+
+    def test_bad_lifecycle_fails(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        bad = manifest_toml(sha).replace('install = "link"', 'install = "curl | sh"')
+        d = self.repo_with(bad)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/bad-lifecycle]", r.stdout)
+
+    def test_path_escape_fails(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        bad = manifest_toml(sha).replace('path = "demo.py"', 'path = "../evil.py"')
+        d = self.repo_with(bad)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/bad-path]", r.stdout)
+
+    def test_sha_mismatch_fails(self):
+        bad = manifest_toml("0" * 64)
+        d = self.repo_with(bad)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/sha-mismatch]", r.stdout)
+
+    def test_missing_file_fails(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        d = self.repo({"plugins/demo/plugin.toml": manifest_toml(sha)})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/missing-file]", r.stdout)
+
+    def bad_home(self, home):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        bad = manifest_toml(sha, home='"%s"' % home)
+        d = self.repo_with(bad)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, "%s: %s" % (home, r.stdout))
+        self.assertIn("[plugin-manifest/bad-home]", r.stdout)
+
+    def test_command_in_home_fails(self):
+        self.bad_home(".local/share/herdrdroid/plugins/demo$(id)")
+
+    def test_backtick_in_home_fails(self):
+        self.bad_home(".local/share/herdrdroid/plugins/`id`")
+
+    def test_quote_in_home_fails(self):
+        self.bad_home('.local/share/herdrdroid/plugins/de"mo')
+
+    def test_dotdot_in_home_fails(self):
+        self.bad_home(".local/share/herdrdroid/plugins/../other")
+
+    def test_absolute_home_fails(self):
+        self.bad_home("/tmp/demo")
+
+    def test_other_plugins_home_fails(self):
+        self.bad_home(".local/share/herdrdroid/plugins/board")
+
+    def test_empty_home_fails(self):
+        self.bad_home("")
+
+    def bad_leaves(self, leaf):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        bad = (manifest_toml(sha) + '[[leaves]]\npath = "%s"\n' % leaf)
+        d = self.repo_with(bad)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, "%s: %s" % (leaf, r.stdout))
+        self.assertIn("[plugin-manifest/bad-leaves]", r.stdout)
+
+    def test_leaves_allow_home_and_state(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        ok = (manifest_toml(sha)
+              + '[[leaves]]\npath = ".local/share/herdrdroid/plugins/demo"\n'
+              + '[[leaves]]\npath = ".local/state/herdr/plugins/herdrdroid.demo/typing.json"\n'
+              + '[[leaves]]\npath = ".local/state/herdr-demo"\n')
+        d = self.repo_with(ok)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("[plugin-manifest/", r.stdout)
+
+    def links(self, rows):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        return self.kit(self.repo_with(manifest_toml(sha) + rows), "--staged")
+
+    def test_a_link_to_a_file_of_the_plugin_passes(self):
+        r = self.links('[[links]]\nname = "user-demo"\nfile = "demo.py"\n')
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_bad_links_fail(self):
+        for name, file in (("ls", "demo.py"), ("user-", "demo.py"), ("user-../ls", "demo.py"), ("user-a b", "demo.py"),
+                           ("user-$(id)", "demo.py"), ("", "demo.py"), ("user-demo", "other.py"), ("user-demo", "/bin/sh")):
+            r = self.links('[[links]]\nname = "%s"\nfile = "%s"\n' % (name, file))
+            self.assertEqual(r.returncode, 1, "%s %s: %s" % (name, file, r.stdout))
+            self.assertIn("[plugin-manifest/bad-link]", r.stdout)
+        self.assertIn("[plugin-manifest/bad-link]", self.links('[[links]]\nname = "user-demo"\nfile = "demo.py"\n' * 2).stdout)
+        self.assertIn("[plugin-manifest/unknown-key]", self.links('[[links]]\nname = "user-demo"\nfile = "demo.py"\nfolder = "/bin"\n').stdout)
+
+    def test_absolute_leaves_fails(self):
+        self.bad_leaves("/tmp/demo")
+
+    def test_dotdot_leaves_fails(self):
+        self.bad_leaves(".local/state/herdr/plugins/../other")
+
+    def test_empty_leaves_fails(self):
+        self.bad_leaves("")
+
+    def test_dot_leaves_fails(self):
+        self.bad_leaves(".")
+
+    def test_parent_of_state_leaves_fails(self):
+        self.bad_leaves(".local/state/herdr/plugins")
+
+    def test_foreign_leaves_fails(self):
+        self.bad_leaves(".local/state/other")
+
+    def test_space_in_files_fails(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        bad = manifest_toml(sha).replace('path = "demo.py"', 'path = "my file.py"',
+                                         1)
+        d = self.repo_with(bad, body=GOOD_MANIFEST_BODY,
+                           extra={"plugins/demo/my file.py": GOOD_MANIFEST_BODY})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/bad-path]", r.stdout)
+
+    def test_junk_in_needs_fails(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        bad = manifest_toml(sha, needs='["python3" junk]')
+        d = self.repo_with(bad)
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/bad-list]", r.stdout)
+
+    def two_manifests(self, id_a, id_b, title_a="Demo", title_b="Demo"):
+        """Two plugin folders whose manifests carry [id_a]/[id_b] and [title_a]/[title_b]."""
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        first = manifest_toml(sha, id='"%s"' % id_a, name='"%s"' % title_a)
+        second = manifest_toml(sha, id='"%s"' % id_b, name='"%s"' % title_b)
+        second = second.replace(".local/share/herdrdroid/plugins/demo",
+                                ".local/share/herdrdroid/plugins/other", 1)
+        second = second.replace(".local/state/herdr/plugins/herdrdroid.demo",
+                                ".local/state/herdr/plugins/%s" % id_b, 1)
+        return self.repo({"plugins/demo/plugin.toml": first, "plugins/demo/demo.py": GOOD_MANIFEST_BODY,
+                          "plugins/other/plugin.toml": second, "plugins/other/demo.py": GOOD_MANIFEST_BODY})
+
+    def test_two_distinct_ids_and_titles_pass(self):
+        r = self.kit(self.two_manifests("herdrdroid.demo", "herdrdroid.other", title_b="Other"), "--staged")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("[plugin-manifest/duplicate", r.stdout)
+
+    def test_same_id_twice_fails(self):
+        r = self.kit(self.two_manifests("herdrdroid.demo", "herdrdroid.demo", title_b="Other"), "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/duplicate-id]", r.stdout)
+
+    def test_same_title_twice_fails(self):
+        r = self.kit(self.two_manifests("herdrdroid.demo", "herdrdroid.other"), "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/duplicate-title]", r.stdout)
+
+    def test_a_plugins_folder_without_a_manifest_fails(self):
+        d = self.repo({"plugins/broken/demo.py": GOOD_MANIFEST_BODY})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/missing-manifest]", r.stdout)
+
+    def test_a_file_the_manifest_does_not_list_fails(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        d = self.repo({"plugins/demo/plugin.toml": manifest_toml(sha),
+                       "plugins/demo/demo.py": GOOD_MANIFEST_BODY,
+                       "plugins/demo/sneaky.py": GOOD_MANIFEST_BODY})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[plugin-manifest/unlisted-file]", r.stdout)
+
+    def test_the_manifest_readme_and_tests_are_excepted(self):
+        import hashlib
+        sha = hashlib.sha256(GOOD_MANIFEST_BODY.encode()).hexdigest()
+        d = self.repo({"plugins/demo/plugin.toml": manifest_toml(sha),
+                       "plugins/demo/demo.py": GOOD_MANIFEST_BODY,
+                       "plugins/demo/README.md": "# demo\n",
+                       "plugins/demo/tests/test_demo.py": "def test_demo():\n    pass\n"})
+        r = self.kit(d, "--staged")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("[plugin-manifest/", r.stdout)
 
 
 if __name__ == "__main__":

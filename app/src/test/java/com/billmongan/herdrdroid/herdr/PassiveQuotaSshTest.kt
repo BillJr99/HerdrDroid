@@ -25,8 +25,8 @@ class PassiveQuotaSshTest {
             }
             val vibe = QuotaProfiles.forAgent("vibe")!!
             val muse = QuotaProfiles.forAgent("muse")!!.copy(cliCommand = "/fixture/herdr muse usage --json")
-            assertEquals(17.0, h.readQuota(listOf("vibe"), vibe)?.single()?.usedPercent)
-            assertEquals(23.0, h.readQuota(panes, muse)?.single()?.usedPercent)
+            assertEquals(17.0, h.readQuota(listOf("vibe"), vibe)?.items?.single()?.usedPercent)
+            assertEquals(23.0, h.readQuota(panes, muse)?.items?.single()?.usedPercent)
             val trace = ssh.exec("/fixture/herdr trace")
             assertEquals(0, trace.exit)
             assertEquals(listOf("pane read vibe --source visible", "muse usage --json"), trace.out.lines().filter { it.isNotBlank() })

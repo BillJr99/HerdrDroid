@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.0 (Bill: "make sure all panes can change the mode like I can in Claude and also let all panes
+ * 2.2.0 (the user: "make sure all panes can change the mode like I can in Claude and also let all panes
  * change the thinking mode (omit any menus where not supported)"): which agents get the menus, how a
  * switch walks the cycle and confirms it from the footer, and how the thinking level is read back.
  */

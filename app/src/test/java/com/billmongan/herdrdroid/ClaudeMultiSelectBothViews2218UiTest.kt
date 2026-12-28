@@ -9,9 +9,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.ui.AgentScreen
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -20,7 +22,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowTrace
 
 /**
- * 2.2.18 (Bill, 2026-12-15, card hd2218-claude-multiselect-nav):
+ * 2.2.18 (the user, 2026-12-15, card hd2218-claude-multiselect-nav):
  * end-to-end UI tests on real captures proving that BOTH Chat view and Terminal view
  * send the exact keys Claude Code expects for checkbox toggles (Space), arrows, Next, Enter, and Submit.
  */
@@ -56,19 +58,32 @@ class ClaudeMultiSelectBothViews2218UiTest {
         rule.runOnIdle { f.reconnected() }
     }
 
+    /** 2.3.5: what each answer sends is one tap away. */
+    private fun showKeys() {
+        rule.onNodeWithTag("card-menu").performScrollTo().performClick()
+        rule.onNodeWithTag("card-keys").performClick(); rule.waitForIdle()
+    }
+
     @Test fun chatViewCheckboxToggleSendsArrowsAndSpace() {
         val before = fixture("captures/hd2218/claude-ask/multiselect-nav-tab2-checked4-134.ansi")
-        val toggled = before
+        val focused = before
             .replace("  ❯ 4. [x] Option D", "    4. [x] Option D")
-            .replace("    2. [x] Option B", "  ❯ 2. [ ] Option B")
+            .replace("    2. [x] Option B", "  ❯ 2. [x] Option B")
+        val toggled = focused.replace("  ❯ 2. [x] Option B", "  ❯ 2. [ ] Option B")
         val f = SuccessiveCardAnswerTest.Fixture("claude", before)
         try {
             mount(f)
-            f.afterSend = toggled
+            f.afterKeys = { keys -> when (keys) {
+                "up up" -> focused
+                "space" -> toggled
+                else -> null
+            } }
             rule.runOnIdle { f.reconnected() }
             rule.onNode(hasText("Option B", substring = true) and hasClickAction()).performClick()
-            f.drainWithTime { !f.vm.answerInFlight("p1") }
-            assertEquals("notice=${f.vm.notice}", listOf("up up space"), f.sent)
+            val card = f.vm.tickCards.values.single()
+            f.drainWithTime { card.display.sending.isEmpty() }
+            assertEquals("notice=${f.vm.notice}", listOf("up up", "space"), f.sent)
+            assertNull(card.display.note)
         } finally {
             rule.runOnUiThread { f.vm.clearForTest() }
         }
@@ -102,6 +117,7 @@ class ClaudeMultiSelectBothViews2218UiTest {
             mount(f1)
             f1.afterSend = tabThree
             rule.runOnIdle { f1.reconnected() }
+            showKeys()
             rule.onNode(hasText("Send: ↓ ↓ Enter -> Next", substring = true) and hasClickAction()).performClick()
             f1.drainWithTime { !f1.vm.answerInFlight("p1") }
             assertEquals("notice=${f1.vm.notice}", listOf("down down enter"), f1.sent)
@@ -120,6 +136,7 @@ class ClaudeMultiSelectBothViews2218UiTest {
             mount(f)
             f.afterSend = tabThree
             rule.runOnIdle { f.reconnected() }
+            showKeys()
             rule.onNode(hasText("Send: Enter -> Next", substring = true) and hasClickAction()).performClick()
             f.drainWithTime { !f.vm.answerInFlight("p1") }
             assertEquals("notice=${f.vm.notice}", listOf("enter"), f.sent)

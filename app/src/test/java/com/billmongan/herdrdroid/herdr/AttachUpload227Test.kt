@@ -10,7 +10,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.7 (Codex's review, Bill's answer): Attach a file gets what Send a secret got: the final name
+ * 2.2.7 (Codex's review, the user's answer): Attach a file gets what Send a secret got: the final name
  * only once every byte arrived, and the upload bound to its connection and counted as a send.
  */
 class AttachUpload227Test {

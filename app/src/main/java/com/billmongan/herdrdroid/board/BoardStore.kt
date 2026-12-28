@@ -48,6 +48,10 @@ internal data class BoardServer(
     val available: Boolean = true,
     val replaced: Boolean = false,
 ) {
+    fun pendingIssueIds(): Set<String> = edits.mapNotNullTo(mutableSetOf()) { edit ->
+        edit.id.takeIf { edit.issue != null }
+    }
+
     fun json() = JSONObject().put("store", storeId).put("rev", rev)
         .put("loaded", loaded).put("lastSync", lastSync).put("available", available).put("replaced", replaced)
         .put("cards", JSONArray(cards.values.map { it.data })).put("edits", JSONArray(edits.map { it.json() }))

@@ -42,8 +42,7 @@ internal fun AgentTmpOfferStrip(
     var closeTarget by remember { mutableStateOf<Pair<TmpOfferIdentity, AppViewModel.Session>?>(null) }
     fun identityStillCurrent(identity: TmpOfferIdentity): Boolean =
         currentServerId == identity.serverId && currentCards().any { it.identity == identity }
-    fun sessionMatches(identity: TmpOfferIdentity, s: AppViewModel.Session): Boolean =
-        s.server.id == identity.serverId && s.pane.tabId == identity.tabId && s.pane.tabLabel == identity.label
+    fun cardFor(identity: TmpOfferIdentity): TmpOfferCard? = currentCards().firstOrNull { it.identity == identity }
     val dialogTarget = closeTarget?.takeIf { (identity, _) ->
         currentServerId == identity.serverId && cards.any { it.identity == identity }
     }
@@ -64,8 +63,9 @@ internal fun AgentTmpOfferStrip(
                         ) onKeep(identity)
                     },
                     onClose = { identity ->
-                        if (identityStillCurrent(identity)) {
-                            resolveSession(identity)?.takeIf { sessionMatches(identity, it) }
+                        val card = cardFor(identity)
+                        if (card != null && identityStillCurrent(identity)) {
+                            resolveSession(identity)?.takeIf { tmpOfferSessionMatches(card, it) }
                                 ?.let { closeTarget = identity to it }
                         }
                     },
@@ -82,8 +82,9 @@ internal fun AgentTmpOfferStrip(
                     // Re-resolve at confirm: the card identity, server, or session may have
                     // changed while the two-step confirmation was showing.
                     val resolved = if (identityStillCurrent(identity)) resolveSession(identity) else null
+                    val card = cardFor(identity)
                     closeTarget = null
-                    if (resolved != null && sessionMatches(identity, resolved) &&
+                    if (card != null && resolved != null && tmpOfferSessionMatches(card, resolved) &&
                         resolved.pane.id == session.pane.id && resolved.pane.tabId == session.pane.tabId &&
                         resolved.pane.tabLabel == session.pane.tabLabel &&
                         resolved.pane.terminalId == session.pane.terminalId
@@ -93,6 +94,15 @@ internal fun AgentTmpOfferStrip(
         }
     }
 }
+
+/**
+ * races-f34012487d: a session is the card's only when its server, tab and label match, and its
+ * pane is the one the card recorded (when it recorded one). A reused pane id under the same tab
+ * and label no longer passes.
+ */
+internal fun tmpOfferSessionMatches(card: TmpOfferCard, s: AppViewModel.Session): Boolean =
+    s.server.id == card.serverId && s.pane.tabId == card.tabId && s.pane.tabLabel == card.label &&
+        (card.paneId == null || s.pane.id == card.paneId)
 
 /**
  * The production resolution the eventual caller passes as `resolveSession`: the unique session

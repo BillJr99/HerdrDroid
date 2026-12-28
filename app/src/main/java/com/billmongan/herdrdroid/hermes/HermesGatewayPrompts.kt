@@ -13,14 +13,14 @@ import org.json.JSONObject
 import java.util.UUID
 
 /*
- * 2.2.12 (Bill, 2026-11-28: a Telegram conversation of Hermes waited on an approval, and neither the
+ * 2.2.12 (the user, 2026-11-28: a Telegram conversation of Hermes waited on an approval, and neither the
  * Hermes pane's chat view nor its terminal view showed it): Hermes's messaging sessions (Telegram,
  * Discord, ...) ask for approvals and clarify answers through the gateway, not on any herdr pane. The
  * Hermes pane stays idle meanwhile, and the 2.1.5 rule ([AppViewModel.hermesWaitsAreElsewhere]) rightly
  * keeps that idle pane from looking stuck. Before this, nothing read those prompts at all: the gateway's
  * "waiting" row for the messaging session only ever counted as "some other conversation waits".
  *
- * This reads them the way the herdr "Hermes Telegram" pane does (herdr-plugin/hermes-telegram,
+ * This reads them the way the herdr "Hermes Telegram" pane does (plugins/hermes-telegram,
  * hermes_telegram.py, reviewed for 2.2.10): session.active_list says which conversation waits; a
  * session.resume of exactly that session, without its transcript, gives the pending prompts with their
  * prompt id and execution generation (the snapshot is the only source of prompt state); session.detach
@@ -86,7 +86,7 @@ internal data class GatewayPrompt(
 
 /**
  * The answer to send for the clarify [p] with [labels] picked, or null when it can't be sent. A
- * single-select question takes one label as it is. 2.2.12 (Bill: multi-select "Yes, in 2.2.12"): a
+ * single-select question takes one label as it is. 2.2.12 (the user: multi-select "Yes, in 2.2.12"): a
  * multi-select one takes the JSON array of the picked labels, which Hermes decodes as its selections
  * (tools/clarify_tool.py _clean_answer; hermes_telegram.py sends json.dumps(labels)). Every label must
  * be one Hermes offered, shown verbatim.
@@ -209,7 +209,7 @@ internal suspend fun readGatewayPrompts(gw: HermesGatewayPort, states: List<Herm
         val sid = s.id ?: continue
         val snap = runCatching {
             gw.request("session.resume", JSONObject().put("session_id", sid).put("omit_messages", true), timeoutMs = 60_000)
-        }.getOrNull() ?: continue
+        }.getOrElse { if (it is CancellationException) throw it; null } ?: continue
         try {
             gatewayPromptsFromSnapshot(snap, sid, s.source.orEmpty())?.let { out += it }
         } finally {
@@ -264,6 +264,18 @@ internal enum class GatewayAnswer(val note: String) {
     FAILED("Not answered."),
 }
 
+/** [GatewayAnswer.CHANGED] in plain words: what is different between [shown] and the same prompt in [now]. */
+internal fun gatewayChangedNote(shown: GatewayPrompt, now: List<GatewayPrompt>): String {
+    val live = now.singleOrNull { it.sessionId == shown.sessionId && it.promptId == shown.promptId } ?: return GatewayAnswer.CHANGED.note
+    val what = when {
+        live.command != shown.command -> "The command is"
+        live.question != shown.question || live.description != shown.description -> "The question is"
+        live.choices != shown.choices || live.multiSelect != shown.multiSelect || live.edit != shown.edit -> "The options are"
+        else -> return GatewayAnswer.CHANGED.note
+    }
+    return "$what different now. Nothing was sent. Read it again."
+}
+
 /** A card owns a short-lived client-only connection. The interactive chat is never opened. */
 internal suspend fun answerGatewayPromptFromCard(
     gateway: HermesGatewayPort, shown: GatewayPrompt, choice: String, answer: String?, confirmed: String?,
@@ -307,7 +319,7 @@ internal suspend fun answerGatewayPrompt(
     }
     val snap = runCatching {
         gw.request("session.resume", JSONObject().put("session_id", shown.sessionId).put("omit_messages", true), timeoutMs = 60_000)
-    }.getOrNull() ?: return GatewayAnswer.FAILED
+    }.getOrElse { if (it is CancellationException) throw it; return GatewayAnswer.FAILED }
     var markAttempted = false
     var resolved = false
     try {
@@ -322,7 +334,8 @@ internal suspend fun answerGatewayPrompt(
         val same = now.singleOrNull { it.promptId == shown.promptId } ?: return GatewayAnswer.CHANGED
         if (ids.count { it == shown.promptId } != 1 || same.generation != shown.generation ||
             same.digest != shown.digest) return GatewayAnswer.CHANGED
-        val status = runCatching { gw.request(BRIDGE_STATUS, JSONObject(), timeoutMs = 15_000) }.getOrNull()
+        val status = runCatching { gw.request(BRIDGE_STATUS, JSONObject(), timeoutMs = 15_000) }
+            .getOrElse { if (it is CancellationException) throw it; null }
         if (!stillCurrent()) return GatewayAnswer.REFUSED
         if (!bridgeAllowsAnswers(status)) return GatewayAnswer.NO_BRIDGE
         val markChoice = if (shown.isApproval) choice else "answer"
@@ -331,7 +344,8 @@ internal suspend fun answerGatewayPrompt(
             .put("execution_generation", shown.generation)
         currentCoroutineContext().ensureActive()
         markAttempted = true
-        val marked = runCatching { gw.request(BRIDGE_MARK, mark, timeoutMs = 15_000) }.getOrNull()
+        val marked = runCatching { gw.request(BRIDGE_MARK, mark, timeoutMs = 15_000) }
+            .getOrElse { if (it is CancellationException) throw it; null }
         if (marked?.opt("marked") != true || marked?.opt("token") != token || !stillCurrent()) {
             return GatewayAnswer.REFUSED
         }
@@ -349,7 +363,10 @@ internal suspend fun answerGatewayPrompt(
                     else -> GatewayAnswer.UNCONFIRMED
                 } else GatewayAnswer.UNCONFIRMED
             },
-            onFailure = { e -> if ((e as? HermesError)?.errorKind == "stale_generation") GatewayAnswer.ALREADY else GatewayAnswer.UNCONFIRMED },
+            onFailure = { e ->
+                if (e is CancellationException) throw e
+                if ((e as? HermesError)?.errorKind == "stale_generation") GatewayAnswer.ALREADY else GatewayAnswer.UNCONFIRMED
+            },
         )
         resolved = outcome == GatewayAnswer.RESOLVED
         return outcome

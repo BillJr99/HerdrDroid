@@ -249,7 +249,7 @@ class HermesChat internal constructor(
     )
 
     // ---- 2.2.15: automatic reconnect ----------------------------------------------------------
-    // Bill, 2026-12-04: recover "automatically preferably by auto detecting and responding automatically".
+    // The user, 2026-12-04: recover "automatically preferably by auto detecting and responding automatically".
     // A dropped gateway is tried again by itself, with growing waits; the Reconnect button stays for
     // when every automatic try has failed. A reconnect only signs in, lists and resumes: it never
     // submits a message or answers a prompt.
@@ -271,7 +271,7 @@ class HermesChat internal constructor(
                 problem = listOfNotNull(offlineWhy, com.billmongan.herdrdroid.herdr.AutoReconnect.trying(autoTries, reconnectDelays.size))
                     .joinToString(" ")
                 delay(wait)
-                // Bill tapped Reconnect meanwhile, or the chat closed: that one stands.
+                // The user tapped Reconnect meanwhile, or the chat closed: that one stands.
                 if (closed || phase != HermesPhase.OFFLINE || connectJob?.isActive == true) return@launch
                 val client = gw
                 val job = scope.launch { connectAndList(client) }
@@ -1275,14 +1275,15 @@ class HermesChat internal constructor(
         scope.launch { runCatching { gw.request("session.interrupt", JSONObject().put("session_id", sid)) } }
     }
 
+    // 2.2.20: a question that was answered or withdrawn meanwhile gets no second answer.
     fun approve(a: Ask.Approval, choice: String) {
-        if (external != null) return
+        if (external != null || a !in asks) return
         gw.respond(a.id, JSONObject().put("choice", choice))
         asks = asks - a
     }
 
     fun answer(c: Ask.Clarify, answers: Map<String, String?>) {
-        if (external != null) return
+        if (external != null || c !in asks) return
         val o = JSONObject()
         answers.forEach { (k, v) -> o.put(k, v ?: JSONObject.NULL) }
         gw.respond(c.id, JSONObject().put("answers", o).put("outcome", "submitted"))
@@ -1290,7 +1291,7 @@ class HermesChat internal constructor(
     }
 
     fun cancelAsk(a: Ask) {
-        if (external != null) return
+        if (external != null || a !in asks) return
         when (a) {
             is Ask.Approval -> gw.respond(a.id, JSONObject().put("choice", "deny"))
             is Ask.Clarify -> gw.respond(a.id, JSONObject().put("outcome", "cancelled"))

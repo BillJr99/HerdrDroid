@@ -12,11 +12,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.FixMethodOrder
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.Description
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 import org.junit.runners.MethodSorters
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
@@ -137,5 +140,19 @@ class ComposeMainLooperRegressionTest {
 
         val stillWaiting = synchronized(lock) { frame.getBoolean(dispatcher) }
         assertTrue("repairComposeDispatcher ran a callback into a busy Choreographer", stillWaiting)
+    }
+
+    /** A plain seal left behind made the next class's view models reload an earlier fixture's queued rows. */
+    @Test fun f_theRulePutsTheDraftSealBack() {
+        val seal = DraftSeal.seal
+        val open = DraftSeal.open
+        IdleMainLooperRule().apply(object : Statement() {
+            override fun evaluate() {
+                DraftSeal.seal = { it }
+                DraftSeal.open = { it }
+            }
+        }, Description.EMPTY).evaluate()
+        assertSame(seal, DraftSeal.seal)
+        assertSame(open, DraftSeal.open)
     }
 }

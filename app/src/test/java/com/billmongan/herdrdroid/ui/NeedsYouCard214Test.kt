@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.1.4: the card a pane needing you gets when its question couldn't be read (Bill: "it showed the
+ * 2.1.4: the card a pane needing you gets when its question couldn't be read (the user: "it showed the
  * orange you know waiting on you icon but didn't actually render the question in chat"), and the
  * parsed card for a helper's hook prompt, on screen.
  */

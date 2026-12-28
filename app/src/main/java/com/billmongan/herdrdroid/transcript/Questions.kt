@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /*
- * Question history in the chat (1.3.0, Bill: "when I get asked a question by an agent the question
+ * Question history in the chat (1.3.0, the user: "when I get asked a question by an agent the question
  * text and the proposed answers and my actual answer should remain as text in the input output
  * window as part of the chat history doesn't have to be in an orange card or anything like that
  * but it should still be there so I can scroll through and persist it").
@@ -63,7 +63,7 @@ data class QuestionItem(
     val recorded: String? = null,
     /**
      * The screen just before the question, for panes shown as a screen (Antigravity, and any agent
-     * whose log the app can't read) (1.4.3, Bill): kept with the question, so the screen view becomes
+     * whose log the app can't read) (1.4.3, the user): kept with the question, so the screen view becomes
      * a history of snapshots with each question between them. Only the part not already in the
      * snapshot before it, at most [SNAPSHOT_LINES] lines.
      */
@@ -205,16 +205,24 @@ object QuestionLog {
 
     private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 
+    /** A checkbox card's own options, unticked and without the typed answer: neither makes it another question (2.3.6). */
+    private fun signedOptions(p: Prompt): List<String> {
+        val labels = p.choices.map { it.label }
+        if (p.claudeCheckboxAction == null) return labels
+        val own = labels.filterNot(::isAgentRow).map(::unticked)
+        return if (labels.any { norm(unticked(it)).startsWith("typesomething") }) own else own.dropLast(1)
+    }
+
     /** What tells one dialog from another: its steps for Claude's multi-question dialog, else its question and options. */
     fun signature(p: Prompt): String {
         val parts = p.shownParts()
         val steps = parts.tabs.filter { !it.submit }
         if (steps.size >= 2) return "steps:" + steps.joinToString("|") { norm(it.title) }
-        val options = p.choices.joinToString("|") { norm(it.label) }
+        val options = signedOptions(p).joinToString("|", transform = ::norm)
         // Muse's "Stage 1/2": the next stage of a command asks with the same heading and options (1.4.8).
         val stage = STAGE.find((parts.details + p.question).joinToString(" "))?.let { "${it.groupValues[1]}/${it.groupValues[2]}" }.orEmpty()
         val tail = "|st=$stage|op=$options"
-        // A card about a command is told by its whole command (1.4.8, Bill: Muse's card seemed to be two
+        // A card about a command is told by its whole command (1.4.8, the user: Muse's card seemed to be two
         // questions): a tall card's heading can scroll off the read window and come back.
         val cmd = parts.blocks.filter { it.kind == com.billmongan.herdrdroid.herdr.QKind.COMMAND }.joinToString(" ") { it.text }.takeIf { it.isNotBlank() }
         // The heading goes last, as a question only ("?"), so a read that missed it still matches (see [sameCard]).
@@ -249,13 +257,25 @@ object QuestionLog {
         }
     }
 
+    /** Keep older answers in chat when a new turn asks the same question. */
+    fun coveredByCard(item: Item, prompt: Prompt?, latest: QuestionItem?): Boolean =
+        item is QuestionItem && (item.state == QState.OPEN ||
+            item.state == QState.ANSWERED && latest != null && prompt != null &&
+                (item.key == latest.key || item.at > 0 && item.at == latest.at && item.doneAt == latest.doneAt) &&
+                sameCard(latest.sig, signature(prompt)))
+
     /** The log after a question card was seen on screen. */
     fun seen(log: List<QuestionItem>, p: Prompt, agent: String?, anchor: String?, now: Long, screen: String? = null): List<QuestionItem> {
         val sig = signature(p)
         val last = log.lastOrNull()
         if (last != null && sameCard(last.sig, sig) && (last.state == QState.OPEN || now - last.doneAt < SAME_WINDOW_MS)) {
-            val upd = last.copy(parts = partsOf(p, last.parts), state = QState.OPEN, doneAt = 0L, sig = if (sig.startsWith("c:")) sig else last.sig)
-            return if (upd == last) log else log.dropLast(1) + upd
+            if (last.state == QState.ANSWERED) {
+                // A redraw cannot undo a receipt. A later turn needs its own blank answer.
+                if (anchor == last.after) return log
+            } else {
+                val upd = last.copy(parts = partsOf(p, last.parts), state = QState.OPEN, doneAt = 0L, sig = if (sig.startsWith("c:")) sig else last.sig)
+                return if (upd == last) log else log.dropLast(1) + upd
+            }
         }
         // A different question while one is still open: the open one went without an answer from here.
         val settled = if (last != null && last.state == QState.OPEN) log.dropLast(1) + settle(last, working = true, now) else log
@@ -290,7 +310,12 @@ object QuestionLog {
      */
     fun answered(log: List<QuestionItem>, p: Prompt?, answer: String): List<QuestionItem> {
         val i = log.indexOfLast { it.state == QState.OPEN && (p == null || sameCard(it.sig, signature(p))) }
-        if (i < 0) return log
+        if (i < 0) {
+            val last = log.lastOrNull() ?: return log
+            if (p == null || last.state != QState.ANSWERED || !sameCard(last.sig, signature(p))) return log
+            // A confirmed answer can arrive after the screen has already settled.
+            return gone(answered(log.dropLast(1) + last.copy(state = QState.OPEN), p, answer), true, last.doneAt)
+        }
         val q = log[i]
         val qp = p?.shownParts()
         val current = qp?.tabs?.firstOrNull { it.current }
@@ -322,7 +347,7 @@ object QuestionLog {
 
     /**
      * Claude's AskUserQuestion tool call as a question item, with the answers its result recorded; null if it isn't one.
-     * 2.2.13 (Bill: OpenCode's question "doesn't render in chat view"): OpenCode's own "question" tool has the same
+     * 2.2.13 (the user: OpenCode's question "doesn't render in chat view"): OpenCode's own "question" tool has the same
      * input ({"questions":[{question, header, options:[{label, description}]}]}) and records its answers the same
      * way ("User has answered your questions: "Q"="A""), so it is the same kind of item, named for OpenCode.
      */
@@ -335,8 +360,15 @@ object QuestionLog {
             val opts = q.optJSONArray("options")
             val text = q.optString("question")
             // Each option's label with its description (2.2.13, codex rereview 1e499d33: kept, to match screen rows exactly).
-            val rows = (0 until (opts?.length() ?: 0)).mapNotNull { opts?.optJSONObject(it) }
-                .mapNotNull { o -> o.optString("label").ifBlank { null }?.let { it to o.optString("description").ifBlank { null } } }
+            val rows = (0 until (opts?.length() ?: 0)).mapNotNull { i ->
+                when (val option = opts?.opt(i)) {
+                    is String -> option.takeIf { it.isNotBlank() }?.let { it to null }
+                    is JSONObject -> option.optString("label").takeIf { it.isNotBlank() }?.let {
+                        it to option.optString("description").ifBlank { null }
+                    }
+                    else -> null
+                }
+            }
             QPart(
                 title = q.optString("header").ifBlank { null },
                 question = text,
@@ -356,7 +388,7 @@ object QuestionLog {
     }
 
     /**
-     * 2.2.19 (Bill, 2026-12-17: the 4-question menu's answers did not show in chat history): the answers in Claude's
+     * 2.2.19 (the user, 2026-12-17: the 4-question menu's answers did not show in chat history): the answers in Claude's
      * tool result, keyed by [norm] of each question. The result quotes every question and answer as it was given
      * ("Q1"="A1", "Q2"="A2"), without escaping, so a question with its own quotes ("Keep the hold") broke the plain
      * pair pattern: its answer was lost. The questions are known from the call, so each answer is read from right
@@ -475,7 +507,11 @@ object QuestionLog {
             val alias = "${space(known.options[i])} $description"
             if (alias in labels) null else alias to i
         }.groupBy({ it.first }, { it.second })
-        val rows = shown.options.filter { !isAgentRow(it) }
+        // 2.3.6: a checkbox row's tick is not part of its label, and a typed answer stands where "Type something" was.
+        val own = shown.options.filter { !isAgentRow(it) }
+        val typed = allowAliases && own.size == indices.size + 1 && own.all { CHECKBOX_MARK.containsMatchIn(it.trim()) } &&
+            shown.options.none { norm(unticked(it)).startsWith("typesomething") }
+        val rows = (if (typed) own.dropLast(1) else own).map(::unticked)
         if (rows.size != indices.size) return false
         val used = HashSet<Int>()
         for (row in rows) {
@@ -489,11 +525,17 @@ object QuestionLog {
     /** Text with case and runs of spaces ignored, for comparing option labels. */
     private fun space(s: String) = s.trim().replace(Regex("\\s+"), " ").lowercase()
 
-    /** A row the agent adds below the options ("Type something.", "Chat about this"). */
-    private fun isAgentRow(label: String) = norm(label).let { it.isEmpty() || it == "typesomething" || it == "chataboutthis" }
+    /**
+     * A row the agent adds below the options ("Type something.", "Chat about this"). 2.3.6 (the user: a Claude chat "shows
+     * questions and answers twice"): Claude Code now writes "Type something else"; it counted as an option of the screen's
+     * question that the log's call did not have, so the two never paired and both showed.
+     */
+    private fun isAgentRow(label: String) = norm(unticked(label)).let { it.isEmpty() || it in AGENT_ROWS }
+    private fun unticked(label: String) = label.trim().replace(CHECKBOX_MARK, "")
+    private val AGENT_ROWS = setOf("typesomething", "typesomethingelse", "chataboutthis")
 
     /**
-     * 2.2.13 (Bill: "still doesn't parse some questions in chat view"): a card seen on screen ([partsOf]) keeps
+     * 2.2.13 (the user: "still doesn't parse some questions in chat view"): a card seen on screen ([partsOf]) keeps
      * only part of the text, so the chat showed the same question twice. Its question is the heading
      * [questionParts] picked (the first paragraph with a question, which may be the last one) or the first
      * line, and in a multi-question dialog only the current step has text and options (the others only a title).
@@ -532,8 +574,8 @@ object QuestionLog {
     }
 
     /** A part's own options, without the rows an agent adds ("Type something.", "Chat about this"). */
-    private fun partOpts(p: QPart) = p.options.map(::norm).filter { it.isNotEmpty() && it != "typesomething" && it != "chataboutthis" }.toSet()
-    private fun opts(q: QuestionItem) = q.parts.map { p -> p.options.map(::norm).filter { it.isNotEmpty() && it != "typesomething" }.toSet() }.filter { it.size >= 2 }
+    private fun partOpts(p: QPart) = p.options.filterNot(::isAgentRow).map { norm(unticked(it)) }.toSet()
+    private fun opts(q: QuestionItem) = q.parts.map { p -> partOpts(p) }.filter { it.size >= 2 }
 
     /** Letters and digits a card's text needs to match as part of the log's text when no options confirm it. */
     private const val MIN_CONTAINED = 40
@@ -541,9 +583,9 @@ object QuestionLog {
     /** A log question merged with the recorded one: the log's text, and each answer from whichever has it. */
     private fun merge(log: QuestionItem, mine: QuestionItem): QuestionItem {
         val parts = log.parts.map { p ->
-            val po = p.options.map(::norm).toSet()
+            val po = partOpts(p)
             val m = mine.parts.firstOrNull { (p.title != null && it.title == p.title) || norm(it.question) == norm(p.question) }
-                ?: mine.parts.firstOrNull { po.size >= 2 && it.options.map(::norm).filter { o -> o != "typesomething" }.toSet() == po }
+                ?: mine.parts.firstOrNull { po.size >= 2 && partOpts(it) == po }
                 ?: mine.parts.singleOrNull()?.takeIf { log.parts.size == 1 }
             p.copy(answer = p.answer ?: m?.answer, details = p.details.ifEmpty { m?.details.orEmpty() }, command = p.command ?: m?.command)
         }
@@ -562,7 +604,7 @@ object QuestionLog {
      * with no log) goes at the end, oldest first.
      */
     /**
-     * The chat with each recorded question placed where it happened (1.4.3, Bill: answered questions
+     * The chat with each recorded question placed where it happened (1.4.3, the user: answered questions
      * sat at the bottom, under newer messages). Claude's AskUserQuestion is merged into its tool call.
      * Every other question goes after the last item whose time ([times], the computer's clock) is at
      * or before the question's ([QuestionItem.at] on the phone's clock, less [hostOffsetMs], the phone
@@ -582,7 +624,12 @@ object QuestionLog {
         // 2.2.13 (codex review 7e0d3ba9): an exact match first, for every call; then a partial one only when it
         // is unambiguous both ways: the call's single candidate, and a record no other call could take. Otherwise
         // the record stays apart, so an answer is never carried to a different call.
-        val calls = items.mapNotNull { item -> (item as? ToolItem)?.let(::fromTool)?.let { item.key to it } }
+        // speed-bcdf1f8e00: only a question tool can parse into a question; every other call is
+        // skipped by name instead of being handed to fromTool on each invocation.
+        val calls = items.mapNotNull { item ->
+            (item as? ToolItem)?.takeIf { it.name == "AskUserQuestion" || it.name == "question" }
+                ?.let(::fromTool)?.let { item.key to it }
+        }
         val paired = HashMap<String, QuestionItem>()
         val exact = calls.associate { (key, asked) -> key to questions.filter { exactQuestion(asked, it) } }
         val exactCounts = exact.values.flatten().groupingBy { it }.eachCount()
@@ -596,6 +643,21 @@ object QuestionLog {
             }) continue
             left.remove(m)
             paired[key] = m
+        }
+        // A repeated question has several exact matches. Pair only when every call has exactly
+        // one record after it and before the next identical call, on the computer's clock.
+        for ((hits, group) in calls.groupBy { exact.getValue(it.first) }) {
+            if (group.size < 2 || hits.size != group.size || hits.any { exactCounts[it] != group.size }) continue
+            if (group.any { (key, asked) -> key !in times || hits.any { !exactQuestion(asked, it, allowAliases = false) } }) continue
+            val starts = group.map { times.getValue(it.first) }
+            if (starts.zipWithNext().any { (a, b) -> a >= b }) continue
+            val byCall = hits.groupBy { record -> starts.indexOfLast { it <= record.at - hostOffsetMs } }
+            if (!group.indices.all { byCall[it]?.size == 1 }) continue
+            group.forEachIndexed { i, (key, _) ->
+                val record = byCall.getValue(i).single()
+                paired[key] = record
+                left.remove(record)
+            }
         }
         // Unresolved calls with exact hits still count as competing partial claimants.
         val open = calls.filter { it.first !in paired }
@@ -636,7 +698,7 @@ object QuestionLog {
                 else -> items.size - 1
             }
             // Never below an item the app first saw after the question was settled (answered, or
-            // gone): that message is newer than the answer, whatever its log time says (1.4.3, Bill).
+            // gone): that message is newer than the answer, whatever its log time says (1.4.3, the user).
             val settled = if (q.doneAt > 0) q.doneAt - hostOffsetMs else Long.MAX_VALUE
             val firstAfter = items.indices.firstOrNull { i -> seen[items[i].key]?.let { it > settled } == true } ?: items.size
             at.getOrPut(maxOf(anchor, minOf(pos, firstAfter - 1))) { mutableListOf() } += q
@@ -644,7 +706,13 @@ object QuestionLog {
         val out = ArrayList<Item>(items.size + questions.size)
         at[-1]?.let { out += it.sortedBy { q -> q.at } }
         items.forEachIndexed { i, it ->
-            out += asks[it.key] ?: it
+            val ask = asks[it.key]
+            // Step titles identify a single tabbed dialog. Independent questions have no step titles.
+            if (ask != null && ask.parts.size > 1 && ask.parts.all { part -> part.title == null }) {
+                ask.parts.forEachIndexed { n, part ->
+                    out += ask.copy(key = "${ask.key}:$n", parts = listOf(part))
+                }
+            } else out += ask ?: it
             at[i]?.let { out += it.sortedBy { q -> q.at } }
         }
         return out

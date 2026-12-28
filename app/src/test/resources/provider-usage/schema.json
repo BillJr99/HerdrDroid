@@ -1,0 +1,311 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "synthetic": {
+      "type": "boolean"
+    },
+    "observed_at": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "provider_id": {
+            "anyOf": [
+              {
+                "enum": [
+                  "claude",
+                  "codex",
+                  "copilot",
+                  "gemini",
+                  "github",
+                  "grok",
+                  "junie",
+                  "kiro",
+                  "longcat",
+                  "muse",
+                  "openmathmodel",
+                  "vibe",
+                  "aihubmix",
+                  "anthropic",
+                  "bai",
+                  "deepseek",
+                  "fireworks",
+                  "minimax",
+                  "moonshot",
+                  "ollama_cloud",
+                  "openai",
+                  "openrouter",
+                  "venice",
+                  "vercel",
+                  "xkiro",
+                  "xiaomi_mimo",
+                  "zai",
+                  "zhipu",
+                  "huggingface",
+                  "together",
+                  "requesty",
+                  "google",
+                  "xai",
+                  "cloudflare_workers",
+                  "opencode_console",
+                  "sambanova",
+                  "teamorouter",
+                  "tokenrouter",
+                  "other_route"
+                ]
+              }
+            ]
+          },
+          "kind": {
+            "enum": [
+              "subscription",
+              "billing",
+              "proxy_estimate"
+            ]
+          },
+          "scope": {
+            "type": "string"
+          },
+          "pool": {
+            "enum": [
+              "default",
+              "five_hour",
+              "weekly",
+              "monthly",
+              "gemini_shared",
+              "claude_gpt_shared",
+              "argon",
+              "actions",
+              "codespaces",
+              "serverless",
+              "manual_resets",
+              "coding_tokens",
+              "coding_mcp",
+              "token_pass",
+              "extra_usage"
+            ]
+          },
+          "metric": {
+            "enum": [
+              "used_percent",
+              "used",
+              "remaining",
+              "limit",
+              "purchased",
+              "spent",
+              "requests",
+              "total_tokens",
+              "input_total",
+              "input_uncached",
+              "cache_read",
+              "cache_write",
+              "output",
+              "estimated_cost",
+              "priced_rows",
+              "unpriced_rows",
+              "unlimited"
+            ]
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "unit": {
+            "enum": [
+              "percent",
+              "USD",
+              "CNY",
+              "EUR",
+              "unspecified",
+              "credits",
+              "requests",
+              "tokens",
+              "minutes",
+              "hours",
+              "count",
+              "boolean"
+            ]
+          },
+          "window_start": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "reset_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "observed_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "source": {
+            "enum": [
+              "native",
+              "provider_api",
+              "proxy_log",
+              "manual",
+              "none"
+            ]
+          },
+          "coverage_note": {
+            "enum": [
+              "measured",
+              "priced_only",
+              "partial",
+              "stale",
+              "freshness_unknown",
+              "manual",
+              "pending",
+              "not_established",
+              "unavailable",
+              "unlimited"
+            ]
+          },
+          "error_class": {
+            "enum": [
+              null,
+              "scope_required",
+              "no_verified_endpoint",
+              "auth_failed",
+              "rate_limited",
+              "timeout",
+              "unavailable",
+              "invalid_data",
+              "unpriced"
+            ]
+          },
+          "overlap_group": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+:(quota|billing|traffic)$"
+          },
+          "additive": {
+            "const": false
+          }
+        },
+        "required": [
+          "provider_id",
+          "kind",
+          "scope",
+          "pool",
+          "metric",
+          "value",
+          "unit",
+          "window_start",
+          "reset_at",
+          "observed_at",
+          "source",
+          "coverage_note",
+          "error_class",
+          "overlap_group",
+          "additive"
+        ],
+        "allOf": [
+          {
+            "if": {"properties": {"provider_id": {"const": "other_route"}}},
+            "then": {"properties": {
+              "kind": {"const": "proxy_estimate"},
+              "scope": {"pattern": "^route_[1-9][0-9]{0,2}$"}
+            }},
+            "else": {"properties": {"scope": {"enum": ["key", "account", "pool", "organization", "project", "route"]}}}
+          },
+          {
+            "if": {
+              "properties": {
+                "coverage_note": {
+                  "enum": [
+                    "pending",
+                    "not_established",
+                    "unavailable"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "value": {
+                  "type": "number"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "observed_at": {
+                  "type": "integer"
+                },
+                "coverage_note": {
+                  "enum": [
+                    "measured",
+                    "priced_only",
+                    "partial",
+                    "stale",
+                    "freshness_unknown",
+                    "manual",
+                    "unlimited"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "metric": {
+                  "const": "used_percent"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "unit": {
+                  "const": "percent"
+                },
+                "value": {
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              }
+            }
+          }
+        ]
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "schema_version",
+    "synthetic",
+    "observed_at",
+    "rows"
+  ]
+}

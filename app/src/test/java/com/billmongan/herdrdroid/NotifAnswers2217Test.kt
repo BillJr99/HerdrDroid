@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Arrival
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Herdr
@@ -73,6 +74,7 @@ class NotifAnswers2217Test {
             listOf("'send-text' 'w1:p1' 'yes; ls'"), fake.sendTexts)
         assertTrue("typed reply must never go as send-keys: ${fake.sendKeys}",
             fake.sendKeys.none { "yes" in it || "ls" in it })
+        assertEquals(Arrival.ARRIVED, kept())
     }
 
     @Test fun aTypedReplyWithInternalNewlineWritesNothing() {
@@ -89,7 +91,25 @@ class NotifAnswers2217Test {
         )))
         pump()
         assertTrue("newline reply must produce no writes: ${fake.writes}", fake.writes.isEmpty())
+        assertEquals(Arrival.NOT_SENT, kept())
     }
+
+    @Test fun aReplyWhoseConnectionBrokeIsKeptAsNotConfirmed() {
+        val fake = FakeTransport("Which file should I edit?")
+        fake.sendExit = -2
+        open(fake)
+        val p = checkNotNull(detectPrompt(fake.screen, true, "claude"))
+        pump()
+        assertTrue(AppBus.emit(vm.bindFixtureAlert(
+            NotifyAction(server.id, fake.pane.id, "yes", true, p.question, agent = "claude",
+                isReply = true, options = alertOptionsSig(p.choices), identity = alertIdentity(p)),
+            fake.client,
+        )))
+        pump()
+        assertEquals(Arrival.UNCONFIRMED, kept())
+    }
+
+    private fun kept() = answerHistory(ApplicationProvider.getApplicationContext()).single().arrival
 
     private fun open(fake: FakeTransport) {
         field("herdr").set(vm, fake.client)
@@ -117,6 +137,7 @@ class NotifAnswers2217Test {
         override var connection: Any? = Any()
         val pane = Pane("w1:p1", "w1:t1", "w1", "claude", Status.NEEDS_YOU, "", "/fixture", scrollOffset = 0, terminalId = "t1")
         private val paneJson = """{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"w1:t1","agent":"claude","agent_status":"blocked","cwd":"/fixture","terminal_id":"t1","scroll":{"offset_from_bottom":0}}"""
+        var sendExit = 0
         val writes = java.util.Collections.synchronizedList(mutableListOf<String>())
         val sendTexts = java.util.Collections.synchronizedList(mutableListOf<String>())
         val sendKeys = java.util.Collections.synchronizedList(mutableListOf<String>())
@@ -136,7 +157,7 @@ class NotifAnswers2217Test {
                 "'send-text'" in command -> {
                     writes += command
                     sendTexts += command.substringAfter("'pane' ")
-                    ok("")
+                    ExecResult(sendExit, "", "")
                 }
                 "'send-keys'" in command -> {
                     writes += command

@@ -7,9 +7,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 1.2.9: how each agent's question is laid out (Bill: "the arrows before and after the checkbox
+ * 1.2.9: how each agent's question is laid out (the user: "the arrows before and after the checkbox
  * list of questions is weird. Can you improve the formatting? ... Format questions from other
- * agents nicely too"). Claude's multi-question dialog is recreated from the text Bill saw and the
+ * agents nicely too"). Claude's multi-question dialog is recreated from the text the user saw and the
  * dialog's layout (rule, tab bar, question, options with descriptions, footer).
  */
 class QuestionFormatTest {
@@ -98,7 +98,7 @@ class QuestionFormatTest {
             ⚠ ❯
         """.trimIndent()
         val card = requireNotNull(detectPrompt(screen, blocked = true, agent = "hermes"))
-        // 2.2.15 (Bill: "For hermes sometimes it just says show full command as a button"): never Show full command
+        // 2.2.15 (the user: "For hermes sometimes it just says show full command as a button"): never Show full command
         // alone. Final review round 2 (codex R1-8): a cut command is never approved from the card, so Deny and Show
         // full command are offered.
         assertTrue(card.question.startsWith("⚠️  Dangerous Command execute_code"))

@@ -27,6 +27,7 @@ import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.AgentScreen
 import com.billmongan.herdrdroid.ui.ChatMenuItem
 import com.billmongan.herdrdroid.ui.ChatMenuKeys
+import com.billmongan.herdrdroid.ui.openChatTool
 import com.billmongan.herdrdroid.ui.ChatMenuState
 import com.billmongan.herdrdroid.ui.ChatOverflowMenu
 import com.billmongan.herdrdroid.ui.SessionDrawer
@@ -34,6 +35,7 @@ import com.billmongan.herdrdroid.ui.TmpCloseOffer
 import com.billmongan.herdrdroid.ui.WorkScreen
 import com.billmongan.herdrdroid.ui.chatMenuItems
 import org.junit.After
+import androidx.compose.ui.test.onAllNodesWithText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,7 +45,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "the 3 dot menu in the top right in chat view is kind of a mess"): the Chat view's
+ * 2.2.15 (the user, 2026-12-04: "the 3 dot menu in the top right in chat view is kind of a mess"): the Chat view's
  * top-right menu is short and grouped; the debug tools moved to Settings, Diagnostics (SettingsDiagnostics2215UiTest);
  * Background and Ctrl+Enter live in the running pill's view and Close session in the drawer, and both are checked
  * here where they now live.
@@ -71,17 +73,21 @@ class ChatMenu2215UiTest {
         modeMenus = listOf("Permissions" to "Permissions: auto…"), warningDetails = true,
     )
 
-    @Test fun itemsComeInThreeGroupsMostUsedFirst() {
+    @Test fun itemsComeInFourGroupsMostUsedFirst() {
         val items = chatMenuItems(full)
-        assertEquals(listOf("Terminal view", "Find in chat", "History", "Files",
+        assertEquals(listOf("Terminal view", "Search chats", "History", "Files", "Changes", "Second opinion (say done when)", "Ask two agents",
             "Change model…", "Sessions…", "Thinking…", "Permissions: auto…",
-            "Export as Markdown", "Warning details", "Usage history, all agents"), items.map { it.label })
-        assertEquals(listOf(1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3), items.map { it.group })
+            "Export as Markdown", "Warning details", "Usage", "Summary"), items.map { it.label })
+        assertEquals(listOf(1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4), items.map { it.group })
         removed.forEach { r -> assertFalse(r, items.any { it.label.startsWith(r.removeSuffix("…")) }) }
         assertEquals("mode:Permissions", items.first { it.label.startsWith("Permissions") }.key)
     }
 
-    // 2.2.17 (Bill: "model picker isn't in the three dot menu"): it is there with a model in the header too.
+    @Test fun secondOpinionSaysWhatItDoes() {
+        assertEquals("Another agent checks this work", chatMenuItems(full).single { it.key == ChatMenuKeys.CHALLENGE }.note)
+    }
+
+    // 2.2.17 (the user: "model picker isn't in the three dot menu"): it is there with a model in the header too.
     @Test fun changeModelIsInTheMenuAlsoWhereTheHeaderShowsAModel() {
         assertTrue(chatMenuItems(full.copy(headerShowsModel = true)).any { it.key == ChatMenuKeys.MODEL && it.label == "Change model…" })
         assertTrue(chatMenuItems(full).any { it.key == ChatMenuKeys.MODEL })
@@ -94,10 +100,44 @@ class ChatMenu2215UiTest {
         assertEquals("Change model: not available for mystery", item.label)
     }
 
+    @Test fun terminalAndEmptyChatStillOfferSharedTools() {
+        val items = chatMenuItems(full.copy(fullTerminal = true, canFind = false, hasPane = false, hasAgent = false))
+        assertTrue(items.map { it.key }.containsAll(listOf(ChatMenuKeys.FIND, ChatMenuKeys.ASK_TWO, ChatMenuKeys.SUMMARY)))
+        assertFalse(items.any { it.key == ChatMenuKeys.CHANGES })
+    }
+
+    /** 2.3.6 (Bill: "Take out the orange notification dot by the three dot menu"): no dot, and no "Unread" line in the menu. */
+    @Test fun theThreeDotMenuHasNoDotAndNoUnreadLine() {
+        rule.setContent {
+            com.billmongan.herdrdroid.ui.ChatMoreButton {}
+            ChatOverflowMenu(true, chatMenuItems(full), onDismiss = {}) {}
+        }
+        rule.onNodeWithContentDescription("More").assertExists()
+        rule.onNodeWithContentDescription("More, unread summary").assertDoesNotExist()
+        rule.onAllNodesWithText("Unread").fetchSemanticsNodes().let { assertEquals(0, it.size) }
+    }
+
+    @Test fun toolsReturnToTheScreenThatOpenedThem() {
+        val v = claudeVm()
+        rule.runOnIdle {
+            for (back in listOf(Screen.Home, Screen.Tabs, Screen.Agent("p1"))) {
+                for ((key, page) in listOf(ChatMenuKeys.FIND to Screen.SearchAll, ChatMenuKeys.ASK_TWO to Screen.AskTwo)) {
+                    v.screen = back
+                    v.openChatTool(key)
+                    assertEquals(page, v.screen)
+                    assertEquals(back, v.chatToolBack)
+                }
+                v.screen = back
+                v.openChatTool(ChatMenuKeys.SUMMARY)
+                assertEquals(Screen.Away(back), v.screen)
+            }
+        }
+    }
+
     @Test fun liveChatKeepsOnlyWhatAppliesToIt() {
         val items = chatMenuItems(full.copy(live = true))
-        assertEquals(listOf(ChatMenuKeys.FIND, ChatMenuKeys.HISTORY, ChatMenuKeys.FILES,
-            ChatMenuKeys.EXPORT_MARKDOWN, ChatMenuKeys.WARNINGS, ChatMenuKeys.USAGE), items.map { it.key })
+        assertEquals(listOf(ChatMenuKeys.FIND, ChatMenuKeys.HISTORY, ChatMenuKeys.FILES, ChatMenuKeys.CHANGES, ChatMenuKeys.ASK_TWO,
+            ChatMenuKeys.EXPORT_MARKDOWN, ChatMenuKeys.WARNINGS, ChatMenuKeys.USAGE, ChatMenuKeys.SUMMARY), items.map { it.key })
     }
 
     @Test fun temporaryCloseAppearsOnlyForARegisteredTemporaryPane() {
@@ -106,9 +146,9 @@ class ChatMenu2215UiTest {
         val pane = Pane("p1", "w2:t101", "w2", "pi", Status.IDLE, "", "/fixture", tabLabel = "pi-tmp1", terminalId = "t1")
         val offer = TmpCloseOffer("srv", "p1", "w2:t101", "pi-tmp1", com.billmongan.herdrdroid.herdr.Occupant.of(pane))
         val items = chatMenuItems(full.copy(registeredTmp = offer))
-        assertEquals("Close temporary pane…", items.last().label)
-        assertEquals(ChatMenuKeys.TMP_CLOSE, items.last().key)
-        assertEquals(3, items.last().group)
+        assertEquals("Close temporary pane…", items[items.lastIndex - 1].label)
+        assertEquals(ChatMenuKeys.TMP_CLOSE, items[items.lastIndex - 1].key)
+        assertEquals(3, items[items.lastIndex - 1].group)
         assertFalse(chatMenuItems(full).any { it.key == ChatMenuKeys.TMP_CLOSE })
         assertFalse(chatMenuItems(full.copy(live = true, registeredTmp = offer)).any { it.key == ChatMenuKeys.TMP_CLOSE })
     }
@@ -144,7 +184,7 @@ class ChatMenu2215UiTest {
         rule.setContent { ChatOverflowMenu(true, items, onDismiss = {}) { picked += it } }
         val tops = items.map { rule.onNodeWithTag("chat-menu-" + it.key).assertIsDisplayed().getUnclippedBoundsInRoot().top }
         assertEquals(tops.sorted(), tops)
-        assertEquals(2, rule.onAllNodesWithTag("chat-menu-divider").fetchSemanticsNodes().size)
+        assertEquals(3, rule.onAllNodesWithTag("chat-menu-divider").fetchSemanticsNodes().size)
         rule.onNodeWithText("Sessions…").performClick()
         rule.runOnIdle { assertEquals(listOf(ChatMenuKeys.SESSIONS), picked.map { it.key }) }
     }
@@ -191,7 +231,7 @@ class ChatMenu2215UiTest {
         rule.runOnIdle { assertTrue(v.claudeKeyOffer("p1") is com.billmongan.herdrdroid.herdr.ClaudeOffer.Ready) }
         rule.setContent { WorkScreen(v, Screen.Work("p1")) }
         rule.onNodeWithText("Background it (Ctrl+B)").assertIsDisplayed().assertIsEnabled()
-        // 2.2.18 (Bill): Ctrl+Enter moves or interrupts running work, so it is no longer offered here.
+        // 2.2.18 (the user): Ctrl+Enter moves or interrupts running work, so it is no longer offered here.
         rule.onNodeWithText("Send now (Ctrl+Enter)").assertDoesNotExist()
     }
 
@@ -207,7 +247,7 @@ class ChatMenu2215UiTest {
         rule.onNodeWithText("Moves running commands to the background until it goes").assertDoesNotExist()
     }
 
-    // 2.2.18 (Bill: "Yes, send it now"): queued messages behind a running task get Send now beside Background.
+    // 2.2.18 (the user: "Yes, send it now"): queued messages behind a running task get Send now beside Background.
     @Test fun readyWithAQueueOffersBackgroundAndSendNow() {
         val v = claudeVm(connected = false)
         val screen = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")

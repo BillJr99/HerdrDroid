@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.18 (card hd2218-remove-queued; Bill: "allow me to remove a queued message in the long press menu", both
+ * 2.2.18 (card hd2218-remove-queued; the user: "allow me to remove a queued message in the long press menu", both
  * kinds). A greyed message already in Claude Code's own queue is removed with Claude's own keys: Up moves it back
  * into the empty input box, then Backspace empties the box. Checked on real Claude Code 2.1.346 captures
  * (captured-2.1.346-remove-queued): one-queued (the message under "Queued · ctrl+x ctrl+s to send now"),

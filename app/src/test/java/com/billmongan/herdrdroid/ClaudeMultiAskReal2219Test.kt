@@ -18,12 +18,12 @@ import org.junit.Test
 import kotlin.random.Random
 
 /**
- * 2.2.19 (Bill, 2026-12-17): "The last multi question card didn't render fully in chat view and didn't respond to
+ * 2.2.19 (the user, 2026-12-17): "The last multi question card didn't render fully in chat view and didn't respond to
  * arrow keys in terminal view and didn't show my answers in chat history afterward but I wanted everything. Please
  * fix in 2.2.19, really test and make robust". Cards hd2219-multi-ask-submit, hd2219-answer-highlight and
  * hd2219-multiselect-render.
  *
- * Every screen here was captured from Claude Code 2.1.351 asking the same shapes as Bill's two menus (a 3-question
+ * Every screen here was captured from Claude Code 2.1.351 asking the same shapes as the user's two menus (a 3-question
  * one whose last question is a multi-select, and a 4-question one whose last question is a multi-select left
  * unanswered), at 60 and 134 columns, at every step: single-select, the multi-select with its boxes, Next and
  * its write-in, a typed "Other" answer, the Submit review and the transcript after Submit. [ClaudeAskSim] models
@@ -46,7 +46,7 @@ class ClaudeMultiAskReal2219Test {
 
     private val q3 by lazy { questions("q3.json") }
     private val q4 by lazy { questions("q4.json") }
-    // Claude Code 2.1.352, 94 columns (hd2219-opencode-perm, Bill: "and multi-question claude questions with a submit
+    // Claude Code 2.1.352, 94 columns (hd2219-opencode-perm, the user: "and multi-question claude questions with a submit
     // card at the end, and cards with multiple choices to check off"): four questions, two of them multi-select.
     private val q6 by lazy { questions("q6.json") }
 
@@ -323,7 +323,7 @@ class ClaudeMultiAskReal2219Test {
         assertEquals("Stage approvals follow-ups, Stage rm-wrapper lane check", tooling())
     }
 
-    /** Bill's two menus, replayed: all three tooling boxes ticked, and the 4-question one with Q4 left empty. */
+    /** The user's two menus, replayed: all three tooling boxes ticked, and the 4-question one with Q4 left empty. */
     @Test fun billsMenusReplayed() {
         val a = ClaudeAskSim(q3, 60)
         answerThroughCards(a, listOf(Want.Pick(q3[0].labels[0]), Want.Pick(q3[1].labels[0]), Want.Boxes(q3[2].labels)), "q3")
