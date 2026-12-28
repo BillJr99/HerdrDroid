@@ -227,7 +227,7 @@ class UpdaterTest {
         http.body = releaseJson()
         updater.check(manual = true)
         assertTrue(updater.dialog is UpdateDialogState.Available)
-        if (doUpdate) updater.update()
+        updater.update()
     }
 
     // 2.3.2: once Android's installer is on screen, the app's own dialog has nothing more to say.
@@ -420,7 +420,7 @@ class UpdaterTest {
         updater = Updater(prefs, http, platform, scope, cache, io = Dispatchers.Unconfined, reconstructor = reconstructor)
         updater.check(manual = true)
         assertTrue(updater.dialog is UpdateDialogState.Available)
-        updater.update()
+        if (doUpdate) updater.update()
     }
 
     @Test fun aPatchForTheInstalledVersionIsRebuiltAndInstalled() = runBlocking {
