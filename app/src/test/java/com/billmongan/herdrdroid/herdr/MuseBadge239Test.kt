@@ -23,6 +23,17 @@ class MuseBadge239Test {
         }
     }
 
+    @Test fun alternateEmptyPromptClearsOnlyAStaleBadge() {
+        fun alternate(path: String) = stripAnsi(screen(path)).replace("❯", "⟩")
+        val idle = alternate("screens/muse/sim/idle.ansi")
+        assertEquals(Status.IDLE, marked(idle).goneOn)
+        assertEquals(Status.NEEDS_YOU, marked(idle).sendStatus)
+        assertNull(unreadWaitingCard("Muse", "muse", idle))
+        assertEquals(Status.WORKING, marked(alternate("screens/muse/sim/working.ansi")).goneOn)
+        assertNull(marked(alternate("screens/muse/sim/draft.ansi")).goneOn)
+        assertNull(marked(alternate("captures/hd2232-render/muse/two-q1.ansi")).goneOn)
+    }
+
     @Test fun anOpenQuestionAboveTheEmptyBoxStillNeedsAnAnswer() {
         val question = screen("captures/hd2232-render/muse/two-q1.ansi")
         assertNull(marked(question).goneOn)
