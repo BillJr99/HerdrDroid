@@ -105,6 +105,12 @@ class NewTask232Test {
         tryDelivery()
         assertEquals(0, admitted)
         holdReply = """{"another":null}"""
+        val fresh = kotlinx.coroutines.runBlocking {
+            vm.splitRecipient(row.serverId, requireNotNull(connection), pane.id, requireNotNull(row.splitLabel), requireNotNull(pane.agent))
+        }
+        assertTrue("recipient changed", fresh.sameCardOccupant(pane))
+        assertTrue("local hold", !vm.adviceQuotaHold(row.serverId, pane))
+        assertTrue("local privacy", vm.paneIsPrivate(row.serverId, pane) != true)
         tryDelivery()
         assertEquals("live=${vm.pane(pane.id)?.id} note=${vm.queuedById(row.id)?.note}", 1, admitted)
         holdReply = ""

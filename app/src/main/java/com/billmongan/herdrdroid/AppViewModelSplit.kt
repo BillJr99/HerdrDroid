@@ -126,7 +126,7 @@ internal fun AppViewModel.startSplit(plans: List<NewTaskPlan>) {
             val policy = first.client.tmpProbe(first.connection, tmpScriptBytes()) as? TmpProbeResult.Supported
                 ?: error("The server could not verify its agent policy.")
             val privateNames = policy.probe.privateAgents ?: error("The server did not confirm privacy settings.")
-            val inventory = first.client.tuiPaneList(withHolds = true)
+            val inventory = first.client.tuiPaneList(withHolds = true, fresh = true)
             check(inventory.raw == inventory.panes.size && inventory.panes.isNotEmpty() &&
                 inventory.panes.all { it.holdsRead }) { "Could not verify all panes and quota holds." }
             val cards = requireNotNull(first.board).snapshot().cards

@@ -289,13 +289,13 @@ class Herdr internal constructor(
             } ?: (-2 to ByteArray(0))
     })
 
-    internal suspend fun tuiPaneList(withHolds: Boolean = false): TuiPaneList {
+    internal suspend fun tuiPaneList(withHolds: Boolean = false, fresh: Boolean = false): TuiPaneList {
         // Panes and tab labels in one round trip; a tab list failure only loses the labels.
         // 2.2.5: the pane list's own exit status comes back after the marker. Before, the line's
         // status was the tab list's (always 0), so a failed pane list reached the parser as empty
         // text and its error was lost.
         val projection = if (withHolds) "; printf '\\n$HOLDS_MARK\\n'; $PY -IB -c ${shq(PANE_HOLD_SCRIPT)} 2>/dev/null || true" else ""
-        return parseTuiPaneList(run(paneTabListCommand() + projection))
+        return parseTuiPaneList(run(paneTabListCommand() + projection), fresh)
     }
 
     /** The holds last read, for a list whose hold file could not be read (2.2.32): kept a few minutes, since one may be lifted unseen. */
@@ -360,7 +360,7 @@ class Herdr internal constructor(
      * line printed before the JSON is skipped, and one pane herdr reports in a shape this app can't
      * read is left out instead of losing the whole list.
      */
-    internal fun parseTuiPaneList(both: String): TuiPaneList {
+    internal fun parseTuiPaneList(both: String, fresh: Boolean = false): TuiPaneList {
         val paneText = both.substringBefore(TABS_MARK)
         val after = both.substringAfter(TABS_MARK, "")
         val statusWord = after.substringBefore('\n').trim()
@@ -369,12 +369,13 @@ class Herdr internal constructor(
         val tabsText = if (status != null) after.substringAfter('\n', "") else after
         val marker = "\n$HOLDS_MARK\n"
         val holds = paneHolds(tabsText.substringAfter(marker, ""), java.time.Instant.now())?.also { lastHolds = it }
-            ?: lastHolds?.takeIf { last -> last.isNotEmpty() && last.values.all { it.observed.plusSeconds(HOLDS_KEPT_SECONDS) > java.time.Instant.now() } }
+            ?: lastHolds?.takeIf { last -> !fresh && last.isNotEmpty() && last.values.all { it.observed.plusSeconds(HOLDS_KEPT_SECONDS) > java.time.Instant.now() } }
         val holdsRead = holds != null
         val labels = runCatching {
             val tabs = JSONObject(tabsText.substringBefore(marker).trim()).getJSONObject("result").getJSONArray("tabs")
             (0 until tabs.length()).associate { tabs.getJSONObject(it).let { t -> t.optString("tab_id") to t.optString("label") } }
         }.getOrDefault(emptyMap())
+        if (fresh) check(holdsRead && labels.isNotEmpty())
         val start = paneText.indexOf('{')
         if (start < 0) throw HerdrError("herdr pane list printed no JSON", -4)
         val arr = JSONObject(paneText.substring(start)).getJSONObject("result").getJSONArray("panes")
@@ -387,6 +388,7 @@ class Herdr internal constructor(
                 if (tab.isNotBlank() && tab != pane.tabLabel) pane.copy(serverTabLabel = tab, holdsRead = holdsRead) else if (holdsRead) pane.copy(holdsRead = true) else pane
             }.getOrNull()
         }
+        if (fresh) check(panes.all { !labels[it.tabId].isNullOrBlank() })
         if (holds.isNullOrEmpty() || arr.length() != panes.size) return TuiPaneList(panes, arr.length())
         // A pane nickname is not a tab identity. Never guess between duplicate labels or split panes.
         val labelCounts = labels.values.groupingBy { it }.eachCount()

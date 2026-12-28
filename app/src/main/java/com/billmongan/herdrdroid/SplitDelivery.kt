@@ -11,7 +11,7 @@ internal suspend fun AppViewModel.splitRecipient(server: String, connection: Any
     val client = requireNotNull(newTaskLink(server)?.takeIf { it.second === connection }?.first)
     val policy = client.tmpProbe(connection, tmpScriptBytes(), privacyOnly = true) as? TmpProbeResult.Supported
         ?: error("Could not check privacy.")
-    val list = client.tuiPaneList(withHolds = true)
+    val list = client.tuiPaneList(withHolds = true, fresh = true)
     check(list.raw == list.panes.size)
     val pane = list.panes.single { (it.serverTabLabel ?: it.tabLabel) == label }
     check(pane.id == id && pane.agent == agent && !pane.isProbe && pane.holdsRead &&
@@ -52,4 +52,12 @@ internal fun AppViewModel.checkSplitDelivery(
         if (!current()) return@launch hold()
         send(bound.copy(connection = connection, admitted = ::current, keepRow = true, onDenied = { hold(); true }))
     }
+}
+
+internal fun AppViewModel.holdSplit(row: AppViewModel.QueuedPrompt): Boolean {
+    if (row.splitLabel == null) return false
+    if (!row.needsTap && !row.inFlight()) updateQueued(row.id) {
+        it.copy(needsTap = true, note = "The assigned pane closed or changed. Check the assignment before retrying.")
+    }
+    return true
 }

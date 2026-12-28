@@ -13,7 +13,7 @@ import org.json.JSONObject
 
 /** Ordinary queued chat may steer only the original, identifiable Codex session. */
 internal fun QueuedPrompt.canSteer(pane: Pane): Boolean =
-    report == null && !command && pane.agent == "codex" && (steerWhenReady || occupant == null) &&
+    splitLabel == null && report == null && !command && pane.agent == "codex" && (steerWhenReady || occupant == null) &&
         (occupant ?: writtenFor)?.sameCardOccupant(pane) == true &&
         com.billmongan.herdrdroid.herdr.Occupant.of(pane).stable &&
         com.billmongan.herdrdroid.herdr.codexSteeringText(text)

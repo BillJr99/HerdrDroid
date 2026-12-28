@@ -12833,7 +12833,7 @@ class AppViewModel internal constructor(
     internal fun occupantChanged(q: QueuedPrompt, now: Pane): Boolean {
         val bound = q.occupant ?: return false
         if (bound.sameCardOccupant(now)) return false
-        if (q.splitLabel != null) return true
+        if (q.splitLabel != null) return holdSplit(q)
         agentGone(q)
         return true
     }
@@ -13009,10 +13009,10 @@ class AppViewModel internal constructor(
     /** A pane out of the list this long is closed, not just missing from one odd read. */
     private val PANE_AWAY_MS = 60_000L
 
-    /** The queued rows of a closed pane show nowhere: their text becomes that pane's draft, and a note says what did not go. */
+    /** Return ordinary rows to drafts. Keep assignments bound. */
     private fun paneClosed(server: String, paneId: String) {
         paneAway.remove("$server|$paneId")
-        val rows = queued.filter { it.serverId == server && it.paneId == paneId && it.report == null }
+        val rows = queued.filter { it.serverId == server && it.paneId == paneId && it.report == null && !holdSplit(it) }
         if (rows.isEmpty()) return
         val text = returnToBox(rows)
         flash("Not sent, because its pane was closed: ${text.take(200)}")
