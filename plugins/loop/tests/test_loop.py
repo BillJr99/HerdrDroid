@@ -593,6 +593,32 @@ class ReviewSafety(Rig):
         with self.assertRaises(loop.Failure):
             self.start()
 
+    def test_recovery_requires_matching_enabled_installation(self):
+        row = dict(plugin_id=loop.PLUGIN_ID, enabled=True, plugin_root=str(PLUGIN), version=loop.VERSION)
+        for change, expected in [({}, True), ({"enabled": False}, False), ({"plugin_root": "/other"}, False),
+                                 ({"version": "other"}, False), ({"enabled": "false"}, False)]:
+            payload = json.dumps({"result": {"plugins": [dict(row, **change)]}})
+            with mock.patch.object(loop, "call", return_value=payload):
+                self.assertEqual(expected, loop.enabled_here())
+
+    def test_recovery_skips_disabled_unknown_and_running(self):
+        with mock.patch.object(loop, "call", return_value="{}"), mock.patch.object(subprocess, "Popen") as launch:
+            self.assertFalse(loop.execute("ensure", {})["running"])
+            fd = loop.take_lock()
+            try:
+                self.assertTrue(loop.execute("ensure", {})["running"])
+            finally:
+                os.close(fd)
+            launch.assert_not_called()
+
+    def test_recovery_detaches_once_and_rechecks_lock(self):
+        with mock.patch.object(loop, "enabled_here", return_value=True), mock.patch.object(loop, "locked", side_effect=[False, True]), \
+                mock.patch.object(subprocess, "Popen") as launch:
+            self.assertTrue(loop.execute("ensure", {})["running"])
+            launch.assert_called_once()
+            self.assertTrue(launch.call_args.kwargs["start_new_session"])
+            self.assertEqual(subprocess.DEVNULL, launch.call_args.kwargs["stdin"])
+
     def test_shutdown_does_not_claim_success_without_a_runner_lock(self):
         self.screen()
         self.start()
