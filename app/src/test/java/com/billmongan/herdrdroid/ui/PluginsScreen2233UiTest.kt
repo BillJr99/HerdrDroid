@@ -57,6 +57,35 @@ class PluginsScreen2233UiTest {
     private fun AskRig.settled(id: String = a.server.id) = rule.waitUntil(10_000) { rule.runOnIdle { AppPlugin.entries.none { vm.pluginChecks.state(id, it) == PluginState.Checking } } }
     private fun AskRig.look() { rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }.let { job -> rule.waitUntil(10_000) { rule.runOnIdle { job.isCompleted } } } }
 
+    @Test fun everyPluginOffersSettingsAndBothQueueInstallsOfferRemoval() = rig {
+        val plugin = AppPlugin.APPROVAL_QUEUE
+        for (host in listOf(a, b)) {
+            host.plugins.herdr[plugin.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/" + plugin.home)
+            host.plugins.links += plugin.links.map { it.name }
+        }
+        open(); settled(); settled(b.server.id)
+        for (p in AppPlugin.entries) rule.onNodeWithTag("plugin-open-" + p.key).performScrollTo().assertExists()
+        rule.onNodeWithTag("plugin-open-" + plugin.key).performScrollTo().performClick()
+        settled(); settled(b.server.id)
+        rule.onNodeWithTag("plugin-more-" + plugin.key).assertDoesNotExist()
+        for (host in listOf(a, b)) {
+            rule.onNodeWithTag("plugin-remove-" + plugin.key + "-" + host.server.id).performScrollTo().performClick()
+            rule.onNodeWithTag("plugin-confirm-text").assertTextContains(host.server.label, substring = true)
+            rule.onNodeWithTag("plugin-cancel").performClick()
+        }
+    }
+
+    @Test fun serverManagedQueueExplainsWhyOnlyTheOtherServerOffersRemoval() = rig {
+        val plugin = AppPlugin.APPROVAL_QUEUE
+        a.plugins.theirs += plugin.links.map { it.name }
+        b.plugins.herdr[plugin.id] = FakePlugins.Entry("1.0.0", true, "/home/dev/" + plugin.home)
+        b.plugins.links += plugin.links.map { it.name }
+        open(); detail(plugin)
+        rule.onNodeWithTag("plugin-remove-approval-queue-fixture-a").assertDoesNotExist()
+        rule.onNodeWithTag("plugin-kept-approval-queue-fixture-a").assertTextContains(a.server.label, substring = true)
+        rule.onNodeWithTag("plugin-remove-approval-queue-fixture-b").assertExists()
+    }
+
     @Test fun settingsShowOnlyWhereTheirPluginIsAndMessagingAlways() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
         open(); settled(); settled(b.server.id)
