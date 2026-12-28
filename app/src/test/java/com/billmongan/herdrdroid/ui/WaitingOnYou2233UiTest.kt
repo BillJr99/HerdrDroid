@@ -10,6 +10,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -226,6 +228,25 @@ class WaitingOnYou2233UiTest {
         rule.onNodeWithContentDescription("Approve for worker on fixture-a", substring = true).assertIsDisplayed()
         rule.onNodeWithContentDescription("Deny for worker on fixture-b", substring = true).assertIsDisplayed()
         rule.onAllNodesWithTag("ask-summary")[1].assertTextEquals("Makes Q-2.")
+    }
+
+    @Test fun disabledApprovalExplainsThePendingAnswerAndRecovers() = screen {
+        a.ask("Q-1")
+        rule.runOnUiThread { read() }
+        rule.setContent { HerdrTheme(dark = false) { QuestionsScreen(vm) } }
+        val finish = kotlinx.coroutines.CompletableDeferred<Unit>()
+        rule.runOnIdle {
+            vm.viewModelScope.launch { vm.waiting.deciding(listOf(row("Q-1"))) { finish.await() } }
+        }
+        try {
+            rule.onNodeWithTag("ask-approve").assertIsNotEnabled()
+            rule.onNodeWithText("Sending your answer.").performScrollTo().assertIsDisplayed()
+        } finally {
+            finish.complete(Unit)
+        }
+        rest()
+        rule.onNodeWithTag("ask-approve").assertIsEnabled()
+        rule.onNodeWithText("Sending your answer.").assertDoesNotExist()
     }
 
     /** The questions page from end to end, on two servers that each want a code of their own: a yes and a no on the first, a wrong code, the right one. */
