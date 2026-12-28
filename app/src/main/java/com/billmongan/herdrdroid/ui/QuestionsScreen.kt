@@ -795,6 +795,13 @@ internal fun AlwaysAllowButton(
 }
 
 @Composable
+internal fun ReplyDestination(tab: String, server: String, replying: Boolean = true) {
+    val action = if (replying) "Reply to" else "Send to"
+    Text("$action $tab on $server", color = Palette.Muted, fontSize = 13.sp,
+        modifier = Modifier.testTag("reply-destination"))
+}
+
+@Composable
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
     carried: String?,
@@ -867,6 +874,7 @@ private fun QuestionEntryCard(
                     val canRescan = onScanTallAsk != null && !p.readingQuestion
                     // 2.2.20: with no link the answers stay: one tapped now waits and goes by itself.
                     val offline = needsReconnect(e) && !p.terminalReview && !p.clipped && !p.readingQuestion
+                    if (why == null || offline) ReplyDestination(pane.tabName, e.source.serverLabel)
                     if (why == null || offline) PromptCard(
                         p, agent = pane.agentName, agentId = pane.agent, sending = sending, sendingLabel = "Sending…",
                         optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },

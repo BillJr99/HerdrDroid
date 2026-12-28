@@ -1335,6 +1335,8 @@ herdr reports which agent runs in each pane. HerdrDroid supports these; the Usag
 
 ### Question cards
 
+Check the agent and server beside the answers before you reply. The chat shows the destination while you type. Plugin actions name the server they affect.
+
 Every question and approval card the supported agents can show is in the screen library and checked on every build: its options, which keys answer each one, the caution on options that grant standing permission, and Esc for refusals. Each kind of card, one row each, is in [docs/question-cards.md](docs/question-cards.md). The table below counts every screen in the library that must show a card (one with options, the fallback card, or a card that sends you to the terminal), so a dialog captured in several states (a highlight moved, a second question, a newer layout) counts once per screen.
 
 | Agent | Card screens | Captured live | From the program or modelled |
