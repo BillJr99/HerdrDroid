@@ -96,8 +96,12 @@ class SuggestedAnswers2233Test {
         val alone = advice.copy(local = null)
         if (mode == AdviceMode.ALWAYS) assertEquals(alone, hint()) else assertNull(hint())
         file.writeText(valid)
+        // Cross a timestamp boundary even when both writes finish in the same second.
+        val restoredAt = advice.writtenMs + 2_000L
+        assertTrue(file.setLastModified(restoredAt))
         read()
-        assertEquals(alone, hint())
+        val expected = if (mode == AdviceMode.ALWAYS) alone else alone.copy(writtenMs = restoredAt)
+        assertEquals(expected, hint())
         assertEquals(NO, pick())
         a.ask("Q-1", command = "echo changed")
         read()
