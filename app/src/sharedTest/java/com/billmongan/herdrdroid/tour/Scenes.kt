@@ -108,17 +108,18 @@ internal val SCENES: List<Scene> = listOf(
             }
             settle(1_200); picture("board")
             goTag("board-release"); settle(800)
-            see("1 of 3 done - 1 blocked - 1 need you"); picture("release")
-            goTag("release-row-r3"); settle(1_200); see("Waiting on user"); picture("opened card")
+            see("1 of 3 done - 1 blocked - 1 needs you"); picture("release")
+            goTag("release-row-r3"); settle(1_200); see("Needs User"); picture("opened card")
         }
     },
     Scene("crash-offer", emptyMap(), afterCrash = true) {
         part("report") {
-            see("crash-coordinator")
+            see("crash-destination", "No coordinator is known.")
+            check(on(hasTestTag("crash-coordinator")).isEmpty()) { "No server is configured" }
             val dialog = hasAnyAncestor(isDialog())
             val first = on(dialog and hasClickAction()).first()
-            check((hasTestTag("crash-coordinator") and hasText("Send to coordinator")).matches(first)) {
-                "Send to coordinator should be the first button"
+            check((hasClickAction() and hasText("Save to phone")).matches(first)) {
+                "Save to phone should be first without a coordinator"
             }
             check(on(dialog and hasScrollAction()).isNotEmpty()) { "The crash dialog cannot scroll" }
             pages("crash report")
