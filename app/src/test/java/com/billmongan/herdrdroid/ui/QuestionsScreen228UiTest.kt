@@ -151,6 +151,7 @@ class QuestionsScreen228UiTest {
         val remote = entry("desk", "garden", current = false)
         val typed = TypedAnswer(remote, approval, null)
         rule.setContent {
+            list(listOf(entry("laptop", "garden", true), remote))
             TypedAnswerDialog(typed, submitted = false, sending = false, problem = null,
                 onDismiss = {}, onSend = { events += it })
         }
