@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -341,22 +342,30 @@ $holds""").panes.single()
             }
         }
         for (label in listOf("Ahead of pace (week)", "Behind pace (week)")) {
-            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-            rule.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().config[
-                androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
-            ].action?.invoke(layouts)
-            org.junit.Assert.assertEquals(Palette.Muted, layouts.single().layoutInput.style.color)
+            rule.onNodeWithContentDescription(label, substring = true).assertIsDisplayed()
+            rule.onNodeWithText(label).assertDoesNotExist()
         }
     }
 
-    @Test fun claudeAgentRowShowsPaceEvenWithAHold() {
+    @Test fun compactHoldUsesTheLocalDayEvenAcrossMidnight() {
+        val now = java.time.ZonedDateTime.parse("2026-12-31T08:00:00-05:00")
+        fun label(end: String): String? {
+            val hold = com.billmongan.herdrdroid.herdr.PaneQuotaHold(Instant.parse(end), now.toInstant())
+            return com.billmongan.herdrdroid.herdr.quotaHeldLabel(null, now, hold, compact = true)
+        }
+        org.junit.Assert.assertEquals("Held until 11 AM", label("2026-12-31T16:00:00Z"))
+        org.junit.Assert.assertEquals("Held until 3:05 PM", label("2026-12-31T20:05:00Z"))
+        org.junit.Assert.assertEquals("Held until 01/01", label("2027-01-01T05:05:00Z"))
+    }
+
+    @Test fun claudeAgentRowPrioritizesAHoldAndStillAnnouncesPace() {
         val reading = quotas(99.0, nextReset).getValue("claude")
         rule.setContent {
             androidx.compose.foundation.layout.Column {
                 AgentQuota(PaneQuotaReading(99.0, Instant.ofEpochMilli(reading.at)), reading, null, null, "claude", withServer = false)
             }
         }
-        rule.onNodeWithText("Ahead of pace (week)").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Ahead of pace (week)", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Held until", substring = true).assertIsDisplayed()
     }
 }

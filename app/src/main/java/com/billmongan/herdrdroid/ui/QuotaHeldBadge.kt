@@ -1,6 +1,15 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -36,11 +45,12 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
         }
     }
     figure?.let { PaneQuotaText(it, withServer) }
-    val held = liveHold(reading, model, hold)
+    val held = liveHold(reading, model, hold, compact = true)
     val pace = reading?.let { paceStatus(it.itemsForModel(model), now.toEpochMilli(), it.estimated, it.at) }
-    if (figure != null) {
-        val label = drawerPace(pace, quotaAge(figure, now) != null)
-        Text(label, color = Palette.Muted, fontSize = 12.sp)
+    val label = drawerPace(pace, figure != null && quotaAge(figure, now) != null)
+    if (held == null && figure != null) {
+        if (pace == null || quotaAge(figure, now) != null) Text(label, color = Palette.Muted, fontSize = 12.sp)
+        else PaceBar(pace, label)
     }
     if (held == null) {
         val status = quotaStatus(figure, reading, held, now, agent, hold, model)
@@ -51,9 +61,42 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
         }
     } else {
         if (figure == null && !QuotaProfiles.noPlan(agent)) Text(quotaMissing(reading, agent), color = Palette.Muted, fontSize = 12.sp)
-        HeldText(held)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics {
+            contentDescription = if (pace == null || figure == null) held else "$held, $label"
+        }) {
+            val ink = Palette.Muted
+            Canvas(Modifier.size(16.dp)) {
+                for (x in listOf(3.dp, 8.dp)) drawLine(ink, Offset(x.toPx(), 3.dp.toPx()), Offset(x.toPx(), 13.dp.toPx()), 3.dp.toPx())
+            }
+            Text(held, color = ink, fontSize = 12.sp)
+        }
     }
     quotaGroupNote(reading, model)?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
+}
+
+/** The fill is usage. A contrasting tick marks elapsed time even inside the fill. */
+@Composable
+private fun PaceBar(pace: PaceStatus, label: String) {
+    val ink = Palette.Muted
+    val track = Palette.Line
+    val gap = Palette.Card
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics {
+        contentDescription = "$label, ${quotaPercent(pace.usedPercent)} used, ${quotaPercent(pace.elapsedPercent)} elapsed"
+    }) {
+        Canvas(Modifier.size(68.dp, 14.dp)) {
+            val width = size.width - 8.dp.toPx()
+            val start = Offset(2.dp.toPx(), center.y)
+            val tick = start.x + width * (pace.elapsedPercent / 100).toFloat().coerceIn(0f, 1f)
+            val used = width * (pace.usedPercent / 100).toFloat().coerceIn(0f, 1f)
+            drawLine(track, start, start.copy(x = start.x + width), 4.dp.toPx())
+            drawLine(ink, start, start.copy(x = start.x + used), 4.dp.toPx())
+            val top = Offset(tick, 1.dp.toPx())
+            val bottom = Offset(tick, size.height - 1.dp.toPx())
+            drawLine(gap, top, bottom, 4.dp.toPx())
+            drawLine(ink, top, bottom, 2.dp.toPx())
+        }
+        Text(paceWindow(pace.window), color = ink, fontSize = 12.sp)
+    }
 }
 
 /** The worst window's pace against the part of it that has passed (2.3.5, the user plans by pace). */
@@ -206,10 +249,10 @@ private fun HeldText(label: String) {
 }
 
 @Composable
-internal fun liveHold(reading: QuotaReading?, model: String?, hold: PaneQuotaHold?): String? {
+internal fun liveHold(reading: QuotaReading?, model: String?, hold: PaneQuotaHold?, compact: Boolean = false): String? {
     // A missing report can produce a fresh timestamp on every composition. Publish only
     // the displayed label so restarting the ticker cannot trigger another composition.
-    fun label() = quotaHeldLabel(reading, ZonedDateTime.now(), hold, model)
+    fun label() = quotaHeldLabel(reading, ZonedDateTime.now(), hold, model, compact)
     val initial = label() ?: return null
     val held by produceState<String?>(initial, reading, hold, model) {
         value = initial

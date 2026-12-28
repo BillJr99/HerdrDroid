@@ -1070,10 +1070,20 @@ internal fun resetTime(raw: String, now: java.time.ZonedDateTime): java.time.Zon
  * the pane is below the hold. The hold is the coordinator's rule too, so a pane marked "(held)" in
  * the coordinator's pane list shows the badge here.
  */
-fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: PaneQuotaHold? = null, model: String? = null): String? {
+fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: PaneQuotaHold? = null, model: String? = null, compact: Boolean = false): String? {
+    fun display(raw: String): String {
+        if (!compact) return shortReset(raw, now)
+        val local = resetTime(raw, now)?.withZoneSameInstant(now.zone) ?: return raw
+        val format = when {
+            local.toLocalDate() != now.toLocalDate() -> "MM/dd"
+            local.minute == 0 -> "h a"
+            else -> "h:mm a"
+        }
+        return local.format(java.time.format.DateTimeFormatter.ofPattern(format, java.util.Locale.US))
+    }
     if (hold != null && hold.active(now.toInstant())) {
         val age = ago(hold.observed.toEpochMilli(), now.toInstant().toEpochMilli()).takeIf { hold.old(now.toInstant()) }
-        return (hold.until?.let { "Held until ${shortReset(it.toString(), now)}" } ?: "Held") + age?.let { " · $it" }.orEmpty()
+        return (hold.until?.let { "Held until ${display(it.toString())}" } ?: "Held") + age?.let { " · $it" }.orEmpty()
     }
     // The same window the list percent shows, so the badge and the number agree (a session or a
     // context gauge never holds a pane), and its reset text belongs to that window.
@@ -1102,7 +1112,7 @@ fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: P
         else -> activeItems.maxByOrNull { it.usedPercent }
     } ?: return null
     if (tightest.usedPercent < CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()) return null
-    val reset = tightest.resets?.takeIf { it.isNotBlank() }?.let { shortReset(it, now) }?.takeIf { it.isNotBlank() }
+    val reset = tightest.resets?.takeIf { it.isNotBlank() }?.let { display(it) }?.takeIf { it.isNotBlank() }
     return (reset?.let { "Held until $it" } ?: "Held") + if (reading.offline) " · " + ago(reading.at, now.toInstant().toEpochMilli()) else ""
 }
 
