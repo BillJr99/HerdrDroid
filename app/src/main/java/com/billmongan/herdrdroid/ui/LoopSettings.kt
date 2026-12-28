@@ -65,20 +65,25 @@ internal fun LoopSettings(vm: AppViewModel, servers: List<Server>) {
     servers.forEach { s -> key(s.id) {
         val online = vm.serverLive(s.id) && !vm.locked
         val client = vm.clientFor(s.id)
+        val disabled = vm.pluginChecks.off(s.id, AppPlugin.LOOP)
         val loops = vm.loop.loops(s.id)
-        LaunchedEffect(s.id, online, client?.connectionIdentity) {
-            if (online) while (true) {
+        LaunchedEffect(s.id, online, disabled, client?.connectionIdentity) {
+            if (online && !disabled) while (true) {
                 vm.loop.refresh(s.id)
                 delay(30_000)
             }
         }
         SectionHead("Loops on ${s.label}")
+        if (online && disabled) {
+            SettingNote("Loop is off.", "loop-worker-${s.id}")
+            return@key
+        }
         if (online) {
             val worker = when {
                 vm.loop.starting(s.id) -> "Starting worker…"
                 !vm.loop.loaded(s.id) -> if (vm.loop.problem(s.id) == null) "Checking worker…" else "Worker status unknown"
                 vm.loop.running(s.id) -> "Worker running"
-                else -> "Worker stopped. Retrying automatically."
+                else -> "Worker stopped. Checking again shortly."
             }
             SettingNote(worker, "loop-worker-${s.id}")
         }

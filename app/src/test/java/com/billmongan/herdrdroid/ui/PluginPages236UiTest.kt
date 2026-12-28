@@ -101,7 +101,7 @@ class PluginPages236UiTest {
         a.plugins.links += AppPlugin.LOOP.links.map { it.name }
         val other = a.plugins.script
         a.plugins.script = { command, data ->
-            if (command == "list") org.json.JSONObject("""{"ok":true,"version":"1.0.1","running":true,"targets":{},"loops":[]}""")
+            if (command == "list") org.json.JSONObject("""{"ok":true,"version":"1.1.0","running":true,"targets":{},"loops":[]}""")
             else other(command, data)
         }
         val settings = mapOf(
