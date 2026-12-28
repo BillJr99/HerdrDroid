@@ -7923,7 +7923,9 @@ class AppViewModel internal constructor(
                 it.panes.singleOrNull { other -> other.id == pane.id }?.sameCardOccupant(pane) == true } == true
         return try {
             if (!stillCurrent()) return null
-            val fresh = client.cardPane(pane.id, connection)
+            val began = android.os.SystemClock.elapsedRealtime()
+            val first = client.readScreenThenPane(pane.id, connection, pane)
+            val fresh = first?.second ?: client.cardPane(pane.id, connection)
                 ?: return unreadable("The pane is scrolled back at the computer, so its question isn't on screen. Open the pane to answer.")
             if (!pane.sameCardOccupant(fresh)) return null
             val agent = fresh.agent
@@ -7937,9 +7939,9 @@ class AppViewModel internal constructor(
             for (n in 0..com.billmongan.herdrdroid.herdr.FALLBACK_READS) {
                 if (n > 0) delay(VOICE_CONFIRM_PAUSE_MS)
                 if (!stillCurrent()) return null
-                // 2.2.19: a big pane's read can miss the 5 s limit: one wider read before the read counts as failed.
-                val started = android.os.SystemClock.elapsedRealtime()
-                var raw = try { client.readStyledViewport(pane.id, connection) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                // Retry a slow viewport once with a wider timeout.
+                val started = if (n == 0) began else android.os.SystemClock.elapsedRealtime()
+                var raw = (if (n == 0) first?.first else null) ?: try { client.readStyledViewport(pane.id, connection) } catch (e: CancellationException) { throw e } catch (_: Exception) {
                     if (!stillCurrent()) return null
                     client.readStyledViewport(pane.id, connection, timeoutSeconds = 9)
                 }
@@ -8420,8 +8422,9 @@ class AppViewModel internal constructor(
         waitPollMs: Long = answerRereadMs, waitTries: Int = 3,
     ): CardGuard? {
         sendCheckedCardInput(h, server, pane.id, shown, CardInput.Keys(moves), guard, connection, remembered = false)
-        repeat(waitTries) { _ ->
-            withContext(Dispatchers.Default) { delay(waitPollMs) }
+        // Check focus immediately on a fast redraw. Keep all scheduled rechecks for slower panes.
+        repeat(waitTries + 1) { n ->
+            if (n > 0) withContext(Dispatchers.Default) { delay(waitPollMs) }
             if (locked || !isCurrent(h)) return null
             freshAnswerGuarded(h, shown, onViewport = onViewport,
                 fits = { old, live -> com.billmongan.herdrdroid.herdr.chosenRowFocused(old, live, choice) })?.second?.let { return it }

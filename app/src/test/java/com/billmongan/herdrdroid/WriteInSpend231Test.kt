@@ -179,6 +179,23 @@ class WriteInSpend231Test {
         assertEquals("Green", kept.text)
     }
 
+    @Test fun aMissedReadKeepsOnlyAnUntouchedResponseForTheOriginalSession() = on(claude) { card ->
+        val pane = checkNotNull(vm.pane("p1")).copy(sessionId = "original")
+        val a = HeldAnswer("fixture", pane, card, AnswerAct.Typed(claude.row(card), "Green"), "Green")
+        val attempt = AnswerAttempt().apply { said = QUESTION_UNVERIFIED_NOTE }
+        assertTrue(a.waitForMenu(attempt))
+        assertFalse(a.retryTyped(attempt))
+        attempt.live = card.copy(question = "Another question?")
+        assertFalse(a.waitForMenu(attempt))
+        assertFalse(a.retryTyped(attempt))
+        attempt.live = null
+        attempt.wrote = true
+        assertFalse(a.waitForMenu(attempt))
+        attempt.wrote = false
+        a.closed = true
+        assertFalse(a.waitForMenu(attempt))
+    }
+
     @Test fun onlyUntouchedWordsMayGoBackToTheSameMenu() = on(claude) { card ->
         val pane = checkNotNull(vm.pane("p1")).copy(sessionId = "one")
         fun retry(text: String, attempt: AnswerAttempt, prompt: Prompt = card) =
