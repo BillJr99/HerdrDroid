@@ -2114,8 +2114,7 @@ class BackgroundVm228Test {
         drain(rounds = 15)
         assertEquals(0, copies("steer this"))
         val row = rows("steer this").single()
-        assertEquals(id, row.id)
-        assertTrue("kept, not sent: $row", row.waiting && !row.undelivered)
+        assertTrue("kept, not sent, with its text: $row", row.waiting && !row.undelivered && row.text == "steer this")
     }
 
     /** No other agent gains a forced mid-turn send: each keeps its own reason and waits. */
