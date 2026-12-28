@@ -58,7 +58,7 @@ internal fun PluginScreen(vm: AppViewModel, plugin: AppPlugin, server: String?, 
                 ServerPlugin(vm, s, plugin)
             } }
             PluginSettings(vm, plugin, servers)
-            PluginMore(vm, plugin, servers)
+            PluginDetails(vm, plugin, servers)
         }
     }
 }
@@ -77,7 +77,7 @@ private fun PluginSettings(vm: AppViewModel, plugin: AppPlugin, servers: List<Se
         }
         AppPlugin.LOOP -> {
             val installed = servers.filter { vm.pluginChecks.state(it.id, AppPlugin.LOOP) is PluginState.Installed }
-            if (installed.isEmpty()) Text("This plugin has no settings.", color = Palette.Muted, fontSize = 13.sp)
+            if (installed.isEmpty()) Text("Manage this plugin using the server controls above.", color = Palette.Muted, fontSize = 13.sp)
             else Column(tag) { LoopSettings(vm, installed) }
         }
         AppPlugin.APPROVALS -> Column(tag) {
@@ -87,7 +87,7 @@ private fun PluginSettings(vm: AppViewModel, plugin: AppPlugin, servers: List<Se
         }
         AppPlugin.APPROVAL_CODE -> Column(tag) { ApprovalCodeSettings(vm, having) }
         AppPlugin.BOARD, AppPlugin.HERMES_TELEGRAM, AppPlugin.APPROVAL_QUEUE, AppPlugin.HERDR_BRIDGE -> {
-            Text("This plugin has no settings.", color = Palette.Muted, fontSize = 13.sp)
+            Text("Manage this plugin using the server controls above.", color = Palette.Muted, fontSize = 13.sp)
             if (plugin == AppPlugin.BOARD && vm.boardPageAvailable)
                 OutlinedButton(onClick = vm::openBoard, modifier = tag) { Text("Open Board") }
         }

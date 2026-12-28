@@ -173,6 +173,7 @@ fun QuestionsScreen(vm: AppViewModel) {
         if (largeText) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) { historyButton() }
         Text("Questions, approvals and approval queue requests", color = Palette.Muted, fontSize = 12.sp,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp).testTag("waiting-subtitle"))
+        PluginSettingsButton(vm, AppPlugin.APPROVAL_QUEUE, "Approval queue settings")
         WaitingList(vm, "list", null, vm.waiting.place)
     }
 }

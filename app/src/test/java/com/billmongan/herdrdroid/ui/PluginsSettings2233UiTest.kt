@@ -48,7 +48,7 @@ class PluginsSettings2233UiTest {
 
     private fun AskRig.settled(id: String = a.server.id) = rule.waitUntil(10_000) { rule.runOnIdle { AppPlugin.entries.none { vm.pluginChecks.state(id, it) == PluginState.Checking } } }
     private fun status(p: AppPlugin, server: String = "fixture-a") = rule.onNodeWithTag("plugin-status-${p.key}-$server").performScrollTo()
-    private fun more(p: AppPlugin) = rule.onNodeWithTag("plugin-more-${p.key}").performScrollTo().performClick()
+    private fun direct(p: AppPlugin) = rule.onNodeWithTag("plugin-more-${p.key}").assertDoesNotExist()
     private fun button(p: AppPlugin, server: String = "fixture-a") = rule.onNodeWithTag("plugin-button-${p.key}-$server").performScrollTo()
 
     @Test fun automaticAnswersRequireSeparateConfirmations() {
@@ -86,6 +86,22 @@ class PluginsSettings2233UiTest {
             rule.onNodeWithTag("auto-answer-confirm-$server").assertDoesNotExist()
         } finally {
             rule.runOnUiThread { rig.close() }
+        }
+    }
+
+    @Test fun removalTracksOwnershipAndAvailabilityForEveryPlugin() {
+        val installed = PluginState.Installed("1.0", true)
+        for (p in AppPlugin.entries) {
+            fun allowed(state: PluginState, live: Boolean = true, busy: Boolean = false) =
+                removalReason(p, state, live, busy) == null
+            assertEquals(p.label, p != AppPlugin.BOARD, allowed(installed))
+            assertEquals(p.label, p != AppPlugin.BOARD && p != AppPlugin.HERDR_BRIDGE, allowed(installed.copy(enabled = false)))
+            assertTrue(p.label, !allowed(installed.copy(theirs = true)))
+            assertTrue(p.label, !allowed(installed.copy(own = "/work/mine")))
+            assertTrue(p.label, !allowed(installed, live = false))
+            assertTrue(p.label, !allowed(installed, busy = true))
+            assertTrue(p.label, !allowed(PluginState.Checking))
+            assertTrue(p.label, !allowed(PluginState.Absent()))
         }
     }
 
@@ -128,8 +144,7 @@ class PluginsSettings2233UiTest {
         // 2.3.5: nothing to do, so no button.
         status(AppPlugin.APPROVALS).assertTextEquals("Up to date")
         rule.onNodeWithTag("plugin-button-approvals-fixture-a").assertDoesNotExist()
-        rule.onNodeWithTag("plugin-remove-approvals-fixture-a").assertDoesNotExist()
-        more(AppPlugin.APPROVALS)
+        direct(AppPlugin.APPROVALS)
         rule.onNodeWithTag("plugin-remove-approvals-fixture-a").assertExists()
     }
 
@@ -216,7 +231,7 @@ class PluginsSettings2233UiTest {
         rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }
         settled()
         status(AppPlugin.APPROVALS).assertTextEquals("Up to date")
-        more(AppPlugin.APPROVALS)
+        direct(AppPlugin.APPROVALS)
         rule.onNodeWithTag("plugin-version-approvals").performScrollTo().assertTextEquals("Version $shipped in this app.")
     }
 
@@ -244,7 +259,7 @@ class PluginsSettings2233UiTest {
 
     @Test fun savesListsTheManifestPaths() = screen {
         settled()
-        more(AppPlugin.APPROVALS)
+        direct(AppPlugin.APPROVALS)
         for (leaf in AppPlugin.APPROVALS.leaves) rule.onNodeWithText("~/$leaf").assertExists()
         assertTrue(AppPlugin.APPROVALS.leaves.isNotEmpty())
     }
@@ -281,7 +296,7 @@ class PluginsSettings2233UiTest {
         a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("0.1.0", true, "/home/dev/.local/share/herdrdroid/plugins/approvals", com.billmongan.herdrdroid.plugins.PluginFiles.CHANGED)
         rule.runOnUiThread { vm.pluginChecks.check(a.server.id) }
         settled()
-        more(AppPlugin.APPROVALS)
+        direct(AppPlugin.APPROVALS)
         // The changed Approvals has no main button of its own: replacing it is the user's choice.
         fun fits(tag: String) {
             val b = rule.onNodeWithTag(tag).performScrollTo().getUnclippedBoundsInRoot()

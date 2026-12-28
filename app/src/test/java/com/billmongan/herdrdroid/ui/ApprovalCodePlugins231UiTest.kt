@@ -79,7 +79,7 @@ class ApprovalCodePlugins231UiTest {
     @Test fun aServerWithItsOwnToolSaysInstalledAndOffersNoChange() = screen({ a.codeTool.there = true; a.plugins.theirs += "user-totp" }) {
         rule.onNodeWithTag("plugin-state-approval-code-fixture-a").performScrollTo().assertTextEquals("Installed. This server has its own copy; the app leaves it as it is.")
         rule.onNodeWithTag("plugin-button-approval-code-fixture-a").assertDoesNotExist()
-        rule.onNodeWithTag("plugin-more-approval-code").performScrollTo().performClick()
+        rule.onNodeWithTag("plugin-more-approval-code").assertDoesNotExist()
         rule.onNodeWithTag("plugin-remove-approval-code-fixture-a").assertDoesNotExist()
         own("code-create").assertExists()
         assertEquals("a tool that was there opens no setup", null, vm.waiting.code.setup)

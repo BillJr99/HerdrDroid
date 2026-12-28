@@ -221,13 +221,13 @@ private val APPROVAL_SCENES = listOf(
         part("sign in") { signIn(); settle(3_000) }
         part("the list") { fromDrawer("Plugins"); settle(4_000); pages("plugins", 4) }
         part("check for updates") { plugins(); goTag("plugins-check"); settle(5_000); picture("checked") }
-        part("all of one") { plugin(CODE); picture("unfolded"); goTag("plugin-more-$CODE"); picture("more") }
+        part("all of one") { plugin(CODE); picture("unfolded"); reveal("plugin-saves-$CODE", hasTestTag("plugin-saves-$CODE")); picture("more") }
         for (key in listOf(QUEUE, CODE, "approvals", "cogload", "board")) part("install $key") {
             plugin(key); picture("unfolded"); goTag("plugin-button-$key-harbor"); settle(1_500); picture("asks"); goTag("plugin-confirm"); picture("works")
             arrived("one link of $key", test = { it.optString("kind") == "plugin" && it.optString("text").startsWith("link ") && "/$key" in it.optString("text") }); settle(4_000); picture("installed")
         }
         part("remove the approval queue") {
-            plugin(QUEUE); if (!there("plugin-remove-$QUEUE-harbor")) goTag("plugin-more-$QUEUE"); goTag("plugin-remove-$QUEUE-harbor"); settle(1_000); picture("asks"); goTag("plugin-confirm")
+            plugin(QUEUE); goTag("plugin-remove-$QUEUE-harbor"); settle(1_000); picture("asks"); goTag("plugin-confirm")
             arrived("one unlink", test = { it.optString("kind") == "plugin" && it.optString("text").startsWith("unlink ") }); settle(3_000); picture("removed")
             atComputer(HARBOR, "test ! -e ~/.local/bin/user-ask-queue")
         }

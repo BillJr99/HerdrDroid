@@ -34,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,7 +117,7 @@ internal fun PluginsSettings(vm: AppViewModel) {
     val checks = vm.pluginChecks
     if (vm.servers.isEmpty()) { Text("Add a server first.", color = Palette.Muted, fontSize = 13.sp); return }
     vm.servers.forEach { s -> key(s.id) { LaunchedEffect(vm.serverLive(s.id)) { checks.onOpen(s.id); vm.discoverBoard(s.id) } } }
-    Text("Small programs that run on a server and add to the app. The app brings them along; nothing is installed until you say so. Tap a name for its page.", color = Palette.Muted, fontSize = 13.sp)
+    Text("Small programs that run on a server and add to the app. The app brings them along; nothing is installed until you say so. Choose Settings to manage a plugin.", color = Palette.Muted, fontSize = 13.sp)
     AppPlugin.entries.forEach { p -> key(p) { PluginRow(vm, p) } }
 }
 
@@ -202,6 +201,7 @@ private fun PluginRow(vm: AppViewModel, plugin: AppPlugin) {
                         color = if (!vm.serverLive(s.id) || checks.needsYou(s.id, plugin)) Palette.OrangeInk else Palette.Ink, fontSize = 14.sp)
                 }
             } }
+            PluginSettingsButton(vm, plugin, "Settings")
         }
     }
 }
@@ -287,13 +287,18 @@ private fun PrivatePanesServer(vm: AppViewModel, server: Server) {
     SettingNote("Marking an agent also prevents temporary panes from opening for that agent.")
 }
 
-/** What few people need: where it shows, the versions, what it works with and what it leaves on a server. */
 @Composable
-internal fun PluginMore(vm: AppViewModel, plugin: AppPlugin, servers: List<Server>) {
+internal fun PluginSettingsButton(vm: AppViewModel, plugin: AppPlugin, label: String = "Plugin settings") {
+    androidx.compose.material3.OutlinedButton(onClick = { vm.openPlugin(plugin) },
+        modifier = Modifier.testTag("plugin-open-" + plugin.key).semantics { contentDescription = plugin.label + " settings" }) {
+        Text(label)
+    }
+}
+
+@Composable
+internal fun PluginDetails(vm: AppViewModel, plugin: AppPlugin, servers: List<Server>) {
     val checks = vm.pluginChecks
-    var more by rememberSaveable(plugin.key) { mutableStateOf(false) }
-    TextButton(onClick = { more = !more }, modifier = Modifier.testTag("plugin-more-${plugin.key}").semantics { contentDescription = (if (more) "Less about " else "More about ") + plugin.label }) { Text(if (more) "Less" else "More") }
-    if (!more) return
+    SectionHead("Plugin details")
     Text("In the app: ${plugin.shows}.", color = Palette.Muted, fontSize = 13.sp)
     checks.bundled(plugin)?.let { Text("Version $it in this app.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-version-${plugin.key}")) }
     if (!checks.needsMet(plugin)) Text("Works with: ${plugin.needsText}.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-works-with-${plugin.key}"))
@@ -302,15 +307,30 @@ internal fun PluginMore(vm: AppViewModel, plugin: AppPlugin, servers: List<Serve
     servers.forEach { s -> key(s.id) { RemovePlugin(vm, s, plugin) } }
 }
 
+internal fun removalReason(plugin: AppPlugin, state: PluginState, connected: Boolean, busy: Boolean): String? = when {
+    !connected -> "Connect to check whether the app can remove this plugin."
+    state !is PluginState.Installed -> "Removal needs a current installation check."
+    state.theirs || state.own != null -> "The server manages this copy. The app cannot remove it."
+    plugin == AppPlugin.BOARD -> "The app does not remove Board."
+    busy -> "Wait for the current operation to finish."
+    plugin.host == PluginHost.HERMES && !state.enabled -> "Turn on the Hermes plugin before removing it."
+    else -> null
+}
+
 /** Taking [plugin] off [server], where the app may do that. */
 @Composable
 private fun RemovePlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
     val checks = vm.pluginChecks
     val state = checks.state(server.id, plugin)
-    var asking by remember { mutableStateOf(false) }
-    if (vm.serverLive(server.id) && state is PluginState.Installed && state.own == null && !state.theirs && plugin != AppPlugin.BOARD &&
-        checks.work(server.id, plugin)?.running != true && !(plugin.host == PluginHost.HERMES && !state.enabled))
-        TextButton(onClick = { asking = true }, modifier = Modifier.testTag("plugin-remove-${plugin.key}-${server.id}")
+    if (state is PluginState.Absent || state !is PluginState.Installed && checks.known(server.id, plugin) != true) return
+    val reason = removalReason(plugin, state, vm.serverLive(server.id), checks.work(server.id, plugin)?.running == true)
+    if (reason != null) {
+        Text(server.label + " · " + reason, color = Palette.Muted, fontSize = 13.sp,
+            modifier = Modifier.testTag("plugin-kept-" + plugin.key + "-" + server.id))
+        return
+    }
+    var asking by remember(server, plugin, state) { mutableStateOf(false) }
+    TextButton(onClick = { asking = true }, modifier = Modifier.testTag("plugin-remove-${plugin.key}-${server.id}")
             .semantics { contentDescription = "Remove: ${plugin.label} on ${server.label}" }) { Text("Remove from ${server.label}") }
     if (asking) PluginConfirm(checks.turns, "${PluginAct.REMOVE.label}: ${plugin.label}", PluginAct.REMOVE.label, pluginConfirmation(plugin, PluginAct.REMOVE, state, server.label, server.user, checks.bundled(plugin)),
         onConfirm = { asking = false; checks.run(server.id, plugin, PluginAct.REMOVE) }, onDismiss = { asking = false })

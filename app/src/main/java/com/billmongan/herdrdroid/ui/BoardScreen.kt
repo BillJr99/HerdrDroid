@@ -147,6 +147,7 @@ internal fun BoardScreen(
     onReleaseSelect: (String) -> Unit = {},
     releasePlan: com.billmongan.herdrdroid.board.ReleasePlan? = null,
     releaseAge: String? = null,
+    pluginSettings: (@Composable () -> Unit)? = null,
 ) {
     var showColumns by remember(columns) { mutableStateOf(columns) }
     var confirmingSetup by remember { mutableStateOf<BoardSetupRow?>(null) }
@@ -233,6 +234,7 @@ internal fun BoardScreen(
             Row(bar, verticalAlignment = Alignment.CenterVertically) { toolbar(Modifier.weight(1f)) }
         }
         ScreenToast()
+        if (active == null && !showRelease) pluginSettings?.invoke()
         if (showRelease && active == null) {
             ReleaseScreen(
                 releases = releaseNames,
