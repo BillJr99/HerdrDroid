@@ -160,3 +160,24 @@ internal fun AppViewModel.startSplit(plans: List<NewTaskPlan>) {
         }
     }
 }
+
+/** Pasted suggestions are plain data. They never supply a server, job token or permission. */
+internal fun NewTaskForm.openProposal() {
+    if (!open || split != null || plan != null || checking || steps.isNotEmpty() || goal.isBlank()) return
+    val rows = proposal.trim().lines().map { line -> line.split('|').map { it.trim() } }
+    if (rows.size != 3 || rows.any { fields -> fields.size != 5 || fields.any { it.isBlank() || it.any(Char::isISOControl) } }) {
+        problem = "Use three lines with five fields on each line."
+        return
+    }
+    val draft = SplitDraft()
+    rows.forEachIndexed { index, fields ->
+        val part = draft.parts[index]
+        part.title = fields[0]
+        part.agent = fields[1]
+        part.paths = fields[2].split(',').joinToString("\n") { it.trim() }
+        part.deliverable = fields[3]
+        part.acceptance = fields[4]
+    }
+    problem = null
+    split = draft
+}

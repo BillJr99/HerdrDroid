@@ -58,6 +58,7 @@ internal class SplitDraft {
 }
 
 internal class NewTaskForm {
+    var proposal by mutableStateOf("")
     var split by mutableStateOf<SplitDraft?>(null)
     var open by mutableStateOf(false)
     var serverId by mutableStateOf<String?>(null)
@@ -90,6 +91,7 @@ internal fun AppViewModel.openNewTask() {
 
 internal fun AppViewModel.newTaskServer(id: String?) {
     val t = newTask
+    if (t.serverId != id) t.proposal = ""
     t.serverId = id
     t.agents = null
     t.git = null
@@ -316,12 +318,13 @@ internal fun AppViewModel.backNewTask() {
         // Only a stopped run is left here; the goal is kept, so it need not be typed again.
         t.steps.isNotEmpty() -> {
             t.steps = emptyList(); t.plan = null; t.made = null; t.git = null
-            t.split = null; t.problem = null
+            t.split = null; t.proposal = ""; t.problem = null
             t.open = false
         }
         t.split?.review != null -> t.split?.review = null
         t.split != null -> {
             t.split = null
+            t.proposal = ""
             t.problem = null
         }
         t.plan != null -> t.plan = null

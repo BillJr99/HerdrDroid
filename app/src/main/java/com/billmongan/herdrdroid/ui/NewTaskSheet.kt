@@ -35,6 +35,7 @@ import com.billmongan.herdrdroid.newTaskFolder
 import com.billmongan.herdrdroid.newTaskServer
 import com.billmongan.herdrdroid.reviewNewTask
 import com.billmongan.herdrdroid.reviewSplit
+import com.billmongan.herdrdroid.openProposal
 import com.billmongan.herdrdroid.startNewTask
 import com.billmongan.herdrdroid.startSplit
 import com.billmongan.herdrdroid.savedSplits
@@ -134,6 +135,12 @@ private fun TaskForm(vm: AppViewModel) {
         t.problem = null
         t.split = SplitDraft()
     }) { Text("Split into three parts") }
+    OutlinedTextField(t.proposal, { t.proposal = it }, label = { Text("Agent proposal") },
+        supportingText = { Text("Optional. Paste three lines, each with title | agent | paths | deliverable | check. Separate paths with commas.") },
+        maxLines = 5, modifier = Modifier.fillMaxWidth())
+    if (t.proposal.isNotBlank()) {
+        TextButton(enabled = t.goal.isNotBlank() && !t.checking, onClick = { t.openProposal() }) { Text("Review split") }
+    }
     if (server != null) {
         val jobs = produceState(emptyList<String>(), server.id) { value = vm.savedSplits(server.id) }
         jobs.value.forEach { token ->
@@ -154,6 +161,9 @@ private fun SplitForm(vm: AppViewModel, draft: SplitDraft) {
         Text("Part ${index + 1}")
         OutlinedTextField(part.title, { part.title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Text("Agent")
+        if (part.agent.isNotBlank() && part.agent !in t.agents.orEmpty()) {
+            Text("${part.agent} is unavailable. Choose an installed agent.", color = Palette.OrangeInk)
+        }
         t.agents.orEmpty().forEach { agent ->
             TextButton(onClick = { part.agent = agent }) {
                 Text(if (part.agent == agent) "Selected $agent" else agent)
