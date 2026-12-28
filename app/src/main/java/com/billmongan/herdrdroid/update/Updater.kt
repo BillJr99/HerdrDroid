@@ -241,6 +241,7 @@ class Updater(
         if (release.metadataSize <= 0 || release.metadataSize > MAX_METADATA_BYTES) return null
         val metaFile = File(dir, name)
         return try {
+            dir.mkdirs()
             http.download(url, userAgent, metaFile, MAX_METADATA_BYTES, {}, { cancelled })
             if (cancelled) { metaFile.delete(); return null }
             val metadata = parseUpdateMetadata(metaFile.readText())
