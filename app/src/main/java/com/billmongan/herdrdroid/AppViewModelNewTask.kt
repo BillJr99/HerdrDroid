@@ -42,7 +42,22 @@ internal class NewTaskPlan(
     val startIn: String get() = copy?.startIn ?: folder
 }
 
+internal class SplitPart {
+    var title by mutableStateOf("")
+    var agent by mutableStateOf("")
+    var deliverable by mutableStateOf("")
+    var paths by mutableStateOf("")
+    var acceptance by mutableStateOf("")
+}
+
+internal class SplitDraft {
+    val token = "job-" + UUID.randomUUID().toString().take(12)
+    val parts = List(3) { SplitPart() }
+    var independent by mutableStateOf(false)
+}
+
 internal class NewTaskForm {
+    var split by mutableStateOf<SplitDraft?>(null)
     var open by mutableStateOf(false)
     var serverId by mutableStateOf<String?>(null)
     var agents by mutableStateOf<List<String>?>(null)
@@ -121,7 +136,7 @@ internal suspend fun AppViewModel.checkNewTaskFolder() {
 /** Builds the review: the folder is read again for a free name. Nothing changes on the server. */
 internal fun AppViewModel.reviewNewTask() {
     val t = newTask
-    if (t.checking || t.plan != null || t.steps.isNotEmpty()) return
+    if (t.split != null || t.checking || t.plan != null || t.steps.isNotEmpty()) return
     val server = servers.firstOrNull { it.id == t.serverId }
     val link = newTaskLink(server?.id)
     val kind = t.kind
@@ -176,6 +191,7 @@ private fun stateOf(e: Throwable): StepState = when {
 /** Start task: each step once, in order; the first that does not go stops the rest. Nothing is ever deleted. */
 internal fun AppViewModel.startNewTask() {
     val t = newTask
+    if (t.split != null) return
     val p = t.plan ?: return
     // A second tap finds the steps already there.
     if (t.steps.isNotEmpty()) return
@@ -300,6 +316,10 @@ internal fun AppViewModel.backNewTask() {
         t.steps.isNotEmpty() -> {
             t.steps = emptyList(); t.plan = null; t.made = null; t.git = null
             t.open = false
+        }
+        t.split != null -> {
+            t.split = null
+            t.problem = null
         }
         t.plan != null -> t.plan = null
         else -> t.open = false

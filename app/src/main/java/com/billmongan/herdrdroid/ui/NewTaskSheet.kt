@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.NewTaskPlan
+import com.billmongan.herdrdroid.SplitDraft
 import com.billmongan.herdrdroid.StepState
 import com.billmongan.herdrdroid.backNewTask
 import com.billmongan.herdrdroid.checkNewTaskFolder
@@ -43,6 +44,7 @@ import com.billmongan.herdrdroid.startNewTask
 internal fun NewTaskSheet(vm: AppViewModel) {
     val t = vm.newTask
     val plan = t.plan
+    val split = t.split
     val running = t.steps.isNotEmpty()
     FieldDialog(
         onDismissRequest = vm::backNewTask,
@@ -52,6 +54,7 @@ internal fun NewTaskSheet(vm: AppViewModel) {
                 ScreenToast()
                 when {
                     running -> TaskSteps(vm)
+                    split != null -> SplitForm(vm, split)
                     plan != null -> TaskReview(plan)
                     else -> TaskForm(vm)
                 }
@@ -60,7 +63,7 @@ internal fun NewTaskSheet(vm: AppViewModel) {
         },
         confirmButton = {
             when {
-                running -> {}
+                running || split != null -> {}
                 plan != null -> Button(onClick = vm::startNewTask) { Text("Start task") }
                 else -> Button(enabled = t.serverId != null && t.kind != null && t.goal.isNotBlank() && t.git != null && !t.checking, onClick = vm::reviewNewTask) {
                     Text(if (t.checking) "Checking…" else "Review")
@@ -68,7 +71,7 @@ internal fun NewTaskSheet(vm: AppViewModel) {
             }
         },
         dismissButton = {
-            TextButton(onClick = vm::backNewTask) { Text(if (running) "Close" else if (plan != null) "Back" else "Cancel") }
+            TextButton(onClick = vm::backNewTask) { Text(if (running) "Close" else if (split != null) "Keep as one job" else if (plan != null) "Back" else "Cancel") }
         },
     )
 }
@@ -108,6 +111,33 @@ private fun TaskForm(vm: AppViewModel) {
     if (server != null && vm.readyBoardEndpoint(server.id) != null) {
         TaskSwitch("Make a card", t.makeCard, true, "On the server's board.") { t.makeCard = it }
     }
+    TextButton(enabled = t.goal.isNotBlank() && !t.checking, onClick = {
+        t.problem = null
+        t.split = SplitDraft()
+    }) { Text("Split into three parts") }
+}
+
+@Composable
+private fun SplitForm(vm: AppViewModel, draft: SplitDraft) {
+    val t = vm.newTask
+    Text(t.goal)
+    Text("Choose three different agents. Each part needs its own files and must work without the other two. You combine the branches and run the final checks.")
+    draft.parts.forEachIndexed { index, part ->
+        Text("Part ${index + 1}")
+        OutlinedTextField(part.title, { part.title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Text("Agent")
+        t.agents.orEmpty().forEach { agent ->
+            TextButton(onClick = { part.agent = agent }) {
+                Text(if (part.agent == agent) "Selected $agent" else agent)
+            }
+        }
+        OutlinedTextField(part.deliverable, { part.deliverable = it }, label = { Text("Deliverable") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(part.paths, { part.paths = it }, label = { Text("Files or folders, one per line") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(part.acceptance, { part.acceptance = it }, label = { Text("Acceptance check") }, modifier = Modifier.fillMaxWidth())
+    }
+    TaskSwitch("Each part can start independently", draft.independent, true,
+        "No part needs another part’s changes before it can start.") { draft.independent = it }
+
 }
 
 @Composable
