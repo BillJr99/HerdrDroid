@@ -7254,9 +7254,13 @@ private fun detectPlainPrompt(
     val wentOn = agentWentOn(below)
     val codex = agent.equals("codex", true)
     val beforeMenu = raw.take(firstOption.coerceAtLeast(0))
-    val approvalRows = if (codex) beforeMenu.drop(beforeMenu.indexOfLast { CODEX_FOOTER.matches(it.trim()) } + 1)
+    // The parser reads 80 rows. An Agy diff can begin higher up, so bind the tap to
+    // every visible row above the choices and use the full screen for the final check.
+    val agyEdit = agent.equals("agy", true) && beforeMenu.lastOrNull { it.isNotBlank() }?.trim() == "Accept this file edit?"
+    val approvalRows = if (agyEdit) text.lines().dropLast(raw.size - firstOption)
+        else if (codex) beforeMenu.drop(beforeMenu.indexOfLast { CODEX_FOOTER.matches(it.trim()) } + 1)
         else beforeMenu
-    val approvalStart = approvalRows.indexOfLast { row ->
+    val approvalStart = if (agyEdit) 0 else approvalRows.indexOfLast { row ->
         val body = clean(row)
         when (agent?.lowercase()) {
             "codex" -> CODEX_COMMAND_HEADING.matches(body) || CODEX_OTHER_APPROVAL.matches(body)
@@ -7330,7 +7334,7 @@ private fun detectPlainPrompt(
                 // last option's last row, with each option's own row; none when they can't be mapped.
                 val bottom = rawAt.getOrNull(lastOptionEnd) ?: -1
                 val at = run.map { rawAt.getOrNull(it.first) ?: -1 }
-                p.dialogRows = if (aboveText != null && walkTop in 0..firstOption && firstOption == at.firstOrNull() &&
+                p.dialogRows = if (!agyEdit && aboveText != null && walkTop in 0..firstOption && firstOption == at.firstOrNull() &&
                     bottom >= firstOption && at.all { it in walkTop..bottom } && run.size == numbered.size)
                     DialogRows(raw.subList(walkTop, bottom + 1).map { cardRegionRow(it) }, at.map { it - walkTop }) else null
             }

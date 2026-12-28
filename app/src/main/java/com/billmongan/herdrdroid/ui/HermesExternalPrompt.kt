@@ -101,6 +101,11 @@ internal fun ExternalHermesApproval(
     }
 }
 
+internal class ClarifyDraft(choices: List<String>) {
+    val selected = mutableStateOf(setOfNotNull(recommendedOf(choices.distinct())))
+    val typed = mutableStateOf("")
+}
+
 @Composable
 internal fun ExternalHermesClarify(
     title: String,
@@ -110,10 +115,11 @@ internal fun ExternalHermesClarify(
     enabled: Boolean,
     status: String?,
     actionsAvailable: Boolean = true,
+    draft: ClarifyDraft = remember(choices, title, multiSelect) { ClarifyDraft(choices) },
     answer: (String) -> Unit,
 ) {
-    var selected by remember(choices, multiSelect) { mutableStateOf(setOfNotNull(recommendedOf(choices.distinct()))) }
-    var typed by remember(choices, title) { mutableStateOf("") }
+    var selected by draft.selected
+    var typed by draft.typed
     ExternalHermesPromptSurface {
         Text(title.ifBlank { "Hermes is asking" }, fontWeight = FontWeight.SemiBold, color = Palette.Ink)
         description?.takeIf { it.isNotBlank() && it != title }?.let { Text(it, color = Palette.Ink) }

@@ -203,8 +203,7 @@ class InstantCards2220UiTest {
         assertTrue("${vm.lastToast}", "no longer on the screen" in vm.lastToast.orEmpty())
     }
 
-    /** 2.3.6 (the user: "it sits with the button greyed out like it is thinking about sending"). */
-    @Test fun theTappedRowSaysSendingAndThenSentWhileTheAgentStillDrawsTheQuestion() = run {
+    @Test fun aTapHidesTheQuestionWhileTheReceiptIsStillPending() = run {
         show()
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         var waiting = false
@@ -215,8 +214,8 @@ class InstantCards2220UiTest {
         drainWithTime { waiting }
         rule.waitForIdle()
         assertEquals("not called sent before the computer took it", "Sending\u2026", atTheCheck)
-        rule.onNodeWithTag("card-title", useUnmergedTree = true).assertTextContains("Sent, waiting for Claude", substring = true)
-        option("Yes").assertTextContains("\u2713 Sent", substring = true)
+        rule.onNodeWithTag("card-title", useUnmergedTree = true).assertDoesNotExist()
+        option("Yes").assertDoesNotExist()
         rule.onNodeWithText("\u2713 Sending\u2026", substring = true).assertDoesNotExist()
         assertEquals("one tap, one set of keys", listOf("enter"), sent)
         frame = answered
@@ -232,8 +231,8 @@ class InstantCards2220UiTest {
         option("Yes").performClick()
         drainWithTime { !vm.answerInFlight("p1") }
         rule.waitForIdle()
-        // 2.2.32: nothing can tell yet, so the card says only that the app checks.
-        rule.onNodeWithTag("card-title", useUnmergedTree = true).assertTextContains("Checking", substring = true)
+        // The receipt is still pending. No second tap is offered.
+        rule.onNodeWithTag("card-title", useUnmergedTree = true).assertDoesNotExist()
         // The same question is still there after the reconnect: still nothing more goes.
         rule.runOnUiThread { reconnected() }
         drainWithTime { rule.waitForIdle(); vm.heldAnswer("fixture", "p1")?.phase == AnswerPhase.DROPPED }

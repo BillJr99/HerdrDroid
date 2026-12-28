@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.submittingCard
 import com.billmongan.herdrdroid.questions.hermesApprovalText
 import com.billmongan.herdrdroid.questions.sameHermesCommand
 import androidx.compose.ui.unit.Dp
@@ -748,13 +749,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (isHermes) vm.hermesGatewayPrompts.forEach { g ->
             if (g.isApproval && g.commandWhole && sameHermesCommand(g.command, prompt?.hermesApprovalText())) return@forEach
             androidx.compose.runtime.key(g.sessionId, g.promptId) {
-                HermesGatewayCard(g, sending = vm.hermesGatewayAnswering != null) { choice, answer, confirmed ->
+                HermesGatewayCard(g, sending = vm.hermesGatewayAnswering != null, submitted = vm.hermesGatewayAnswering == g.promptId) { choice, answer, confirmed ->
                     vm.answerHermesGatewayPrompt(g, choice, answer, confirmed)
                 }
             }
             Spacer(Modifier.height(10.dp))
         }
-        prompt?.let { p ->
+        if (!vm.submittingCard(vm.current?.id, pane, prompt)) prompt?.let { p ->
           QuestionPlace(reading = p.readingQuestion) {
               QuestionCardBlock(vm, paneId, pane, p, instant, shownTarget, preview = openingPreview != null, screenText,
                   answerDraft?.text, { setAnswerDraft(it) }) { hermesLive = false; fullTerminal = true; termFollow = true }

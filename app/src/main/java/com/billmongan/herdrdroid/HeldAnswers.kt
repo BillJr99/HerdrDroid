@@ -216,6 +216,20 @@ internal fun AppViewModel.heldTitle(a: HeldAnswer?): String? = when (a?.phase) {
     else -> null
 }
 
+/** Hide only the question being submitted. Keep navigation, checkboxes and a failed answer available. */
+internal fun AppViewModel.submittingCard(server: String?, pane: Pane?, prompt: Prompt?): Boolean {
+    if (pane == null || prompt == null) return false
+    val a = heldAnswer(server, pane.id) ?: return false
+    if (a.phase != AnswerPhase.SENDING || !a.pane.sameCardOccupant(pane) ||
+        (a.prompt != prompt && !sameAsk(a.prompt, prompt))) return false
+    return when (val act = a.act) {
+        is AnswerAct.Key -> act.key == "esc"
+        is AnswerAct.Typed -> true
+        is AnswerAct.Pick -> !com.billmongan.herdrdroid.herdr.isCheckbox(act.choice.label) &&
+            act.choice != prompt.claudeCheckboxAction && act.choice.label != "Show full command"
+    }
+}
+
 /** What a card needs to show an answer of its pane: the answer, its state in words, and Cancel. */
 internal class HeldCard(val answer: HeldAnswer, val title: String?, val cancel: (HeldAnswer) -> Unit,
     /** 2.2.33: gives the same answer to the question on the screen now; null where that is not the same question. */
@@ -293,7 +307,7 @@ internal fun changesFiles(p: Prompt): Boolean {
     val command = parts?.command?.trim().orEmpty()
     // What it asks and its title only: a command, a rule or a reason beside it may well hold such a word, and the
     // question can hold all of the prompt in one line.
-    return FILE_CHANGE_ASK.containsMatchIn(p.question) ||
+    return "Accept this file edit?" in p.question || FILE_CHANGE_ASK.containsMatchIn(p.question) ||
         // "Create timestamp file" can be the title of a command, which the card shows whole.
         !RUNS_A_COMMAND.containsMatchIn(p.question) && parts?.blocks.orEmpty().any { it.kind != com.billmongan.herdrdroid.herdr.QKind.COMMAND && FILE_CHANGE_TITLE.containsMatchIn(it.text) } ||
         // Only a path: the change to it is not in the card.
