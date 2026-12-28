@@ -8,7 +8,7 @@ import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.UserItem
 
 /*
- * 2.2.15 (Bill, 2026-12-04: "for the background shells and subagents list show the command of each shell and let
+ * 2.2.15 (the user, 2026-12-04: "for the background shells and subagents list show the command of each shell and let
  * me click on them to see a terminal output view of them and same for subagents let me click and see their
  * transcript when possible"). The rules behind the Work screen's shell and subagent rows, kept apart from the
  * Compose code so they can be tested: which command a row shows, which file its output view may read, how a
@@ -26,7 +26,7 @@ import com.billmongan.herdrdroid.transcript.UserItem
  */
 private const val SECRET_KEY_WORDS =
     """token|secret|passw(?:or)?d|passphrase|pass|pwd|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key"""
-private val STRONG_KEY = Regex("""(?i)token|secret|passw(?:or)?d|passphrase|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key""")
+private val STRONG_KEY = Regex("""(?i)token|secret|passw(?:or)?d|passphrase|pass[_-]?code|pass[_-]?key|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key""")
 /** A key word ending in pass or pwd (DB_PASS, PGPASS, MYSQL_PWD) names a password; these words do not. */
 private val NOT_A_PASS = setOf("bypass", "compass", "surpass", "overpass", "underpass", "trespass", "encompass", "multipass",
     "onepass", "firstpass", "secondpass")
@@ -69,7 +69,8 @@ private fun keyValueSecret(m: MatchResult): Boolean {
         if (weak.isEmpty()) return false // bypass=1, compass: north
         // A test summary's "PASS: 12" or "pass: 3"; "pass: hunter2" is still a secret.
         if (':' in sep && parts.size == 1 && (key.uppercase() == key || NUMBER_VALUE.matches(bare))) return false
-        if (weak.all { it.endsWith("pwd") } && value.take(1) in setOf("/", "~")) return false // PWD=/srv/app, OLDPWD=/tmp
+        // PWD=/srv/app or OLDPWD=/tmp, the working folder; MYSQL_PWD=/x is a password.
+        if (parts.joinToString("") in setOf("pwd", "oldpwd") && value.take(1) in setOf("/", "~")) return false
     }
     if (NUMBER_VALUE.matches(bare) && parts.any { it in COUNT_KEY }) return false // input_tokens=1234
     return true
@@ -130,6 +131,8 @@ private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     Regex("""(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb|mariadb-admin|mariadb-dump|mariadb-import|mariadb-check|mariadb-show))(?![\w.-])((?:'[^'\r\n]*'|"[^"\r\n]*"|[^\r\n|;&'"]){0,200}?\s-p)(?!\s|•+(?:\s|$)|thread\b)("(?:[^"\\\r\n]|\\[^\r\n])*+"?|'(?:[^'\\\r\n]|\\[^\r\n])*+'?|[^\s"']+)""") to
         { m: MatchResult -> m.value.substring(0, m.groups[2]!!.range.first - m.range.first) + "•••" },
     KEY_VALUE to { _: MatchResult -> "" }, // keyValueSub, see redactSecrets
+    // 2.2.33: the one-time code in an approval queue's answer line.
+    Regex("""(\sanswer\s+)[0-9]{3}\s?[0-9]{3}\b""") to { m: MatchResult -> m.groupValues[1] + "•••" },
     Regex("""://[^/\s:@]+:[^/\s@]+@""") to { _: MatchResult -> "://•••@" },
 )
 

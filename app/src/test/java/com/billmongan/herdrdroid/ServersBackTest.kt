@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.1.3, Bill: the server list opened from a connected app had no way back out; Back left the app
+ * 2.1.3, the user: the server list opened from a connected app had no way back out; Back left the app
  * and opening it again landed on the list. Back now returns to where the list was opened from.
  */
 @RunWith(AndroidJUnit4::class)
@@ -98,7 +98,7 @@ class ServersBackTest {
         assertEquals(Screen.Home, vm.serversBack)
     }
 
-    // 2.2.5, Bill: Back from Servers left the app. The machine menu's "All servers…" disconnected,
+    // 2.2.5, the user: Back from Servers left the app. The machine menu's "All servers…" disconnected,
     // so the list became the main screen and Back had nowhere to go but out of the app.
     @Test fun allServersFromTheMachineMenuKeepsTheServerAndBackReturnsToTheMainScreen() {
         connected()
@@ -120,7 +120,7 @@ class ServersBackTest {
         assertEquals(Screen.Agent(codex.id), vm.screen)
     }
 
-    // 2.2.7, Bill: with no server open Back left the app; it now goes to the main screen.
+    // 2.2.7, the user: with no server open Back left the app; it now goes to the main screen.
     @Test fun withNoServerOpenBackGoesToTheMainScreenNotOutOfTheApp() {
         assertEquals(Screen.Servers, vm.screen)
         assertEquals(Screen.Home, vm.serversBack)

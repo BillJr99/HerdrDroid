@@ -1,0 +1,26 @@
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mTest only. One Bash foreground call, timeout [0m[48;2;50;50;50m       [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50m200000: python3 -c "import time; time.sleep(100)". [0m[48;2;50;50;50m [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mWhen it ends reply only DONE.[0m[48;2;50;50;50m                       [0m
+
+[0m[38;2;168;168;168m● [0mSleeping 100 seconds in foreground [0m[38;2;168;168;168m· 9s[0m
+[0m[38;2;168;168;168m  ⎿  $ python3 -c "import time; time.sleep(100)" (10s)[0m
+     [0m[38;2;168;168;168m(ctrl+b to run in background)[0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ focus one: reply only RHO[0m[48;2;50;50;50m                           [0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ focus two: reply only TAU[0m[48;2;50;50;50m                           [0m
+  [0m[38;2;168;168;168m⎿  Queued · ctrl+enter to send now[0m
+
+[0m[38;2;215;119;87m✽ [0m[38;2;223;134;102mHerding…[0m[38;2;220;129;97m [0m[38;2;168;168;168m(11s · ↓ 122 tokens)[0m
+[0m[38;2;168;168;168m  ⎿  Tip: Run claude --continue or claude --resume to[0m
+     [0m[38;2;168;168;168mresume a session[0m
+
+[0m[38;2;136;136;136m──────────────────────────────────────────────────────[0m
+[0m[38;2;168;168;168m❯ [0m[2mPress up to edit queued messages[0m
+[0m[38;2;136;136;136m──────────────────────────────────────────────────────[0m
+[0m[38;2;136;136;136m  [0m[38;2;255;193;7m⏵⏵ auto mode on [0m[38;2;168;168;168m· [0m[7m[38;2;0;204;204m6 background tasks [0m[38;2;168;168;168m· enter to v…[0m
+
+[0m[38;2;168;168;168m  [0m[1m● main[0m
+[0m[1m  [0m[38;2;168;168;168m◯ general-purpose  Waiting o… 32s · ↓ 62.7k tokens[0m
+[0m[38;2;168;168;168m  ◯ general-purpose  waiting on 1 shell · Sleep te…[0m
+[0m[38;2;168;168;168m  ◯ general-purpose  Waiting f… 32s · ↓ 62.8k tokens[0m

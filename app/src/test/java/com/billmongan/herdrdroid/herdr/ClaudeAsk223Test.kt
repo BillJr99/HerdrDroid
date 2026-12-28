@@ -15,7 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.3 (Bill: "Claude tab herdrdroid failed to parse that yes/no question and the most recent
+ * 2.2.3 (the user: "Claude tab herdrdroid failed to parse that yes/no question and the most recent
  * question please fix in 2.2.3 now"). Claude Code 2.1.330's permission prompt, captured live
  * (captured-2.1.330-ask, plain and ansi): a title with "· from the general-purpose agent", a
  * description, the command in a dashed frame with a "│" gutter, explanation rows (a permissions

@@ -1,21 +1,5 @@
-29
+0
 
-# The ids the 29 accepted errors carry, so lint_gate.py reports only the ids above
-# the count that are not already listed here. Ids are "<count> [<id>]" per the report.
-# Never delete an id to silence a new one; a new id above baseline must surface.
-1 [ApplySharedPref]
-20 [AutoboxingStateCreation]
-3 [ComposableNaming]
-9 [GradleDependency]
-2 [HardcodedText]
-1 [InlinedApi]
-10 [MissingPermission]
-1 [ModifierParameter]
-1 [MonochromeLauncherIcon]
-1 [NewApi]
-2 [ObsoleteSdkInt]
-1 [OldTargetApi]
-15 [RememberReturnType]
-3 [RestrictedApi]
-1 [TrustAllX509TrustManager]
-2 [UnusedAttribute]
+# The accepted lint error count. Android lint reports 0 errors on main, so any
+# error fails tools/ci/lint_gate.py. Never raise this number to silence a new
+# error; fix the error instead.

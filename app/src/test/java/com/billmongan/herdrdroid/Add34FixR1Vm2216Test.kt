@@ -212,6 +212,12 @@ class Add34FixR1Vm2216Test {
             }
         }","cwd":"/fixture","terminal_id":"$terminal","scroll":{"offset_from_bottom":$liveScrollOffset}}"""
 
+        var askTail: (() -> String)? = null
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if ("askOnly" !in command) return super.input(command, input, expectedConnection)
+            return ok(checkNotNull(askTail).invoke())
+        }
+
         private fun ok(out: String) = ExecResult(0, out, "")
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")

@@ -10,7 +10,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.15 (Bill: "pushing the button on herdrdroid does nothing"): the checks on the computer (Python, and the shell
+ * 2.2.15 (the user: "pushing the button on herdrdroid does nothing"): the checks on the computer (Python, and the shell
  * check where python3 is missing) pass Hermes's real Dangerous Command panel while its countdown and composer spinner
  * tick, and still refuse a changed command. The card's guard as the app builds it, the check as the app sends it.
  */

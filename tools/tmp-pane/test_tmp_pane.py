@@ -16,11 +16,14 @@ from pathlib import Path
 SCRIPT = Path(os.environ.get("TMP_PANE_SCRIPT") or Path(__file__).resolve().parents[2] / "app/src/main/assets/tmp_pane.py")
 
 FAKE_HERDR = r'''#!/usr/bin/env python3
-import json, os, sys
+import fcntl, json, os, sys
 S = os.path.join(os.environ["FAKE_DIR"], "state.json")
 LOG = os.path.join(os.environ["FAKE_DIR"], "herdr.log")
 a = sys.argv[1:]
 open(LOG, "a").write(json.dumps(a) + "\n")
+# Each fake command reads and may rewrite the same file, even process-info.
+lock = open(S + ".lock", "a")
+fcntl.flock(lock, fcntl.LOCK_EX)
 st = json.load(open(S))
 def save(): json.dump(st, open(S, "w"))
 def out(r): print(json.dumps({"id": "x", "result": r}))
@@ -56,7 +59,11 @@ elif a[:2] == ["pane", "list"]:
     out({"panes": [{k: v for k, v in p.items() if k != "fg"} for p in st["panes"]]})
 elif a[:2] == ["pane", "process-info"]:
     p = next(p for p in st["panes"] if p["pane_id"] == a[3])
-    out({"process_info": {"foreground_processes": [{"name": n} for n in p["fg"]]}})
+    st["looks"] = st.get("looks", 0) + 1; save()
+    fg = p["fg"]
+    # A new shell reads its startup files first: nothing at all, then its helpers beside it.
+    if st["looks"] <= int(os.environ.get("FAKE_STARTUP", "0")): fg = [[], ["basename", "bash", "lesspipe"]][st["looks"] > 1]
+    out({"process_info": {"foreground_processes": [{"name": n} for n in fg]}})
 elif a[:2] == ["pane", "run"]:
     if os.environ.get("FAKE_RUN_FAIL"): sys.stderr.write("run boom"); sys.exit(1)
     p = next(p for p in st["panes"] if p["pane_id"] == a[2])
@@ -145,7 +152,7 @@ class CommandTab(unittest.TestCase):
         state["panes"][0].update(workspace_id="w2", cwd=str(e.home))
         (e.fake / "state.json").write_text(json.dumps(state))
         payload = dict(workspace="w2", cwd=str(e.home), command=body, source="w2:p2",
-                       tab=state["panes"][0]["tab_id"], status="idle")
+                       tab=state["panes"][0]["tab_id"])
         return subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), "command"],
                               input=json.dumps(payload), capture_output=True, text=True, timeout=20,
                               env=dict(PATH="/usr/bin:/bin", HOME=str(e.home), FAKE_DIR=str(e.fake),
@@ -174,6 +181,35 @@ class CommandTab(unittest.TestCase):
         self.assertNotEqual(self.invoke(e, "pwd", FAKE_BUSY="1").returncode, 0)
         self.assertTrue(any(a[:2] == ["tab", "create"] for a in e.log()))
         self.assertFalse(any(a[:2] == ["pane", "run"] for a in e.log()))
+
+    def test_a_shell_still_reading_its_startup_files_is_waited_for(self):
+        e = Env()
+        r = self.invoke(e, "pwd", FAKE_STARTUP="4")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(len([a for a in e.log() if a[:2] == ["pane", "run"]]), 1)
+
+    def test_a_refused_tab_is_left_open(self):
+        # Someone may have opened it on the computer meanwhile, and herdr can't close only an unused tab.
+        e = Env()
+        self.invoke(e, "pwd", FAKE_BUSY="1")
+        self.assertIn("Command", e.labels())
+        self.assertFalse(any(a[:2] == ["tab", "close"] for a in e.log()))
+        # The command may have started there: that tab stays.
+        e = Env()
+        r = self.invoke(e, "pwd", FAKE_RUN_FAIL="1")
+        self.assertEqual(json.loads(r.stdout), {"ok": False, "phase": "command"})
+        self.assertIn("Command", e.labels())
+
+    def test_a_failure_before_the_command_did_not_run_it(self):
+        e = Env()
+        r = self.invoke(e, "pwd", FAKE_CREATE_FAIL="1")
+        self.assertEqual(json.loads(r.stdout), {"ok": False, "phase": "refused"})
+
+    def test_refusals_before_the_command_say_so(self):
+        # The app shows "not run" only for this phase; anything else may have started.
+        for body, extra in (("pwd", {"FAKE_BUSY": "1"}), ("x" * 4001, {})):
+            r = self.invoke(Env(), body, **extra)
+            self.assertEqual(json.loads(r.stdout), {"ok": False, "phase": "refused"})
 
     def test_long_command_cannot_create_a_tab(self):
         e = Env()
@@ -397,6 +433,40 @@ class Close(unittest.TestCase):
 
 
 class ProbeStatus(unittest.TestCase):
+    def test_question_privacy_without_starting_launchers(self):
+        e = Env()
+        path = e.home / ".config/herdr/agent-startup.json"
+        cfg = json.loads(path.read_text())
+        rc, reply = e.run("privacy")
+        self.assertEqual(rc, 0)
+        self.assertIn("opencode-private", reply["private"])
+        self.assertEqual(reply["agents"], [])
+        for value in (True, "yes", None):
+            cfg["private"] = value
+            path.write_text(json.dumps(cfg))
+            rc, reply = e.run("privacy")
+            self.assertNotEqual(rc, 0)
+            self.assertNotIn("private", reply)
+            rc, reply = e.run("probe")
+            self.assertEqual(rc, 0)
+            self.assertIsNone(reply["private"])
+
+    def test_question_privacy_tells_a_missing_setup_file_from_an_unusable_one(self):
+        e = Env()
+        path = e.home / ".config/herdr/agent-startup.json"
+        path.write_text("{")
+        rc, reply = e.run("privacy")
+        self.assertEqual((rc, reply["phase"]), (2, "privacy"))
+        path.unlink()
+        rc, reply = e.run("privacy")
+        self.assertEqual((rc, reply["private"], reply["private_panes"]), (0, [], []))
+        path.write_text(json.dumps({"never_open": ["writer"], "private_panes": ["p1"]}))
+        rc, reply = e.run("privacy")
+        self.assertEqual((rc, reply["private"], reply["private_panes"]), (0, ["writer"], ["p1"]))
+        self.assertEqual(e.run("probe")[0], 3)
+        path.write_text('{"private_panes":[null]}')
+        self.assertNotEqual(e.run("privacy")[0], 0)
+
     def test_probe(self):
         e = Env(tabs=BASE_TABS + [{"tab_id": "w2:t50", "label": "pi-tmp1", "workspace_id": "w2"}],
                 rows=["pi-tmp1\tw2:t50\tclaude\tc\twhen\n", "omp-tmp1\tw2:t99\tclaude\tc\twhen\n"])
@@ -404,6 +474,7 @@ class ProbeStatus(unittest.TestCase):
         self.assertEqual((rc, d["ok"], d["launcher"], d["workspace"]), (0, True, True, "w2"))
         names = [a["name"] for a in d["agents"]]
         self.assertEqual(names, ["claude", "codex", "pi", "omp", "nomodel"])  # copilot, hermes, opencode-private excluded
+        self.assertEqual(d["private"], ["opencode-private"])
         pi = next(a for a in d["agents"] if a["name"] == "pi")
         self.assertEqual((pi["model_flag"], pi["default_model"]), (True, "default-model"))
         self.assertFalse(next(a for a in d["agents"] if a["name"] == "nomodel")["model_flag"])

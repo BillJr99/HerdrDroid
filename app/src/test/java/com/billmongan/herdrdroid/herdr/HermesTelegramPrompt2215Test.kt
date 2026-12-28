@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "Make sure hermes pane questions and approvals render right both regular and telegram").
+ * 2.2.15 (the user, 2026-12-05: "Make sure hermes pane questions and approvals render right both regular and telegram").
  * The herdr "Hermes Telegram" pane's prompt blocks as cards, from its real captures (screens/hermes-telegram:
  * captured-2.2.12-render at 134 and 60 columns, and the live idle pane of 2026-12-05).
  */
@@ -24,6 +24,12 @@ class HermesTelegramPrompt2215Test {
     }
 
     private fun card(s: String) = HermesTelegramPrompt.detect(s)
+
+    @Test fun onlyAnInputPromptCanPrecedeTheHeader() {
+        val block = "== question #6 ==\nWhich colour?\n  #1 red\n(/answer @6 TEXT or #K, /skip @6)"
+        for (prefix in listOf("user> ", "hermes> ", "  user> ", "  hermes> ")) assertNull(prefix, card(prefix + block))
+        for (prefix in listOf("", "> ", "Lab phone chat about> ")) assertTrue(prefix, card(prefix + block) != null)
+    }
 
     @Test fun theNewestQuestionUnderItsPromptIsACard() {
         val c = checkNotNull(card(screen("captured-2.2.12-render/pending-134.txt")))
@@ -202,6 +208,7 @@ class HermesTelegramPrompt2215Test {
             val wrapped = hardWrap(logical, w)
             val c = checkNotNull(card(wrapped)) { "no card at $w:\n$wrapped" }
             cut++
+            assertTrue("keep the row boundary for comparison at $w", '\n' in c.hermesCommand.orEmpty())
             assertEquals("$w", listOf("/deny 9"), c.choices.map { it.keys })
             assertTrue("$w", c.choices.none { it.keys.startsWith("/approve") })
             assertTrue("$w", c.shownParts().details.any { "wraps at the pane's edge" in it && "/approve 9 once" in it })

@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Which color do you prefer?
+options: Red (recommended) | Green | Blue | Or type your own answer…
+source: Junie phantom question capture, read from the screen.

@@ -20,10 +20,10 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "Hermes has a question it won't let me answer in herdrdroid the button does nothing and
+ * 2.2.15 (the user, 2026-12-04: "Hermes has a question it won't let me answer in herdrdroid the button does nothing and
  * I can't hit down arrow with any effect in terminal view"). Real probe captures of Hermes's classic clarify panel
  * (captures/hd2215-submit/hermes, local paths and names replaced with ones of the same length): a short question,
- * and one as long as Bill's, whose title Hermes cuts on the composer rule with "..." instead of the rule's last "─".
+ * and one as long as the user's, whose title Hermes cuts on the composer rule with "..." instead of the rule's last "─".
  * The probe showed at the keyboard: Down moves the highlight, Enter locks it ("? Clarify: ... → <answer>"); Enter on
  * Other opens "✎ ❯ type your answer here and press Enter", where typed text and Enter answer.
  */
@@ -73,7 +73,7 @@ class HermesClarify2215Test {
         assertNull(card("long-other-after"))
     }
 
-    /** Bill's case: the long question, its rule ticking between the card's read and the check on the computer. */
+    /** The user's case: the long question, its rule ticking between the card's read and the check on the computer. */
     @Test fun aLongQuestionsCardSendsArrowsAndEnterOnceAndTheDialogCloses() = fixture("long-1") {
         status(Status.DONE)
         readSelectedPane()
@@ -111,6 +111,12 @@ class HermesClarify2215Test {
         readSelectedPane()
         val typed = displayed()
         assertTrue("the card shows the answer line", typed.hermesTypedClarify)
+        val pane = checkNotNull(vm.pane("p1"))
+        val route = vm.sendComposerText(pane, "Follow up", typed, vm.cardTarget("p1"), terminalView = false)
+        assertEquals(AppViewModel.ComposerRoute.QUEUED, route)
+        assertEquals("Follow up", vm.queued.single().text)
+        assertEquals(listOf("down down down enter"), sent)
+        assertFalse(vm.answerInFlight("p1"))
         beforeCheck = { ansiOverride = capture("long-other-editor-2") }
         afterTextFn = { capture("long-other-after") }
         vm.answerTyped(checkNotNull(vm.cardTarget("p1")), typed, null, "Anna does it", delivered = {})

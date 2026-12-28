@@ -11,7 +11,7 @@ import java.io.File
 import kotlin.io.path.createTempDirectory
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "It said the message changed at the computer when trying to send vibe and I had to use
+ * 2.2.15 (the user, 2026-12-04: "It said the message changed at the computer when trying to send vibe and I had to use
  * terminal view. That's a lie."). Two captures from a throwaway Mistral Vibe 3.2.1 pane, with the same long draft
  * typed into its box: [a] as typed, [b] after Vibe redrew (one column wider: its rules gain a "─" and the draft
  * wraps at other words, "citing file" / "and line" against "citing file and" / "line"). Nothing was typed between
@@ -23,6 +23,26 @@ class VibeDraftRewrap2215Test {
     private val b = res("vibe/live-2026-12-04-2215/vibe-draft-rewrap-b.visible.ansi")
     private val edited = b.replace("blocking findings", "blocking issues")
     private val footerMoved = a.replace(" 3% ", " 4% ")
+
+    @Test fun aSecondPhoneCannotEnterWhileTheFirstHoldsTheLock() {
+        val py = python()
+        assumeTrue("needs python3", py != null)
+        val dir = createTempDirectory("draft-lock").toFile()
+        val lock = DRAFT_SEND_LOCK.replace("/tmp/", "./")
+        fun run(command: String) = ProcessBuilder(py!!, "-c", lock, "fixture", command)
+            .directory(dir).redirectErrorStream(true).start()
+        val first = run("echo ready && read release")
+        try {
+            assertEquals("ready", first.inputStream.bufferedReader().readLine())
+            assertEquals(3, run("exit 1").waitFor())
+            first.outputStream.bufferedWriter().use { it.write("release\n") }
+            assertEquals(0, first.waitFor())
+            assertEquals(0, run("exit 0").waitFor())
+        } finally {
+            first.destroy()
+            dir.deleteRecursively()
+        }
+    }
 
     @Test fun `the same Vibe draft wrapped two ways reads as two texts row by row, and as one by its words`() {
         val da = checkNotNull(paneDraftOf(a, "vibe")).text
@@ -264,12 +284,7 @@ class VibeDraftRewrap2215Test {
         assertFalse(hasUnsentDraft(a.replace(Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]"), ""), "vibe"))
     }
 
-    @Test fun `Draft shows only for an idle or finished agent`() {
-        assertTrue(showsDraft(Status.IDLE, true))
-        assertTrue(showsDraft(Status.DONE, true))
-        assertFalse(showsDraft(Status.WORKING, true))
-        assertFalse(showsDraft(Status.NEEDS_YOU, true))
-        assertFalse(showsDraft(Status.IDLE, false))
+    @Test fun `draft panes exclude empty composers`() {
         val peeks = mapOf("p1" to Peek("", "", a), "p2" to Peek("", "", res("vibe/live-2026-12-04-2215/vibe-idle-empty.ansi")))
         assertEquals(setOf("p1"), draftPanes(peeks) { "vibe" })
     }

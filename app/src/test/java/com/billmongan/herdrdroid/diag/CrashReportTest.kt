@@ -10,6 +10,7 @@ import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -17,7 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/** The crash and freeze report files: one per event, sanitized, deleted after send or dismiss. */
+/** The crash and freeze report files: one per event, sanitized, kept until deleted. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h1400dp")
 class CrashReportTest {
@@ -54,6 +55,18 @@ class CrashReportTest {
         assertFalse(text, text.contains("secret-token"))
     }
 
+    @Test fun freezeReportSaysWhetherTheAppWasOnScreen() {
+        CrashReport.onSleep()
+        CrashReport.writeFreeze(app, "main stack line", "agents: pi")
+        var text = CrashReport.pending(app).single().text
+        assertTrue(text, text.contains("shown: no"))
+        CrashReport.onWake()
+        CrashReport.writeFreeze(app, "main stack line", "agents: pi")
+        text = CrashReport.pending(app).last().text
+        assertTrue(text, text.contains("shown: yes"))
+        assertTrue(text, text.contains("front ") && text.contains("s ago"))
+    }
+
     @Test fun aFreezeReportIsWrittenAndListed() {
         CrashReport.writeFreeze(app, "main stack line", "agents: pi")
         val pending = CrashReport.pending(app)
@@ -62,7 +75,22 @@ class CrashReportTest {
         assertTrue(pending.single().text.contains("main stack line"))
     }
 
-    @Test fun discardRemovesTheFileSoTheOfferIsShownOnce() {
+    /** 2.3.2: enough to tell a crash apart, and only the kind of a page: never the pane, server or path it shows. */
+    @Test fun theReportSaysWhichPagesWereOpenAndHowMuchMemoryIsUsed() {
+        val vm = com.billmongan.herdrdroid.AppViewModel(app)
+        vm.screen = com.billmongan.herdrdroid.Screen.Home
+        repeat(9) {
+            vm.screen = com.billmongan.herdrdroid.Screen.Files("/made-up/folder", com.billmongan.herdrdroid.Screen.Home)
+            vm.screen = com.billmongan.herdrdroid.Screen.Agent("made-up-pane")
+        }
+        CrashReport.write(app, "crash", "stack", "agents")
+        val text = CrashReport.pending(app).single().text
+        assertTrue(text, text.lines().contains("screens: " + List(4) { "Files > Agent" }.joinToString(" > ")))
+        assertTrue(text, Regex("""(?m)^android: \d+\nrunning for: \d+ s\nmemory: \d+ of \d+ MB$""").containsMatchIn(text))
+        assertFalse(text, text.contains("made-up"))
+    }
+
+    @Test fun discardRemovesTheFile() {
         CrashReport.write(app, "crash", "stack", "agents")
         val report = CrashReport.pending(app).single()
         CrashReport.discard(report)
@@ -164,13 +192,71 @@ class CrashReportTest {
         assertEquals("claude,pi; 2 servers", CrashReport.formatAgents(listOf("claude", "pi", "claude", ""), 2))
     }
 
-    /** Round 3 M2: startWatchdog sets the baseline synchronously so a startup stall before the first beat reports. */
+    /** Step 9: a startup stall is a worker that really runs while the main thread never beats.
+     * Small advances with no beats accumulate worker time; the arming look plus the confirming
+     * look then report. (The old single-jump version of this test asserted the false freeze
+     * step 9 removes: one look with a 5 s jump is a paused process, not a stuck main thread.) */
     @Test fun startWatchdogSetsBaselineSynchronouslySoAStartupStallIsReported() {
         val looper = Shadows.shadowOf(android.os.Looper.getMainLooper())
         looper.pause()
         val wd = CrashReport.startWatchdog(app) { "claude" }
-        // Do not drain the main looper: simulate a >5s stall before the posted first beat runs.
+        // Do not drain the main looper: the posted first beat never runs, the worker keeps checking.
+        var stack: String? = null
+        var now = SystemClock.uptimeMillis()
+        repeat(10) {
+            now += CrashReport.CHECK_MS
+            // Keep driving the worker after the first report: later looks return null
+            // (one report per freeze), which must not erase the stack already found.
+            if (stack == null) stack = wd.check(now = now)
+        }
+        assertNotNull("a startup stall with the worker running must produce a freeze stack", stack)
+    }
+
+    /** Step 9: one look with a >5 s jump is a paused process with no worker runtime: no report. */
+    @Test fun aSingleJumpWithoutWorkerTimeIsNotAStartupFreeze() {
+        val looper = Shadows.shadowOf(android.os.Looper.getMainLooper())
+        looper.pause()
+        val wd = CrashReport.startWatchdog(app) { "claude" }
         val stack = wd.check(now = SystemClock.uptimeMillis() + CrashReport.FREEZE_AFTER_MS + 1)
-        assertNotNull("startup stall before first queued beat must produce a freeze stack", stack)
+        assertNull("a single time jump with no worker time between must not report a freeze", stack)
+    }
+
+    @Test fun theNewestTenStayAndTheNewestCrashIsNeverDropped() {
+        CrashReport.write(app, "crash", "the crash", "a")
+        val crash = CrashReport.pending(app).single()
+        crash.file.setLastModified(1_000)
+        for (i in 1..14) {
+            CrashReport.write(app, "freeze", "freeze $i", "a")
+            Thread.sleep(3)
+        }
+        val kept = CrashReport.pending(app)
+        assertEquals(CrashReport.MAX_FILES, kept.size)
+        assertEquals(10, CrashReport.MAX_FILES)
+        assertTrue(kept.any { it.name == crash.name })
+        assertTrue(kept.any { "freeze 14" in it.text })
+        assertFalse(kept.any { "freeze 1\n" in it.text })
+    }
+
+    /** 2.3.1 wrote its reports in the cache, which Android may clear. */
+    @Test fun aReportFromTheOldPlaceMovesAndShows() {
+        val old = java.io.File(app.cacheDir, CrashReport.DIR).apply { mkdirs() }
+        java.io.File(old, "crash-20260101-010101-001.txt").writeText("old report")
+        val report = CrashReport.pending(app).single()
+        assertEquals("old report", report.text)
+        assertEquals("crash", report.kind)
+        assertTrue(report.file.path.startsWith(app.filesDir.path))
+        assertEquals(1, CrashReport.unoffered(app).size)
+    }
+
+    @Test fun whatIsKnownAboutAReportGoesWithIt() {
+        CrashReport.write(app, "crash", "stack", "a")
+        val report = CrashReport.pending(app).single()
+        CrashReport.markOffered(report)
+        CrashReport.setIssue(report, "")
+        // A second look, as after a restart.
+        assertEquals("", CrashReport.issue(CrashReport.pending(app).single()))
+        assertTrue(CrashReport.unoffered(app).isEmpty())
+        CrashReport.discard(report)
+        assertEquals(null, CrashReport.issue(report))
     }
 }

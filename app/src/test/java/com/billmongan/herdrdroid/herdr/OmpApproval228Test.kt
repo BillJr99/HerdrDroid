@@ -9,7 +9,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.8 (Bill: "there's a question for which I cannot send the answer" and "OMP popped up another question
+ * 2.2.8 (the user: "there's a question for which I cannot send the answer" and "OMP popped up another question
  * it won't let me answer and got stuck"): Oh My Pi's tool approval box.
  */
 class OmpApproval228Test {

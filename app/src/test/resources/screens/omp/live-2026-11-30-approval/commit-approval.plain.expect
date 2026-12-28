@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Allow tool: commit
+options: Approve | Deny | Type to deny and steer
+source: Real omp commit tool approval capture, 2026-11-30, read from the screen.

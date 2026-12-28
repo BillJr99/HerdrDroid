@@ -1,7 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
 /**
- * 2.2.15 (Bill, 2026-12-04: "able to recover when panes are stuck automatically preferably by auto
+ * 2.2.15 (the user, 2026-12-04: "able to recover when panes are stuck automatically preferably by auto
  * detecting and responding automatically"). The decisions behind the app's automatic recoveries, kept
  * free of Android and the connection so each one is tested on its own against real screens.
  *
@@ -18,6 +18,11 @@ internal object LostEnter {
     const val MAX_LOOKS = 5
     /** Looks in a row that must show the same sent text, idle, before Enter is pressed once. */
     const val STABLE_LOOKS = 2
+    /**
+     * 2.3.2: looks at a muse pane, about a minute. muse empties its box, and only when it gives up on the
+     * message ("Message not sent ... draft restored") puts the text back.
+     */
+    const val MUSE_LOOKS = 30
     /** Longer text wraps over rows the box reader may not join exactly; it is left to Send draft. */
     const val MAX_CHARS = 2_000
 
@@ -46,10 +51,24 @@ internal object LostEnter {
     /** The sent text and a box's text are the same message once runs of whitespace (wrapping) are set aside. */
     fun same(sent: String, boxText: String): Boolean {
         val a = squash(sent)
-        return a.isNotEmpty() && a == squash(boxText)
+        // 2.2.20: a box cuts a path that is too long for one row, so where it wraps says nothing.
+        return a.isNotEmpty() && (a == squash(boxText) || typedPath(sent) && sent.filterNot(Char::isWhitespace) == boxText.filterNot(Char::isWhitespace))
     }
 
+    private val OWN_FILE = Regex("""\s/\S*/\.herdrdroid/inbox/\S""")
+
+    /**
+     * 2.2.20: [sent] is or names the path of a file the app saved (a secret, an attachment, a long text), so that "/"
+     * word is not a command or a suggestion to pick.
+     */
+    fun typedPath(sent: String): Boolean = sent.trim().let { SecretDrop.isSecretPath(it) || eligible(it) && OWN_FILE.containsMatchIn(it) }
+
     private fun squash(t: String) = t.trim().replace(Regex("""\s+"""), " ")
+
+    private val MUSE_RESTORED = Regex("""(?m)^\s*!\s*Message not sent\b.*\bdraft restored\b""")
+
+    /** muse's own screen says it did not take a message and put it back in its box. */
+    fun museRestored(screen: String?): Boolean = screen != null && MUSE_RESTORED.containsMatchIn(forPhone(screen))
 
     /** What one read of the pane says about a message sent a moment ago. */
     fun verdict(sent: String, screen: String?, agent: String?, status: Status?): Verdict {
@@ -63,7 +82,7 @@ internal object LostEnter {
         if (!draft.bounded || draft.menu) return Verdict.BLOCKED
         if (!same(sent, draft.text)) return Verdict.OTHER_TEXT
         if (status != Status.IDLE && status != Status.DONE) return Verdict.WAIT
-        if (draftSendBlock(draft, status, agent ?: "the agent") != null) return Verdict.BLOCKED
+        if (draftSendBlock(draft, status, agent ?: "the agent", sent) != null) return Verdict.BLOCKED
         return Verdict.SUBMIT
     }
 
@@ -78,24 +97,28 @@ internal object LostEnter {
     /**
      * The watch's memory: Enter is pressed only after [STABLE_LOOKS] reads in a row showed the same
      * sent text with the agent idle, and at most once. Any other text, any dialog, or an empty box
-     * ends it at once.
+     * ends it at once. With [awaitRestore] (muse) an empty box is watched on, and after one only
+     * muse's own "draft restored" notice lets Enter go.
      */
-    class Watch(private val sent: String, private val maxLooks: Int = MAX_LOOKS) {
+    class Watch(private val sent: String, private val maxLooks: Int = MAX_LOOKS, private val awaitRestore: Boolean = false) {
+        /** The box was seen empty since the send, so what is in it now is not simply left over. */
+        var emptied = false
+            private set
         private var looks = 0
         private var submitLooks = 0
         private var lastBox: String? = null
         var pressed = false
             private set
 
-        fun next(verdict: Verdict, boxText: String?): Step {
+        fun next(verdict: Verdict, boxText: String?, restored: Boolean = false): Step {
             if (pressed) return Step.Stop("Enter was already pressed once")
             looks++
             when (verdict) {
-                Verdict.EMPTY -> return Step.Stop("the input box is empty")
+                Verdict.EMPTY -> if (awaitRestore) { emptied = true; submitLooks = 0 } else return Step.Stop("the input box is empty")
                 Verdict.OTHER_TEXT -> return Step.Stop("the input box holds other text")
                 Verdict.BLOCKED -> return Step.Stop("a question or panel is open")
                 Verdict.WAIT -> submitLooks = 0
-                Verdict.SUBMIT -> {
+                Verdict.SUBMIT -> if (!emptied || restored) {
                     submitLooks = if (boxText != null && boxText == lastBox) submitLooks + 1 else 1
                     lastBox = boxText
                     if (submitLooks >= STABLE_LOOKS && boxText != null && same(sent, boxText)) {
@@ -143,24 +166,15 @@ internal object LostEnter {
 /**
  * 2.2.15: a held message (an input line in use, a question open, the agent busy) is no longer given up
  * after one 2-minute window with "Tap Resend". It keeps waiting, more slowly, and goes the moment the
- * blocker clears; only after [MAX_ROUNDS] windows is it reported. Nothing was typed while held, so
+ * blocker clears. 2.2.32: it never gives up by itself; Remove ends it. Nothing was typed while held, so
  * waiting longer can never double a message.
  */
 internal object HeldRearm {
-    /** Windows of [HeldSendRetry] (2 minutes each): about 30 minutes in all. */
-    const val MAX_ROUNDS = 15
-
-    /** How often a held message is checked: every 2 s in the first window, then every 5 s. */
-    fun everyMs(round: Int): Long = if (round <= 1) 2_000L else 5_000L
-
-    /** True when [round] (1-based, the window that just ended) may be followed by another. */
-    fun again(round: Int): Boolean = round in 1 until MAX_ROUNDS
+    /** How often a held message is checked: every 2 s in the first 2-minute window, then every 5 s, and every 15 s after half an hour. */
+    fun everyMs(round: Int): Long = if (round <= 1) 2_000L else if (round <= 15) 5_000L else 15_000L
 
     fun waitingNote(agentName: String, why: String) =
         "Waiting to deliver to $agentName: $why. It goes by itself as soon as that clears."
-
-    fun gaveUp(agentName: String, why: String) =
-        "Not sent to $agentName: $why, for ${MAX_ROUNDS * 2} minutes. Tap Resend to send it anyway."
 }
 
 /**

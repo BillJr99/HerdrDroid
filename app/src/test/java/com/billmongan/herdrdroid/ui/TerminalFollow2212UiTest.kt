@@ -42,7 +42,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 2.2.12 (Bill: a question dialog at the bottom of a pane could not be seen or answered in the
+ * 2.2.12 (the user: a question dialog at the bottom of a pane could not be seen or answered in the
  * Terminal view): the terminal view opens at, and keeps following, the live bottom of the pane.
  */
 @RunWith(AndroidJUnit4::class)

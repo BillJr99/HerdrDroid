@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill, 2026-12-04): Vibe drafts that did not go out, the model picker that "couldn't verify" for
+ * 2.2.15 (the user, 2026-12-04): Vibe drafts that did not go out, the model picker that "couldn't verify" for
  * Vibe and every other agent, and the drawer's model label (Oh My Pi showed none). Every screen here was
  * captured live in a throwaway pane on 2026-12-04 (paths and names replaced, same length).
  */
@@ -20,6 +20,14 @@ class VibeModels2215Test {
     private fun live(agent: String, name: String) = res("/screens/$agent/live-2026-12-04-2215/$name.ansi")
 
     // ---- Bug 1: Vibe drafts --------------------------------------------------------------------
+
+    @Test fun pickerStopsWaitingAsSoonAsTheMenuAppears() = kotlinx.coroutines.runBlocking {
+        val menu = checkNotNull(picker("hermes"))
+        var pauses = 0
+        val found = com.billmongan.herdrdroid.ui.readPickerMenu({ pauses++ }) { menu }
+        org.junit.Assert.assertEquals(menu, found)
+        org.junit.Assert.assertEquals(1, pauses)
+    }
 
     @Test fun `a long relayed draft in Vibe's box is sendable, though one of its rows is only a path`() {
         val screen = live("vibe", "vibe-draft-long-numbered")
@@ -140,7 +148,7 @@ class VibeModels2215Test {
     @Test fun `each harness's footer names its model, from a live capture`() {
         val want = mapOf(
             "codex" to ("codex-start" to "GPT-6.2-Sol · default"),
-            "grok" to ("grok-idle" to "Grok 4.7 (high) · auto-review"),
+            "grok" to ("grok-idle" to "Grok 4.7 (high)"),
             "opencode" to ("opencode-idle" to "Big Pickle OpenCode"),
             "omp" to ("omp-idle" to "llmproxy/flagship__free"),
             "pi" to ("pi-idle" to "llmproxy/flagship__free · medium"),
@@ -159,7 +167,7 @@ class VibeModels2215Test {
     @Test fun `Oh My Pi's model is read whatever glyph is before it, also while it works`() {
         assertEquals("llmproxy/flagship__free",
             footerModel("omp", " ⠸ 2m > ◑ llmproxy/flagship__free > 📁 ~/panes/omp ▶────49%─────╎───┃────128K─\n╰─"))
-        assertEquals("llmproxy/anthropic__claude-opus-5-5",
+        assertEquals("claude-opus-5-5",
             footerModel("omp", " π > ◕ llmproxy/anthropic__claude-opus-5-5 > 📁 ~/panes/omp ▶──12%──128K─"))
         // The old "⬢" form still reads.
         assertEquals("llmproxy/flagship", footerModel("omp", " π > ⬢ llmproxy/flagship > 📁 ~/panes/omp ▶───41%───"))

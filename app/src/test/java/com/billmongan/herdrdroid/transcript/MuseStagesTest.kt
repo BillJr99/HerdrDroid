@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 1.4.8 (Bill: "sometimes there appear to be more than one question and I answer the first one and it
+ * 1.4.8 (the user: "sometimes there appear to be more than one question and I answer the first one and it
  * says the second one was answered outside of the terminal"): one Muse card is one question through
  * redraws, and a real next stage is a new one.
  */
@@ -128,7 +128,7 @@ class MuseStagesTest {
     }
 
     @Test fun aWrappedLineDoesNotEndTheScript() {
-        // A long line wraps with no "│" (the path list in Bill's card); the lines after it are still the script.
+        // A long line wraps with no "│" (the path list in the user's card); the lines after it are still the script.
         fun card(last: String) = buildString {
             appendLine(rule); appendLine("Would you like to run the following command?"); appendLine()
             appendLine("  $ python3 - <<'PY'")

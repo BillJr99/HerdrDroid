@@ -1,0 +1,28 @@
+
+  This covers one kind of request only. The others show up under [0m[1mWaiting
+  [0m[1mfor you [0min the list.
+
+  If the next job needs an answer later, the request will show up by itself. I will
+  also say here what it is.
+
+[0m[38;2;168;168;168m✻ Waiting for [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mbackground agent to finish[0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mPlease look at the report. Also add a menu entry in the side          [0m[48;2;50;50;50m     [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mdrawer that opens a window[0m[48;2;50;50;50m                                                            [0m
+
+  Running [0m[1m1 [0mshell command…
+  [0m[38;2;168;168;168m⎿  $ ls -l | tail -n 12;[0m
+     [0m[38;2;168;168;168mD=~/notes; mkdir -p $D; ls[0m
+     [0m[38;2;168;168;168m-l > $D/list.txt; grep -n "name"[0m
+     [0m[38;2;168;168;168m$D/list.txt | tail -n 5…[0m
+
+[0m[38;2;215;119;87m✻ Hullaballooing… [0m[38;2;168;168;168m(3s · ↓ 333 tokens · thought for 1s)[0m
+[0m[38;2;168;168;168m                                                                       2% until auto-compact[0m
+[0m[38;2;136;136;136m──────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;168;168;168m❯ [0m
+[0m[38;2;136;136;136m──────────────────────────────────────────────────────────────────────────────────────────────[0m
+[0m[38;2;136;136;136m  [0m[38;2;255;193;7m⏵⏵ auto mode on [0m[38;2;168;168;168m· [0m[38;2;0;204;204m5 background tasks [0m[38;2;168;168;168m· esc to interrupt · ↓ to manage[0m
+
+  [0m[1m● main[0m
+[0m[1m  [0m[38;2;168;168;168m◯ general-purpose  waiting on 1 shell · Fix a card · since Monday 10:…[0m
+[0m[38;2;168;168;168m  ◯ general-purpose  Waiting on a test run                21m 13s · ↓ 362.0k tokens[0m

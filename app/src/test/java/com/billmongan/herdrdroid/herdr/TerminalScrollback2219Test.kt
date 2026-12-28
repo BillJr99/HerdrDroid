@@ -13,7 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.19 (Bill: "Make sure I can scroll up in terminal view as far as I want"): the Terminal view
+ * 2.2.19 (the user: "Make sure I can scroll up in terminal view as far as I want"): the Terminal view
  * showed only the last 200 rows it read (herdr's own recent read stops at 1,000). Older rows now load
  * a page at a time from everything herdr holds, while the app keeps at most a few pages.
  */

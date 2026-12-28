@@ -83,7 +83,7 @@ class PaneLoadingTitle227Test {
         }
         rule.mainClock.advanceTimeBy(16)
         assertTrue("the real title", count("Claude") >= 1)
-        assertTrue("the real tile", count("C") >= 1)
+        assertEquals("no letter tile in this bar (2.2.20)", 0, count("C"))
         assertEquals("no loading title left", 0, count(LOADING_TITLE))
         assertEquals(0, spinner())
         assertNoWrongFrame()

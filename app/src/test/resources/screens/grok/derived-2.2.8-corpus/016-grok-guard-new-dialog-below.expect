@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Check SSH to devbox in batch mode
+options: Yes, and don't ask again for anything (always-approve mode) | Yes, proceed | No, reject (type to add feedback) | Never allow: ssh -o BatchMode=yes
+source: agy's adversarial corpus for 2.2.8 (corpus-2.2.8/INDEX.md)
