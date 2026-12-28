@@ -719,6 +719,20 @@ class Advice(unittest.TestCase):
             self.step(i*5, i*5+3)
         self.assertFalse(self.log("reads"))
 
+    def test_handoff_excludes_previous_even_when_current_coordinator_is_busy(self):
+        self.panes.append(self.pane("other"))
+        self.screen("other", "❯")
+        self.publish()
+        doc = self.a.read(self.a.COORD)
+        doc["previous"] = "other"
+        put(self.a.COORD, doc)
+        put(self.a.HOLDS, {"limit/lead": dict(sticky=True, until=None)})
+        self.step(0, 3)
+        self.assertFalse(self.log("targets"))
+        put(self.a.HOLDS, {})
+        self.step(6, 9)
+        self.assertEqual("lead\n", self.log("targets"))
+
     def test_hold_and_fallback(self):
         put(self.a.HOLDS, {"limit/lead": dict(sticky=True, until=None)})
         self.step(0, 3)
