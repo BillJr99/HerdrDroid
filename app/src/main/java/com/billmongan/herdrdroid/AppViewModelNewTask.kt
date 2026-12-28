@@ -316,6 +316,7 @@ internal fun AppViewModel.backNewTask() {
         // Only a stopped run is left here; the goal is kept, so it need not be typed again.
         t.steps.isNotEmpty() -> {
             t.steps = emptyList(); t.plan = null; t.made = null; t.git = null
+            t.split = null; t.problem = null
             t.open = false
         }
         t.split?.review != null -> t.split?.review = null

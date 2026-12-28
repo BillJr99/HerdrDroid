@@ -37,6 +37,9 @@ import com.billmongan.herdrdroid.reviewNewTask
 import com.billmongan.herdrdroid.reviewSplit
 import com.billmongan.herdrdroid.startNewTask
 import com.billmongan.herdrdroid.startSplit
+import com.billmongan.herdrdroid.savedSplits
+import com.billmongan.herdrdroid.checkSavedSplit
+import androidx.compose.runtime.produceState
 
 /**
  * 2.3.2 New task: the form, then exactly what will happen, then each step as it goes. Everything typed and running
@@ -131,6 +134,14 @@ private fun TaskForm(vm: AppViewModel) {
         t.problem = null
         t.split = SplitDraft()
     }) { Text("Split into three parts") }
+    if (server != null) {
+        val jobs = produceState(emptyList<String>(), server.id) { value = vm.savedSplits(server.id) }
+        jobs.value.forEach { token ->
+            TextButton(enabled = !t.checking, onClick = { vm.checkSavedSplit(server.id, token) }) {
+                Text("Check $token")
+            }
+        }
+    }
 }
 
 @Composable
