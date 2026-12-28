@@ -255,7 +255,7 @@ internal val SCENES: List<Scene> = listOf(
             Screen.Settings(home), Screen.Plugins(home), Screen.Files(".", home), Screen.Away(home),
             Screen.Work(agent), Screen.Changes(agent), Screen.Challenge(agent, ask = true),
             Screen.AskTwo, Screen.Search, Screen.SearchAll, Screen.Usage, Screen.History(agent),
-            Screen.Questions, Screen.Board, Screen.Cogload, Screen.ParserSelfCheck(home),
+            Screen.Questions, Screen.Board, Screen.ReleaseDashboard, Screen.Cogload, Screen.ParserSelfCheck(home),
             Screen.Bench(home), Screen.WhatsNew,
         ) + SettingsPart.entries.map { Screen.Part(it, home) }
         for (screen in screens) {

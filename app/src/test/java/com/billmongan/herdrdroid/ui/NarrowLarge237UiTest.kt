@@ -586,12 +586,13 @@ class NarrowLarge237UiTest {
                 "History" to Screen.History(rig.a.pane().id),
                 "Questions" to Screen.Questions,
                 "Board" to Screen.Board,
+                "ReleaseDashboard" to Screen.ReleaseDashboard,
                 "Cogload" to Screen.Cogload,
                 "ParserSelfCheck" to Screen.ParserSelfCheck(Screen.Settings(Screen.Home)),
                 "Bench" to Screen.Bench(Screen.Settings(Screen.Home)),
                 "WhatsNew" to Screen.WhatsNew,
             ) + SettingsPart.entries.map { "Part:${it.name}" to Screen.Part(it, Screen.Home) }
-            assertTrue("screens: ${screens.size}", screens.size == 24 + SettingsPart.entries.size)
+            assertTrue("screens: ${screens.size}", screens.size == 25 + SettingsPart.entries.size)
             val cases = screens.flatMap { (label, s) ->
                 scales.map { (scale, name) -> Case("screen:$label@$name", scale, s) }
             }
