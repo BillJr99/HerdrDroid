@@ -31,6 +31,26 @@ class HermesTelegramCard2215Test {
         return (rows.take(at + 1) + "Lab phone chat about>").joinToString("\n")
     }
 
+    @Test fun telegramQuestionLeavesReadingAfterTwoMatchingLiveReads() = fixture(
+        "== question #8 ==\nWhich color?\n  #1 Blue\n  #2 Green\n(/answer @8 TEXT or #K, /skip @8)\nLab>"
+    ) {
+        status(Status.UNKNOWN)
+        fun card() = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Hermes Telegram"))
+        readSelectedPane()
+        assertTrue(card().readingQuestion)
+        readSelectedPane()
+        assertEquals(listOf("Blue", "Green", "Skip"), card().choices.map { it.label })
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun telegramApprovalLeavesReadingAfterTwoMatchingLiveReads() = fixture(approval()) {
+        status(Status.UNKNOWN)
+        repeat(2) { readSelectedPane() }
+        val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Hermes Telegram"))
+        assertEquals(listOf("Allow once", "Deny"), card.choices.map { it.label })
+        assertTrue(sent.isEmpty())
+    }
+
     @Test fun allowOnceTypesTheApproveCommandForThatNumber() = fixture(approval()) {
         status(Status.UNKNOWN)
         readSelectedPane()
