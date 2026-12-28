@@ -563,7 +563,8 @@ class ComposeUiTest {
         rule.setContent { QuotaChips(r) }
         rule.onNodeWithText("24%").assertIsDisplayed()
         rule.onNodeWithText("12%").assertIsDisplayed()
-        rule.onNodeWithText(com.billmongan.herdrdroid.herdr.shortReset("Nov 19, 7:59am")).assertIsDisplayed()
+        val reset = requireNotNull(com.billmongan.herdrdroid.herdr.holdReset("Nov 19, 7:59am", java.time.ZonedDateTime.now(), clock24 = false))
+        rule.onNodeWithText(reset).assertIsDisplayed()
     }
 
     @Test fun paneCardShowsTitleModelAndUsageAndOpens() {
