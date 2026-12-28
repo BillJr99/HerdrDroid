@@ -34,6 +34,7 @@ internal data class LoopRow(
     val rounds: Int,
     val roundsDone: Int,
     val phrase: String?,
+    val goal: String?,
     val nextRound: Long,
     val lastReason: String?,
 )
@@ -108,10 +109,14 @@ os.replace(f.name, os.path.join(sys.argv[1], "token"))"""
         request(server, "list")
     }
 
-    fun start(server: String, pane: Pane, prompt: String, interval: Int, rounds: Int?, phrase: String?, replace: String?) {
+    fun start(server: String, pane: Pane, prompt: String, interval: Int, rounds: Int?, phrase: String?,
+               replace: String?, goal: String? = null) {
         if (!running(server) || !eligible(server, pane)) return
         val body = JSONObject().put("pane", pane.id).put("occupant", JSONArray(pane.loopIdentity()))
-            .put("prompt", prompt).put("interval", interval)
+            .put("interval", interval)
+        // A goal loop reads the board each round, so it sends no prompt of its own. Its owner is
+        // the label the card menu already filtered by, so the page and the worker agree.
+        if (goal != null) body.put("goal", goal).put("owner", pane.tabLabel) else body.put("prompt", prompt)
         rounds?.let { body.put("rounds", it) }
         phrase?.takeIf { it.isNotBlank() }?.let { body.put("phrase", it) }
         replace?.let { body.put("replace", true).put("id", it) }
@@ -217,6 +222,7 @@ os.replace(f.name, os.path.join(sys.argv[1], "token"))"""
                 rounds = o.optInt("rounds", 0),
                 roundsDone = o.optInt("rounds_done", 0),
                 phrase = if (o.isNull("phrase")) null else o.optString("phrase").takeIf { it.isNotBlank() },
+                goal = if (o.isNull("goal")) null else o.optString("goal").takeIf { it.isNotBlank() },
                 nextRound = o.optLong("next_round", 0),
                 lastReason = o.optJSONObject("last")?.optString("reason")?.takeIf { it.isNotBlank() },
             )

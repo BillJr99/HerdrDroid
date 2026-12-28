@@ -38,6 +38,8 @@ BINS = [HOME / ".local/bin", HOME / "bin"]
 SYSTEM = [Path(d) for d in ("/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin")]
 PANE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,95}")
 BOX = re.compile(r"^\s*[❯›>]\s*(.*)$")
+#: A board card id, the same shape the Board plugin accepts.
+CARD_ID = re.compile(r"[a-z0-9][a-z0-9.-]{0,79}")
 #: What may stand around the phrase on its line: a bullet, quotes, bold marks, a full stop.
 TRIM = " \t●⏺•*_`\"'.!"
 MIN_INTERVAL = 5
@@ -379,6 +381,80 @@ def public(loop):
     return {k: v for k, v in loop.items() if k != "prompt"}
 
 
+def board_script():
+    """The Board plugin beside this one, or None when it is not installed here."""
+    path = Path(__file__).resolve().parent.parent / "board" / "board.py"
+    return path if path.is_file() else None
+
+
+def board_cards():
+    """Every board card, or None when the Board plugin cannot be read. A read never raises."""
+    script = board_script()
+    if script is None:
+        return None
+    env = environment()
+    env.pop("HERDR_PLUGIN_STATE_DIR", None)
+    env.pop("HERDR_PLUGIN_CONFIG_DIR", None)
+    try:
+        result = subprocess.run([sys.executable, "-I", "-B", str(script), "list"],
+                                input=json.dumps({"limit": 250}).encode(), stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=20, env=env, check=True).stdout.decode()
+        data = json.loads(result)
+        if data.get("ok") is True and isinstance(data.get("cards"), list):
+            return [card for card in data["cards"] if isinstance(card, dict)]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def actionable(card, owner, by_id):
+    """Why [card] cannot be resumed for [owner], or None when it can. A read never raises."""
+    if card.get("status") != "doing" or str(card.get("owner") or "").strip().casefold() != owner:
+        return True
+    step = str(card.get("next") or "").strip()
+    if not step or step.casefold() == "none" or card.get("waiting_on"):
+        return True
+    return any(str(dep) not in by_id or by_id[str(dep)].get("status") != "done"
+               for dep in card.get("depends_on") or [])
+
+
+def continue_prompt(card):
+    """The resume line for [card], with its goal and next step as context."""
+    ident = str(card.get("id") or "")
+    title = str(card.get("title") or "").strip() or ident
+    text = f"Continue card {ident} ({title})."
+    goal = str(card.get("goal") or "").strip()
+    if goal:
+        text += f"\nGoal: {goal}"
+    step = str(card.get("next") or "").strip()
+    if step and step.casefold() != "none":
+        text += f"\nNext step: {step}"
+    return text
+
+
+def goal_prompt(cards, owner, goal):
+    """The card a goal loop resumes, as a prompt. None when there is none.
+
+    With goal "board" the oldest actionable doing card for [owner] is chosen. With a card id,
+    only that card is considered. A card is actionable when it is doing, owned by this pane, has
+    a next step and no unresolved dependency. A card that is waiting, blocked or done is left
+    for a person or another card.
+    """
+    wanted = str(owner or "").strip().casefold()
+    if not wanted or not cards:
+        return None
+    by_id = {str(card.get("id") or ""): card for card in cards}
+    if goal != "board":
+        card = by_id.get(goal)
+        return None if card is None or actionable(card, wanted, by_id) else continue_prompt(card)
+    actionable_cards = [card for card in cards
+                        if not actionable(card, wanted, by_id)]
+    if not actionable_cards:
+        return None
+    actionable_cards.sort(key=lambda card: (str(card.get("updated") or ""), str(card.get("id") or "")))
+    return continue_prompt(actionable_cards[0])
+
+
 def stored_verifier():
     """Only a private, regular verifier file is accepted. Never store a reusable start token."""
     try:
@@ -488,7 +564,6 @@ def do_round(loop, now):
             return "rounds"
         if now < loop["next_round"]:
             return "not due"
-        check_prompt(loop["prompt"])
         try:
             snap = snapshot()
             p = snap.get(pane)
@@ -526,6 +601,40 @@ def do_round(loop, now):
         if loop.get("phrase") and phrase_said(loop["phrase"], text or "", p["agent"]):
             remove_loop(pane)
             return "phrase"
+        # A goal loop reads the board only once the pane is ready, so a busy pane never pays for it.
+        if loop.get("goal"):
+            cards = board_cards()
+            if cards is None:
+                return remember(loop, "board unreadable", now)
+            prompt = goal_prompt(cards, loop.get("owner"), loop.get("goal"))
+            if prompt is None:
+                return remember(loop, "no card", now)
+            try:
+                check_prompt(prompt)
+            except Failure:
+                return remember(loop, "bad prompt", now)
+            # The board read takes time; look once more so a late draft or question is never typed over.
+            try:
+                snap = snapshot()
+                p = snap.get(pane)
+                names, pane_ids = private_lists()
+                text = screen(pane) if p is not None else None
+            except private_panes.Unreadable:
+                return remember(loop, "private list unreadable", now)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return remember(loop, "unreadable", now)
+            reason = ready(loop, p, text, names, pane_ids)
+            if reason:
+                if reason == "pane closed":
+                    remove_loop(pane)
+                    return reason
+                return remember(loop, reason, now)
+            if loop.get("phrase") and phrase_said(loop["phrase"], text or "", p["agent"]):
+                remove_loop(pane)
+                return "phrase"
+        else:
+            check_prompt(loop["prompt"])
+            prompt = loop["prompt"]
         # Count the round before typing: an unclear send is still one round, never typed twice.
         loop["rounds_done"] = loop.get("rounds_done", 0) + 1
         loop["next_round"] = now + loop["interval"] * 60
@@ -533,7 +642,7 @@ def do_round(loop, now):
         write_loop(loop)
         sent = False
         try:
-            call("agent", "prompt", pane, "--", loop["prompt"])
+            call("agent", "prompt", pane, "--", prompt)
             sent = True
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
@@ -584,8 +693,17 @@ def start(data):
     pane = data.get("pane")
     if not isinstance(pane, str) or not PANE.fullmatch(pane):
         raise Failure("pane", "A valid pane id is required.")
-    check_prompt(data.get("prompt"))
-    prompt = data["prompt"]
+    goal = data.get("goal")
+    owner = data.get("owner")
+    if owner is not None and (not isinstance(owner, str) or len(owner.strip()) > 200):
+        raise Failure("owner", "The owner is a pane label.")
+    if goal is not None:
+        if not isinstance(goal, str) or (goal != "board" and not CARD_ID.fullmatch(goal)):
+            raise Failure("goal", "The goal is the board or one card id.")
+        prompt = None
+    else:
+        check_prompt(data.get("prompt"))
+        prompt = data["prompt"]
     interval = data.get("interval", MIN_INTERVAL)
     if not isinstance(interval, int) or isinstance(interval, bool) or interval < MIN_INTERVAL:
         raise Failure("interval", f"The interval is at least {MIN_INTERVAL} minutes.")
@@ -631,7 +749,9 @@ def start(data):
             raise Failure("agent", f"This program cannot read {p.get('agent') or 'that agent'}'s input box.")
         now = time.time()
         loop = dict(id=secrets.token_hex(8), pane=pane, agent=p.get("agent") or "",
-                    occupant=occupant(p), prompt=prompt, interval=interval,
+                    occupant=occupant(p), prompt=prompt, goal=goal if isinstance(goal, str) else None,
+                    owner=(owner.strip() if isinstance(owner, str) else "") or p.get("label") or "",
+                    interval=interval,
                     rounds=MAX_PHRASE_ROUNDS if rounds is None else rounds,
                     phrase=phrase if isinstance(phrase, str) else None,
                     rounds_done=0, next_round=now, started=now,

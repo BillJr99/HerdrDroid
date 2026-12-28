@@ -2,7 +2,42 @@
 
 Install **Loop** from the Plugins page and choose a pane. The worker checks once a
 minute. You set the prompt, the interval in minutes (at least five), and a round
-limit or a stop phrase. With only a phrase, the loop ends after 50 rounds.
+limit or a stop phrase. With only a phrase, the loop ends after 50 rounds. Or
+turn on **Resume board work** and the loop reads the server's board instead of a
+fixed prompt.
+
+## Resume board work
+
+A loop can resume the work already on the server's board instead of repeating a
+prompt you type. Turn on **Resume board work** in the app and start the loop as
+you would any other. You may leave the card choice on **Oldest card** or pick one
+doing card. The loop reads the board each round and types the next step of that
+card.
+
+The card must be doing, owned by the pane's label, and have a next step. A card
+that is blocked, waiting, done or owned by another pane is left alone. A card
+with no next step, or with a dependency that is not done, is left alone too. With
+**Oldest card** the loop picks the one that has waited longest. The app sends the
+label its card menu already filtered by, so the page and the worker match on the
+same string. It types:
+
+    Continue card <id> (<title>).
+    Goal: <goal>
+    Next step: <step>
+
+The goal line appears only when the card has a goal. The prompt is read from the
+board each round and is never stored in the loop file, a log or a reply. It goes
+through the same text guards as a typed prompt: a control character or an oversize
+card makes the round skip, never type. When no card qualifies, the round is
+skipped and the last result says so. If the board cannot be read, the round is
+skipped for the same reason. A selected card that stops qualifying is skipped too,
+so a card that is done or blocked mid-loop is never typed again.
+
+The same checks and stop rules apply. A draft, an open question or approval, a
+private pane, a busy agent or a changed session skips the round. The round limit
+and stop phrase still end the loop. The loop only reads the board when the pane
+is ready to receive the step, and it reads the pane once more after the board, so
+a draft or a question that appears during the board read is still not typed over.
 
 ## When a round runs
 
@@ -67,11 +102,15 @@ and the last result. Herdr calls `ensure` at startup. It starts a detached worke
 
 The app sends JSON on standard input. The list includes the supported public
 panes and their agent, terminal and session identifiers. Start requires that
-same three-part occupant, the token, pane id, prompt and stop rule. A replacement
-also requires the current loop id and explicit replacement consent. Stop requires
-the pane and loop id. Stop all checks the entire map of pane ids to loop ids for
-that server. If the list changed, refresh and confirm again. A prompt beginning
-with a dash goes to Herdr as literal text.
+same three-part occupant, the token, pane id and stop rule, plus a prompt or a
+goal. A goal loop sends `goal` instead of a prompt, either `"board"` for the
+oldest actionable card or one card id, and an `owner`: the label the app's card
+menu filtered by, which the worker matches on. A blank owner falls back to the
+pane's own label. A replacement also requires the current loop id and explicit
+replacement consent. Stop requires the pane and loop id. Stop all
+checks the entire map of pane ids to loop ids for that server. If the list
+changed, refresh and confirm again. A prompt beginning with a dash goes to Herdr
+as literal text.
 
 For maintenance, resolve conflicts first. Wait for shutdown to report success
 and a stopped worker before changing files. If the installed script has changed,

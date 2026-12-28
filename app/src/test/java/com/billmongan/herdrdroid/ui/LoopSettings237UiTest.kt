@@ -18,6 +18,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.FakePlugins
+import com.billmongan.herdrdroid.board.BoardCard
+import com.billmongan.herdrdroid.board.BoardSnapshot
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.Screen
@@ -272,6 +274,57 @@ fi
                 .joinToString("") { "%02x".format(it) }, verifier)
         val perms = Files.getPosixFilePermissions(File(state, "token").toPath())
         assertEquals("owner only", setOf(java.nio.file.attribute.PosixFilePermission.OWNER_READ, java.nio.file.attribute.PosixFilePermission.OWNER_WRITE), perms)
+    }
+
+    @Test fun resumeBoardWorkSendsAGoalAndNoPrompt() = rig {
+        rule.showPluginPages(this, plugin = AppPlugin.LOOP)
+        settled()
+        val id = a.server.id
+        rule.onNodeWithTag("loop-pane-$id").performClick()
+        rule.onNodeWithTag("loop-pane-$id-p1").performClick()
+        rule.onNodeWithTag("loop-goal-$id").performClick()
+        rule.onNodeWithTag("loop-prompt-$id").assertDoesNotExist()
+        rule.onNodeWithTag("loop-rounds-$id").performTextInput("3")
+        rule.onNodeWithTag("loop-summary-go-$id").performClick()
+        rule.onNodeWithTag("loop-start-go-$id").performClick()
+        rule.waitUntil(10_000) { rowFile().exists() }
+        val start = requests.firstOrNull { it.first == "start" }?.second
+        assertNotNull("the real program got the start", start)
+        assertEquals("board", start!!.optString("goal"))
+        assertEquals("worker", start!!.optString("owner"))
+        assertFalse("a goal loop sends no prompt", start.has("prompt"))
+        assertEquals("p1", start.optString("pane"))
+        val row = JSONObject(rowFile().readText())
+        assertEquals("board", row.optString("goal"))
+        assertTrue("the pane label is the card owner", row.optString("owner").isNotBlank())
+        assertTrue("no prompt is stored", row.isNull("prompt"))
+    }
+
+    @Test fun resumeBoardWorkCanPickADoingCard() = rig {
+        rule.showPluginPages(this, plugin = AppPlugin.LOOP)
+        settled()
+        val id = a.server.id
+        val card = BoardCard(JSONObject().put("id", "lane-1").put("title", "Loop goal card")
+            .put("status", "doing").put("owner", "worker").put("next", "Write the next piece"))
+        rule.runOnIdle {
+            vm!!.boardStore.connected(id, "store")
+            vm!!.boardStore.snapshot(id, BoardSnapshot(null, listOf(card)))
+        }
+        rule.onNodeWithTag("loop-pane-$id").performClick()
+        rule.onNodeWithTag("loop-pane-$id-p1").performClick()
+        rule.onNodeWithTag("loop-goal-$id").performClick()
+        rule.onNodeWithTag("loop-card-$id").performClick()
+        rule.onNodeWithTag("loop-card-$id-lane-1").performClick()
+        rule.onNodeWithTag("loop-rounds-$id").performTextInput("3")
+        rule.onNodeWithTag("loop-summary-go-$id").performClick()
+        rule.onNodeWithTag("loop-summary-$id").assertTextContains("lane-1", substring = true)
+        rule.onNodeWithTag("loop-start-go-$id").performClick()
+        rule.waitUntil(10_000) { rowFile().exists() }
+        val start = requests.firstOrNull { it.first == "start" }?.second
+        assertNotNull("the real program got the start", start)
+        assertEquals("lane-1", start!!.optString("goal"))
+        assertEquals("worker", start!!.optString("owner"))
+        assertFalse("a goal loop sends no prompt", start.has("prompt"))
     }
 
     @Test fun stoppingP1OnTheOtherServerLeavesThisP1Running() = rig {

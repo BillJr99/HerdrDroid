@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.board.BoardCard
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.paneIsPrivate
@@ -52,6 +54,9 @@ internal fun loopReason(reason: String?): String = when (reason) {
     "no box" -> "The box could not be read"
     "unreadable", "unreadable list", "unreadable screen" -> "The pane could not be read"
     "pane closed" -> "The pane closed"
+    "board unreadable" -> "The board could not be read"
+    "no card" -> "No doing card had a next step"
+    "bad prompt" -> "The card's text could not be sent"
     "phrase" -> "The stop phrase appeared"
     "rounds" -> "It ran its rounds"
     else -> reason
@@ -122,6 +127,7 @@ private fun LoopRowView(vm: AppViewModel, server: Server, row: LoopRow) {
         )
         Text("${row.roundsDone} of ${row.rounds} rounds", color = Palette.Muted, fontSize = 13.sp)
         row.phrase?.let { Text("Stops on: $it", color = Palette.Muted, fontSize = 13.sp) }
+        row.goal?.let { Text("Resume board work", color = Palette.Muted, fontSize = 13.sp) }
         Text(loopReason(row.lastReason), color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("loop-last-${server.id}-${row.pane}"))
         TextButton(
             enabled = !vm.loop.busy(server.id), onClick = { vm.loop.stop(server.id, row) },
@@ -135,12 +141,22 @@ private fun LoopRowView(vm: AppViewModel, server: Server, row: LoopRow) {
 private fun StartLoop(vm: AppViewModel, server: Server) {
     var pane by remember { mutableStateOf("") }
     var prompt by remember { mutableStateOf("") }
+    var goal by remember { mutableStateOf(false) }
+    var goalCard by remember { mutableStateOf("") }
     var minutes by remember { mutableStateOf("5") }
     var rounds by remember { mutableStateOf("") }
     var phrase by remember { mutableStateOf("") }
     val panes = eligiblePanes(vm, server)
     val choices = panes.map { it.id to sessionName(it) }
     val chosen = panes.firstOrNull { it.id == pane }
+    val board by vm.boardStore.state.collectAsState()
+    val doingCards = chosen?.let { selected ->
+        board[server.id]?.cards?.values?.filter {
+            it.status == "doing" && it.owner.equals(selected.tabLabel.trim(), ignoreCase = true)
+        }?.sortedBy { it.id }.orEmpty()
+    }.orEmpty()
+    val cardLabel: (BoardCard) -> String = { "${it.id} (${it.title.ifBlank { it.id }})" }
+    val cardChoices = listOf("" to "Oldest card") + doingCards.map { it.id to cardLabel(it) }
     val existing = vm.loop.loops(server.id).firstOrNull { it.pane == pane }
     var summary by remember(pane, chosen?.loopIdentity(), existing?.id) { mutableStateOf(false) }
     var replace by remember(pane, chosen?.loopIdentity(), existing?.id) { mutableStateOf(false) }
@@ -156,7 +172,22 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
             chosen?.let { sessionName(it) } ?: "Choose a pane",
             "Choose a pane", "loop-pane-${server.id}", choices,
         ) { edit { pane = it; replace = false } }
-        OutlinedTextField(
+        SettingSwitch(
+            "Resume board work", goal,
+            "The loop reads your doing cards on this server and types the next step.",
+            tag = "loop-goal-${server.id}",
+        ) { on -> edit { goal = on; if (on) prompt = "" } }
+        if (goal) {
+            ChoiceMenu(
+                doingCards.firstOrNull { it.id == goalCard }?.let(cardLabel) ?: "Oldest card",
+                "Oldest card", "loop-card-${server.id}", cardChoices,
+            ) { edit { goalCard = it } }
+            if (doingCards.isEmpty()) SettingNote(
+                "No doing card is cached for this pane. Open the Board on this server to load the cards.",
+                "loop-cards-${server.id}",
+            )
+        }
+        if (!goal) OutlinedTextField(
             prompt, { edit { prompt = it } }, label = { Text("Prompt") }, modifier = Modifier.fillMaxWidth().testTag("loop-prompt-${server.id}"),
         )
         OutlinedTextField(
@@ -181,18 +212,22 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
             modifier = Modifier.heightIn(min = 48.dp).testTag("loop-replace-${server.id}")
                 .semantics { contentDescription = if (replace) "Keep the current loop" else "Replace the loop on ${existing.pane}" },
         ) { Text(if (replace) "Keep the current loop" else "Replace the loop on ${existing.pane}") }
-        val canStart = chosen != null && !vm.loop.busy(server.id) && prompt.isNotBlank() && mins >= 5 && !roundsBad &&
+        val canStart = chosen != null && !vm.loop.busy(server.id) && (goal || prompt.isNotBlank()) && mins >= 5 && !roundsBad &&
             (roundsOk || phrase.isNotBlank()) && (existing == null || replace)
         if (summary && chosen != null) {
             Text(
                 "${sessionName(chosen)} on ${server.label}, every $mins minutes for up to ${count ?: 50} rounds." +
-                    (if (phrase.isNotBlank()) " Stop on “$phrase”." else "") + "\n$prompt",
+                    (if (phrase.isNotBlank()) " Stop on “$phrase”." else "") +
+                    (if (goal) "\nResume board work: " +
+                        (doingCards.firstOrNull { it.id == goalCard }?.let(cardLabel) ?: "the oldest doing card") +
+                        "." else "\n$prompt"),
                 color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("loop-summary-${server.id}"),
             )
             Button(
                 onClick = {
                     summary = false
-                    vm.loop.start(server.id, chosen, prompt, mins, count, phrase, existing?.id?.takeIf { replace })
+                    vm.loop.start(server.id, chosen, prompt, mins, count, phrase, existing?.id?.takeIf { replace },
+                        if (goal) goalCard.ifBlank { "board" } else null)
                 },
                 enabled = canStart,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("loop-start-go-${server.id}"),
