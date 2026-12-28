@@ -119,7 +119,7 @@ internal class PaneReader {
     /** [panes] from a list read that began at [begun], with the statuses the stream saw turn after that. */
     fun newest(server: String?, panes: List<Pane>, begun: Long): List<Pane> = panes.map { p ->
         val t = turned["$server|${p.id}"]?.takeIf { it.first > begun && it.second == p.terminalId.orEmpty() }
-        if (t == null || t.third == p.sendStatus) p else p.copy(status = t.third, screenNeedsYouFrom = null)
+        if (t == null || t.third == p.sendStatus) p else p.copy(status = t.third, screenNeedsYouFrom = null, telegramHeading = null)
     }
 
     /** The app locked: nothing read stays in memory. */
@@ -239,7 +239,7 @@ private fun AppViewModel.statusTurned(server: String, h: com.billmongan.herdrdro
     paneReader.noteTurn(server, s)
     h.turned(p.id, now)
     val before = rawWorkPanes
-    val after = before.map { if (it.id == p.id) it.copy(status = now, screenNeedsYouFrom = null) else it }
+    val after = before.map { if (it.id == p.id) it.copy(status = now, screenNeedsYouFrom = null, telegramHeading = null) else it }
     paneDrafts = com.billmongan.herdrdroid.herdr.draftsAfterPaneUpdate(paneDrafts, before.associate { it.id to it.status }, after.associate { it.id to it.status })
     serverPaneDrafts = serverPaneDrafts + (server to paneDrafts)
     publishForegroundInventory(server, after, panesComplete)

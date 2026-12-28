@@ -426,6 +426,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
                     maxLines = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1f) 1 else Int.MAX_VALUE,
                     overflow = TextOverflow.Ellipsis,
                 )
+                s.pane.telegramHeading?.let { ProseLine(it) }
                 s.asks?.let { ProseLine(it) }
                 // 2.2.32: a line of its own, as on the cards, wrapped and never cut.
                 model?.let { Text(it, color = Palette.Blue, fontSize = 12.sp) }

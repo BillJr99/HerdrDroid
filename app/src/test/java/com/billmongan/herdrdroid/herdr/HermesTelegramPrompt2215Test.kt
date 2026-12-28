@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.PaneReader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -136,6 +137,38 @@ class HermesTelegramPrompt2215Test {
         // Another pane with no agent is not read this way.
         val other = p.copy(title = "zsh")
         assertTrue(screenAskable(listOf(other)).isEmpty())
+    }
+
+    @Test fun aSettledTelegramPromptDoesNotKeepItsBadgeOrReturnFromScrollback() {
+        val pane = Pane("p9", "w1:t9", "w1", null, Status.UNKNOWN, "Hermes Telegram", "/fixture")
+        val text = screen("captured-2.2.12-render/pending-134.txt")
+        fun refresh(p: Pane, rows: String) = markScreenNeedsYou(listOf(p), mapOf(p.id to rows)).single()
+        val open = refresh(pane, text)
+        assertEquals(Status.NEEDS_YOU, open.status)
+        assertEquals("Hermes Telegram question #2", open.telegramHeading)
+        val approval = upTo(text, "choices: once, session, always, deny   (/approve 1 CHOICE, /deny 1)")
+        val next = refresh(open, "No pending approvals or questions.\n" + approval)
+        assertEquals("Hermes Telegram approval #1", next.telegramHeading)
+        assertEquals(Status.UNKNOWN, next.sendStatus)
+        assertNull(refresh(next, approval + "\n(a pending prompt was settled)").telegramHeading)
+        assertEquals(Status.UNKNOWN, refresh(pane.copy(scrollOffset = 1), text).status)
+        assertEquals(Status.UNKNOWN, refresh(open, text + "\n(a pending prompt was settled)").status)
+        assertEquals(Status.UNKNOWN, refresh(open, "No pending approvals or questions.").status)
+        assertEquals(open, refresh(open, text))
+        assertEquals(open, markScreenNeedsYou(listOf(open), emptyMap()).single())
+        assertEquals(Status.NEEDS_YOU, refresh(pane.copy(status = Status.NEEDS_YOU), "No pending approvals or questions.").status)
+    }
+
+    @Test fun aNewerStreamStatusClearsTheTelegramHeadingWithTheBadge() {
+        val open = Pane("p9", "w1:t9", "w1", null, Status.NEEDS_YOU, "Hermes Telegram", "/fixture",
+            terminalId = "t1", screenNeedsYouFrom = Status.UNKNOWN, telegramHeading = "Hermes Telegram approval #1")
+        val reader = PaneReader()
+        reader.noteTurn("server", PaneScreen("p9", "t1", "", "idle", "", emptyList(), emptyList(), null, at = 1000))
+        val idle = reader.newest("server", listOf(open), begun = 900).single()
+        assertEquals(Status.IDLE, idle.status)
+        assertNull(idle.screenNeedsYouFrom)
+        assertNull(idle.telegramHeading)
+        assertEquals(open, reader.newest("server", listOf(open), begun = 1100).single())
     }
 
     // ---- Final review of 2.2.15 (codex finding 6): hard wraps at narrow panes ---------------------------------------

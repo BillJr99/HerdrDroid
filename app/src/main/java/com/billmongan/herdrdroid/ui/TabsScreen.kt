@@ -270,6 +270,7 @@ fun TabsScreen(vm: AppViewModel) {
                             AgentTile(p.initial, p.status, size = 36, command = asks != null)
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(sessionName(p), color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                p.telegramHeading?.let { ProseLine(it) }
                                 asks?.let { ProseLine(it) }
                                 Text("on ${server.label} · tap to switch", color = Palette.Muted, fontSize = 12.5.sp)
                                 val model = vm.modelFor(server.id, p.id)
@@ -491,6 +492,7 @@ internal fun PaneCard(
                     }
                 }
                 if (p.folder.isNotBlank()) Text(p.folder, color = Palette.Muted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                p.telegramHeading?.let { ProseLine(it) }
                 asks?.let { ProseLine(it) }
                 model?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                 quota?.takeIf { it.own }?.let { QuotaChips(it, Modifier.padding(top = 2.dp)) }
