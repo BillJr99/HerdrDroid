@@ -88,6 +88,8 @@ import kotlinx.coroutines.launch
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ServersScreen(vm: AppViewModel) {
+    val dayFirst = LocalDayFirst.current
+    val clock24 = LocalQuotaClock24.current
     var finding by remember { mutableStateOf(false) }
 
     // Reset times move with the clock, so a held badge is re-read every half minute while the list
@@ -242,7 +244,7 @@ fun ServersScreen(vm: AppViewModel) {
                                         list.joinToString(" · ") { p ->
                                             if (!vm.showQuotas) return@joinToString p.agentName
                                             val r = vm.quotaFor(s.id, p, s.id == vm.current?.id)
-                                            val held = quotaHeldLabel(r, maxOf(quotasNow, java.time.ZonedDateTime.now()), vm.holdFor(s.id, p), vm.modelFor(s.id, p.id))
+                                            val held = quotaHeldLabel(r, maxOf(quotasNow, java.time.ZonedDateTime.now()), vm.holdFor(s.id, p), vm.modelFor(s.id, p.id), compact = true, clock24 = clock24, dayFirst = dayFirst)
                                             val figure = com.billmongan.herdrdroid.herdr.shownPaneQuota(r, p, vm.modelFor(s.id, p.id), vm.quotaOffline(s.id))
                                             p.agentName + (figure?.let { f -> " ${quotaFigure(f)}" +
                                                 quotaAge(f, java.time.Instant.now())?.let { " ($it)" }.orEmpty() } ?: if (held != null && !com.billmongan.herdrdroid.herdr.QuotaProfiles.noPlan(p.agent)) " · " + quotaMissing(r, p.agent) else "") +

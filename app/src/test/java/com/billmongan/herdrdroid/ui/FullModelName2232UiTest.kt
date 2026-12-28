@@ -309,8 +309,8 @@ class FullModelName2232UiTest {
         }) { at ->
             for ((_, model) in cards) whole(model, at)
             for (name in listOf("pi", "Claude", "Vibe")) whole("$name · sample", at)
-            for (badge in listOf("⚠ 2", "Working", "stale", "Needs you", "Idle")) whole(badge, at)
-            beside(hasTestTag("pane-stale-p1"), "stale", longest, at)
+            for (badge in listOf("⚠ 2", "Working", "10m+", "Needs you", "Idle")) whole(badge, at)
+            beside(hasTestTag("pane-stale-p1"), "10m+", longest, at)
             beside(hasText("Working"), "Working", longest, at)
             beside(hasText("Needs you"), "Needs you", "Opus 5.6 (1M)", at)
         }

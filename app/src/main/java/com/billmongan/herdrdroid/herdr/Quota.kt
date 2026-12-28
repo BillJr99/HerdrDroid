@@ -998,6 +998,17 @@ fun screenShape(text: String): String {
         (if (hits.isEmpty()) "no percentages" else "percentages: " + hits.joinToString("; "))
 }
 
+/** Preserve date-only reports. A dated reset with a clock keeps both parts beyond today. */
+internal fun holdReset(raw: String, now: java.time.ZonedDateTime, clock24: Boolean, dayFirst: Boolean = false): String? {
+    val local = resetTime(raw, now)?.withZoneSameInstant(now.zone) ?: return null
+    val dateOnly = !Regex("""(?i)\d:\d|\d\s*[ap]\.?m|\d\s*(?:h|m)|^in\s""").containsMatchIn(raw)
+    val date = local.format(java.time.format.DateTimeFormatter.ofPattern(if (dayFirst) "EEE dd/MM" else "EEE MM/dd", java.util.Locale.US))
+    if (dateOnly) return date
+    val pattern = if (clock24) "HH:mm" else if (local.minute == 0) "h a" else "h:mm a"
+    val time = local.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.US))
+    return if (local.toLocalDate() == now.toLocalDate()) time else "$date $time"
+}
+
 /**
  * A reset time as the agents print it ("Nov 19, 7:59am (UTC)", "November 17, 12:44",
  * "3pm (America/New_York)", "in 4h 12m", an ISO time) in one short form: "Thu 11/19", or just
@@ -1070,10 +1081,11 @@ internal fun resetTime(raw: String, now: java.time.ZonedDateTime): java.time.Zon
  * the pane is below the hold. The hold is the coordinator's rule too, so a pane marked "(held)" in
  * the coordinator's pane list shows the badge here.
  */
-fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: PaneQuotaHold? = null, model: String? = null): String? {
+fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: PaneQuotaHold? = null, model: String? = null, compact: Boolean = false, clock24: Boolean = false, dayFirst: Boolean = false): String? {
+    fun display(raw: String): String? = if (compact) holdReset(raw, now, clock24, dayFirst) else shortReset(raw, now)
     if (hold != null && hold.active(now.toInstant())) {
         val age = ago(hold.observed.toEpochMilli(), now.toInstant().toEpochMilli()).takeIf { hold.old(now.toInstant()) }
-        return (hold.until?.let { "Held until ${shortReset(it.toString(), now)}" } ?: "Held") + age?.let { " · $it" }.orEmpty()
+        return (hold.until?.let { display(it.toString()) }?.let { "Held until $it" } ?: "Held") + age?.let { " · $it" }.orEmpty()
     }
     // The same window the list percent shows, so the badge and the number agree (a session or a
     // context gauge never holds a pane), and its reset text belongs to that window.
@@ -1102,7 +1114,7 @@ fun quotaHeldLabel(reading: QuotaReading?, now: java.time.ZonedDateTime, hold: P
         else -> activeItems.maxByOrNull { it.usedPercent }
     } ?: return null
     if (tightest.usedPercent < CrossServerNotice.DEFAULT_QUOTA_THRESHOLD.toDouble()) return null
-    val reset = tightest.resets?.takeIf { it.isNotBlank() }?.let { shortReset(it, now) }?.takeIf { it.isNotBlank() }
+    val reset = tightest.resets?.takeIf { it.isNotBlank() }?.let { display(it) }?.takeIf { it.isNotBlank() }
     return (reset?.let { "Held until $it" } ?: "Held") + if (reading.offline) " · " + ago(reading.at, now.toInstant().toEpochMilli()) else ""
 }
 

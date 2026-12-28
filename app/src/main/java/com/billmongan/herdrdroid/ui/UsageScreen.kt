@@ -51,7 +51,6 @@ import com.billmongan.herdrdroid.herdr.UsageRequest
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PlotPoint
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.herdr.shortReset
 import com.billmongan.herdrdroid.herdr.ago
 import com.billmongan.herdrdroid.herdr.resetMillis
 import com.billmongan.herdrdroid.herdr.windowStart
@@ -84,7 +83,8 @@ fun UsageScreen(vm: AppViewModel) {
         ScreenToast()
         val openCode = vm.openCodeServers()
         val unread = vm.unreadAgents(all)
-        val providers = vm.providerUsageSections()
+        val costs = LocalCosts.current
+        val providers = vm.providerUsageSections(costs)
         val agentTokens = vm.agentUseEntries()
         PullRefresh(
             onRefresh = { vm.refreshUsageServers(UsageRequest.PULL); vm.refreshProviderUsage(UsageRequest.PULL) },
@@ -141,7 +141,7 @@ fun UsageScreen(vm: AppViewModel) {
                                             fontStyle = if (shownEstimated) FontStyle.Italic else FontStyle.Normal,
                                             fontSize = 13.sp)
                                     }
-                                    i.resets?.takeUnless { r.past }?.let { Text("Resets ${shortReset(it)}", color = Palette.Muted, fontSize = 12.sp) }
+                                    i.resets?.takeUnless { r.past }?.let { quotaResetText(it) }?.let { Text("Resets $it", color = Palette.Muted, fontSize = 12.sp) }
                                     val points = entry.histories.getOrNull(index).orEmpty().mapNotNull { pt -> pt.used[i.label]?.let { PlotPoint(pt.at, it) } }
                                         // What the figure above adds to the last reading.
                                         .let { read -> if (i.estimated) read + PlotPoint(System.currentTimeMillis(), i.usedPercent, estimated = true) else read }
@@ -202,7 +202,7 @@ fun UsageScreen(vm: AppViewModel) {
                 item(key = "export-$server") {
                     Text("Usage on " + (vm.servers.firstOrNull { it.id == server }?.label ?: server))
                     ReportActions(vm, server) {
-                        val sections = providerSections(listOfNotNull(vm.providerUsages[server]), System.currentTimeMillis(), vm.shownProviders())
+                        val sections = providerSections(listOfNotNull(vm.providerUsages[server]), System.currentTimeMillis(), vm.shownProviders(), costs)
                         PhoneReport("usage", buildString {
                             appendLine("HerdrDroid usage")
                             for (entry in agentTokens.filter { it.serverId == server && it.summary.read }) {

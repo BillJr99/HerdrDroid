@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -331,14 +332,66 @@ $holds""").panes.single()
         rule.onNodeWithText("Quota week 97.3", substring = true).assertIsDisplayed()
     }
 
-    @Test fun claudeAgentRowShowsPaceEvenWithAHold() {
+    @Test fun paceUsesSecondaryTextInBothDirections() {
+        rule.setContent {
+            androidx.compose.foundation.layout.Column {
+                for (used in listOf(90.0, 10.0)) {
+                    val reading = quotas(used, nextReset).getValue("claude")
+                    AgentQuota(PaneQuotaReading(used, Instant.ofEpochMilli(reading.at)), reading, null, null, "claude", withServer = false)
+                }
+            }
+        }
+        for (label in listOf("Ahead of pace (week)", "Behind pace (week)")) {
+            rule.onNodeWithContentDescription(label, substring = true).assertIsDisplayed()
+            rule.onNodeWithText(label).assertDoesNotExist()
+        }
+    }
+
+    @Test fun compactHoldUsesTheLocalDayEvenAcrossMidnight() {
+        val now = java.time.ZonedDateTime.parse("2026-12-31T08:00:00-05:00")
+        fun label(end: String): String? {
+            val hold = com.billmongan.herdrdroid.herdr.PaneQuotaHold(Instant.parse(end), now.toInstant())
+            return com.billmongan.herdrdroid.herdr.quotaHeldLabel(null, now, hold, compact = true)
+        }
+        org.junit.Assert.assertEquals("Held until 11 AM", label("2026-12-31T16:00:00Z"))
+        org.junit.Assert.assertEquals("Held until 3:05 PM", label("2026-12-31T20:05:00Z"))
+        org.junit.Assert.assertEquals("Held until Fri 01/01 12:05 AM", label("2027-01-01T05:05:00Z"))
+    }
+
+    @Test fun holdPrecisionAndClockPreference() {
+        val now = java.time.ZonedDateTime.parse("2026-12-31T08:00:00-05:00")
+        fun reset(raw: String, clock24: Boolean = false) = com.billmongan.herdrdroid.herdr.holdReset(raw, now, clock24)
+        org.junit.Assert.assertEquals("Tue 12/29", reset("2026-12-29"))
+        org.junit.Assert.assertEquals("Fri 01/01", reset("2027-01-01"))
+        org.junit.Assert.assertEquals("Fri 01/01 3 PM", reset("2027-01-01T20:00:00Z"))
+        org.junit.Assert.assertEquals("Fri 01/01 15:05", reset("2027-01-01T20:05:00Z", true))
+        org.junit.Assert.assertEquals("15:00", reset("2026-12-31T20:00:00Z", true))
+        org.junit.Assert.assertEquals("Held", com.billmongan.herdrdroid.herdr.quotaHeldLabel(
+            quotas(99.0, "unknown").getValue("claude"), now, compact = true))
+        val app = vm.getApplication<Application>()
+        org.junit.Assert.assertEquals("Tue 29/12 15:05", com.billmongan.herdrdroid.herdr.holdReset(
+            "2026-12-29T20:05:00Z", now, true, dayFirst = true))
+        org.junit.Assert.assertFalse(vm.prefs.dayFirst)
+        org.junit.Assert.assertFalse(vm.prefs.quotaClock24)
+        try {
+            vm.prefs.dayFirst = true
+            org.junit.Assert.assertTrue(com.billmongan.herdrdroid.store.AppPrefs(app).dayFirst)
+            vm.prefs.quotaClock24 = true
+            org.junit.Assert.assertTrue(com.billmongan.herdrdroid.store.AppPrefs(app).quotaClock24)
+        } finally {
+            vm.prefs.dayFirst = false
+            vm.prefs.quotaClock24 = false
+        }
+    }
+
+    @Test fun claudeAgentRowPrioritizesAHoldAndStillAnnouncesPace() {
         val reading = quotas(99.0, nextReset).getValue("claude")
         rule.setContent {
             androidx.compose.foundation.layout.Column {
                 AgentQuota(PaneQuotaReading(99.0, Instant.ofEpochMilli(reading.at)), reading, null, null, "claude", withServer = false)
             }
         }
-        rule.onNodeWithText("Ahead of pace (week)").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Ahead of pace (week)", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Held until", substring = true).assertIsDisplayed()
     }
 }

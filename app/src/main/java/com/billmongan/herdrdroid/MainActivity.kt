@@ -189,7 +189,7 @@ class MainActivity : FragmentActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            HerdrTheme(dark, vm.darkPalette, vm.lightPalette) {
+            HerdrTheme(dark, vm.darkPalette, vm.lightPalette, vm.prefs.quotaClock24, vm.prefs.dayFirst) {
                 SideEffect {
                     window.statusBarColor = Palette.Card.toArgb()
                     window.navigationBarColor = Palette.Card.toArgb()
@@ -237,7 +237,9 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(HandsFreeService.problem) {
                     HandsFreeService.problem?.let { android.widget.Toast.makeText(this@MainActivity, it, android.widget.Toast.LENGTH_LONG).show() }
                 }
-                CompositionLocalProvider(LocalVoiceUi provides VoiceUi(
+                CompositionLocalProvider(
+                    com.billmongan.herdrdroid.ui.LocalCosts provides com.billmongan.herdrdroid.ui.currentCosts(vm),
+                    LocalVoiceUi provides VoiceUi(
                     voiceEnabled, ::changeVoiceEnabled, ::requestHandsFree, ::stopHandsFree, command, selectedVoiceRoute, ::chooseVoiceRoute,
                 )) {
                     com.billmongan.herdrdroid.ui.WithReports(vm) { AppScreens(vm) }

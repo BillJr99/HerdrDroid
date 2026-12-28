@@ -374,6 +374,48 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("crossServerFlood", "{}") ?: "{}"
         set(v) = prefs.edit().putString("crossServerFlood", v).apply()
 
+    private val displayCurrency = androidx.compose.runtime.mutableStateOf(prefs.getString("displayCurrency", "USD") ?: "USD")
+    var currencyCode: String
+        get() = displayCurrency.value
+        set(value) {
+            require(java.util.Currency.getInstance(value).defaultFractionDigits >= 0)
+            displayCurrency.value = value
+            prefs.edit().putString("displayCurrency", value).apply()
+        }
+
+    private val overrides = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    fun manualRate(from: String, to: String): String {
+        val key = "fx.$from.$to"
+        return overrides[key] ?: prefs.getString(key, "").orEmpty()
+    }
+    fun setManualRate(from: String, to: String, value: String) {
+        val key = "fx.$from.$to"
+        overrides[key] = value
+        prefs.edit().putString(key, value).apply()
+    }
+
+    val rateTable: String get() = prefs.getString("ecbTable", "").orEmpty()
+    val rateCheckedAt: Long get() = prefs.getLong("ecbChecked", 0L)
+    fun saveRates(xml: String) {
+        prefs.edit().putString("ecbTable", xml).putLong("ecbChecked", System.currentTimeMillis()).apply()
+    }
+
+    private val dateOrder = androidx.compose.runtime.mutableStateOf(prefs.getBoolean("dayFirst", false))
+    var dayFirst: Boolean
+        get() = dateOrder.value
+        set(value) {
+            dateOrder.value = value
+            prefs.edit().putBoolean("dayFirst", value).apply()
+        }
+
+    private val quotaTime = androidx.compose.runtime.mutableStateOf(prefs.getBoolean("quotaClock24", false))
+    var quotaClock24: Boolean
+        get() = quotaTime.value
+        set(value) {
+            quotaTime.value = value
+            prefs.edit().putBoolean("quotaClock24", value).apply()
+        }
+
     var theme: String
         get() = prefs.getString("theme", "SYSTEM") ?: "SYSTEM"
         set(v) = prefs.edit().putString("theme", v).apply()

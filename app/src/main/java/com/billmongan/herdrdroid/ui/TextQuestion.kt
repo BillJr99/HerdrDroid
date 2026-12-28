@@ -285,7 +285,14 @@ internal data class TextQuestion(val message: String, val question: String, val 
             return !ASKS_LEAVE.containsMatchIn(ask) && readers.none { it.startsWith(name) || it.length >= 3 && name.startsWith(it) }
         }
 
-        private fun isTalk(ask: String) = forSomeoneElse(ask) || RHETORICAL.matches(ask) || EXPLAINS.containsMatchIn(ask) && !TO_YOU.containsMatchIn(ask)
+        private val SELF_CHECK = Regex("""^let me (?:probe|check|verify|test|inspect)(?: (?:directly|first|again))?\s*:\s*""", RegexOption.IGNORE_CASE)
+        private fun isTalk(ask: String) = forSomeoneElse(ask) || RHETORICAL.matches(ask) ||
+            EXPLAINS.containsMatchIn(ask) && !TO_YOU.containsMatchIn(ask) ||
+            SELF_CHECK.find(ask)?.let {
+                val probe = ask.substring(it.range.last + 1)
+                !TO_YOU.containsMatchIn(probe) && !YES_NO.containsMatchIn(probe) && !picks(probe) &&
+                    !EITHER_OR.containsMatchIn(probe) && !probe.contains(Regex("""\bwe\b""", RegexOption.IGNORE_CASE))
+            } == true
 
         private fun closes(after: List<Sentence>) =
             after.size in 1..2 && after.sumOf { it.text.length } <= CLOSING_MAX && after.all { CLOSING.containsMatchIn(it.said.replace('’', '\'')) && !it.said.endsWith("?") && !it.said.endsWith(":") }

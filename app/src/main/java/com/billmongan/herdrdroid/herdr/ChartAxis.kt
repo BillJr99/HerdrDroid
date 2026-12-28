@@ -57,15 +57,15 @@ private fun clock(t: Long, zone: ZoneId, is24: Boolean) = format(
     t, zone, if (is24) "HH:mm" else if (Instant.ofEpochMilli(t).atZone(zone).minute == 0) "h a" else "h:mm a")
 
 /** A guide's label: its weekday, its date on an axis longer than a week, or its time. */
-internal fun guideLabel(t: Long, axis: ChartAxis, zone: ZoneId, is24: Boolean): String = when {
-    axis.byDay && axis.end - axis.from > 8 * DAY_MS -> format(t, zone, "M/d")
+internal fun guideLabel(t: Long, axis: ChartAxis, zone: ZoneId, is24: Boolean, dayFirst: Boolean = false): String = when {
+    axis.byDay && axis.end - axis.from > 8 * DAY_MS -> format(t, zone, if (dayFirst) "d/M" else "M/d")
     axis.byDay || Instant.ofEpochMilli(t).atZone(zone).toLocalTime() == java.time.LocalTime.MIDNIGHT -> format(t, zone, "EEE")
     else -> clock(t, zone, is24)
 }
 
 /** "Resets Thu 3 AM"; a reset a week or more away has its date too. */
-internal fun resetLabel(reset: Long, now: Long, zone: ZoneId, is24: Boolean): String =
-    "Resets ${format(reset, zone, if (reset - now < 6 * DAY_MS) "EEE" else "EEE M/d")} ${clock(reset, zone, is24)}"
+internal fun resetLabel(reset: Long, now: Long, zone: ZoneId, is24: Boolean, dayFirst: Boolean = false): String =
+    "Resets ${format(reset, zone, if (reset - now < 6 * DAY_MS) "EEE" else if (dayFirst) "EEE d/M" else "EEE M/d")} ${clock(reset, zone, is24)}"
 
 /**
  * The left edge of each label, centred on its line where it fits, or null for one that would overlap. [firstChoice]

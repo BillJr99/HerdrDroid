@@ -162,6 +162,19 @@ internal fun SettingsPartScreen(vm: AppViewModel, page: Screen.Part) {
 
 @Composable
 private fun AppearanceSettings(vm: AppViewModel) {
+    Section("Date order") {
+        Column(Modifier.selectableGroup()) {
+            SettingChoice("MM/DD", !vm.prefs.dayFirst) { vm.prefs.dayFirst = false }
+            SettingChoice("DD/MM", vm.prefs.dayFirst) { vm.prefs.dayFirst = true }
+        }
+    }
+    Section("Quota and hold times") {
+        Column(Modifier.selectableGroup()) {
+            SettingChoice("12-hour (3:05 PM)", !vm.prefs.quotaClock24) { vm.prefs.quotaClock24 = false }
+            SettingChoice("24-hour (15:05)", vm.prefs.quotaClock24) { vm.prefs.quotaClock24 = true }
+        }
+    }
+    CurrencySettings(vm)
     Section("Theme") { Column(Modifier.selectableGroup()) { ThemeMode.entries.forEach { m -> key(m) { SettingChoice(m.label, vm.themeMode == m) { vm.setTheme(m) } } } } }
     // Only the palettes for the look in use now (with Match phone, whichever the phone shows).
     Section("Palette") {
@@ -379,7 +392,7 @@ fun QuotaLine(r: QuotaReading, modifier: Modifier = Modifier) {
                 Box(Modifier.weight(1f)) { QuotaBar(t) }
                 Text("${t.usedPercent.fmt()}%", color = Palette.Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 t.resets?.let {
-                    Text(com.billmongan.herdrdroid.herdr.shortReset(it), color = Palette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.9f))
+                    Text(quotaResetText(it).orEmpty(), color = Palette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.9f))
                 }
             }
         }
@@ -511,7 +524,7 @@ fun QuotaChips(r: QuotaReading, modifier: Modifier = Modifier) {
                 label = { Text(shortLabel(t.label), color = Palette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 bar = { Box(Modifier.width(52.dp)) { QuotaBar(t) } },
                 percent = { Text("${t.usedPercent.fmt()}%", color = if (t.usedPercent >= 90) Palette.OrangeInk else Palette.Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) },
-                reset = { Text(t.resets?.let { com.billmongan.herdrdroid.herdr.shortReset(it) }.orEmpty(), color = Palette.Muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                reset = { Text(t.resets?.let { quotaResetText(it).orEmpty() }.orEmpty(), color = Palette.Muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
     }

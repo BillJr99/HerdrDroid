@@ -112,7 +112,7 @@ internal fun PaneTitleLines(
                     modifier = Modifier.clickable(onClick = onName).semantics {
                         contentDescription = "Pane $name"
                         // The letter tile used to show the status; with the keyboard up nothing else says it.
-                        listOfNotNull(status, "stale".takeIf { staleHidden }).joinToString(", ").ifEmpty { null }?.let { stateDescription = it }
+                        listOfNotNull(status, "Screen unchanged for at least 10 minutes".takeIf { staleHidden }).joinToString(", ").ifEmpty { null }?.let { stateDescription = it }
                     },
                 )
                 nameAnchor()
@@ -188,7 +188,7 @@ internal data class PaneTitleChipState(
     val viewOwner: Pane?, val pill: RunningPill?, val context: com.billmongan.herdrdroid.herdr.ContextReading?,
 ) {
     /** The chips' full words. Warnings, stale and the context pie always count, so one that comes or goes doesn't resize the rest. */
-    val texts: List<String> get() = listOfNotNull("⚠ 99", "stale", activeView?.let { "Input: $it" }, pill?.label, "⚠ 1")
+    val texts: List<String> get() = listOfNotNull("⚠ 99", "10m+", activeView?.let { "Input: $it" }, pill?.label, "⚠ 1")
 }
 
 /** [view]: the screen text and the pane it was read from, from one read. */

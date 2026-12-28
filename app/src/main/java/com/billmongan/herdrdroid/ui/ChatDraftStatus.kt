@@ -218,8 +218,8 @@ internal fun AppViewModel.pendingMessagePaneIds(serverId: String): Set<String> {
 @Composable
 internal fun StaleBadge(modifier: Modifier = Modifier) {
     Text(
-        "stale",
-        color = Palette.OrangeInk,
+        "10m+",
+        color = Palette.Muted,
         fontSize = 11.5.sp,
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
@@ -227,7 +227,7 @@ internal fun StaleBadge(modifier: Modifier = Modifier) {
         modifier = modifier
             .background(Palette.OrangeSoft, RoundedCornerShape(10.dp))
             .padding(horizontal = 8.dp, vertical = 2.dp)
-            .semantics { contentDescription = "Stale: the screen has not changed" },
+            .semantics { contentDescription = "Screen unchanged for at least 10 minutes" },
     )
 }
 

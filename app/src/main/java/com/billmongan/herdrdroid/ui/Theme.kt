@@ -252,7 +252,7 @@ private val AppType = Typography().let { t ->
 enum class ThemeMode(val label: String) { SYSTEM("Match phone"), LIGHT("Light"), DARK("Dark") }
 
 @Composable
-fun HerdrTheme(dark: Boolean, variant: DarkPalette = DarkPalette.STANDARD, light: LightPalette = LightPalette.STANDARD, content: @Composable () -> Unit) {
+fun HerdrTheme(dark: Boolean, variant: DarkPalette = DarkPalette.STANDARD, light: LightPalette = LightPalette.STANDARD, clock24: Boolean = false, dayFirst: Boolean = false, content: @Composable () -> Unit) {
     Palette.dark = dark
     Palette.variant = variant
     Palette.lightVariant = light
@@ -274,7 +274,9 @@ fun HerdrTheme(dark: Boolean, variant: DarkPalette = DarkPalette.STANDARD, light
                 outline = Palette.Field, error = Palette.OrangeInk,
             )
         }
-        MaterialTheme(colorScheme = colors, typography = AppType, content = content)
+        androidx.compose.runtime.CompositionLocalProvider(LocalQuotaClock24 provides clock24, LocalDayFirst provides dayFirst) {
+            MaterialTheme(colorScheme = colors, typography = AppType, content = content)
+        }
     }
 }
 
