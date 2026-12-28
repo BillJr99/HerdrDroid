@@ -76,8 +76,10 @@ jobs:
       - name: Release acceptance unit tests
         run: python3 -I tools/test_release_acceptance.py
 
-      - name: Smaller update patch unit tests
-        run: python3 -I tools/test_release_patches.py
+      - name: Smaller-update patch tests
+        run: |
+          python3 -I tools/test_release_patches.py
+          python3 -I tools/test_release_workflow_patches.py
 
       - name: Tools meta tests
         run: |
