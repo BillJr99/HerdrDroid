@@ -21,6 +21,17 @@ class QuestionsAggregatorTest {
         p: Pane = pane(id)) = QuestionSource(server, label, current, p)
     private fun prompt(q: String, vararg options: String) = Prompt(q, options.mapIndexed { i, o -> Choice(o, "${i + 1}", false) })
 
+    @Test fun aNewWaitingPanePrecedesRechecksAndSpeculativeReadsWithoutReorderingCards() {
+        val known = src("open", "known")
+        val candidate = src("open", "working").copy(candidate = true)
+        val waiting = src("other", "fresh")
+        agg.update(listOf(known))
+        agg.applyRead(known, QuestionRead(prompt("Ready?", "Yes", "No"), null))
+        now += 6_000
+        agg.update(listOf(known, candidate, waiting))
+        assertEquals(listOf(waiting, known, candidate), agg.due(5_000))
+    }
+
     @Test fun rereadDuringRevealSupersedesTheCollapsedIndicator() {
         val source = src("open", "p1")
         agg.update(listOf(source))

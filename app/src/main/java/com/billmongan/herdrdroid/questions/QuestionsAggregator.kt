@@ -317,8 +317,10 @@ class QuestionsAggregator internal constructor(
     /** The entries due a read: not held, not answered, and not read in the last [rereadMs]. */
     fun due(rereadMs: Long): List<QuestionSource> {
         val now = clock()
-        return byKey.values.sortedWith(compareBy({ !it.source.current }, { it.since })).filter { it.key !in held && it.state != EntryState.ANSWERED &&
-            (it.readAt == 0L || now - it.readAt >= rereadMs) }.map { it.source }
+        return byKey.values.filter { it.key !in held && it.state != EntryState.ANSWERED &&
+            (it.readAt == 0L || now - it.readAt >= rereadMs) }
+            .sortedWith(compareBy({ it.source.candidate }, { it.readAt != 0L }, { !it.source.current }, { it.since }))
+            .map { it.source }
     }
 
     /** Removes "Answered" entries shown long enough; true when any went. */

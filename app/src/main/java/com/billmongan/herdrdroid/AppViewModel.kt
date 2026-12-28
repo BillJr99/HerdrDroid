@@ -5135,27 +5135,18 @@ class AppViewModel internal constructor(
     private fun pollHermes() {
         if (hermesPoll?.isActive == true) return
         hermesPoll = viewModelScope.launch {
-            while (isActive) {
-                val before = hermesState
-                // 2.2.12 crash fix: one failed round is logged and the loop goes on; nothing leaves this job.
-                try {
-                    refreshHermesGatewayPrompts()
-                    readHermesPrompts()
-                    checkTimedDefaults()
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (e: Exception) {
-                    DiagLog.log("hermes", "prompt round failed (${e.javaClass.simpleName})")
-                }
-                if (!isActive) return@launch // Do not restore a closed server's snapshot after cancellation.
-                val states = hermesLiveStates
-                val next = hermesState
-                if (next != before) {
-                    DiagLog.log("hermes", "conversations: " +
-                        states.joinToString { it.status }.ifBlank { "gateway not answering" } + " -> ${next ?: "pane status"}")
-                }
-                delay(15_000)
+            val interval = {
+                val pane = hermesPaneId()
+                questionInterval(foreground && !locked && pane != null,
+                    listOnScreen || pane != null && (screen as? Screen.Agent)?.paneId == pane)
             }
+            val failed = { e: Exception ->
+                DiagLog.log("hermes", "prompt round failed (${e.javaClass.simpleName})")
+                Unit
+            }
+            pollQuestions(interval, failed) { refreshHermesGatewayPrompts() }
+            pollQuestions(interval, failed) { readHermesPrompts() }
+            pollQuestions({ 15_000L }, failed) { checkTimedDefaults() }
         }
     }
 
@@ -5210,7 +5201,7 @@ class AppViewModel internal constructor(
         val read = observer.read()
         if (observer !== hermesGatewayObserver || socket !== ssh || socket.connectionIdentity !== connection ||
             !foreground || locked || link != Link.CONNECTED) return
-        hermesLiveStates = read?.states.orEmpty()
+        // The question watcher owns aggregate status so the other socket cannot overwrite it.
         val next = read?.prompts.orEmpty()
         if (next != hermesGatewayPrompts) {
             DiagLog.log("hermes", "messaging prompts: ${next.size} (" +
@@ -5328,7 +5319,7 @@ class AppViewModel internal constructor(
         if (read == null) {
             hermesLiveStates = emptyList()
             hermesFeedFailures = (hermesFeedFailures + 1).coerceAtMost(10)
-            hermesFeedRetryAt = System.currentTimeMillis() + 30_000L * hermesFeedFailures
+            hermesFeedRetryAt = System.currentTimeMillis() + (if (foreground) 3_000L else 30_000L) * hermesFeedFailures
             return
         }
         hermesFeedFailures = 0
