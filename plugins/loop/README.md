@@ -2,7 +2,34 @@
 
 Install **Loop** from the Plugins page and choose a pane. The worker checks once a
 minute. You set the prompt, the interval in minutes (at least five), and a round
-limit or a stop phrase. With only a phrase, the loop ends after 50 rounds.
+limit or a stop phrase. With only a phrase, the loop ends after 50 rounds. Or
+turn on **Resume board work** and the loop reads the server's board instead of a
+fixed prompt.
+
+## Resume board work
+
+A loop can resume the work already on the server's board instead of repeating a
+prompt you type. Turn on **Resume board work** in the app and start the loop as
+you would any other. The loop then reads the board each round and types the next
+step of one card.
+
+The card must be doing, owned by the pane's label, and have a next step. A card
+that is blocked, waiting, done or owned by another pane is left alone. A card
+with no next step, or with a dependency that is not done, is left alone too. The
+loop picks the oldest card that qualifies, so the one that has waited longest
+comes first. It types one line:
+
+    Resume your board card "<title>" (<id>). Next step: <step>
+
+The prompt is read from the board each round and is never stored in the loop
+file, a log or a reply. When no card qualifies, the round is skipped and the
+last result says so. If the board cannot be read, the round is skipped for the
+same reason.
+
+The same checks and stop rules apply. A draft, an open question or approval, a
+private pane, a busy agent or a changed session skips the round. The round limit
+and stop phrase still end the loop. The loop only reads the board when the pane
+is ready to receive the step.
 
 ## When a round runs
 
@@ -67,11 +94,13 @@ and the last result. Herdr launches `run` at startup. An operator can use
 
 The app sends JSON on standard input. The list includes the supported public
 panes and their agent, terminal and session identifiers. Start requires that
-same three-part occupant, the token, pane id, prompt and stop rule. A replacement
-also requires the current loop id and explicit replacement consent. Stop requires
-the pane and loop id. Stop all checks the entire map of pane ids to loop ids for
-that server. If the list changed, refresh and confirm again. A prompt beginning
-with a dash goes to Herdr as literal text.
+same three-part occupant, the token, pane id and stop rule, plus a prompt or a
+goal. A goal loop sends `goal: "board"` instead of a prompt and records the
+pane's label as the card owner. A replacement also requires the current loop id
+and explicit replacement consent. Stop requires the pane and loop id. Stop all
+checks the entire map of pane ids to loop ids for that server. If the list
+changed, refresh and confirm again. A prompt beginning with a dash goes to Herdr
+as literal text.
 
 For maintenance, resolve conflicts first. Wait for shutdown to report success
 and a stopped worker before changing files. If the installed script has changed,

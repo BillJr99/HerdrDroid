@@ -52,6 +52,8 @@ internal fun loopReason(reason: String?): String = when (reason) {
     "no box" -> "The box could not be read"
     "unreadable", "unreadable list", "unreadable screen" -> "The pane could not be read"
     "pane closed" -> "The pane closed"
+    "board unreadable" -> "The board could not be read"
+    "no card" -> "No doing card had a next step"
     "phrase" -> "The stop phrase appeared"
     "rounds" -> "It ran its rounds"
     else -> reason
@@ -108,6 +110,7 @@ private fun LoopRowView(vm: AppViewModel, server: Server, row: LoopRow) {
         )
         Text("${row.roundsDone} of ${row.rounds} rounds", color = Palette.Muted, fontSize = 13.sp)
         row.phrase?.let { Text("Stops on: $it", color = Palette.Muted, fontSize = 13.sp) }
+        row.goal?.let { Text("Resume board work", color = Palette.Muted, fontSize = 13.sp) }
         Text(loopReason(row.lastReason), color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("loop-last-${server.id}-${row.pane}"))
         TextButton(
             enabled = !vm.loop.busy(server.id), onClick = { vm.loop.stop(server.id, row) },
@@ -121,6 +124,7 @@ private fun LoopRowView(vm: AppViewModel, server: Server, row: LoopRow) {
 private fun StartLoop(vm: AppViewModel, server: Server) {
     var pane by remember { mutableStateOf("") }
     var prompt by remember { mutableStateOf("") }
+    var goal by remember { mutableStateOf(false) }
     var minutes by remember { mutableStateOf("5") }
     var rounds by remember { mutableStateOf("") }
     var phrase by remember { mutableStateOf("") }
@@ -142,7 +146,12 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
             chosen?.let { sessionName(it) } ?: "Choose a pane",
             "Choose a pane", "loop-pane-${server.id}", choices,
         ) { edit { pane = it; replace = false } }
-        OutlinedTextField(
+        SettingSwitch(
+            "Resume board work", goal,
+            "The loop reads your doing cards on this server and types the oldest next step.",
+            tag = "loop-goal-${server.id}",
+        ) { on -> edit { goal = on; if (on) prompt = "" } }
+        if (!goal) OutlinedTextField(
             prompt, { edit { prompt = it } }, label = { Text("Prompt") }, modifier = Modifier.fillMaxWidth().testTag("loop-prompt-${server.id}"),
         )
         OutlinedTextField(
@@ -167,18 +176,20 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
             modifier = Modifier.heightIn(min = 48.dp).testTag("loop-replace-${server.id}")
                 .semantics { contentDescription = if (replace) "Keep the current loop" else "Replace the loop on ${existing.pane}" },
         ) { Text(if (replace) "Keep the current loop" else "Replace the loop on ${existing.pane}") }
-        val canStart = chosen != null && !vm.loop.busy(server.id) && prompt.isNotBlank() && mins >= 5 && !roundsBad &&
+        val canStart = chosen != null && !vm.loop.busy(server.id) && (goal || prompt.isNotBlank()) && mins >= 5 && !roundsBad &&
             (roundsOk || phrase.isNotBlank()) && (existing == null || replace)
         if (summary && chosen != null) {
             Text(
                 "${sessionName(chosen)} on ${server.label}, every $mins minutes for up to ${count ?: 50} rounds." +
-                    (if (phrase.isNotBlank()) " Stop on “$phrase”." else "") + "\n$prompt",
+                    (if (phrase.isNotBlank()) " Stop on “$phrase”." else "") +
+                    (if (goal) "\nResume board work: the oldest doing card's next step." else "\n$prompt"),
                 color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("loop-summary-${server.id}"),
             )
             Button(
                 onClick = {
                     summary = false
-                    vm.loop.start(server.id, chosen, prompt, mins, count, phrase, existing?.id?.takeIf { replace })
+                    vm.loop.start(server.id, chosen, prompt, mins, count, phrase, existing?.id?.takeIf { replace },
+                        if (goal) "board" else null)
                 },
                 enabled = canStart,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("loop-start-go-${server.id}"),

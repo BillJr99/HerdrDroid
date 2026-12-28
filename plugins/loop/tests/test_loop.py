@@ -727,6 +727,96 @@ class ComposerCorpus(Rig):
                 self.assertFalse(self.typed())
 
 
+class GoalBoard(Rig):
+    """2.3.10: a goal loop resumes the oldest actionable doing card for its pane."""
+
+    def card(self, ident, **fields):
+        base = dict(id=ident, title="Card " + ident, status="doing", owner="claude",
+                    next="Write the next piece", updated="2026-12-28T10:00:00-05:00",
+                    depends_on=[], waiting_on=[])
+        base.update(fields)
+        return base
+
+    def test_goal_start_needs_no_prompt_and_records_the_owner(self):
+        self.screen()
+        with self.assertRaises(loop.Failure) as bad:
+            self.start(goal="todo", prompt=None)
+        self.assertEqual("goal", bad.exception.response["error"]["code"])
+        started = self.start(goal="board", prompt=None)["loop"]
+        self.assertEqual("board", started["goal"])
+        self.assertEqual("claude", started["owner"])
+        self.assertNotIn("prompt", started)
+        self.assertIsNone(loop.read_loop("w1:p1")["prompt"])
+
+    def test_goal_round_types_the_oldest_actionable_card(self):
+        self.screen()
+        cards = [
+            self.card("b", updated="2026-12-28T11:00:00-05:00"),
+            self.card("a", updated="2026-12-28T09:00:00-05:00", title="Older card"),
+        ]
+        self.start(goal="board", prompt=None)
+        with mock.patch.object(loop, "board_cards", return_value=cards):
+            self.assertEqual(1, self.once()["rounds"])
+        self.assertEqual(["Resume your board card \"Older card\" (a). Next step: Write the next piece"], self.typed())
+
+    def test_goal_skips_cards_that_are_not_actionable(self):
+        self.screen()
+        cards = [
+            self.card("no-step", next="none"),
+            self.card("blank-step", next="  "),
+            self.card("waiting", waiting_on=["a"]),
+            self.card("blocked", status="blocked"),
+            self.card("done", status="done"),
+            self.card("other", owner="pi-tmp2"),
+            self.card("dep-open", depends_on=["open"]),
+            self.card("open", status="doing", next=""),
+        ]
+        self.start(goal="board", prompt=None)
+        with mock.patch.object(loop, "board_cards", return_value=cards):
+            self.assertEqual(0, self.once()["rounds"])
+        self.assertEqual([], self.typed())
+        self.assertEqual("no card", loop.read_loop("w1:p1")["last"]["reason"])
+
+    def test_goal_dependency_done_is_actionable(self):
+        self.screen()
+        cards = [self.card("ready", depends_on=["closed"]), self.card("closed", status="done")]
+        self.start(goal="board", prompt=None)
+        with mock.patch.object(loop, "board_cards", return_value=cards):
+            self.assertEqual(1, self.once()["rounds"])
+        self.assertEqual(1, len(self.typed()))
+
+    def test_goal_board_unreadable_skips(self):
+        self.screen()
+        self.start(goal="board", prompt=None)
+        with mock.patch.object(loop, "board_cards", return_value=None):
+            self.assertEqual(0, self.once()["rounds"])
+        self.assertEqual("board unreadable", loop.read_loop("w1:p1")["last"]["reason"])
+        self.assertEqual([], self.typed())
+
+    def test_goal_stops_on_rounds_and_phrase(self):
+        self.screen()
+        cards = [self.card("a")]
+        self.start(goal="board", prompt=None, rounds=1)
+        with mock.patch.object(loop, "board_cards", return_value=cards):
+            self.assertEqual(1, self.once()["stopped"])
+        self.assertEqual([], self.loops())
+        (self.fake / "typed.txt").unlink(missing_ok=True)
+        self.screen()
+        self.start(goal="board", prompt=None, phrase="FINISHED")
+        self.screen("● Working\nFINISHED\n\n────────\n❯ \n────────\n")
+        with mock.patch.object(loop, "board_cards", return_value=cards):
+            self.assertEqual(1, self.once()["stopped"])
+        self.assertFalse(self.typed())
+
+    def test_goal_prompt_is_never_stored_or_printed(self):
+        self.screen()
+        self.start(goal="board", prompt=None)
+        with mock.patch.object(loop, "board_cards", return_value=[self.card("a")]):
+            self.once()
+        self.assertNotIn("Resume your board card", json.dumps(self.loops()))
+        self.assertNotIn("Write the next piece", json.dumps(self.loops()))
+
+
 class Shipped(Rig):
     """L1 and L2: the manifest and the shared private-pane reader."""
 

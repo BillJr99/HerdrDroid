@@ -1,6 +1,6 @@
 id = "herdrdroid.loop"
 name = "Loop"
-version = "1.0.1"
+version = "1.1.0"
 runs = "herdr"
 description = "Types one prompt into an idle pane every few minutes, and stops on a rule."
 min_herdr_version = "0.9.5"
@@ -17,7 +17,7 @@ check = "info"
 
 [[files]]
 path = "loop.py"
-sha256 = "09138e734cd6a2a03c897b6c54b996793a21844bf8fa3c76f04a5ea670303737"
+sha256 = "583830e46a42c49f5032dd325c39f33acab121b876db0e01beff5dceabf9cc14"
 
 [[files]]
 path = "private_panes.py"
@@ -25,11 +25,11 @@ sha256 = "f2d448364fca0fa4e0c0e1cffd350f04a8bf37dbf835460ccec4c3f944c1b793"
 
 [[files]]
 path = "herdr-plugin.toml"
-sha256 = "fe09fbe2c10eebee7eb51fe23bb78e165c6007d6f8cdd81f1067de88096f1be3"
+sha256 = "2887db895adb9d3a731536b637b594935de9979429590ea54aa68f473cfa267c"
 
 [[files]]
 path = "README.md"
-sha256 = "049726e85e8d1418531e6c4bba9ca4fff9d0590559678ca6429ddb42b3672368"
+sha256 = "17814acf20ca58ab3811e943f58480a903a2626709f4e580b32201b65a395d82"
 
 [[links]]
 name = "user-loop"

@@ -175,7 +175,7 @@ fi
 """.trimIndent(),
         )
         fakeHerdr.setExecutable(true)
-        rig.a.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.0.1", true, root.absolutePath)
+        rig.a.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.1.0", true, root.absolutePath)
         rig.a.plugins.real = { command, input ->
             when {
                 command.contains("loop.py") -> {
@@ -274,6 +274,29 @@ fi
         assertEquals("owner only", setOf(java.nio.file.attribute.PosixFilePermission.OWNER_READ, java.nio.file.attribute.PosixFilePermission.OWNER_WRITE), perms)
     }
 
+    @Test fun resumeBoardWorkSendsAGoalAndNoPrompt() = rig {
+        rule.showPluginPages(this, plugin = AppPlugin.LOOP)
+        settled()
+        val id = a.server.id
+        rule.onNodeWithTag("loop-pane-$id").performClick()
+        rule.onNodeWithTag("loop-pane-$id-p1").performClick()
+        rule.onNodeWithTag("loop-goal-$id").performClick()
+        rule.onNodeWithTag("loop-prompt-$id").assertDoesNotExist()
+        rule.onNodeWithTag("loop-rounds-$id").performTextInput("3")
+        rule.onNodeWithTag("loop-summary-go-$id").performClick()
+        rule.onNodeWithTag("loop-start-go-$id").performClick()
+        rule.waitUntil(10_000) { rowFile().exists() }
+        val start = requests.firstOrNull { it.first == "start" }?.second
+        assertNotNull("the real program got the start", start)
+        assertEquals("board", start!!.optString("goal"))
+        assertFalse("a goal loop sends no prompt", start.has("prompt"))
+        assertEquals("p1", start.optString("pane"))
+        val row = JSONObject(rowFile().readText())
+        assertEquals("board", row.optString("goal"))
+        assertTrue("the pane label is the card owner", row.optString("owner").isNotBlank())
+        assertTrue("no prompt is stored", row.isNull("prompt"))
+    }
+
     @Test fun stoppingP1OnTheOtherServerLeavesThisP1Running() = rig {
         writeRow()
         val other = File(dir, "other")
@@ -281,7 +304,7 @@ fi
         row.parentFile!!.mkdirs()
         row.writeText(rowFile().readText().replace("row-1", "row-2"))
         b.plugins.listWorks = true
-        b.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.0.1", true, File(dir, "root").absolutePath)
+        b.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.1.0", true, File(dir, "root").absolutePath)
         b.plugins.links += AppPlugin.LOOP.links.map { it.name }
         var stopId: String? = null
         b.plugins.real = { command, input ->
