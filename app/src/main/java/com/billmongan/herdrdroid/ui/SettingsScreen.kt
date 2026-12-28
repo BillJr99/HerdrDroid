@@ -392,7 +392,7 @@ fun QuotaLine(r: QuotaReading, modifier: Modifier = Modifier) {
                 Box(Modifier.weight(1f)) { QuotaBar(t) }
                 Text("${t.usedPercent.fmt()}%", color = Palette.Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 t.resets?.let {
-                    Text(quotaResetText(it).orEmpty(), color = Palette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.9f))
+                    Text(quotaResetText(it) ?: it, color = Palette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.9f))
                 }
             }
         }
@@ -524,7 +524,7 @@ fun QuotaChips(r: QuotaReading, modifier: Modifier = Modifier) {
                 label = { Text(shortLabel(t.label), color = Palette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 bar = { Box(Modifier.width(52.dp)) { QuotaBar(t) } },
                 percent = { Text("${t.usedPercent.fmt()}%", color = if (t.usedPercent >= 90) Palette.OrangeInk else Palette.Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) },
-                reset = { Text(t.resets?.let { quotaResetText(it).orEmpty() }.orEmpty(), color = Palette.Muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                reset = { Text(t.resets?.let { quotaResetText(it) ?: it }.orEmpty(), color = Palette.Muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
     }

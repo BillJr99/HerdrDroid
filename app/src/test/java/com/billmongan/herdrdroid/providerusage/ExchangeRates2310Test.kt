@@ -3,15 +3,19 @@ package com.billmongan.herdrdroid.providerusage
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.store.AppPrefs
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ExchangeRates2310Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     private val day = LocalDate.parse("2026-12-29")
     private val xml = """<g:Envelope xmlns:g="urn:test" xmlns="urn:rates"><Cube><Cube time="2026-12-29">
         <Cube currency="USD" rate="1.25"/><Cube currency="CNY" rate="8.0"/>
