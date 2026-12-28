@@ -115,6 +115,8 @@ internal fun hermesScreenWorking(screen: String): Boolean = hermesComposer(scree
 /** Hermes's own composer shows a prompt waiting for you (approval, confirm, clarify, password). */
 internal fun hermesScreenWaiting(screen: String): Boolean = hermesComposer(screen)?.waiting == true
 
+private val HERMES_DURATION = Regex("""(?:\d+h )?(?:\d+m )?\d+(?:\.\d+)?[smh]""")
+
 /** Keep the entire approval, cursor, session title and input. Only live clock fields and the spinner may tick. */
 internal fun hermesApprovalRows(rows: List<String>): List<String>? {
     val screen = rows.joinToString("\n")
@@ -128,8 +130,29 @@ internal fun hermesApprovalRows(rows: List<String>): List<String>? {
     if (detectHermesCommandPreview(panel)?.approvalIdentity == null) return null
     return rows.toMutableList().apply {
         this[top - 1] = this[top - 1].replace(Regex("""\(\d+s\)$"""), "(clock)")
-        this[top] = this[top].replaceRange(3, 4, "*")
-            .replace(Regex("""(?<= · )\d+[smh](?= · ↓ )"""), "clock")
-        this[lastIndex] = last().replace(Regex("""(● live |◷ |⏱ )\d+(?:\.\d+)?[smh]\b"""), "$1clock")
+        val divider = this[top].replaceRange(3, 4, "*")
+        val title = divider.indexOf(" ── ")
+        this[top] = if (title < 0) divider else divider.substring(0, title)
+            .replace(Regex("""(?<= · )\d+[smh](?= · ↓ [\d.]+k? tok$)"""), "clock") + divider.substring(title)
+
+        // The model, context, gauge and quota precede the two live clocks. Never scan into the path.
+        val fields = last().split(" · ").toMutableList()
+        if (fields.size >= 6 && fields[2].startsWith("[") && fields[3].startsWith("◎ ") &&
+            fields[4].startsWith("● live ") && fields[5].startsWith("◷ ")) {
+            fun clock(index: Int, prefix: String) {
+                val value = fields[index]
+                if (value.startsWith(prefix) && HERMES_DURATION.matches(value.removePrefix(prefix))) {
+                    fields[index] = prefix + "clock"
+                }
+            }
+            clock(4, "● live ")
+            clock(5, "◷ ")
+            if (fields.size >= 9 && fields[6].startsWith("↑ ") && fields[6].endsWith(" t/s") &&
+                HERMES_DURATION.matches(fields[7]) && fields[8].startsWith("⏱ ")) {
+                clock(7, "")
+                clock(8, "⏱ ")
+            }
+            this[lastIndex] = fields.joinToString(" · ")
+        }
     }
 }
