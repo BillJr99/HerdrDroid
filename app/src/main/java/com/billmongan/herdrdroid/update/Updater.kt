@@ -260,7 +260,7 @@ class Updater(
         val source = platform.installedApkPath?.let { File(it) } ?: return null
         if (!source.isFile) return null
         if (source.length() != patch.sourceSize) return null
-        if (sha256File(source) != patch.sourceSha256) return null
+        if (AndroidUpdatePlatform.sha256File(source) != patch.sourceSha256) return null
         val needed = patch.sourceSize + patch.size + patch.targetSize + MIN_PATCH_FREE_DISK
         if (platform.freeDiskBytes() < needed) return null
         if (platform.availableMemoryBytes() < MIN_PATCH_MEMORY) return null
@@ -284,7 +284,7 @@ class Updater(
             }
             if (cancelled) return null
             if (patchFile.length() != patch.size) return null
-            if (sha256File(patchFile) != patch.sha256) return null
+            if (AndroidUpdatePlatform.sha256File(patchFile) != patch.sha256) return null
             // The marker is written before decoding: a rebuild that never finishes is detected next time.
             marker.writeText(patch.name)
             val rebuilt = reconstruct(release, patch, patchFile, target)
@@ -292,7 +292,7 @@ class Updater(
             if (!rebuilt) return null
             if (cancelled) return null
             if (target.length() != patch.targetSize) return null
-            if (sha256File(target) != patch.targetSha256) return null
+            if (AndroidUpdatePlatform.sha256File(target) != patch.targetSha256) return null
             patchFile.delete()
             ok = true
             return target

@@ -1,6 +1,5 @@
 package com.billmongan.herdrdroid.update
 
-import java.io.Closeable
 import java.io.File
 
 /**
@@ -12,7 +11,7 @@ import java.io.File
  * hash it and stop on cancellation. [declaredSize] is the frame's recorded content size, or -1 when
  * the frame does not record one.
  */
-class ZstdPatchReader(prefix: File, patch: File, maxWindow: Long) : Closeable {
+class ZstdPatchReader(prefix: File, patch: File, maxWindow: Long) : PatchSession {
     private var handle: Long = 0L
     val declaredSize: Long
 
