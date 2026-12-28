@@ -41,6 +41,32 @@ class CodexQueuedQuestion2215Test {
         "and rebuild that cache for the remaining checks?"
     private val options = listOf("Rotate the Ferrite cache (Recommended)", "Keep the cache and pause the remaining checks at the disk limit")
 
+    @Test fun textOnlyQueuedQuestionHasAGuardedWriteIn() {
+        val raw = """
+            ? Which host should I use?
+              Give the name only.
+
+            • Working (1m 17s • esc to interrupt)
+
+            • Queued follow-up inputs
+
+
+              Which host should I use?
+              Give the name only.
+
+              Type your answer
+
+              enter submit   ^] skip   shift+→ main prompt
+        """.trimIndent()
+        val prompt = checkNotNull(detectPrompt(raw, true, "codex"))
+        assertTrue(prompt.codexPickerOpen && prompt.codexQueued && !prompt.terminalReview)
+        assertEquals("Which host should I use? Give the name only.", prompt.question)
+        assertTrue(isCardTypedRow(prompt, prompt.choices.first()))
+        assertNotNull(CodexQueuedQuestion.pickerRegion(raw))
+        assertNull(CodexQueuedQuestion.picker(raw.replace("Type your answer", "existing draft")))
+        assertNull(CodexQueuedQuestion.picker(raw.substringBefore("enter submit")))
+    }
+
     // ---- detection ----
 
     @Test fun answerEchoCannotSupplyChoicesForTheNextQueuedQuestion() {
