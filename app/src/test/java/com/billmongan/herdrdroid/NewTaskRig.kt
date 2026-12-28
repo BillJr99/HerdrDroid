@@ -72,7 +72,7 @@ internal class NewTaskRig : Herdr.Commands {
     private val splitTabs = mutableListOf<String>()
 
     private fun splitInventory(): String {
-        if (splitTabs.isEmpty()) return PANES
+        if (splitTabs.isEmpty()) return PANES.replace(""""tabs":[]""", """"tabs":[{"tab_id":"t9","label":"busy"}]""")
         val panes = splitTabs.mapIndexed { i, label ->
             val agent = listOf("claude", "codex", "pi")[i]
             """{"pane_id":"p$i","workspace_id":"w1","tab_id":"t$i","agent":"$agent","agent_status":"working","cwd":"/home/demo/$label","terminal_id":"term$i","scroll":{"offset_from_bottom":0}}"""
