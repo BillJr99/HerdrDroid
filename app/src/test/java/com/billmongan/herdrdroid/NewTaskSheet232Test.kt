@@ -45,6 +45,25 @@ class NewTaskSheet232Test {
         settle()
     }
 
+    @Test fun openingAndDecliningASplitCreatesNothingAndKeepsTheOriginalJob() {
+        rule.setContent { if (shown) SessionDrawer(rig.vm, opening = false) }
+        tap("＋ New task")
+        rule.onNodeWithText("Goal").performScrollTo().performTextInput("Add a search filter")
+        rig.vm.newTaskFolder("/home/demo/repo")
+        settle()
+        rule.onNodeWithText("Split into three parts").performScrollTo().performClick()
+        settle()
+        rule.onNodeWithText("Part 1").assertExists()
+        rule.onNodeWithText("Part 2").assertExists()
+        rule.onNodeWithText("Part 3").assertExists()
+        rule.onNodeWithText("Start task").assertDoesNotExist()
+        assertEquals(emptyList<String>(), rig.writes)
+        tap("Keep as one job")
+        rule.onNodeWithText("Add a search filter").assertExists()
+        rule.onNodeWithText("Review").assertExists()
+        assertEquals(emptyList<String>(), rig.writes)
+    }
+
     @Test fun fromTheDrawerToOneStartedTaskKeepingTheGoalAcrossARebuild() {
         rule.setContent { if (shown) SessionDrawer(rig.vm, opening = false) }
         tap("＋ New task")
