@@ -490,8 +490,8 @@ class UpdaterTest {
     @Test fun aRebuildThatWritesTooMuchIsRejected() = runBlocking {
         val target = ByteArray(1001) { 2 }
         offerPatch(FakeReconstructor(target, declared = 1001))
+        assertTrue(http.downloads.any { it.endsWith(".zst") })
         assertEquals(listOf("HerdrDroid-2.1.5.apk"), platform.installed)
-        assertFalse(http.downloads.any { it.endsWith(".zst") })
     }
 
     @Test fun aPatchWhoseHashDiffersFromTheMetadataIsRejected() = runBlocking {
