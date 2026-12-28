@@ -33,6 +33,7 @@ class UpdaterTest {
     private class FakeHttp : UpdateHttp {
         val gets = mutableListOf<Pair<String, String>>()
         val downloads = mutableListOf<String>()
+        val metadataDownloads = mutableListOf<String>()
         var body: String = ""
         var fail: IOException? = null
         var apk = ByteArray(1000) { 7 }
@@ -46,7 +47,7 @@ class UpdaterTest {
         }
 
         override fun download(url: String, userAgent: String, dest: File, maxBytes: Long, progress: (Long) -> Unit, cancelled: () -> Boolean) {
-            downloads += url
+            if (url.endsWith("-updates.json")) metadataDownloads += url else downloads += url
             onDownload?.invoke()
             if (cancelled()) return
             val bytes = bodies[url] ?: apk
@@ -409,6 +410,7 @@ class UpdaterTest {
         ),
         version: String = "2.1.5",
         doUpdate: Boolean = true,
+        hook: ((Updater) -> Unit)? = null,
     ) {
         val sourceFile = tmp.newFile("installed-${System.nanoTime()}.apk").apply { writeBytes(source) }
         platform.installedApk = sourceFile
@@ -418,6 +420,7 @@ class UpdaterTest {
         http.bodies["$prefix/HerdrDroid-${version}-updates.json"] = metadata.toByteArray()
         http.bodies["$prefix/HerdrDroid-2.1.4-to-${version}.zst"] = patch
         updater = Updater(prefs, http, platform, scope, cache, io = Dispatchers.Unconfined, reconstructor = reconstructor)
+        hook?.invoke(updater)
         updater.check(manual = true)
         assertTrue(updater.dialog is UpdateDialogState.Available)
         if (doUpdate) {
@@ -487,8 +490,8 @@ class UpdaterTest {
     @Test fun aRebuildThatWritesTooMuchIsRejected() = runBlocking {
         val target = ByteArray(1001) { 2 }
         offerPatch(FakeReconstructor(target, declared = 1001))
+        assertEquals(listOf("HerdrDroid-2.1.5.apk"), platform.installed)
         assertFalse(http.downloads.any { it.endsWith(".zst") })
-        assertEquals(0, platform.installed.size)
     }
 
     @Test fun aPatchWhoseHashDiffersFromTheMetadataIsRejected() = runBlocking {
@@ -500,12 +503,18 @@ class UpdaterTest {
                 sourceSha = sha(ByteArray(900) { 1 }),
             ),
         )
-        assertFalse(http.downloads.any { it.endsWith(".zst") })
-        assertEquals(listOf("https://github.com/BillJr99/HerdrDroid/releases/download/v2.1.5/HerdrDroid-2.1.5.apk"), http.downloads)
+        assertEquals(
+            listOf(
+                "https://github.com/BillJr99/HerdrDroid/releases/download/v2.1.5/HerdrDroid-2.1.4-to-2.1.5.zst",
+                "https://github.com/BillJr99/HerdrDroid/releases/download/v2.1.5/HerdrDroid-2.1.5.apk",
+            ),
+            http.downloads,
+        )
     }
 
     @Test fun cancellingDuringTheRebuildStopsAndDoesNotFallBack() = runBlocking {
-        offerPatch(FakeReconstructor(ByteArray(1000) { 2 }, beforeRead = { updater.cancel() }))
+        var made: Updater? = null
+        offerPatch(FakeReconstructor(ByteArray(1000) { 2 }, beforeRead = { made?.cancel() }), hook = { made = it })
         assertNull(updater.dialog)
         assertTrue(platform.installed.isEmpty())
         assertFalse(http.downloads.any { it.endsWith("HerdrDroid-2.1.5.apk") })
