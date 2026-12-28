@@ -3994,21 +3994,32 @@ class SuccessiveCardAnswerTest {
             detectPrompt(vm.paneText, blocked = true, agent = agent))
     }
 
-    @Test fun oldTapCannotRepeatAnApprovalAfterAnotherDecisionAndRedraw() = fixture("codex", command("first")) {
+    @Test fun oldTapCannotRepeatAnApprovalAfterAnotherDecisionAndRedraw() = checkApprovalReplay(false)
+
+    @Test fun oldQuestionsTapCannotRepeatAnApprovalAfterAnotherDecisionAndRedraw() = checkApprovalReplay(true)
+
+    private fun checkApprovalReplay(questions: Boolean) = fixture("codex", command("first")) {
+        if (questions) vm.screen = Screen.Questions
+        fun target() = checkNotNull(if (questions) vm.questionsCardTarget("p1") else vm.cardTarget("p1"))
         val first = shown()
-        val originalTarget = checkNotNull(vm.cardTarget("p1"))
+        val originalTarget = target()
         answer(first, originalTarget)
         frame = command("second")
         val second = shown()
-        answer(second)
+        answer(second, target())
         assertEquals(listOf("y", "y"), sent)
 
-        answer(second)
+        answer(second, target())
         answer(first, originalTarget)
         assertEquals(listOf("y", "y"), sent)
         frame = command("first")
         answer(first, originalTarget)
+        answer(first, target())
         assertEquals(listOf("y", "y"), sent)
+
+        // An independent request can legitimately repeat the original command.
+        answer(shown(), target())
+        assertEquals(listOf("y", "y", "y"), sent)
     }
 
     @Test fun punctuationOnlyChangeInApprovalIsNotAlreadyAnswered() = fixture("codex", command("alpha-beta")) {

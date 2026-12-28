@@ -7446,6 +7446,10 @@ class AppViewModel internal constructor(
     /** Keep dispatch identity, not the history signature (which groups different steps of a dialog). */
     private val answeredCards = mutableMapOf<Pair<String, String>, Pair<Prompt, Long>>()
 
+    // A retained tap can outlive the most recent answer. Keep only weak references to the
+    // displayed approvals so a newly parsed request with identical wording is still distinct.
+    private val sentApprovals = mutableListOf<java.lang.ref.WeakReference<Prompt>>()
+
     /** When keys or text other than highlight moves last went from the terminal into a pane that asked (2.2.20). */
     private val terminalAnswers = HashMap<Pair<String, String>, Long>()
 
@@ -9611,6 +9615,14 @@ class AppViewModel internal constructor(
                 return@answerOnce
             }
 
+            val approval = !expandOnly && prompt.approvalIdentity != null
+            if (approval) {
+                sentApprovals.removeAll { it.get() == null }
+                if (sentApprovals.any { it.get() === prompt }) {
+                    reread("Already answered. Waiting for $agentName.")
+                    return@answerOnce
+                }
+            }
             val age = if (expandOnly) null else recentAnswerAge(target.server, paneId) {
                 if (nativeChat) claudeChatAnswerFits(it, fresh) else if (fresh.ompApproval) sameAsk(it, fresh) else cardAnswerStillFits(it, fresh)
             }
@@ -9704,6 +9716,7 @@ class AppViewModel internal constructor(
                     dispatchedKeys = redrawnKeys
                 }
             }
+            if (approval) sentApprovals.add(java.lang.ref.WeakReference(prompt))
             if (readClaudeStep && !target.readClaudeStepAnswer(h, fresh, choice, priorViewport)) {
                 report(KEYS_UNCONFIRMED_NOTE)
                 readAfter(target?.server, paneId)
