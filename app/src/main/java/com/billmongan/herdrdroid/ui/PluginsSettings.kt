@@ -304,7 +304,12 @@ internal fun PluginDetails(vm: AppViewModel, plugin: AppPlugin, servers: List<Se
     checks.bundled(plugin)?.let { Text("Version $it in this app.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-version-${plugin.key}")) }
     if (!checks.needsMet(plugin)) Text("Works with: ${plugin.needsText}.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-works-with-${plugin.key}"))
     Text("What this saves on the server:" + if (plugin.leaves.isEmpty()) " nothing beyond its own files." else "", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("plugin-saves-${plugin.key}"))
-    plugin.leaves.forEach { leaf -> Text("~/$leaf", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.horizontalScroll(rememberScrollState()).testTag("plugin-saves-path-${plugin.key}")) }
+    plugin.leaves.forEach { leaf ->
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            Text("~/$leaf", color = Palette.Muted, fontSize = 13.sp,
+                modifier = Modifier.testTag("plugin-saves-path-${plugin.key}"))
+        }
+    }
     servers.forEach { s -> key(s.id) { RemovePlugin(vm, s, plugin) } }
 }
 
