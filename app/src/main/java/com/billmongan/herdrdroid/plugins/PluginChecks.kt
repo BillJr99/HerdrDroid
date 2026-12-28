@@ -366,6 +366,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
             // A server without a queue is asked once on each connection, so it is asked anew.
             if (plugin == AppPlugin.APPROVAL_QUEUE) vm.waiting.forget(server)
             val there = now is PluginState.Installed && now.enabled && !now.theirs
+            if (plugin == AppPlugin.LOOP && there && error == null) vm.loopClient.refresh(server, force = true)
             if (plugin == AppPlugin.ADVICE) recommendations.refresh(server, true, if (there && error == null && act != PluginAct.REMOVE) "start" else "info")
             val gone = now is PluginState.Absent || now is PluginState.Installed && now.theirs || now is PluginState.Installed && plugin.host == PluginHost.HERMES && !now.enabled
             val verified = when (act) {

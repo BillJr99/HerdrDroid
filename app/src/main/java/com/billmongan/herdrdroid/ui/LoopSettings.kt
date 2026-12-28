@@ -73,10 +73,19 @@ internal fun LoopSettings(vm: AppViewModel, servers: List<Server>) {
             }
         }
         SectionHead("Loops on ${s.label}")
+        if (online) {
+            val worker = when {
+                vm.loop.starting(s.id) -> "Starting worker…"
+                !vm.loop.loaded(s.id) -> if (vm.loop.problem(s.id) == null) "Checking worker…" else "Worker status unknown"
+                vm.loop.running(s.id) -> "Worker running"
+                else -> "Worker stopped. Retrying automatically."
+            }
+            SettingNote(worker, "loop-worker-${s.id}")
+        }
         val message = when {
             !online -> "Offline. Reconnect to check Loop."
             !vm.loop.loaded(s.id) -> if (vm.loop.problem(s.id) == null) "Reading loops…" else "Couldn't read the loops."
-            !vm.loop.running(s.id) -> "The worker is stopped. Restart Loop before starting a loop."
+            !vm.loop.running(s.id) -> null
             !vm.loop.known(s.id) -> "Could not check which panes are public."
             loops.isEmpty() -> "No loop is running."
             else -> null

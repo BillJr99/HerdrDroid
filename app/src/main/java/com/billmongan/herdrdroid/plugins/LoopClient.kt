@@ -88,6 +88,21 @@ os.replace(f.name, os.path.join(sys.argv[1], "token"))"""
         return token
     }
 
+    private val checked = mutableMapOf<String, Pair<Any, Long>>()
+    private val starting = mutableStateMapOf<String, Boolean>()
+    fun starting(server: String) = starting[server] == true
+
+    /** One probe per connection per minute. Opening the page or enabling Loop also checks immediately. */
+    fun tend(server: String) {
+        if (vm.locked || busy(server) || !vm.serverLive(server)) return
+        val connection = vm.clientFor(server)?.connectionIdentity ?: return
+        val last = checked[server]
+        if (last != null && last.first === connection && android.os.SystemClock.elapsedRealtime() - last.second < 60_000L) return
+        if (vm.pluginChecks.work(server, AppPlugin.LOOP)?.running == true) return
+        checked[server] = connection to android.os.SystemClock.elapsedRealtime()
+        request(server, "list")
+    }
+
     fun refresh(server: String, force: Boolean = false) {
         if (force && !busy(server)) pages.remove(server)
         request(server, "list")
@@ -158,7 +173,17 @@ os.replace(f.name, os.path.join(sys.argv[1], "token"))"""
                     if (command == "start" && out.optJSONObject("error")?.optString("code") == "token") out = change(true)
                     if (out.opt("ok") != true) refusal = out.optJSONObject("error")?.optString("message") ?: "Loop refused."
                 }
-                val out = call("list", JSONObject())
+                var out = call("list", JSONObject())
+                if (out.opt("ok") == true && out.opt("running") == false &&
+                    out.optString("version") == PluginSpecs.spec("loop").version &&
+                    info?.ours(AppPlugin.LOOP) == true && vm.pluginChecks.work(server, AppPlugin.LOOP)?.running != true) {
+                    starting[server] = true
+                    val fresh = client.pluginInfo(AppPlugin.LOOP.id, connection)
+                    check(fresh == info && current())
+                    call("ensure", JSONObject())
+                    // Only a fresh list can confirm the lock. Never infer success from the launch.
+                    out = call("list", JSONObject())
+                }
                 if (out.opt("ok") != true || out.optString("version") != PluginSpecs.spec("loop").version) {
                     pages.remove(server)
                     errors[server] = "Could not verify Loop. Update it on the Plugins screen."
@@ -172,6 +197,7 @@ os.replace(f.name, os.path.join(sys.argv[1], "token"))"""
                 pages.remove(server)
                 errors[server] = "Could not confirm the result. Read the loops again."
             } finally {
+                starting.remove(server)
                 jobs.remove(server)
             }
         }

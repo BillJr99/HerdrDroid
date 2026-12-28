@@ -1041,7 +1041,7 @@ A filled choice with a border and the words **Coordinator recommends** marks the
 
 ### Loop
 
-Open **Plugins**, install **Loop** and tap its name. Each server has its own list.
+Open **Plugins**, install **Loop** and choose **Settings**. Each server shows its own worker status and loops. The app checks enabled workers on connected servers and tries to restart a stopped worker.
 It shows the pane, next round, rounds completed, stop phrase and last result.
 **Stop** ends the loop on that row. **Stop all** ends the listed loops on that
 server and leaves the worker ready. If the list changes first, check it again.

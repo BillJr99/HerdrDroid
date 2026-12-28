@@ -175,7 +175,7 @@ fi
 """.trimIndent(),
         )
         fakeHerdr.setExecutable(true)
-        rig.a.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.0.1", true, root.absolutePath)
+        rig.a.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.1.0", true, root.absolutePath)
         rig.a.plugins.real = { command, input ->
             when {
                 command.contains("loop.py") -> {
@@ -281,7 +281,7 @@ fi
         row.parentFile!!.mkdirs()
         row.writeText(rowFile().readText().replace("row-1", "row-2"))
         b.plugins.listWorks = true
-        b.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.0.1", true, File(dir, "root").absolutePath)
+        b.plugins.herdr[AppPlugin.LOOP.id] = FakePlugins.Entry("1.1.0", true, File(dir, "root").absolutePath)
         b.plugins.links += AppPlugin.LOOP.links.map { it.name }
         var stopId: String? = null
         b.plugins.real = { command, input ->
@@ -294,6 +294,8 @@ fi
         rule.showPluginPages(this, plugin = AppPlugin.LOOP)
         settled()
         settled(b.server.id)
+        rule.onNodeWithTag("loop-worker-${a.server.id}").assertTextContains("Worker running")
+        rule.onNodeWithTag("loop-worker-${b.server.id}").assertTextContains("Worker stopped", substring = true)
         rule.onNodeWithTag("loop-stop-${a.server.id}-p1").assertExists()
         rule.onNodeWithTag("loop-stop-${b.server.id}-p1").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         rule.waitForIdle()
