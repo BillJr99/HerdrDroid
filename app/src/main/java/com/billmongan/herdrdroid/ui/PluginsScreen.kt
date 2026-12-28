@@ -269,10 +269,10 @@ internal fun CoordinatorAdviceSettings(vm: AppViewModel, servers: List<Server>) 
     if (servers.isEmpty()) SettingNote("Add a server first.")
     if (servers.isNotEmpty()) {
         TextButton(onClick = {
-            val enabled = vm.servers.map { it.id }.toSet() + vm.autoAnswerQuestions + vm.autoAnswerApprovals
+            val enabled = vm.servers.map { it.id }.toSet() + vm.pluginChecks.recommendations.autoAnswerQuestions + vm.pluginChecks.recommendations.autoAnswerApprovals
             enabled.forEach { id ->
-                vm.changeAutoAnswerQuestions(id, false)
-                vm.changeAutoAnswerApprovals(id, false)
+                vm.pluginChecks.recommendations.changeAutoAnswerQuestions(id, false)
+                vm.pluginChecks.recommendations.changeAutoAnswerApprovals(id, false)
             }
         }, modifier = Modifier.testTag("auto-off-all")) { Text("Turn off automatic answers on all servers") }
         SettingNote("Offline servers can still answer until they reconnect.")
@@ -309,7 +309,7 @@ internal const val AUTO_ANSWER_APPROVALS_WARNING =
 @Composable
 internal fun AutoAnswerSettings(vm: AppViewModel, serverId: String) {
     if (!vm.pluginChecks.recommendations.autoAnswerSupported(serverId) &&
-        serverId !in vm.autoAnswerQuestions && serverId !in vm.autoAnswerApprovals) return
+        serverId !in vm.pluginChecks.recommendations.autoAnswerQuestions && serverId !in vm.pluginChecks.recommendations.autoAnswerApprovals) return
     AutomaticControls(vm, serverId)
 }
 
@@ -317,8 +317,8 @@ internal fun AutoAnswerSettings(vm: AppViewModel, serverId: String) {
 internal fun AutomaticControls(vm: AppViewModel, serverId: String) {
     val service = vm.pluginChecks.recommendations
     val delay = service.minutes(serverId)
-    val questionsOn = service.effective(serverId, AUTO_QUESTIONS, serverId in vm.autoAnswerQuestions)
-    val approvalsOn = service.effective(serverId, AUTO_APPROVALS, serverId in vm.autoAnswerApprovals)
+    val questionsOn = service.effective(serverId, AUTO_QUESTIONS, serverId in service.autoAnswerQuestions)
+    val approvalsOn = service.effective(serverId, AUTO_APPROVALS, serverId in service.autoAnswerApprovals)
     if (service.awaitingConfirmation(serverId)) SettingNote("Waiting for this server to confirm the change. Its previous settings may still apply.")
     var minutes by remember(serverId, delay) { mutableStateOf(delay.toString()) }
     androidx.compose.material3.OutlinedTextField(
@@ -339,11 +339,11 @@ internal fun AutomaticControls(vm: AppViewModel, serverId: String) {
     var pending by remember(serverId) { mutableStateOf<String?>(null) }
     SettingSwitch(questions.label, questionsOn, tag = "${questions.key}-$serverId",
         enabled = validDelay || questionsOn) {
-        if (it) pending = questions.key else vm.changeAutoAnswerQuestions(serverId, false)
+        if (it) pending = questions.key else service.changeAutoAnswerQuestions(serverId, false)
     }
     SettingSwitch(approvals.label, approvalsOn, tag = "${approvals.key}-$serverId",
         enabled = validDelay || approvalsOn) {
-        if (it) pending = approvals.key else vm.changeAutoAnswerApprovals(serverId, false)
+        if (it) pending = approvals.key else service.changeAutoAnswerApprovals(serverId, false)
     }
     SettingNote("Both start off. The server needs the current coordinator’s recommendation. Requests that need your code always wait for you.")
     if (pending != null) AlertDialog(
@@ -356,8 +356,8 @@ internal fun AutomaticControls(vm: AppViewModel, serverId: String) {
         },
         confirmButton = {
             TextButton(onClick = {
-                if (pending == questions.key) vm.changeAutoAnswerQuestions(serverId, true)
-                else vm.changeAutoAnswerApprovals(serverId, true)
+                if (pending == questions.key) service.changeAutoAnswerQuestions(serverId, true)
+                else service.changeAutoAnswerApprovals(serverId, true)
                 pending = null
             }) { Text("Turn on") }
         },

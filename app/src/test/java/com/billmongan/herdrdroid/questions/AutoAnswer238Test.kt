@@ -15,6 +15,9 @@ import com.billmongan.herdrdroid.ui.AUTO_ANSWER_QUESTIONS_CONFIRM
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -24,6 +27,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class AutoAnswer238Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     private fun raw() = app.getSharedPreferences("app", Context.MODE_PRIVATE)

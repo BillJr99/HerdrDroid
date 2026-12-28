@@ -1,6 +1,9 @@
 package com.billmongan.herdrdroid.plugins
 
 import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
@@ -75,6 +78,25 @@ internal fun confirmedAutomatic(body: JSONObject, info: JSONObject, key: String)
     body.has(key) && body.opt(key) == info.opt(key)
 
 internal class ServerAdvice(private val vm: AppViewModel) {
+    /** 2.3.10: hd238-auto-answer. Both toggles start off on every server. */
+    var autoAnswerQuestions by mutableStateOf(vm.prefs.autoAnswerQuestions)
+        private set
+
+    var autoAnswerApprovals by mutableStateOf(vm.prefs.autoAnswerApprovals)
+        private set
+
+    fun changeAutoAnswerQuestions(server: String, on: Boolean) {
+        autoAnswerQuestions = if (on) autoAnswerQuestions + server else autoAnswerQuestions - server
+        vm.prefs.autoAnswerQuestions = autoAnswerQuestions
+        change(server, AUTO_QUESTIONS)
+    }
+
+    fun changeAutoAnswerApprovals(server: String, on: Boolean) {
+        autoAnswerApprovals = if (on) autoAnswerApprovals + server else autoAnswerApprovals - server
+        vm.prefs.autoAnswerApprovals = autoAnswerApprovals
+        change(server, AUTO_APPROVALS)
+    }
+
     private data class Check(val connection: Any, val at: Long, val info: JSONObject?, val config: String?)
     private val checks = mutableStateMapOf<String, Check>()
     private val jobs = mutableStateMapOf<String, Job>()
@@ -349,7 +371,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
                 vm.paneIsPrivate(server, it.copy(tabLabel = it.serverTabLabel ?: it.tabLabel), probe) == false
         }.mapNotNull { it.agent?.takeIf(label::matches) }
         return adviceSettings(vm.coordinatorAdvice(server), names, agents,
-            autoQuestions = server in vm.autoAnswerQuestions, autoApprovals = server in vm.autoAnswerApprovals, minutes = vm.prefs.autoMinutes(server))
+            autoQuestions = server in autoAnswerQuestions, autoApprovals = server in autoAnswerApprovals, minutes = vm.prefs.autoMinutes(server))
     }
 
     fun refresh(server: String, force: Boolean = false, command: String = "info") {

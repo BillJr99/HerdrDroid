@@ -151,8 +151,8 @@ internal class PluginChecks(private val vm: AppViewModel) {
     fun on(server: String, setting: PluginSetting): Boolean = when (setting) {
         PluginSetting.APPROVAL_NOTICE -> server in vm.approvalNoticeServers
         PluginSetting.COORDINATOR_ADVICE -> vm.coordinatorAdviceEnabled(server)
-        PluginSetting.AUTO_ANSWER_QUESTIONS -> server in vm.autoAnswerQuestions
-        PluginSetting.AUTO_ANSWER_APPROVALS -> server in vm.autoAnswerApprovals
+        PluginSetting.AUTO_ANSWER_QUESTIONS -> server in recommendations.autoAnswerQuestions
+        PluginSetting.AUTO_ANSWER_APPROVALS -> server in recommendations.autoAnswerApprovals
         PluginSetting.MESSAGE_PAUSE -> CogloadPrefs.quiet(vm.getApplication())
     }
 

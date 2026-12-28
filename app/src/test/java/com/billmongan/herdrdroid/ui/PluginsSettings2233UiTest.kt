@@ -80,7 +80,7 @@ class PluginsSettings2233UiTest {
             approvals.assertIsOff().performClick()
             rule.onNodeWithText("Turn on").performClick()
             approvals.assertIsOn()
-            assertTrue(rig.b.server.id !in vm.autoAnswerApprovals)
+            assertTrue(rig.b.server.id !in vm.pluginChecks.recommendations.autoAnswerApprovals)
             questions.performClick().assertIsOff()
             approvals.performClick().assertIsOff()
             rule.onNodeWithTag("auto-answer-confirm-$server").assertDoesNotExist()
