@@ -7938,6 +7938,7 @@ class AppViewModel internal constructor(
                 if (n > 0) delay(VOICE_CONFIRM_PAUSE_MS)
                 if (!stillCurrent()) return null
                 // 2.2.19: a big pane's read can miss the 5 s limit: one wider read before the read counts as failed.
+                val started = android.os.SystemClock.elapsedRealtime()
                 var raw = try { client.readStyledViewport(pane.id, connection) } catch (e: CancellationException) { throw e } catch (_: Exception) {
                     if (!stillCurrent()) return null
                     client.readStyledViewport(pane.id, connection, timeoutSeconds = 9)
@@ -8031,7 +8032,7 @@ class AppViewModel internal constructor(
                 }
                 val v = gate.decide("questions", com.billmongan.herdrdroid.herdr.questionRead(parseText, parsed, agent, version, blocked))
                 if (v.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD) {
-                    rememberCard(src.serverId, fresh, parsed, plain)
+                    if ((cardCache.seenAt(src.serverId, pane.id) ?: 0L) <= started) rememberCard(src.serverId, fresh, parsed, plain, started)
                     if (session.current) {
                         autoReadOmpAsk(target, parsed) { listOnScreen }
                         if (listOnScreen) autoOpenCodexQueued(target, parsed, plain)

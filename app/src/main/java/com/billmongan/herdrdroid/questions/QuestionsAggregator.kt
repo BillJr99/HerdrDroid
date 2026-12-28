@@ -181,6 +181,16 @@ class QuestionsAggregator internal constructor(
         byKey[key] = entry.copy(readAt = 0L)
     }
 
+    /** The stream can retire obsolete buttons, but never authorize new ones. */
+    internal fun changedOnScreen(key: String, pane: Pane, prompt: Prompt): Boolean {
+        val old = byKey[key] ?: return false
+        if (key in held || old.state != EntryState.READY || !sameOccupant(old.source.pane, pane) ||
+            sameQuestion(old.prompt, prompt)) return false
+        reread(key)
+        byKey[key] = old.copy(state = EntryState.READING, readAt = 0L, prompt = null, target = null, note = null)
+        return true
+    }
+
     /** Test seam: backdate [key]'s wait, so a timed-default test can make it due. */
     fun backdateForTest(key: String, since: Long) { byKey[key]?.let { byKey[key] = it.copy(since = since) } }
 
