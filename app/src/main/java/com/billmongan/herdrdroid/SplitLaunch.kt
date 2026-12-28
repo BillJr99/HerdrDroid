@@ -131,7 +131,7 @@ internal fun AppViewModel.checkSavedSplit(server: String, token: String) {
                 }
                 when {
                     index % 4 == 2 && card != null -> {
-                        val note = card.notes.lastOrNull()?.optString("body").orEmpty()
+                        val note = card.notes.lastOrNull()?.optString("text").orEmpty()
                         step.copy(state = StepState.DONE, detail = "${card.title} · ${card.status}" +
                             if (note.isBlank()) "" else "\n$note")
                     }

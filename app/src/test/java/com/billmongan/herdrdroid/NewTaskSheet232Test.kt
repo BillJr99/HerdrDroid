@@ -155,13 +155,13 @@ class NewTaskSheet232Test {
         journal.edit().putString(token, record.toString())
             .putString("job-99999999-999", record.put("server", "other").toString()).commit()
         rig.splitServer = true
-        rig.boardRows = """[{"id":"c1","title":"Filter","owner":"$token-1","status":"review","extra":{"job":"$token"}},
+        rig.boardRows = """[{"id":"c1","title":"Filter","owner":"$token-1","status":"review","notes":[{"text":"Old"},{"text":"Ready for review"}],"extra":{"job":"$token"}},
             {"id":"c2","title":"Unrelated","owner":"other","status":"done","extra":{"job":"other"}}]"""
         rule.setContent { if (shown) SessionDrawer(rig.vm, opening = false) }
         tap("＋ New task")
         rule.onNodeWithText("Check $token").performScrollTo().performClick()
         settle()
-        rule.onNodeWithText("Filter · review").assertExists()
+        rule.onNodeWithText("Filter · review\nReady for review").assertExists()
         rule.onNodeWithText("$token-1 · Message: May have happened").assertExists()
         rule.onNodeWithText("Unrelated", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Start three parts").assertDoesNotExist()
