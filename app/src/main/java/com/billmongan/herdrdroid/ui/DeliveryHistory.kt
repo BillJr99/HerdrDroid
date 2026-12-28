@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.DeliveryReceipt
 import com.billmongan.herdrdroid.DeliveryState
-import com.billmongan.herdrdroid.deliveryHistory
+import com.billmongan.herdrdroid.deliveryHistoryShown
 
 /**
  * 2.3.10: this pane's recent deliveries, newest first. A row opens the conversation the message went
@@ -29,7 +29,7 @@ import com.billmongan.herdrdroid.deliveryHistory
  */
 @Composable
 internal fun DeliveryHistoryList(vm: AppViewModel, paneId: String, onOpenConversation: () -> Unit) {
-    val rows = vm.deliveryHistory(vm.current?.id, paneId)
+    val rows = vm.deliveryHistoryShown(vm.current?.id, paneId)
     if (rows.isEmpty()) return
     Column(Modifier.fillMaxWidth().testTag("delivery-history"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Deliveries", color = Palette.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)

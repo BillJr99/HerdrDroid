@@ -37,6 +37,15 @@ fun AppViewModel.deliveryHistory(serverId: String?, paneId: String): List<Delive
         .sortedWith(compareByDescending<DeliveryReceipt> { it.updatedAt }.thenByDescending { it.id })
         .take(HISTORY_KEPT)
 
+/**
+ * Receipts whose row has left the queue, for the history list. A row still queued or sending is
+ * already drawn above, so it is not repeated here.
+ */
+fun AppViewModel.deliveryHistoryShown(serverId: String?, paneId: String): List<DeliveryReceipt> {
+    val active = queued.map { it.id }.toHashSet()
+    return deliveryHistory(serverId, paneId).filterNot { it.id in active }
+}
+
 private const val HISTORY_KEPT = 20
 
 internal fun AppViewModel.markQueued(q: AppViewModel.QueuedPrompt) {
