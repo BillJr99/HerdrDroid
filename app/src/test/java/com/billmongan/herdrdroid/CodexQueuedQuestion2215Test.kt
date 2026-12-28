@@ -72,6 +72,81 @@ class CodexQueuedQuestion2215Test {
         assertEquals(listOf("Small (Recommended)", "Large", "Other", "Skip"), card.choices.map { it.label })
     }
 
+    // Codex 0.180.0, 94 and 50 columns. The first and third questions deliberately repeat.
+    @Test fun pluralPickersShowPositionAndGuardEveryFooterRow() {
+        for (name in listOf("1", "2", "3", "narrow", "live")) {
+            val raw = res("multi-$name.txt")
+            val picker = checkNotNull(CodexQueuedQuestion.picker(raw)) { name }
+            val card = checkNotNull(detectPrompt(raw, true, "codex"))
+            assertEquals(raw.lines().size, CodexQueuedQuestion.pickerRegion(raw)?.count)
+            assertEquals("Question " + raw.lines().drop(1).first { it.isNotBlank() }.trim(), card.parts?.heading)
+            assertEquals(picker.question, card.question)
+            assertTrue(card.question.startsWith(if (name == "live") "How should" else "Choose a"))
+            assertEquals(picker.options + "Skip", card.choices.map { it.label })
+        }
+    }
+
+    @Test fun incompleteOrContradictoryNavigationNeverOffersButtons() {
+        val narrow = res("multi-narrow.txt")
+        assertNull(CodexQueuedQuestion.picker(narrow.substringBeforeLast("\n")))
+        assertNull(CodexQueuedQuestion.picker(narrow.replace("1 of 3", "3 of 3")))
+        assertNull(CodexQueuedQuestion.picker(narrow.replace("1 of 3", "4 of 3")))
+        val wrapped = narrow.replace("shift+→ main prompt", "shift+→ ma\nin pro\nmpt")
+        assertEquals(wrapped.lines().size, CodexQueuedQuestion.pickerRegion(wrapped)?.count)
+    }
+
+    @Test fun answerAndSkipLeaveTheNextPickerActionable() {
+        for (skip in listOf(false, true)) autoFixture(res("multi-1.txt")) {
+            val card = chat()
+            val key = if (skip) "ctrl+]" else "enter"
+            afterKeys = { if (it == key) res("multi-2.txt") else null }
+            vm.answerChoice("p1", card, if (skip) card.choices.last() else card.choices.first(), target = checkNotNull(vm.paneTextTarget))
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf(key), sent)
+            readSelectedPane()
+            val next = chat()
+            assertEquals("Choose a size?", next.question)
+            assertEquals("Question 2 of 3", next.parts?.heading)
+            assertEquals(listOf("First", "Second", "Other", "Skip"), next.choices.map { it.label })
+        }
+    }
+
+    @Test fun repeatedWordingNeedsEvidenceOfProgressAfterAnswerOrSkip() {
+        val first = res("multi-1.txt")
+        val second = res("multi-2.txt").replace("Choose a size?", "Choose a color?")
+        for (skip in listOf(false, true)) for (next in listOf(first, second)) autoFixture(first) {
+            val card = chat()
+            val key = if (skip) "ctrl+]" else "enter"
+            afterKeys = { if (it == key) next else null }
+            vm.answerChoice("p1", card, if (skip) card.choices.last() else card.choices.first(), target = checkNotNull(vm.paneTextTarget))
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertEquals(listOf(key), sent)
+            if (next == first) assertEquals(CODEX_ANSWER_UNCONFIRMED, vm.notice)
+            else assertNotEquals(CODEX_ANSWER_UNCONFIRMED, vm.notice)
+        }
+    }
+
+    @Test fun changedPositionRejectsOldChoiceAndSkipEvenWhenWordsRepeat() {
+        for (next in listOf("2", "3")) for (skip in listOf(false, true)) autoFixture(res("multi-1.txt")) {
+            val card = chat()
+            frame = res("multi-$next.txt")
+            val replacement = checkNotNull(CodexQueuedQuestion.detect(frame))
+            assertFalse(com.billmongan.herdrdroid.questions.QuestionsAggregator.sameQuestion(card, replacement))
+            assertFalse(CodexQueuedQuestion.matches(card, checkNotNull(CodexQueuedQuestion.picker(frame))))
+            vm.answerChoice("p1", card, if (skip) card.choices.last() else card.choices.first(), target = checkNotNull(vm.paneTextTarget))
+            drainWithTime { !vm.answerInFlight("p1") }
+            assertTrue("unexpected keys: $sent", sent.isEmpty())
+        }
+    }
+
+    @Test fun changedPositionAfterMovingNeverGetsEnter() = autoFixture(res("multi-1.txt")) {
+        val card = chat()
+        afterKeys = { if (it == "down") res("multi-3.txt").replace("› 1.", "  1.").replace("    2.", "  › 2.") else null }
+        vm.answerChoice("p1", card, card.choices[1], target = checkNotNull(vm.paneTextTarget))
+        drainWithTime { !vm.answerInFlight("p1") }
+        assertEquals(listOf("down"), sent)
+    }
+
     @Test fun wrappedPickerFooterStillShowsTheNextQuestion() {
         val narrow = res("probe-picker.txt").replace(Regex(""" +shift\+→ main prompt"""), "\n  shift+→ main prompt")
         assertNotEquals(res("probe-picker.txt"), narrow)

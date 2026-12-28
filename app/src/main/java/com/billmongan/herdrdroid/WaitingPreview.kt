@@ -27,6 +27,12 @@ internal class WaitingPreview(private val vm: AppViewModel) {
         if (saved.any { it.key == key }) saved = saved.filterNot { it.key == key }
     }
 
+    fun dropServer(id: String) {
+        // Do not restore the same snapshot if a disk read finishes after disconnect.
+        loaded += id
+        saved = saved.filterNot { it.source.serverId == id }
+    }
+
     fun clear() {
         readDuringLoad.clear()
         load?.cancel()
@@ -52,8 +58,7 @@ internal class WaitingPreview(private val vm: AppViewModel) {
                     previews(server.id, server.label, kept)
                 }
                 if (vm.locked) return@launch
-                if (server in vm.servers) {
-                    loaded += server.id
+                if (server in vm.servers && loaded.add(server.id)) {
                     saved += entries.filterNot { it.key in readDuringLoad }
                 }
             }

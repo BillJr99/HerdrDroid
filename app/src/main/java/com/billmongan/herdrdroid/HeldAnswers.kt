@@ -653,6 +653,7 @@ private const val SUBMIT_LOOKS = 10
 
 /** Something was typed, or may have been: the answer is spent, whatever came after. */
 private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
+    waiting.preview.checked("${a.server}|${a.pane.id}")
     cardCache.drop(a.server, a.pane.id)
     val said = t.said
     if (said == null || said.startsWith("Sent ") || t.delivered && !unsure(said)) {

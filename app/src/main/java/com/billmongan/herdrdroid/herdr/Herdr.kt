@@ -2347,6 +2347,7 @@ data class Prompt(
     /** Codex queued question. Only a collapsed picker needs Shift+Left. */
     internal val codexQueued: Boolean = false,
     internal val codexPickerOpen: Boolean = false,
+    internal val codexQueuePosition: String? = null,
     /**
      * 2.2.17: Codex's own resume-directory picker after an update ("Working directory · resume", four options,
      * the footer "enter continue · esc use session · ^c quit"). Its heading is no dialog edge and its header rows
@@ -2503,6 +2504,11 @@ data class Prompt(
      * screen region or, when the screen couldn't be read, a note saying so, with the generic keys.
      */
     fun forCard(): Prompt = when {
+        // The guarded note writer needs the live options. A displayed card must not send keys into the editor.
+        codexQuestion && noteText != null && choices.isNotEmpty() -> copy(
+            choices = emptyList(), terminalReview = true, noteWithChoice = false,
+            parts = shownParts().let { it.copy(blocks = it.blocks + choices.map { c -> QBlock(QKind.TEXT, c.label) }) }
+        ).withSpanOf(this)
         choices.isNotEmpty() || region.orEmpty().any { it.isNotBlank() } -> this
         else -> copy(region = listOf(UNREAD_SCREEN)).withSpanOf(this)
     }
@@ -2590,6 +2596,7 @@ internal fun claudeChatAnswerFits(shown: Prompt, fresh: Prompt): Boolean {
 internal fun cardAnswerStillFits(shown: Prompt, fresh: Prompt?): Boolean {
     if (shown.terminalReview || shown.historyReviewOnly || shown.readingQuestion ||
         fresh == null || fresh.terminalReview || fresh.historyReviewOnly || fresh.readingQuestion) return false
+    if (shown.codexQueuePosition != fresh.codexQueuePosition) return false
     if (shown.loneCheckbox) return claudeChatAnswerFits(shown, fresh)
     val s = shown.forCard()
     val f = fresh.forCard()
@@ -6742,8 +6749,11 @@ private fun detectPlainPrompt(
                     // pressed the same frame shows "› Add notes" (or the typed note) after the options.
                     val noteHint = (footer..rows.lastIndex).any { rows[it]?.contains("to add notes") == true } ||
                         noteRowIdx != null
-                    val drawnNote = noteRowIdx?.let { at ->
-                        rows[at].trim().removePrefix(">").removePrefix("›").trim().removePrefix("Add notes").trim().ifEmpty { null }
+                    val drawnNote = noteRowIdx?.takeIf {
+                        rows.drop(it + 1).joinToString(" ") { row -> row.trim() }.contains("tab or esc to clear notes")
+                    }?.let { at ->
+                        val value = rows[at].trim().drop(1).trim()
+                        if (value == "Add notes") "" else value
                     }
                     val noteMax = (rows.maxOf { it?.length ?: 0 } - 10).coerceAtLeast(20)
                     return Prompt(

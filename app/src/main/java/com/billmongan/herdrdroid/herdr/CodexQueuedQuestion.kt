@@ -39,10 +39,11 @@ internal object CodexQueuedQuestion {
     private const val TITLE = "• Queued follow-up inputs"
     private val COUNT = Regex("""^ {2}\? ([1-9]\d*) questions?(?: · .+)?$""")
     private val HINT = Regex("""^\s+shift\+← to answer$""")
-    private val PICKER_FOOTER = Regex("""^\s+enter\s+submit\s+\^]\s+skip\s+shift\+→\s+main\s+prompt\s*$""")
+    private val PICKER_FOOTER = Regex("""^\s+enter\s+submit\s+\^]\s+skip\s+shift\+→\s+(main\s+prompt|prev\s+question)(\s+shift\+←\s+next\s+question)?\s*$""")
+    private val POSITION = Regex("""([1-9]\d*) of ([1-9]\d*)""")
     private val PICKER_OPTION = Regex("""^ {2}([› ]) ?(\d{1,2})\. (\S.*)$""")
 
-    data class Picker(val question: String, val options: List<String>, val cursor: Int)
+    data class Picker(val question: String, val options: List<String>, val cursor: Int, val position: String?)
 
     /** The question block the entry points at: text and bullet options, from the "? " row above the queue. */
     private data class Block(val text: String, val options: List<String>, val top: Int, val bottom: Int)
@@ -83,8 +84,11 @@ internal object CodexQueuedQuestion {
             if (p.options.last() == OTHER_LABEL && p.options.none { it.isBlank() }) {
                 val choices = p.options.dropLast(1).mapIndexed { i, label -> Choice(label, "${i + 1}", false) } +
                     Choice(OTHER_LABEL, OTHER_KEYS, false) + Choice(SKIP_LABEL, SKIP_KEYS, false)
+                val parts = questionParts(listOf(QLine(p.question)))
+                val heading = p.position?.let { QBlock(QKind.HEADING, "Question $it") }
                 return Prompt(p.question, choices, selected = choices[p.cursor - 1].keys,
-                    parts = questionParts(listOf(QLine(p.question))), codexQuestion = true,
+                    parts = if (heading == null) parts else parts.copy(blocks = listOf(heading) + parts.blocks),
+                    codexQuestion = true, codexQueuePosition = p.position,
                     codexQueued = true, codexPickerOpen = true)
             }
             return Prompt(p.question, emptyList(), terminalReview = true, codexQuestion = true,
@@ -114,23 +118,33 @@ internal object CodexQueuedQuestion {
         for (start in title + 1..rows.lastIndex) {
             if (!rows[start].trimStart().startsWith("enter")) continue
             var candidates = listOf(rows[start])
-            for (end in start..minOf(start + 2, rows.lastIndex)) {
+            var matched: Int? = null
+            for (end in start..minOf(start + 3, rows.lastIndex)) {
                 val row = rows[end]
                 if (row.isBlank()) break
                 // A hard wrap can split a word or consume the space at the right edge.
                 if (end > start) candidates = candidates.flatMap { listOf(it + row, it + " " + row) }
-                if (candidates.any(PICKER_FOOTER::matches)) return start..end
+                // The first row alone may look complete when the next-question hint wraps.
+                if (candidates.any(PICKER_FOOTER::matches)) matched = end
             }
+            if (matched != null) return start..matched
         }
         return null
     }
 
     private fun pickerAt(rows: List<String>, title: Int): Picker? {
-        val footer = pickerFooter(rows, title)?.first ?: return null
-        val body = rows.subList(title + 1, footer)
+        val footer = pickerFooter(rows, title) ?: return null
+        val body = rows.subList(title + 1, footer.first)
         val firstOpt = body.indexOfFirst { PICKER_OPTION.matches(it) }
         if (firstOpt < 0) return null
-        val question = norm(body.subList(0, firstOpt).filter { it.isNotBlank() }.joinToString(" "))
+        val lines = body.take(firstOpt).filter { it.isNotBlank() }
+        val position = POSITION.matchEntire(lines.firstOrNull()?.trim() ?: return null)
+        val hints = rows.slice(footer).joinToString("").filterNot(Char::isWhitespace)
+        val index = (position?.groupValues?.get(1) ?: "1").toIntOrNull() ?: return null
+        val total = (position?.groupValues?.get(2) ?: "1").toIntOrNull() ?: return null
+        if (index > total || ("prevquestion" in hints) != (index > 1) ||
+            ("nextquestion" in hints) != (index < total)) return null
+        val question = norm(lines.drop(if (position == null) 0 else 1).joinToString(" "))
         if (question.isBlank()) return null
         val options = mutableListOf<String>()
         var cursor = 0
@@ -146,7 +160,7 @@ internal object CodexQueuedQuestion {
             } else return null
         }
         if (cursor == 0 || options.size < 2) return null
-        return Picker(question, options, cursor)
+        return Picker(question, options, cursor, position?.value)
     }
 
     /** The open picker in [plain] (the live screen), or null when it is not showing whole. */
@@ -156,13 +170,20 @@ internal object CodexQueuedQuestion {
         return if (title < 0) null else pickerAt(rows, title)
     }
 
+    // A collapsed picker can lose its position without advancing to a new question.
+    fun questionChanged(shown: Prompt, next: Prompt?): Boolean =
+        next != null && (next.question.trim() != shown.question.trim() ||
+            shown.codexQueuePosition != null && next.codexQueuePosition != null &&
+            next.codexQueuePosition != shown.codexQueuePosition)
+
     /**
      * Whether [p] is the question [shown] pointed at: the same text, and the options it listed first (in order),
      * then Other when Codex offers it. Anything else means the screen is another question: nothing more is sent.
      */
     fun matches(shown: Prompt, p: Picker): Boolean {
         val options = shown.choices.filter { it.keys != SKIP_KEYS && it.keys != OTHER_KEYS }.map { it.label }
-        return norm(shown.question) == norm(p.question) && (p.options == options + OTHER_LABEL || (!shown.codexPickerOpen && p.options == options))
+        return shown.codexQueuePosition == p.position && norm(shown.question) == norm(p.question) &&
+            (p.options == options + OTHER_LABEL || (!shown.codexPickerOpen && p.options == options))
     }
 
     private fun viewportRows(raw: String): List<String> =
@@ -314,7 +335,7 @@ internal object CodexQueuedQuestion {
             io.send(CardInput.Text(text, enter = false), g)
             kotlinx.coroutines.delay(300)
             val before = pk
-            g = look { it.cursor == row && it.options.size == before.options.size &&
+            g = look { it.position == before.position && it.cursor == row && it.options.size == before.options.size &&
                 it.options.dropLast(1) == before.options.dropLast(1) && norm(it.question) == norm(before.question) &&
                 norm(it.options.last()) == norm(text) }?.second ?: return TYPED
         }

@@ -355,7 +355,7 @@ class QuestionsAggregator internal constructor(
             a.terminalId == b.terminalId && a.tabId == b.tabId && a.workspaceId == b.workspaceId && a.cwd == b.cwd
 
         /** The same question: its words and its answers (the highlight may move). */
-        fun sameQuestion(a: Prompt?, b: Prompt?): Boolean = a != null && b != null &&
+        fun sameQuestion(a: Prompt?, b: Prompt?): Boolean = a != null && b != null && a.codexQueuePosition == b.codexQueuePosition &&
             if (a.ompApproval || b.ompApproval) sameOmpBox(a, b) else a.approvalIdentity == b.approvalIdentity && a.parts?.command == b.parts?.command &&
             a.question.filterNot(Char::isWhitespace) == b.question.filterNot(Char::isWhitespace) &&
             a.choices.map { it.label to it.keys } == b.choices.map { it.label to it.keys }

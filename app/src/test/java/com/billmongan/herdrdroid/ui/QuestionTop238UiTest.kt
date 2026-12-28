@@ -8,7 +8,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -203,7 +202,6 @@ class QuestionTop238UiTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
                 Box(Modifier.fillMaxSize().testTag("chat-viewport")) {
                     val state = rememberLazyListState()
-                    val follow = remember { ChatFollow() }
                     TranscriptChat(
                         rows = rows,
                         working = working,
@@ -222,7 +220,6 @@ class QuestionTop238UiTest {
                         },
                         footerKey = chatFooterKey(active),
                         state = state,
-                        follow = follow,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

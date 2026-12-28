@@ -109,6 +109,27 @@ class ServerSwitch236Test {
         else -> cmd.take(32)
     }
 
+    // SlowHerdr marks even panes working. The previous connection's prefetchChats can still
+    // deliver its first read (p2) on the parked session while the switch opens p5.
+    private val paneField = Regex(""""pane":"(w\d+:p\w+)"""")
+
+    private fun switchTag(command: String, opening: String): String? {
+        val tag = commandTag(command)
+        if (tag != "transcript") return tag
+        val pane = paneField.findAll(command).singleOrNull()?.groupValues?.get(1)
+        return tag.takeUnless { pane != null && pane != opening }
+    }
+
+    @Test fun onlyAnIdentifiedOtherPanesTranscriptIsExcluded() {
+        val other = """transcript.py 'claude' '/fixture' '{"pane":"w1:p2"}'"""
+        assertNull(switchTag(other, "w1:p5"))
+        assertEquals("transcript", switchTag(other, "w1:p2"))
+        assertEquals("transcript", switchTag("transcript.py '{}'", "w1:p5"))
+        assertEquals("transcript", switchTag(other + other.replace("p2", "p5"), "w1:p5"))
+        assertEquals("transcript-follow", switchTag("__follow__ $other", "w1:p5"))
+        assertEquals("check", switchTag("herdr --version", "w1:p5"))
+    }
+
     private fun showsKept(vm: AppViewModel, serverId: String, paneId: String): Boolean {
         val g = vm.glance
         if (g != null && g.server == serverId && g.pane.id == paneId && (g.chat != null || g.rows.isNotBlank())) return true
@@ -137,8 +158,7 @@ class ServerSwitch236Test {
                 setupMetadataAnswers(farA, "2.1.100", 25, "tab-w1:p1")
                 setupMetadataAnswers(farB, "2.1.200", 55, "tab-w1:p5")
                 val trace = java.util.concurrent.CopyOnWriteArrayList<Pair<Any, String>>()
-                val sentToB = java.util.concurrent.CopyOnWriteArrayList<String>()
-                farB.onCommand = { session, command -> trace.add(session to commandTag(command)); sentToB.add(command) }
+                farB.onCommand = { session, command -> trace.add(session to command) }
                 val serverA = farA.server.copy(id = "srv-a", name = "Alpha", passwordCipher = "x", backend = null)
                 val serverB = farB.server.copy(id = "srv-b", name = "Beta", passwordCipher = "x", backend = null)
                 val vm = model(withStore = true)
@@ -169,9 +189,10 @@ class ServerSwitch236Test {
                     val cmdStart = trace.size
                     fun switchCommands(): List<String> {
                         val observed = trace.drop(cmdStart)
-                        val session = observed.firstOrNull { it.second == "check" }?.first ?: return emptyList()
+                        val session = observed.firstOrNull { commandTag(it.second) == "check" }?.first ?: return emptyList()
                         // Two list pollers run beside the switch and may fall anywhere in it; they are not part of it.
-                        return observed.filter { it.first === session }.map { it.second }
+                        return observed.filter { it.first === session }
+                            .mapNotNull { switchTag(it.second, paneId ?: expectedKeptPane) }
                             .filterNot { it == "previews" || it.startsWith("sh -c 'for q in") }
                     }
                     val acceptStart = farB.accepts.get()
@@ -223,7 +244,7 @@ class ServerSwitch236Test {
                     val settled = System.nanoTime() + 400_000_000L
                     while (System.nanoTime() < settled) { idle(10); Thread.sleep(2) }
                     val allCmds = switchCommands()
-                    assertEquals("first command on the switching session ($label): $allCmds; ${sentToB.drop(cmdStart).take(2).map { it.takeLast(300) }}", "check", allCmds.firstOrNull())
+                    assertEquals("first command on the switching session ($label): $allCmds; ${trace.drop(cmdStart).take(2).map { it.second.takeLast(300) }}", "check", allCmds.firstOrNull())
                     val newAccepts = farB.accepts.get() - acceptStart
                     val row = "| $label | $openedPane | $keptCmds | $keptMs | $usableCmds | $usableMs | $freshCmds | $freshMs | $glanceGap | accepts=$newAccepts ${allCmds.joinToString(",")} |"
                     println("SWITCH_ROW: $row")

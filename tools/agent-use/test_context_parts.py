@@ -178,6 +178,11 @@ class CodexParts(PartsBase):
 
 
 class PiParts(PartsBase):
+    def test_folder_wildcards_are_literal(self):
+        root = os.path.join(self.home, ".pi", "agent", "sessions")
+        write(os.path.join(root, "--home-dev-work--", "other.jsonl"), [])
+        self.assertEqual([], use.files_for("pi", "/home/dev/w*rk", {}))
+
     def test_pi_and_omp_share_the_reader(self):
         for agent, root in (("pi", ".pi"), ("omp", ".omp")):
             with self.subTest(agent=agent):
@@ -213,6 +218,21 @@ class OpenCodeParts(unittest.TestCase):
         c.execute("create table blob (hash text, mime text, bytes integer)")
         c.execute("insert into session_v2 values ('s1','/home/dev/work','w',1)")
         return c
+
+    def test_part_byte_budget_and_tool_redaction(self):
+        c = self.db()
+        c.execute("insert into session_message values ('a','s1','assistant',1,'{}',1)")
+        data = json.dumps({"type": "tool", "name": "token=sampletool", "state": {"content": "ok"}})
+        c.execute("insert into session_part values ('s1','a',?,0)", (data,))
+        c.commit()
+        req = {"action": "parts", "cwd": "/home/dev/work", "session": "s1"}
+        out = oc.read(req, self.home)
+        self.assertEqual("•••", out["parts"][0]["label"])
+        self.addCleanup(setattr, oc, "PARTS_MAX_BYTES", oc.PARTS_MAX_BYTES)
+        oc.PARTS_MAX_BYTES = len(data) + 1
+        out = oc.read(req, self.home)
+        self.assertTrue(out["cut"])
+        self.assertEqual([], out["parts"])
 
     def test_parts_from_messages_blobs_and_last_tokens(self):
         c = self.db()

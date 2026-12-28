@@ -1205,6 +1205,7 @@ class AppViewModel internal constructor(
         // Its kept chats go with it, from memory and from the phone (1.2.9).
         transcriptCache.keys.filter { it.startsWith("${server.id}|") }.forEach(::dropCached)
         deletedServers += server.id
+        waiting.preview.dropServer(server.id)
         viewModelScope.launch(chatSaveDispatcher) { chatStore?.removeServer(server.id) }
         if (current?.id == server.id) {
             paneReader.refused = paneReader.connection
@@ -1853,6 +1854,7 @@ class AppViewModel internal constructor(
      * another server): its connection is parked for a quick return and the watcher takes it over.
      */
     private fun disconnectQuietly() {
+        current?.id?.let { waiting.preview.dropServer(it) }
         watchJob?.cancel()
         if (!watching) WatchService.stop(getApplication())
         forgetTyped()
@@ -1868,6 +1870,7 @@ class AppViewModel internal constructor(
 
     /** [byUser]: an answer that waits for this server goes with it; after a problem it stays and says what became of it. */
     fun disconnect(byUser: Boolean = true) {
+        current?.id?.let { waiting.preview.dropServer(it) }
         current?.id?.let { cardCache.dropServer(it); if (byUser) dropAnswers(it) }
         if (byUser) signInPane = null
         endLinkSession("disconnect")
@@ -10079,7 +10082,10 @@ class AppViewModel internal constructor(
         feedback: ((String) -> Unit)? = null, delivered: () -> Unit = {}) {
         val oneLine = rawText.replace('\n', ' ').replace('\r', ' ')
         val text = oneLine.trim()
-        if (!prompt.noteWithChoice || choice !in prompt.choices) return
+        if (!prompt.noteWithChoice || choice !in prompt.choices) {
+            val why = "Not sent. This card takes no note for that option."
+            flash(why); feedback?.invoke(why); return
+        }
         if (text.isEmpty() || text.any(Char::isISOControl)) {
             val why = "Not sent. The note is empty."; flash(why); feedback?.invoke(why); return
         }
@@ -10089,7 +10095,7 @@ class AppViewModel internal constructor(
         var guard: CardGuard? = null
         var refusal: String? = null
         val spent = spendOnce(delivered)
-        answerCardInput(target, prompt, text, spent, onGuard = { guard = it }, feedback = feedback, refusal = { refusal }) { h, t, fresh ->
+        answerCardInput(target, prompt, "${choice.label} (note: $text)", spent, onGuard = { guard = it }, feedback = feedback, refusal = { refusal }) { h, t, fresh ->
             var live = fresh
             var proof = guard ?: return@answerCardInput false
             val id = t.pane.id
@@ -10097,7 +10103,6 @@ class AppViewModel internal constructor(
             suspend fun send(input: CardInput, permit: WritePermit = WritePermit { current() }) {
                 sendCheckedCardInput(h, t.server, id, live, input, proof, t.connection, permit, remembered = false)
             }
-            // 1. The highlight goes to the chosen option, checked.
             val moveAll = moveKeys(live, choice) ?: run {
                 refusal = "Nothing sent. The option has no keys on this card."; return@answerCardInput false
             }
@@ -10110,14 +10115,13 @@ class AppViewModel internal constructor(
                 live = moved.first
                 proof = moved.second ?: run { refusal = FREE_TEXT_NO_CHECK; return@answerCardInput false }
             }
-            // 2. The dialog's own note affordance, then the words without Enter.
             val noteKey = dialogNoteKey(live)
             if (noteKey == null) { refusal = "Nothing sent. This dialog takes no note."; return@answerCardInput false }
             send(CardInput.Keys(listOf(noteKey)))
-            // The note editor redraws the frame; take a fresh guarded read before typing, or the
-            // stale digest would refuse the very next key.
-            val opened = t.freshAnswerGuarded(h, prompt, fits = { _, live -> sameNoteQuestion(prompt, live) })
-                ?: run { refusal = "Nothing sent. The note editor never came up."; return@answerCardInput false }
+            // A delayed redraw can leave the numbered menu active. Never type into it or an existing draft.
+            val opened = t.readUntil(h, prompt, fits = { _, live -> sameNoteQuestion(prompt, live) }) { r ->
+                r.first.selected == choice.keys && r.first.noteText == ""
+            } ?: run { refusal = "The empty note editor did not appear for this option. No text sent."; return@answerCardInput false }
             live = opened.first
             proof = opened.second ?: run { refusal = FREE_TEXT_NO_CHECK; return@answerCardInput false }
             send(CardInput.Text(text, enter = false))
@@ -10131,7 +10135,6 @@ class AppViewModel internal constructor(
             }
             live = seen.first
             proof = seen.second ?: run { refusal = FREE_TEXT_NO_CHECK; return@answerCardInput false }
-            // 4. Submit the option; the note stays as read.
             sendSpendingEnter(h, t.server, id, live, proof, t.connection, spent, permit = WritePermit { current() })
             true
         }
@@ -10169,7 +10172,7 @@ class AppViewModel internal constructor(
                 var gone = false
                 val next = if (current()) t.freshAnswerGuarded(h, fresh,
                     onGone = { gone = true }, fits = { _, _ -> true })?.first else null
-                if (!current() || !gone && (next == null || next.question.trim() == fresh.question.trim())) {
+                if (!current() || !gone && !queued.questionChanged(fresh, next)) {
                     note = CODEX_ANSWER_UNCONFIRMED
                     readAfter(t.server, id)
                     if (t.questionsVisit >= 0) questionsFeed.reread("${t.server}|$id")

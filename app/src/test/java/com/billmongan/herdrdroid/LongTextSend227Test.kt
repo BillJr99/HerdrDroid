@@ -262,15 +262,17 @@ class LongTextSend227Test {
     @Test fun aSharedFileIsWordedLikeAnAttachedOne() = fixture {
         val uri = android.net.Uri.parse("content://fixture/photo")
         fun box(text: String?): String {
-            shadowOf(ApplicationProvider.getApplicationContext<Application>().contentResolver).registerInputStream(uri, "a photo".byteInputStream())
             vm.prefills.clear()
             vm.receiveShare(text, uri)
-            vm.sendShareTo(pane())
-            drainUntil { vm.prefills.isNotEmpty() }
+            vm.sendShareTo(pane()) { file, done ->
+                assertEquals(uri, file)
+                assertTrue(vm.prefills.isEmpty())
+                done("/fixture/photo")
+            }
             return vm.prefills.values.single()
         }
-        assertTrue(box(null), Regex("Attached file: /\\S+ ").matches(box(null)))
-        assertTrue(box("look at this"), Regex("look at this\n\n/\\S+ ").matches(box("look at this")))
+        assertEquals("Attached file: /fixture/photo ", box(null))
+        assertEquals("look at this\n\n/fixture/photo ", box("look at this"))
     }
 
     /** Pre-review H1: two long texts in the same second each get their own file, and each message points at its own. */

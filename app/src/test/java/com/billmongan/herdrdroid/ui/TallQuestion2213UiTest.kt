@@ -125,10 +125,9 @@ class TallQuestion2213UiTest {
             }
         }
         noTruncationUi()
-        // 2.3.6: the END shows by the answers, the line opens all of it, and the answers stay clickable.
+        // Both ends of the question are present without an expansion step.
         rule.onNodeWithText("Line 120 of a very long question", substring = true).assertExists()
-        rule.onNodeWithText("Show the whole question").performScrollTo().performClick()
-        rule.waitForIdle()
+        rule.onNodeWithText("Show the whole question").assertDoesNotExist()
         rule.onNodeWithText("Line 1 of a very long question", substring = true).assertExists()
         rule.onNodeWithText("Yes", substring = true).performScrollTo().assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(listOf("1"), picked) }

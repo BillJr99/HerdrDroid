@@ -22,7 +22,7 @@ internal data class CoordinatorFile(
     val sinceMs: Long? = null,
 ) {
     fun authorAt(writtenMs: Long): String? =
-        if (sinceMs != null && writtenMs > 0 && writtenMs < sinceMs) previous else name
+        if (sinceMs != null && writtenMs > 0 && writtenMs < sinceMs) previous?.takeUnless { it in publicOnly } else name
 
     fun target(panes: List<Pane>): Pane? {
         if (paused || name == null) return null

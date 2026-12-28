@@ -136,7 +136,7 @@ def files_for(agent, cwd, st):
             names.append("-" + cwd[len(HOME) + 1:].replace("/", "-"))
         out = []
         for d in names:
-            out += glob.glob(os.path.join(HOME, *root, "sessions", d, "*.jsonl"))
+            out += glob.glob(os.path.join(HOME, *root, "sessions", glob.escape(d), "*.jsonl"))
         return newest(out)
     return []
 
@@ -403,7 +403,7 @@ class Parts:
             label = redact_name(path or name or "file")
             self.files[label] = self.files.get(label, 0) + chars
         else:
-            label = str(name or "tool")
+            label = redact_name(str(name or "tool"))
             self.tools[label] = self.tools.get(label, 0) + chars
 
     def groups(self):

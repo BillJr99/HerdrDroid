@@ -21,7 +21,7 @@ import java.time.Duration
 /**
  * 2.2.32 (the user: "Really cut down on question render failures, answer failures and refusals"): one tap on the
  * captured questions of every agent, on a pane that behaves as real ones do. Each answer must go in once, with no
- * second tap and no refusal.
+ * second tap. A moving screen with no session identity must retain typed words without sending.
  *
  * The screens are captures; what happens to them is SIMULATED (see [Trouble]). A picked row is the highlighted one where
  * the card lets it be tapped, since no capture shows the highlight on every row. Typed answers use the captures of each step.
@@ -100,6 +100,13 @@ class AnswerReplay2232Test {
             try {
                 f.drainWithTime { f.vm.heldAnswer("fixture", "p1").let { it == null || it.phase == AnswerPhase.DROPPED } }
             } catch (e: AssertionError) { return "still ${f.vm.heldAnswer("fixture", "p1")?.phase}, sent ${f.sent}" }
+            // A write-in retry requires a known session. This fixture has none.
+            if (given is AnswerAct.Typed && trouble == Trouble.MOVES && at.sessionId.isNullOrBlank()) {
+                val stopped = f.vm.heldAnswer("fixture", "p1")
+                val draft = f.vm.chatAnswerDraft("fixture", "p1")
+                return if (stopped?.note == CURRENT_CARD_NOTE && f.sent.isEmpty() && draft?.text == given.text) ""
+                    else "expected retained draft and no input, sent ${f.sent}"
+            }
             f.vm.heldAnswer("fixture", "p1")?.let { return "${it.note} sent ${f.sent}" }
             val answers = f.sent.filter { (given is AnswerAct.Pick || !it.startsWith("text:")) && !isMove(it) }
             // 2.3.0: after the last of several questions, a second enter submits them.

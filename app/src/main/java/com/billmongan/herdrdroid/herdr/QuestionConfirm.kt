@@ -795,7 +795,7 @@ internal fun buildClaudeAskPrompt(
     // 2.3.8: Claude's own note affordance is the "n to add notes" hint; its text comes back in
     // the right-hand preview area ("Notes: ..."), read by [extractClaudeAskPreview].
     val noteDrawn = note?.lines()?.firstOrNull { it.trimStart().startsWith("Notes:") }
-        ?.substringAfter("Notes:")?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("press n") }
+        ?.substringAfter("Notes:")?.trim()?.takeUnless { it.startsWith("press n") }
     return Prompt(
         title,
         choices,

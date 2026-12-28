@@ -1,8 +1,13 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.detectPrompt
@@ -140,6 +145,16 @@ class AnswerNote238Test {
         )
     }
 
+    @Test fun ignoredTabNeverTypesIntoTheNumberedMenu() {
+        fixture("codex", codexOpen) { f ->
+            val c = card("codex", f.frame)
+            f.afterKeys = { codexGreen }
+            f.vm.answerNote(f.vm.paneTextTarget, c, c.choices[1], "1", {}) {}
+            drain { !f.vm.answerInFlight("p1") }
+            assertEquals(listOf("down", "tab"), f.sent)
+        }
+    }
+
     @Test fun codexTypesTheNoteOntoThePickedOptionAndSubmits() {
         fixture("codex", codexOpen) { f ->
             val c = card("codex", f.frame)
@@ -184,7 +199,7 @@ class AnswerNote238Test {
             val choice = c.choices[1]
             f.afterKeys = { keys -> when (keys) {
                 "down" -> musePretzels
-                "tab" -> musePretzels
+                "tab" -> museTyped("")
                 "enter" -> "❯ "
                 else -> null
             } }
@@ -203,7 +218,7 @@ class AnswerNote238Test {
             val choice = c.choices[1]
             f.afterKeys = { keys -> when (keys) {
                 "down" -> claudeFocused()
-                "n" -> claudeFocused()
+                "n" -> claudeNotes("")
                 "enter" -> "● Answered Claude's questions:\n  ⎿  · ${c.question} → Tall\n\n❯ "
                 else -> null
             } }
@@ -288,7 +303,7 @@ class AnswerNote238Test {
             val c = card("claude", f.frame)
             f.afterKeys = { keys -> when (keys) {
                 "down" -> claudeFocused()
-                "n" -> claudeFocused()
+                "n" -> claudeNotes("")
                 else -> null
             } }
             f.afterTextFn = { claudeOther() }
@@ -306,14 +321,16 @@ class AnswerNote238Test {
         val p = card("codex", codexOpen)
         val got = mutableListOf<Pair<Choice, String>>()
         rule.setContent {
-            PromptCard(p, "Codex", noteChoice = p.choices[0], noteDraft = { "a tiger" },
-                onNoteDraft = { _, _ -> }, onSendNote = { c -> got += c to "a tiger" },
-                onChoice = {}, onKey = {}, onTypeAnswer = {})
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PromptCard(p, "Codex", noteChoice = p.choices[0], noteDraft = { "a tiger" },
+                    onNoteDraft = { _, _ -> }, onSendNote = { c -> got += c to "a tiger" },
+                    onChoice = {}, onKey = {}, onTypeAnswer = {})
+            }
         }
-        rule.onNodeWithTag("question-add-note").performClick()
-        rule.onNodeWithTag("question-note-option-2").performClick()
-        rule.onNodeWithTag("question-note-send").performClick()
-        assertEquals(listOf(p.choices[1] to "a tiger"), got)
+        rule.onNodeWithTag("question-add-note").performScrollTo().performClick()
+        rule.onNodeWithTag("question-note-option-2").performScrollTo().performClick()
+        rule.onNodeWithTag("question-note-send").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(listOf(p.choices[1] to "a tiger"), got) }
     }
 
     @Test fun museTypesNoNoteWhenAnotherQuestionTakesOverAfterTheText() {
@@ -321,7 +338,7 @@ class AnswerNote238Test {
             val c = card("muse", f.frame)
             f.afterKeys = { keys -> when (keys) {
                 "down" -> musePretzels
-                "tab" -> musePretzels
+                "tab" -> museTyped("")
                 else -> null
             } }
             f.afterTextFn = { museOther }
@@ -332,6 +349,35 @@ class AnswerNote238Test {
             assertEquals("sent=${f.sent} said=$said", listOf("down", "tab", "text:a tiger"), f.sent)
             assertFalse(delivered)
             assertNotNull(said)
+        }
+    }
+
+    @Test fun theRecordedAnswerNamesThePickedOptionAndTheNote() {
+        fixture("codex", codexOpen) { f ->
+            val c = card("codex", f.frame)
+            val choice = c.choices[1]
+            f.afterKeys = { keys -> when (keys) {
+                "down" -> codexGreen
+                "tab" -> codexNotesOpen
+                "enter" -> "• Questions 1/1 answered\n  • Which color do you prefer?\n    answer: Green\n\n❯ "
+                else -> null
+            } }
+            f.afterTextFn = { codexNotesOpen.replace("› Add notes", "› $it") }
+            f.vm.answerNote(f.vm.paneTextTarget, c, choice, "a tiger") {}
+            drain { !f.vm.answerInFlight("p1") }
+            val answers = checkNotNull(f.vm.loadedQuestions("fixture", "p1")).flatMap { it.parts }.mapNotNull { it.answer }
+            assertTrue("answers=$answers", answers.any { "Green" in it && "a tiger" in it })
+        }
+    }
+
+    @Test fun aDialogWithNoNoteSaysSoInsteadOfReturningSilently() {
+        fixture("codex", codexOpen) { f ->
+            val c = card("codex", f.frame).copy(noteWithChoice = false)
+            var said: String? = null
+            f.vm.answerNote(f.vm.paneTextTarget, c, c.choices[1], "a tiger", { said = it }) {}
+            drain { !f.vm.answerInFlight("p1") }
+            assertNotNull("no feedback for a dialog with no note", said)
+            assertTrue(f.sent.isEmpty())
         }
     }
 }
