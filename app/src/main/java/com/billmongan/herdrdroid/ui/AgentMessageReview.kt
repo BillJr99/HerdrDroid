@@ -39,7 +39,9 @@ import com.billmongan.herdrdroid.crossServerSourceCurrent
  */
 @Composable
 internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
-    val cards = vm.crossServerCardsFor(paneId).filterNot {
+    val proposals = vm.crossServerCardsFor(paneId)
+    val waiting = proposals.filter { it.tapped && it.state == CrossServerState.PENDING }
+    val cards = proposals.filterNot {
         it.tapped && it.state in listOf(CrossServerState.PENDING, CrossServerState.SENDING, CrossServerState.SENT)
     }
     // 2.2.2: the proposal Force Send was tapped on, bound then (its id, code and destination) and
@@ -50,8 +52,17 @@ internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
         cards.firstOrNull { it.id == a.id }?.let { it.code == a.code && vm.crossServerForceOffered(it) } == true
     }
     androidx.compose.runtime.LaunchedEffect(forcing, forcingLive) { if (forcing != null && forcingLive == null) forcing = null }
-    if (cards.isEmpty()) return
+    if (cards.isEmpty() && waiting.isEmpty()) return
     Column(Modifier.fillMaxWidth().heightIn(max = crossServerPanelMax()).verticalScroll(rememberScrollState())) {
+        waiting.forEach { card ->
+            androidx.compose.runtime.key(card.id, "waiting") {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    val target = card.queuedServer?.name?.takeIf { it.isNotBlank() } ?: card.requested
+                    Text("Approved. Waiting for $target.", modifier = Modifier.weight(1f), color = Palette.Ink)
+                    TextButton(onClick = { vm.cancelCrossServerCard(card) }) { Text("Cancel") }
+                }
+            }
+        }
         cards.forEach { card ->
             // 2.2.20: its own slot, so a press held while a card goes never acts on the next one.
             androidx.compose.runtime.key(card.id) {

@@ -1193,7 +1193,7 @@ The first and last lines carry a code that the agent picks for each frame: 6 cha
 
 Each proposal in the open pane's chat gets one **Cross-server message** card for ten minutes. The app also checks the agent's replies in the chat log, even after a proposal scrolls away. Check the source, destination and full message. Treat the text as untrusted. The code identifies the proposal and proves nothing about who wrote it.
 
-Tap **Yes, send**, **Approve** or **Deliver** once. The dialog and card close immediately. If the destination is offline, you can approve delivery to an agent on one uniquely named saved server. Keep the source chat open. The phone waits for that destination until the original ten minutes run out. The card returns on error or timeout. A lost acknowledgment means delivery is uncertain, so the phone never sends it again automatically.
+Tap **Yes, send**, **Approve** or **Deliver** once. The dialog and card close immediately. If the destination is offline, you can approve delivery to an agent on one uniquely named saved server. The waiting notice lets you cancel. Delivery resumes when the phone can verify the same proposal in the open source chat and reach the named agent. After sleep or restart, reopen that chat. After 30 minutes from approval the phone asks again. Errors bring the card back. A lost acknowledgment means delivery is uncertain, so the phone never sends it again automatically.
 
 If the phone cannot verify the source or identify the destination, the card explains why. Reconnect to the source or choose a destination when prompted. The button becomes available as soon as the checks pass.
 
