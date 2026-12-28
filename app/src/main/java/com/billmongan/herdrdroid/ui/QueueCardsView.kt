@@ -1,10 +1,12 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -13,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +46,7 @@ import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.liveItems
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.AskTerminal
+import com.billmongan.herdrdroid.questions.askTerminalPromptReady
 import com.billmongan.herdrdroid.questions.inert
 import com.billmongan.herdrdroid.questions.inertLine
 import com.billmongan.herdrdroid.questions.namesQueueList
@@ -52,9 +58,16 @@ import com.billmongan.herdrdroid.transcript.UserItem
  * on a card comes from the queue's own list, and is drawn as plain characters ([inert]).
  */
 
-/** The terminal for a request that the computer lets you approve only there. You type the answer yourself. */
+/** The terminal for a request that the computer lets you approve only there. Approve/Deny appear once the prompt line stands. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) -> Unit, onClose: () -> Unit) {
+internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) -> Unit, onClose: () -> Unit, linkLive: Boolean = true) {
+    val showButtons = linkLive && t.running && !t.answered && askTerminalPromptReady(t.text)
+    fun pick(word: String) {
+        if (!linkLive || !t.running || t.answered || !askTerminalPromptReady(t.text)) return
+        t.answered = true
+        onType(word)
+    }
     AlertDialog(
         // 2.3.2: Back is Close. A touch beside the dialog is not.
         onDismissRequest = onClose,
@@ -76,21 +89,55 @@ internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) 
                     Text(inert(t.text).ifBlank { "Opening…" }, color = Palette.Ink, fontSize = 12.5.sp, fontFamily = Fonts.Mono,
                         modifier = Modifier.verticalScroll(scroll).padding(8.dp).testTag("queue-terminal-text"))
                 }
+                if (showButtons) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        AskTerminalChoice("Approve", "Approve. Types yes and sends it to the terminal. It may run this once", "queue-terminal-approve") { pick("yes") }
+                        AskTerminalChoice("Deny", "Deny. Types no and sends it to the terminal. It is not run", "queue-terminal-deny") { pick("no") }
+                    }
+                }
                 val (value, change) = atEnd(t.line) { t.line = it }
                 if (t.running) OutlinedTextField(value, change, singleLine = true, label = { Text("Type what it asks for") },
                     modifier = Modifier.fillMaxWidth().testTag("queue-terminal-line"))
                 else Text("The terminal has ended. Close it and look at the card.", color = Palette.Muted, fontSize = 13.sp)
             }
         },
-        confirmButton = { if (t.running) TextButton(onClick = { onType(t.line); t.line = "" }, enabled = t.line.isNotBlank(), modifier = Modifier.testTag("queue-terminal-send")) { Text("Send") } },
+        confirmButton = {
+            if (t.running) TextButton(
+                onClick = {
+                    val word = t.line
+                    t.line = ""
+                    if (word.isNotBlank()) {
+                        t.answered = true
+                        onType(word)
+                    }
+                },
+                enabled = linkLive && t.line.isNotBlank(),
+                modifier = Modifier.testTag("queue-terminal-send"),
+            ) { Text("Send") }
+        },
         dismissButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("queue-terminal-close")) { Text("Close") } },
     )
 }
 
 @Composable
+private fun AskTerminalChoice(label: String, spoken: String, tag: String, onClick: () -> Unit) = OutlinedButton(
+    onClick = onClick,
+    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+    shape = RoundedCornerShape(14.dp),
+    border = BorderStroke(1.dp, Palette.Line),
+    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = spoken }.testTag(tag),
+) { Text(label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+
+@Composable
 internal fun AskTerminalHost(vm: AppViewModel) {
     val chat = vm.waiting.chat
-    chat.terminal?.takeIf { !vm.locked }?.let { t -> AskTerminalDialog(t, t.row.serverLabel, onType = { chat.type(t, it) }, onClose = chat::closeTerminal) }
+    chat.terminal?.takeIf { !vm.locked }?.let { t ->
+        AskTerminalDialog(t, t.row.serverLabel, onType = { chat.type(t, it) }, onClose = chat::closeTerminal, linkLive = chat.terminalLive(t))
+    }
 }
 
 /** The newest text in [pane]'s chat: the end of its log, or what its terminal shows for one without a log. */
