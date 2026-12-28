@@ -85,6 +85,7 @@ class Updater(
     val installedVersion: String get() = platform.installedVersionName
 
     @Volatile private var cancelled = false
+    private val startupCleanup: Job
     private var job: Job? = null
     private var pending: File? = null
     private var launchChecked = false
@@ -94,8 +95,10 @@ class Updater(
 
     init {
         UpdateEvents.listener = events
-        // An APK left from an install that replaced the app, or one that was interrupted.
-        scope.launch(io) { runCatching { dir.listFiles()?.forEach { it.delete() } } }
+        // Preserve the interrupted rebuild marker until the next explicit download.
+        startupCleanup = scope.launch(io) {
+            runCatching { dir.listFiles()?.forEach { if (it.name != PATCH_MARKER) it.delete() } }
+        }
     }
 
     fun changeCheckOnLaunch(on: Boolean) {
@@ -174,9 +177,11 @@ class Updater(
             return
         }
         cancelled = false
-        val forceFull = recoverInterruptedPatch()
-        val plan = if (forceFull) null else withContext(io) { fetchPatchPlan(release) }
-        val rebuilt = if (plan == null) null else downloadPatch(release, plan)
+        startupCleanup.join()
+        val rebuilt = withContext(io) {
+            if (recoverInterruptedPatch()) null
+            else fetchPatchPlan(release)?.let { downloadPatch(release, it) }
+        }
         if (cancelled) { dialog = null; return }
         if (rebuilt != null) {
             pending = rebuilt
@@ -274,19 +279,17 @@ class Updater(
 
     /** Downloads the patch, rebuilds the APK and checks it. Any failure returns null, so the caller
      *  downloads the full APK once. The temp files are removed on every path. */
-    private suspend fun downloadPatch(release: ReleaseInfo, patch: UpdatePatch): File? {
+    private fun downloadPatch(release: ReleaseInfo, patch: UpdatePatch): File? {
         val patchFile = File(dir, patch.name)
         val target = File(dir, "rebuilt-${release.apkName}")
         val marker = File(dir, PATCH_MARKER)
         var ok = false
         try {
-            withContext(io) {
-                dir.mkdirs()
-                dir.listFiles()?.forEach { it.delete() }
-                http.download(patch.url, userAgent, patchFile, patch.size, { n ->
-                    dialog = UpdateDialogState.Downloading(release, n, patch.size, "Downloading the smaller update")
-                }, { cancelled })
-            }
+            dir.mkdirs()
+            dir.listFiles()?.forEach { it.delete() }
+            http.download(patch.url, userAgent, patchFile, patch.size, { n ->
+                dialog = UpdateDialogState.Downloading(release, n, patch.size, "Downloading the smaller update")
+            }, { cancelled })
             if (cancelled) return null
             if (patchFile.length() != patch.size) return null
             if (AndroidUpdatePlatform.sha256File(patchFile) != patch.sha256) return null
