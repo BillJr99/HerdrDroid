@@ -17,6 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.questions.ASK_CHANGED
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.AskTerminal
 import org.junit.Assert.assertEquals
@@ -31,9 +32,11 @@ import org.robolectric.annotation.GraphicsMode
  * 2.3.9 (hd239-terminal-buttons): Approve and Deny buttons under the approval queue terminal once
  * the whole request and the tool's own yes/no prompt line are on screen. Made-up text only.
  */
+// Run at 320dp width (stricter than 360dp): under Robolectric an AlertDialog with a full-width
+// OutlinedTextField never goes idle at >=340dp (robolectric#8460), as in KeptInput232UiTest.
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w360dp-h640dp")
+@Config(sdk = [34], qualifiers = "w320dp-h800dp-xhdpi")
 class AskTerminalButtons239UiTest {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
@@ -51,7 +54,7 @@ class AskTerminalButtons239UiTest {
     }
 
     private fun AskRig.maskedRow(id: String = "Q-1"): AskRow {
-        ui {
+        rule.runOnUiThread {
             a.ask(id, command = "demo-cli --token=[masked]")
             a.items.getValue(id).put("masked", true)
             read()
@@ -250,6 +253,7 @@ class AskTerminalButtons239UiTest {
         rule.onNodeWithTag("queue-terminal-deny").assertDoesNotExist()
     }
 
+    @Config(sdk = [34], qualifiers = "w320dp-h640dp-xhdpi")
     @Test fun font20At360dpShowsBothButtonsAndKeyboardCleanly() = rig {
         val r = maskedRow()
         openHost(scale = 2.0f)
@@ -264,5 +268,29 @@ class AskTerminalButtons239UiTest {
         rule.waitForIdle()
         ui { idle() }
         assertEquals(listOf("yes"), a.typedLines)
+    }
+
+    @Test fun requestChangedBeforePromptShowsNoButtons() = rig {
+        val before = AskTerminal(maskedRow("Q-1")).apply {
+            text = "NOT shown: Q-1 changed\n"
+            running = false
+        }
+        rule.setContent { HerdrTheme(dark = false) { AskTerminalDialog(before, "Demo", {}, {}) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("queue-terminal-approve").assertDoesNotExist()
+        rule.onNodeWithTag("queue-terminal-deny").assertDoesNotExist()
+    }
+
+    @Test fun requestChangedAfterPromptRecordsChangedAndDecidesNothing() = rig {
+        val r = maskedRow("Q-2")
+        a.terminalExit = 3
+        openHost()
+        ui { vm.waiting.chat.openTerminal(r); idle() }
+        rule.onNodeWithTag("queue-terminal-approve").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        ui { idle() }
+        assertEquals(ASK_CHANGED, vm.waiting.noteOf(r))
+        assertEquals(emptyList<List<String>>(), a.decided)
+        assertEquals("open", a.items.getValue("Q-2").getString("status"))
     }
 }
