@@ -281,7 +281,7 @@ class RenamePane2217Test {
                     cmd.contains("'pane' 'list'") && phase == 0 -> ExecResult(
                         // Incomplete normal refresh: 2 raw pane entries, only 1 parseable -> complete == false.
                         0,
-                        """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","title":"","cwd":"/x"},{"bad":true}]}}
+                        """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"muse","agent_status":"idle","title":"","cwd":"/x"},{"bad":true}]}}
 @@herdrdroid-tabs@@
 {"result":{"tabs":[{"tab_id":"w1:t1","label":"SplitTab"}]}}""",
                         "",
@@ -289,7 +289,7 @@ class RenamePane2217Test {
                     cmd.contains("'pane' 'list'") -> ExecResult(
                         // Complete quota refresh: both split panes in w1:t1.
                         0,
-                        """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","title":"","cwd":"/x"},{"pane_id":"w1:p2","tab_id":"w1:t1","workspace_id":"w1","agent":null,"agent_status":"idle","title":"","cwd":"/x"}]}}
+                        """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"muse","agent_status":"idle","title":"","cwd":"/x"},{"pane_id":"w1:p2","tab_id":"w1:t1","workspace_id":"w1","agent":null,"agent_status":"idle","title":"","cwd":"/x"}]}}
 @@herdrdroid-tabs@@
 {"result":{"tabs":[{"tab_id":"w1:t1","label":"SplitTab"}]}}""",
                         "",
@@ -374,7 +374,7 @@ class RenamePane2217Test {
                 when {
                     cmd.contains("'pane' 'list'") && phase == 0 -> ExecResult(
                         0,
-                        """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","title":"","cwd":"/x"}]}}
+                        """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"muse","agent_status":"idle","title":"","cwd":"/x"}]}}
 @@herdrdroid-tabs@@
 {"result":{"tabs":[{"tab_id":"w1:t1","label":"Work"}]}}""",
                         "",
@@ -407,7 +407,7 @@ class RenamePane2217Test {
 
             vm.refreshPanes()
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals("claude", vm.panes.single().agent)
+            assertEquals("muse", vm.panes.single().agent)
 
             phase = 1
             vm.refreshQuotasSoon(force = true)
@@ -421,10 +421,10 @@ class RenamePane2217Test {
             shadowOf(Looper.getMainLooper()).idle()
 
             assertTrue("quotaRound must have queried paneSnapshot", quotaReadDone)
-            assertEquals("quotaRound must keep recently seen agent", "claude", vm.panes.single().agent)
+            assertEquals("quotaRound must keep recently seen agent", "muse", vm.panes.single().agent)
             AppViewModel::class.java.getDeclaredMethod("applyWorkStatus").apply { isAccessible = true }.invoke(vm)
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals("applyWorkStatus after quotaRound must keep recently seen agent", "claude", vm.panes.single().agent)
+            assertEquals("applyWorkStatus after quotaRound must keep recently seen agent", "muse", vm.panes.single().agent)
         } finally {
             vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
@@ -450,7 +450,7 @@ class RenamePane2217Test {
                 when {
                     cmd.contains("'pane' 'list'") && phase == 0 -> ExecResult(
                         0,
-                        """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","title":"","cwd":"/x","terminal_id":"t1"}]}}
+                        """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"muse","agent_status":"idle","title":"","cwd":"/x","terminal_id":"t1"}]}}
 @@herdrdroid-tabs@@
 {"result":{"tabs":[{"tab_id":"w1:t1","label":"Work"}]}}""",
                         "",
@@ -459,7 +459,7 @@ class RenamePane2217Test {
                         if (phase == 1) quotaSawReuse = true
                         ExecResult(
                             0,
-                            """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","title":"","cwd":"/x","terminal_id":"t2"}]}}
+                            """{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"muse","agent_status":"idle","title":"","cwd":"/x","terminal_id":"t2"}]}}
 @@herdrdroid-tabs@@
 {"result":{"tabs":[{"tab_id":"w1:t1","label":"Work"}]}}""",
                             "",

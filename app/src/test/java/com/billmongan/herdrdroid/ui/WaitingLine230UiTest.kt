@@ -115,9 +115,9 @@ class WaitingLine230UiTest {
         }
     }
 
-    @Test fun theLineStaysOffForThisChatsOwnRequest() = chat {
+    @Test fun theLineKeepsThisChatsOwnRequestReachable() = chat {
         a.ask("Q-1"); show()
-        gone("queue-others")
+        rule.onNodeWithTag("queue-others").assertTextEquals("1 more waits on you")
         rule.onNodeWithTag("ask-summary").assertExists()
     }
 
@@ -136,12 +136,16 @@ class WaitingLine230UiTest {
         assertEquals(listOf("Q-1" to "approve"), a.decided.map { it[0] to it[1] })
         assertEquals(listOf("Q-2" to "deny"), b.decided.map { it[0] to it[1] })
         rule.onNodeWithTag("waiting-sheet").assertIsDisplayed()
-        pump("the answers that went through clear by themselves") { rule.onAllNodesWithText("Nothing else waits for you").fetchSemanticsNodes().isNotEmpty() }
+        pump("only the current chat's request remains") {
+            rule.onAllNodesWithText("Makes Q-1.").fetchSemanticsNodes().isEmpty() &&
+                rule.onAllNodesWithText("Makes Q-2.").fetchSemanticsNodes().isEmpty() &&
+                rule.onAllNodesWithText("Also in this chat").fetchSemanticsNodes().isNotEmpty()
+        }
         rest()
-        rule.onNodeWithText("Nothing else waits for you").assertIsDisplayed()
+        gone("questions-empty")
         tap("waiting-sheet-close")
         gone("waiting-sheet")
-        gone("queue-others")
+        rule.onNodeWithTag("queue-others").assertTextEquals("1 more waits on you")
         rule.onNodeWithTag("ask-summary").assertTextEquals("Makes Q-own.")
     }
 

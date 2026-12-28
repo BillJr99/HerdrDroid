@@ -2,7 +2,9 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -73,22 +75,21 @@ class OneTapYes231UiTest {
 
     @Test fun oneYesSendsALongApprovalWhoseStartWasNeverSeen() {
         show(approval(long))
-        // 2.3.6: the cut shows the question's END next to the answers, and the card has no scroll
+        // 2.3.6: the list shows the question's END next to the answers, and the card has no scroll
         // box of its own.
         val axis = rule.onNodeWithTag("card-body").fetchSemanticsNode().config
             .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
         assertTrue("the card body has no vertical scroll range: $axis", axis == null)
-        fun checkFold() {
-            val preview = rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot()
-            val content = rule.onNodeWithTag("card-body-content").getUnclippedBoundsInRoot()
-            assertTrue("the question is longer than its preview", content.top < preview.top)
-            assertEquals("the end stays beside the answers", preview.bottom, content.bottom)
-            rule.onNodeWithTag("card-body-more").assertExists()
+        fun checkLongCard() {
+            val body = rule.onNodeWithTag("card-body").getUnclippedBoundsInRoot()
+            assertTrue("the start is above the viewport", body.top < 0.dp)
+            rule.onNodeWithTag("card-body-more").assertDoesNotExist()
+            answer("Yes").assertIsDisplayed()
         }
-        checkFold()
-        tap("Yes")
+        checkLongCard()
+        answer("Yes").performClick()
         sent("1")
-        checkFold()
+        checkLongCard()
         assertEquals(0, told())
     }
 
