@@ -547,4 +547,31 @@ class UpdaterTest {
         assertFalse(http.downloads.any { it.endsWith(".zst") })
         assertEquals(listOf("https://github.com/BillJr99/HerdrDroid/releases/download/v2.1.5/HerdrDroid-2.1.5.apk"), http.downloads)
     }
+
+    @Test fun aPatchNameThatDoesNotMatchItsDownloadIsIgnored() = runBlocking {
+        val target = ByteArray(1000) { 2 }
+        val patch = ByteArray(400) { 3 }
+        val source = ByteArray(900) { 1 }
+        val metadata = metadataJson(apkSha = sha(target), patchSha = sha(patch), sourceSha = sha(source))
+            .replace("\"name\":\"HerdrDroid-2.1.4-to-2.1.5.zst\"", "\"name\":\"../../databases/x\"")
+        offerPatch(FakeReconstructor(target), metadata = metadata)
+        assertFalse(http.downloads.any { it.endsWith(".zst") })
+        assertEquals(listOf("https://github.com/BillJr99/HerdrDroid/releases/download/v2.1.5/HerdrDroid-2.1.5.apk"), http.downloads)
+    }
+
+    @Test fun theMemoryGuardCoversTheDecoderWindowAndThePrefix() = runBlocking {
+        val target = ByteArray(1000) { 2 }
+        val patch = ByteArray(400) { 3 }
+        val source = ByteArray(900) { 1 }
+        // Today's flat MIN_PATCH_MEMORY: the window plus the prefix no longer fit under it.
+        platform.memory = 160L * 1024 * 1024
+        offerPatch(
+            FakeReconstructor(target),
+            metadata = metadataJson(
+                apkSha = sha(target), patchSha = sha(patch), sourceSha = sha(source),
+                window = Updater.MAX_DECODER_WINDOW,
+            ),
+        )
+        assertFalse(http.downloads.any { it.endsWith(".zst") })
+    }
 }

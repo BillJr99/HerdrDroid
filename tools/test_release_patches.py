@@ -7,11 +7,17 @@ descriptor with Single_Segment_flag and a 2-byte Frame_Content_Size, then the wi
 import importlib.util
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location(
     "release_patches", Path(__file__).resolve().parent / "release-patches.py")
 rp = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(rp)
+
+VERIFY_SPEC = importlib.util.spec_from_file_location(
+    "verify_release_patches", Path(__file__).resolve().parent / "verify-release-patches.py")
+vr = importlib.util.module_from_spec(VERIFY_SPEC)
+VERIFY_SPEC.loader.exec_module(vr)
 
 
 class FrameHeaderTest(unittest.TestCase):
@@ -100,6 +106,36 @@ class MetadataValidationTest(unittest.TestCase):
     def test_the_expected_patch_count_is_enforced(self):
         with self.assertRaises(ValueError):
             rp.validate_metadata(metadata(), expect_patches=3)
+
+
+class VerifyScriptTest(unittest.TestCase):
+    def test_asset_names_must_be_plain_file_names(self):
+        self.assertEqual("HerdrDroid-2.3.9-to-2.3.10.zst",
+                         vr.asset_name("HerdrDroid-2.3.9-to-2.3.10.zst"))
+        for bad in ("../../databases/x", "/data/local/tmp/x", "..\\x", "a/b", ".", "..", "", None):
+            self.assertIsNone(vr.asset_name(bad))
+
+    def test_a_download_error_is_a_fail_line_not_a_traceback(self):
+        with mock.patch.object(vr.urllib.request, "urlopen", side_effect=OSError("no route")):
+            with self.assertRaises(SystemExit) as raised:
+                vr.download("https://example.invalid/x.zst", Path("/tmp/never-written"), 10)
+        self.assertIn("FAIL", str(raised.exception))
+
+    def test_an_over_long_download_is_refused(self):
+        class BigResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, n):
+                return b"x" * (n + 1)
+
+        with mock.patch.object(vr.urllib.request, "urlopen", return_value=BigResponse()):
+            with self.assertRaises(SystemExit) as raised:
+                vr.download("https://example.invalid/x.zst", Path("/tmp/never-written"), 10)
+        self.assertIn("FAIL", str(raised.exception))
 
 
 class ReleaseWorkflowTest(unittest.TestCase):

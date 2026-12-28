@@ -59,4 +59,12 @@ class UpdateMetadataTest {
         val bad = json().replace("https://github.com/BillJr99/HerdrDroid/releases/download/", "https://example.invalid/")
         assertNull(parseUpdateMetadata(bad))
     }
+
+    @Test fun aPatchNameThatIsNotItsOwnDownloadFileNameIsRejected() {
+        val name = "\"name\":\"HerdrDroid-2.3.9-to-2.3.10.zst\""
+        for (badName in listOf("../../databases/x", "/data/local/tmp/x", "..\\\\x", ".", "..")) {
+            val bad = json().replace(name, "\"name\":\"$badName\"")
+            assertNull(parseUpdateMetadata(bad))
+        }
+    }
 }
