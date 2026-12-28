@@ -259,16 +259,68 @@ class AgentMessageRelayTest {
         assertEquals(listOf(prompt), destination.writes)
     }
 
+    private suspend fun queueOffline(): AppViewModel.CrossServerCard {
+        vm.changeAgentMessaging(true)
+        state(fleet, "states", emptyMap<String, FleetState>())
+        val card = frame()
+        assertTrue(vm.approveCrossServer(checkNotNull(vm.crossServerApprovalOf(card))))
+        return card
+    }
+
+    @Test fun restartRestoresOnlyTheApprovedMessage() = runBlocking {
+        queueOffline()
+        vm.onBackground()
+        val again = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        try {
+            field(vm, "crossServerCodes").set(vm, again.crossServerCodes)
+        } finally { again.clearForTest() }
+        state(vm, "watchOthers", false)
+        vm.onForeground()
+        now += 12 * 60_000L
+        destinationStatus(Status.IDLE)
+        vm.readPane("p1")
+        assertEquals(CrossServerState.SENT, settle().state)
+        vm.readPane("p1")
+        assertEquals(listOf(prompt), destination.writes)
+    }
+
+    @Test fun cancelWhileWaitingSurvivesSleep() = runBlocking {
+        val card = queueOffline()
+        vm.cancelCrossServerCard(card)
+        vm.onBackground()
+        state(vm, "watchOthers", false)
+        vm.onForeground()
+        destinationStatus(Status.IDLE)
+        vm.readPane("p1")
+        assertTrue(vm.crossServerCardsFor("p1").isEmpty())
+        assertTrue(destination.writes.isEmpty())
+    }
+
+    @Test fun changedFrameCannotUseTheWaitingApproval() = runBlocking {
+        queueOffline()
+        source.frame = fixtureClaudeReplyFrame(code, "Different request.", sendTo)
+        destinationStatus(Status.IDLE)
+        vm.readPane("p1")
+        assertTrue(destination.writes.isEmpty())
+        assertFalse(settle().tapped)
+        assertTrue(destination.writes.isEmpty())
+    }
+
     @Test fun approvalExpiresBeforeTheDestinationAppears() = runBlocking {
         vm.changeAgentMessaging(true)
         state(fleet, "states", emptyMap<String, FleetState>())
         val card = frame()
         assertTrue(vm.approveCrossServer(checkNotNull(vm.crossServerApprovalOf(card))))
-        now = card.deadline
+        now += 30 * 60_000L
         destinationStatus(Status.IDLE)
         vm.readPane("p1")
-        assertEquals(CrossServerState.EXPIRED, settle().state)
+        val expired = settle()
+        assertFalse(expired.tapped)
+        assertTrue(expired.note.orEmpty().contains("expired"))
         assertTrue(destination.writes.isEmpty())
+        assertTrue(vm.approveCrossServer(checkNotNull(vm.crossServerApprovalOf(expired))))
+        assertEquals(CrossServerState.SENT, settle().state)
+        assertEquals(listOf(prompt), destination.writes)
     }
 
     @Test fun queuedApprovalCannotFollowAReplacementServerWithTheSameLabel() = runBlocking {
