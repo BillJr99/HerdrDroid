@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -143,11 +144,11 @@ private fun TaskForm(vm: AppViewModel) {
     }
     if (server != null) {
         val jobs = produceState(emptyList<String>(), server.id) { value = vm.savedSplits(server.id) }
-        jobs.value.forEach { token ->
+        jobs.value.forEach { token -> key(server.id, token) {
             TextButton(enabled = !t.checking, onClick = { vm.checkSavedSplit(server.id, token) }) {
                 Text("Check $token")
             }
-        }
+        } }
     }
 }
 
