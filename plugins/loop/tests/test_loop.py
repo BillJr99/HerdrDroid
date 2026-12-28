@@ -74,6 +74,13 @@ class Rig(unittest.TestCase):
             return []
         return [line.split("\t", 1)[1].rstrip("\n") for line in path.read_text().splitlines() if "\t" in line]
 
+    def typed_text(self):
+        path = self.fake / "typed.txt"
+        if not path.exists():
+            return ""
+        raw = path.read_text()
+        return raw.split("\t", 1)[1] if "\t" in raw else ""
+
     def start(self, **over):
         data = dict(token=TEST_TOKEN, pane="w1:p1", prompt="Status?", rounds=3, occupant=["claude", "t1", "s1"])
         if over.pop("replace", False):
@@ -728,11 +735,11 @@ class ComposerCorpus(Rig):
 
 
 class GoalBoard(Rig):
-    """2.3.10: a goal loop resumes the oldest actionable doing card for its pane."""
+    """2.3.10: a goal loop resumes a doing card for its pane, oldest or selected."""
 
     def card(self, ident, **fields):
         base = dict(id=ident, title="Card " + ident, status="doing", owner="claude",
-                    next="Write the next piece", updated="2026-12-28T10:00:00-05:00",
+                    next="Write the next piece", goal="", updated="2026-12-28T10:00:00-05:00",
                     depends_on=[], waiting_on=[])
         base.update(fields)
         return base
@@ -740,7 +747,7 @@ class GoalBoard(Rig):
     def test_goal_start_needs_no_prompt_and_records_the_owner(self):
         self.screen()
         with self.assertRaises(loop.Failure) as bad:
-            self.start(goal="todo", prompt=None)
+            self.start(goal="Not A Card", prompt=None)
         self.assertEqual("goal", bad.exception.response["error"]["code"])
         started = self.start(goal="board", prompt=None)["loop"]
         self.assertEqual("board", started["goal"])
@@ -752,12 +759,29 @@ class GoalBoard(Rig):
         self.screen()
         cards = [
             self.card("b", updated="2026-12-28T11:00:00-05:00"),
-            self.card("a", updated="2026-12-28T09:00:00-05:00", title="Older card"),
+            self.card("a", updated="2026-12-28T09:00:00-05:00", title="Older card", goal="Finish the lane"),
         ]
         self.start(goal="board", prompt=None)
         with mock.patch.object(loop, "board_cards", return_value=cards):
             self.assertEqual(1, self.once()["rounds"])
-        self.assertEqual(["Resume your board card \"Older card\" (a). Next step: Write the next piece"], self.typed())
+        self.assertEqual("Continue card a (Older card).\nGoal: Finish the lane\nNext step: Write the next piece\n",
+                         self.typed_text())
+
+    def test_goal_selected_card_is_revalidated_every_round(self):
+        self.screen()
+        cards = [self.card("a", title="Chosen"), self.card("b", updated="2026-12-28T09:00:00-05:00")]
+        self.start(goal="a", prompt=None)
+        with mock.patch.object(loop, "board_cards", return_value=cards):
+            self.assertEqual(1, self.once()["rounds"])
+        self.assertEqual("Continue card a (Chosen).\nNext step: Write the next piece\n", self.typed_text())
+        (self.fake / "typed.txt").unlink(missing_ok=True)
+        loops = loop.read_loops()
+        loops[0]["next_round"] = 0
+        loop.write_loop(loops[0])
+        with mock.patch.object(loop, "board_cards", return_value=[self.card("a", status="done"), self.card("b")]):
+            self.assertEqual(0, self.once()["rounds"])
+        self.assertEqual([], self.typed())
+        self.assertEqual("no card", loop.read_loop("w1:p1")["last"]["reason"])
 
     def test_goal_skips_cards_that_are_not_actionable(self):
         self.screen()
@@ -813,7 +837,7 @@ class GoalBoard(Rig):
         self.start(goal="board", prompt=None)
         with mock.patch.object(loop, "board_cards", return_value=[self.card("a")]):
             self.once()
-        self.assertNotIn("Resume your board card", json.dumps(self.loops()))
+        self.assertNotIn("Continue card", json.dumps(self.loops()))
         self.assertNotIn("Write the next piece", json.dumps(self.loops()))
 
 

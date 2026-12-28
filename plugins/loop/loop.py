@@ -38,6 +38,8 @@ BINS = [HOME / ".local/bin", HOME / "bin"]
 SYSTEM = [Path(d) for d in ("/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin")]
 PANE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,95}")
 BOX = re.compile(r"^\s*[❯›>]\s*(.*)$")
+#: A board card id, the same shape the Board plugin accepts.
+CARD_ID = re.compile(r"[a-z0-9][a-z0-9.-]{0,79}")
 #: What may stand around the phrase on its line: a bullet, quotes, bold marks, a full stop.
 TRIM = " \t●⏺•*_`\"'.!"
 MIN_INTERVAL = 5
@@ -405,33 +407,52 @@ def board_cards():
     return None
 
 
-def goal_prompt(cards, owner):
-    """The oldest actionable doing card for [owner], as a prompt. None when there is none.
+def actionable(card, owner, by_id):
+    """Why [card] cannot be resumed for [owner], or None when it can. A read never raises."""
+    if card.get("status") != "doing" or str(card.get("owner") or "").strip().casefold() != owner:
+        return True
+    step = str(card.get("next") or "").strip()
+    if not step or step.casefold() == "none" or card.get("waiting_on"):
+        return True
+    return any(str(dep) not in by_id or by_id[str(dep)].get("status") != "done"
+               for dep in card.get("depends_on") or [])
 
-    A card is actionable when it is doing, owned by this pane, has a next step and no unresolved
-    dependency. A card that is waiting, blocked or done is left for a person or another card.
+
+def continue_prompt(card):
+    """The resume line for [card], with its goal and next step as context."""
+    ident = str(card.get("id") or "")
+    title = str(card.get("title") or "").strip() or ident
+    text = f"Continue card {ident} ({title})."
+    goal = str(card.get("goal") or "").strip()
+    if goal:
+        text += f"\nGoal: {goal}"
+    step = str(card.get("next") or "").strip()
+    if step and step.casefold() != "none":
+        text += f"\nNext step: {step}"
+    return text
+
+
+def goal_prompt(cards, owner, goal):
+    """The card a goal loop resumes, as a prompt. None when there is none.
+
+    With goal "board" the oldest actionable doing card for [owner] is chosen. With a card id,
+    only that card is considered. A card is actionable when it is doing, owned by this pane, has
+    a next step and no unresolved dependency. A card that is waiting, blocked or done is left
+    for a person or another card.
     """
     wanted = str(owner or "").strip().casefold()
     if not wanted or not cards:
         return None
     by_id = {str(card.get("id") or ""): card for card in cards}
-    actionable = []
-    for card in cards:
-        if card.get("status") != "doing" or str(card.get("owner") or "").strip().casefold() != wanted:
-            continue
-        step = str(card.get("next") or "").strip()
-        if not step or step.casefold() == "none" or card.get("waiting_on"):
-            continue
-        if any(str(dep) not in by_id or by_id[str(dep)].get("status") != "done"
-               for dep in card.get("depends_on") or []):
-            continue
-        actionable.append((str(card.get("updated") or ""), str(card.get("id") or ""), card, step))
-    if not actionable:
+    if goal != "board":
+        card = by_id.get(goal)
+        return None if card is None or actionable(card, wanted, by_id) else continue_prompt(card)
+    actionable_cards = [card for card in cards
+                        if not actionable(card, wanted, by_id)]
+    if not actionable_cards:
         return None
-    actionable.sort(key=lambda row: (row[0], row[1]))
-    _, _, card, step = actionable[0]
-    title = str(card.get("title") or "").strip() or str(card.get("id") or "")
-    return f"Resume your board card \"{title}\" ({card.get('id')}). Next step: {step}"
+    actionable_cards.sort(key=lambda card: (str(card.get("updated") or ""), str(card.get("id") or "")))
+    return continue_prompt(actionable_cards[0])
 
 
 def stored_verifier():
@@ -585,7 +606,7 @@ def do_round(loop, now):
             cards = board_cards()
             if cards is None:
                 return remember(loop, "board unreadable", now)
-            prompt = goal_prompt(cards, loop.get("owner"))
+            prompt = goal_prompt(cards, loop.get("owner"), loop.get("goal"))
             if prompt is None:
                 return remember(loop, "no card", now)
         else:
@@ -651,8 +672,8 @@ def start(data):
         raise Failure("pane", "A valid pane id is required.")
     goal = data.get("goal")
     if goal is not None:
-        if not isinstance(goal, str) or goal.strip() != "board":
-            raise Failure("goal", "The only goal is the board.")
+        if not isinstance(goal, str) or (goal != "board" and not CARD_ID.fullmatch(goal)):
+            raise Failure("goal", "The goal is the board or one card id.")
         prompt = None
     else:
         check_prompt(data.get("prompt"))
