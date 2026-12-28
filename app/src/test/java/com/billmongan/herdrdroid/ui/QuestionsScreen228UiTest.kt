@@ -20,6 +20,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.CachedCard
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.board.BoardCard
+import com.billmongan.herdrdroid.board.BoardServer
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -165,6 +167,21 @@ class QuestionsScreen228UiTest {
 
     /** Acceptance: visible inbox rows stay oldest-first across servers without regrouping and preserve non-READY status rows. */
     @Config(qualifiers = "w420dp-h2400dp")
+    @Test fun sharedBlockerComesFirstOnlyOnTheMatchingBoard() {
+        fun card(id: String, owner: String, waiting: Boolean = true) = BoardCard(org.json.JSONObject()
+            .put("id", id).put("owner", owner).put("status", if (waiting) "waiting" else "waiting-on-user")
+            .put("waiting_on", org.json.JSONArray(if (waiting) listOf("design") else emptyList<String>())))
+        val cards = listOf(card("design", "garden", false), card("one", "build"), card("two", "test"), card("three", "test"))
+        val server = BoardServer("board", cards = cards.associateBy { it.id }, loaded = true, lastSync = now)
+        val older = entry("desk", "garden", false, since = now - 500_000)
+        val shared = entry("laptop", "garden", true)
+        rule.setContent { list(listOf(older, shared), boards = mapOf("laptop" to server)) }
+        rule.onNodeWithText("2 agents waiting on design").assertIsDisplayed()
+        val first = rule.onNodeWithText("Reply to garden on Laptop").getBoundsInRoot().top
+        val second = rule.onNodeWithText("Reply to garden on Desk").getBoundsInRoot().top
+        assertTrue(first < second)
+    }
+
     @Test fun visibleRowsStayOldestFirstAcrossTwoServersAndKeepStatusRows() {
         val remoteOld = entry("desk", "remote-old", current = false, since = now - 600_000)
         val localMid = entry("laptop", "local-mid", current = true, since = now - 300_000)
@@ -197,10 +214,10 @@ class QuestionsScreen228UiTest {
     private val events = mutableListOf<String>()
 
     @androidx.compose.runtime.Composable
-    private fun list(entries: List<QuestionEntry>, cached: CachedCard? = null,
+    private fun list(entries: List<QuestionEntry>, cached: CachedCard? = null, boards: Map<String, BoardServer> = emptyMap(),
         carried: (QuestionEntry) -> String? = { null }) = Column {
         QuestionsList(
-            entries, now, sending = { false },
+            entries, now, boards = boards, sending = { false },
             onOpen = { events += "open:${it.source.pane.id}" },
             onPress = { _, _ -> },
             onChoice = { _, _, c -> events += "choice:${c.keys}" },

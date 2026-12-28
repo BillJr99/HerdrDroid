@@ -533,6 +533,7 @@ internal fun QuestionsList(
     freshServer: (String) -> Boolean = { true },
     /** 2.3.1: under a row's card, "Remind me later" ([RemindRow]). */
     remind: @Composable (Waiting) -> Unit = {},
+    boards: Map<String, com.billmongan.herdrdroid.board.BoardServer> = emptyMap(),
     ticks: (QuestionEntry, Prompt) -> TickDisplay? = { _, _ -> null },
 ) {
     val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && asks.isEmpty() && messages.isEmpty() && prose.isEmpty() &&
