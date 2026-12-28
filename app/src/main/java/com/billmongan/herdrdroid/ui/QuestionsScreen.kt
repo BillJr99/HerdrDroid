@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -235,7 +236,9 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
             }
         }
     }
+    val boards by vm.boardStore.state.collectAsState()
     Box(Modifier.weight(1f)) { QuestionsList(
+        boards = boards,
         top = if (recommended.shows || vm.recommendedRun.line != null) { -> RecommendedBar(vm, recommended, place, leftOut) } else null,
         entries = vm.visibleInboxQuestions().filterNot { vm.submittingCard(it.source.serverId, it.source.pane, it.prompt) }, now = now,
         policyProposer = { sid -> vm.policyProposerFor(sid) },
@@ -546,6 +549,7 @@ internal fun QuestionsList(
         return
     }
     // Keep rows already shown in their places. A late read from another server can have an older timestamp.
+    val impact = remember(entries, boards, now) { questionImpact(entries, boards, now) }
     val positions = remember { HashMap<String, Int>() }
     val rows = waitingOrder(buildList<Waiting> {
         entries.mapTo(this) { Waiting.Question(it) }
@@ -555,7 +559,8 @@ internal fun QuestionsList(
         asks.mapTo(this) { Waiting.Approval(it) }
         messages.mapTo(this) { Waiting.Message(it) }
         bang.mapTo(this) { Waiting.Command(it) }
-    }, gatewayServer).sortedBy { positions[it.key] ?: Int.MAX_VALUE }
+    }, gatewayServer).sortedWith(compareBy<Waiting> { positions[it.key] ?: Int.MAX_VALUE }
+        .thenByDescending { (it as? Waiting.Question)?.let { q -> impact[q.entry.key]?.second } ?: 0 })
     SideEffect {
         positions.clear()
         rows.forEachIndexed { index, row -> positions[row.key] = index }
@@ -586,7 +591,12 @@ internal fun QuestionsList(
                 })
             }
             add(Slot(w.key) { when (w) {
-                is Waiting.Question -> Column { if (w.entry.state == EntryState.READING && w.entry.prompt != null) {
+                is Waiting.Question -> Column {
+                    impact[w.entry.key]?.let { (id, count) ->
+                        Text("$count agents waiting on $id", color = Palette.Ink, fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp))
+                    }
+                    if (w.entry.state == EntryState.READING && w.entry.prompt != null) {
                     // Plain text only. A saved command cannot offer actions, hints or reminders.
                     Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp), shape = RoundedCornerShape(14.dp), color = Palette.Card) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -793,6 +803,29 @@ internal fun AlwaysAllowButton(
     }
     if (sent) Text("Sent to Telegram for approval", color = Palette.Green, fontSize = 13.sp, modifier = Modifier.testTag("always-allow-sent"))
     if (failed) Text("Could not send the proposal. Nothing was changed.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("always-allow-failed"))
+}
+
+/** Board evidence affects presentation only. Never infer a dependency from the question text. */
+internal fun questionImpact(
+    entries: List<QuestionEntry>,
+    boards: Map<String, com.billmongan.herdrdroid.board.BoardServer>,
+    now: Long,
+): Map<String, Pair<String, Int>> = buildMap {
+    for ((server, questions) in entries.groupBy { it.source.serverId }) {
+        val board = boards[server] ?: continue
+        if (!board.loaded || board.replaced || !board.available || board.edits.isNotEmpty()) continue
+        if (now - (board.lastSync ?: continue) !in 0L..300_000L) continue
+        val cards = board.cards.values.toList()
+        for ((owner, matches) in questions.groupBy { it.source.pane.tabLabel.trim().lowercase() }) {
+            val entry = matches.singleOrNull() ?: continue
+            if (owner.isBlank() || entry.state != EntryState.READY || entry.prompt == null) continue
+            val blocker = cards.singleOrNull { it.status == "waiting-on-user" && it.owner.trim().lowercase() == owner } ?: continue
+            val count = com.billmongan.herdrdroid.board.dependentsOf(blocker, cards)
+                .filter { it.status == "waiting" }
+                .map { it.owner.trim().lowercase() }.filter { it.isNotBlank() && it != owner }.distinct().size
+            if (count >= 2) put(entry.key, blocker.id to count)
+        }
+    }
 }
 
 @Composable

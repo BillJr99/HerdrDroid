@@ -175,7 +175,14 @@ class QuestionsScreen228UiTest {
         val server = BoardServer("board", cards = cards.associateBy { it.id }, loaded = true, lastSync = now)
         val older = entry("desk", "garden", false, since = now - 500_000)
         val shared = entry("laptop", "garden", true)
-        rule.setContent { list(listOf(older, shared), boards = mapOf("laptop" to server)) }
+        val both = listOf(older, shared)
+        fun impact(board: BoardServer) = questionImpact(both, mapOf("laptop" to board), now)
+        assertEquals(mapOf(shared.key to ("design" to 2)), impact(server))
+        assertTrue(impact(server.copy(available = false)).isEmpty())
+        assertTrue(impact(server.copy(lastSync = now - 600_000)).isEmpty())
+        assertTrue(impact(server.copy(cards = server.cards - "one")).isEmpty())
+        assertTrue(impact(server.copy(cards = server.cards + ("other" to card("other", "garden", false)))).isEmpty())
+        rule.setContent { list(both, boards = mapOf("laptop" to server)) }
         rule.onNodeWithText("2 agents waiting on design").assertIsDisplayed()
         val first = rule.onNodeWithText("Reply to garden on Laptop").getBoundsInRoot().top
         val second = rule.onNodeWithText("Reply to garden on Desk").getBoundsInRoot().top
