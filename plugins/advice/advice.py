@@ -884,19 +884,11 @@ def answered(item, routes=None):
                                     (not item["options"] or s in item["options"]) for s in picks))
 
 
-#: Slice 1 of hd238-auto-answer: the send path (a later slice) calls this after its fresh recheck.
 AUTO_ANSWER_KINDS = ("question", "approval")
 
 
 def auto_answer_eligible(cfg, kind, item, suggestion, own):
-    """The never-list gate for automatic answers. Pure: no reads, no sends.
-
-    Returns "" when the item may be answered automatically, else a short
-    reason. Queue-tool items never reach it: kind is only "question" or
-    "approval". Approval scope (one-time labels only) is checked app-side,
-    where the labels live (CardButtons.kt); the later send path also
-    revalidates the suggestion with answered() on a fresh read.
-    """
+    """Check recommendation shape only. Only auto_key can select a pane input."""
     if kind == "question" and not cfg.get("auto_answer_questions", False):
         return "automatic answers are off for questions"
     if kind == "approval" and not cfg.get("auto_answer_approvals", False):
@@ -962,10 +954,16 @@ def auto_key(pane, text, pick, cfg):
             return "y" if pick in ("Yes, proceed (y)", "Yes, just this once (y)", "Yes, allow this time (y)") else None
         if ask != "Do you want to proceed?" or pick not in ("Yes", "Yes, just once"):
             return None
-    elif (cfg.get("auto_answer_questions") is not True or not ask.endswith("?") or command
-          or re.search(r"(?i)\b(allow|permission|approve|run|execute|grant|trust|proceed|confirm|mode|access|authorize|command|code)\b", ask)
-          or re.search(r"(?i)\b(always|session|type|other|enter|write|edit|mode|submit|allow|approve|grant|never|remember|switch|trust|next|skip|custom|text|again)\b", pick)):
-        return None
+    else:
+        # Recognize a small set of preferences. Never infer that an unknown action is harmless.
+        if (cfg.get("auto_answer_questions") is not True or command
+                or not re.fullmatch(r"(?i)(?:pick|select|choose|which|what) (?:a |the |your )?"
+                                    r"(?:colou?r|theme|language|file format|date format|time format|font|font size)"
+                                    r"(?: do you prefer| would you like)?[?]", ask)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}", pick)
+                or re.search(r"(?i)\b(?:yes|no|ok|start|divide|delegate|always|session|other|type|change|mode|"
+                             r"allow|approve|grant|all|future|forever|custom|edit|text|apply|switch|skip|next|submit)\b", pick)):
+            return None
     # Reject repeated numbers, checkboxes, text fields and partial menus.
     numbered = [m.groups() for row in rows
                 if (m := re.fullmatch(r"[❯›>→⟩]?\s*([1-9])[.)]\s+(.+)", content(row)))]
@@ -1051,6 +1049,13 @@ def vetoed(row):
     return row["id"] in read(STATE / "auto-veto", {})
 
 
+def auto_held(holds, pane):
+    if holds is None or pane.get("quota_hold"):
+        return True
+    row = holds.get("limit/" + pane["tab"], {})
+    return bool(row.get("sticky") and (row.get("until") is None or row["until"] > time.time()))
+
+
 def auto_round(worker, panes, cfg, setup):
     state = auto_state()
     worker.words = {}
@@ -1062,7 +1067,7 @@ def auto_round(worker, panes, cfg, setup):
     lead = next(advisors(panes, doc, holds, "always", pull=True), None) if enabled else None
     boot, tick = auto_clock() if lead else (None, 0)
     for pid, p in panes.items():
-        if not boot or pid not in worker.questions or not allowed(p, cfg, setup):
+        if not boot or pid not in worker.questions or auto_held(holds, p) or not allowed(p, cfg, setup):
             continue
         text = screen(worker.herdr, pid)
         item = auto_candidate(p, lead, cfg, setup, text)
@@ -1090,32 +1095,34 @@ def auto_round(worker, panes, cfg, setup):
             row.update(mark=mark, answer=pick, due=max(row["start"] + cfg.get("auto_minutes", 10)*60, tick + 120))
         if tick < row["due"]:
             continue
-        current = snapshot(worker.herdr)
-        source = current.get(pid)
-        adviser = current.get(lead["pane_id"])
-        if (not source or not adviser or auto_identity(source) != auto_identity(p)
-                or auto_identity(adviser)[:-1] != auto_identity(lead)[:-1]
-                or not allowed(source, cfg, setup) or not allowed(adviser, cfg, setup)):
-            continue
-        fresh = screen(worker.herdr, pid)
-        if (fresh != text or auto_candidate(source, adviser, cfg, setup, fresh) != item
-                or auto_advice(item, row) != (pick, mark)
-                or read(STATE / "config", {}) != cfg or read(Path(os.path.realpath(STARTUP))) != setup
-                or policy_key(cfg, setup, read(COORD), read(HOLDS, {})) != policy
-                or not allowed(source, cfg, setup) or not allowed(adviser, cfg, setup)
-                or vetoed(row)):
-            continue
-        event = dict(id=identity, pane=pid, agent=p["tab"], question=item["question"], answer=pick, at=int(time.time()), cleared=False)
-        state["history"] = (state["history"] + [event])[-100:]
-        state["pending"].pop(pid, None)
-        pending.pop(pid)
-        worker.words.pop(pid)
-        # Consume the occurrence before input. An ambiguous failure must never replay it.
+        # A veto or settings update can block this lock. Nothing observed before it authorizes input.
         with auto_lock():
-            if (vetoed(row) or read(STATE / "config", {}) != cfg
-                    or auto_state()["pending"].get(pid, {}).get("word") != row["word"]
-                    or auto_advice(item, row) != (pick, mark)):
+            current = snapshot(worker.herdr)
+            source = current.get(pid)
+            current_doc = read(COORD)
+            current_holds = read(HOLDS, {})
+            adviser = next(advisors(current, current_doc, current_holds, "always", pull=True), None)
+            if (not source or not adviser or auto_held(current_holds, source)
+                    or digest(json.dumps([auto_identity(source), item["digest"]])) != identity
+                    or digest(json.dumps([policy, auto_identity(adviser)[:-1], digest(text), boot])) != stamp
+                    or not allowed(source, cfg, setup) or not allowed(adviser, cfg, setup)):
                 continue
+            fresh = screen(worker.herdr, pid)
+            if (fresh != text or auto_candidate(source, adviser, cfg, setup, fresh) != item
+                    or auto_key(source, fresh, pick, cfg) != key or vetoed(row)
+                    or auto_state()["pending"].get(pid, {}).get("word") != row["word"]
+                    or auto_advice(item, row) != (pick, mark)
+                    or read(STATE / "config", {}) != cfg or read(Path(os.path.realpath(STARTUP))) != setup
+                    or policy_key(cfg, setup, read(COORD), read(HOLDS, {})) != policy
+                    or not allowed(source, cfg, setup) or not allowed(adviser, cfg, setup)):
+                continue
+            # Consume before input. Never replay an ambiguous failure.
+            event = dict(id=identity, pane=pid, agent=p["tab"], question=item["question"],
+                         answer=pick, at=int(time.time()), cleared=False)
+            state["history"] = (state["history"] + [event])[-100:]
+            state["pending"].pop(pid, None)
+            pending.pop(pid)
+            worker.words.pop(pid)
             save("auto", state)
             send_choice(worker.herdr, pid, key)
         after = screen(worker.herdr, pid)
@@ -1629,7 +1636,10 @@ def info():
     last = read(STATE / "owner", {}) or {}
     source = stop.get("source", "command") if not current and last and stop.get("start") == last.get("start") else None
     active, history = auto_status()
-    return dict(automatic=active, auto_history=history, interface=1, interface_version=1, id="herdrdroid.advice", plugin_id="herdrdroid.advice", stopped_by=source,
+    return dict(auto_answer_questions=cfg.get("auto_answer_questions", False),
+                auto_answer_approvals=cfg.get("auto_answer_approvals", False),
+                auto_minutes=cfg.get("auto_minutes", 10),
+                automatic=active, auto_history=history, interface=1, interface_version=1, id="herdrdroid.advice", plugin_id="herdrdroid.advice", stopped_by=source,
                 version=VERSION, running=bool(current), pid=current.get("pid"), mode=cfg.get("mode", "always"),
                 waiting=len(items), waiting_error=waiting_error, oldest=items[0]["waited"] if items else 0,
                 last_round=status.get("last_round", 0), last_error=status.get("last_error", ""),
@@ -1737,7 +1747,8 @@ def configure(command, data):
     if command == "config":
         cfg = settings(read(STATE / "config", {}))
         if data:
-            if "mode" in data:
+            # A routine phone refresh must not overwrite another phone's confirmed settings.
+            if "mode" in data and data.get("preserve_auto") is not True:
                 for key in ("auto_answer_questions", "auto_answer_approvals", "auto_minutes"):
                     cfg.pop(key, None)
             cfg.update(settings(data))

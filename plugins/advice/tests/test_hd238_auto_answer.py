@@ -1,10 +1,4 @@
-"""2.3.10 (hd238-auto-answer, slice 1): default-off settings and eligibility.
-
-settings() accepts the two new auto-answer keys (both default off, strict
-bool). auto_answer_eligible() is the never-list gate the later send path
-will call: "" when eligible, else a short reason. Queue-tool items never
-reach it: kind is only "question" or "approval".
-"""
+"""Automatic choices and worker lifecycle with simulated panes."""
 import importlib.util
 import unittest
 from pathlib import Path

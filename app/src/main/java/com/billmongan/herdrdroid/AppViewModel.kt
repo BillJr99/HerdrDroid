@@ -417,7 +417,7 @@ class AppViewModel internal constructor(
         pluginChecks.recommendations.refresh(server, true)
     }
 
-    /** 2.3.10: hd238-auto-answer slice 1, settings only. Both toggles start off on every server. */
+    /** 2.3.10: hd238-auto-answer. Both toggles start off on every server. */
     var autoAnswerQuestions by mutableStateOf(prefs.autoAnswerQuestions)
         private set
 
@@ -427,13 +427,13 @@ class AppViewModel internal constructor(
     fun changeAutoAnswerQuestions(server: String, on: Boolean) {
         autoAnswerQuestions = if (on) autoAnswerQuestions + server else autoAnswerQuestions - server
         prefs.autoAnswerQuestions = autoAnswerQuestions
-        pluginChecks.recommendations.refresh(server, true)
+        pluginChecks.recommendations.change(server, com.billmongan.herdrdroid.plugins.AUTO_QUESTIONS)
     }
 
     fun changeAutoAnswerApprovals(server: String, on: Boolean) {
         autoAnswerApprovals = if (on) autoAnswerApprovals + server else autoAnswerApprovals - server
         prefs.autoAnswerApprovals = autoAnswerApprovals
-        pluginChecks.recommendations.refresh(server, true)
+        pluginChecks.recommendations.change(server, com.billmongan.herdrdroid.plugins.AUTO_APPROVALS)
     }
 
     /** 2.2.33: "Tell agents how you answer", the servers where it is on. Installing the Approvals plugin turns it on. */

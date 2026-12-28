@@ -57,6 +57,23 @@ internal suspend fun Herdr.adviceCall(root: String, command: String, connection:
     return result
 }
 
+internal const val AUTO_QUESTIONS = "auto_answer_questions"
+internal const val AUTO_APPROVALS = "auto_answer_approvals"
+internal const val AUTO_MINUTES = "auto_minutes"
+
+/** Only send the fields explicitly changed here, even after reconnecting. */
+internal fun automaticPatch(body: JSONObject, changes: Set<String>, minutes: Int): JSONObject {
+    body.put("preserve_auto", true)
+    for (key in listOf(AUTO_QUESTIONS, AUTO_APPROVALS)) {
+        if (key in changes) body.put(key, body.optBoolean(key)) else body.remove(key)
+    }
+    if (AUTO_MINUTES in changes) body.put(AUTO_MINUTES, minutes) else body.remove(AUTO_MINUTES)
+    return body
+}
+
+internal fun confirmedAutomatic(body: JSONObject, info: JSONObject, key: String): Boolean =
+    body.has(key) && body.opt(key) == info.opt(key)
+
 internal class ServerAdvice(private val vm: AppViewModel) {
     private data class Check(val connection: Any, val at: Long, val info: JSONObject?, val config: String?)
     private val checks = mutableStateMapOf<String, Check>()
@@ -255,6 +272,29 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         }
     }
 
+    private val pendingAuto = mutableStateMapOf<String, Set<String>>()
+
+    private fun changes(server: String) = pendingAuto[server] ?: vm.prefs.autoIds(server, "settings")
+
+    private fun saveChanges(server: String, fields: Set<String>) {
+        pendingAuto[server] = fields
+        vm.prefs.saveAutoIds(server, "settings", fields)
+    }
+
+    fun change(server: String, field: String) {
+        saveChanges(server, changes(server) + field)
+        refresh(server, true)
+    }
+
+    fun effective(server: String, key: String, local: Boolean): Boolean =
+        if (key in changes(server)) local else checks[server]?.info?.opt(key) as? Boolean ?: local
+
+    fun minutes(server: String): Int =
+        if (AUTO_MINUTES in changes(server)) vm.prefs.autoMinutes(server)
+        else checks[server]?.info?.optInt(AUTO_MINUTES, vm.prefs.autoMinutes(server)) ?: vm.prefs.autoMinutes(server)
+
+    fun awaitingConfirmation(server: String) = changes(server).isNotEmpty()
+
     private fun automatic(e: QuestionEntry): JSONObject? {
         val server = e.source.serverId
         val prompt = e.prompt ?: return null
@@ -353,12 +393,23 @@ internal class ServerAdvice(private val vm: AppViewModel) {
                         vm.prefs.saveAutoIds(server, "hold", vm.prefs.autoIds(server, "hold") - id)
                     }
                 }
-                if (command != "stop" && (force || old?.config == null || old.info?.opt("mode") != info.opt("mode") ||
+                if (command != "stop" && (force || awaitingConfirmation(server) || old?.config == null || old.info?.opt("mode") != info.opt("mode") ||
                         SystemClock.elapsedRealtime() - (configured[server] ?: 0) >= 30_000)) {
                     val probe = readPrivacy(server, client, connection)
                     val body = config(server, probe, vm.sessions().filter { it.server.id == server }.map { it.pane })
-                    if (force || old?.config != body.toString() || info.opt("mode") != body.opt("mode"))
+                    val fields = changes(server)
+                    if (supportsAutoAnswer(info)) automaticPatch(body, fields, vm.prefs.autoMinutes(server))
+                    if (force || fields.isNotEmpty() || old?.config != body.toString() || info.opt("mode") != body.opt("mode")) {
                         client.adviceCall(root, "config", connection, body)
+                        if (fields.isNotEmpty() && supportsAutoAnswer(info)) {
+                            val verified = client.adviceCall(root, "info", connection)
+                            val latest = config(server, probe, emptyList())
+                            automaticPatch(latest, changes(server), vm.prefs.autoMinutes(server))
+                            val confirmed = fields.filter { confirmedAutomatic(body, verified, it) && confirmedAutomatic(body, latest, it) }
+                            if (client.connectionIdentity === connection) saveChanges(server, changes(server) - confirmed.toSet())
+                            info = verified
+                        }
+                    }
                     saved = body.toString()
                     configured[server] = SystemClock.elapsedRealtime()
                 } else saved = old?.config

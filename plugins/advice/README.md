@@ -2,11 +2,10 @@
 
 Install **Coordinator recommendations** on the server from the Plugins page. Herdr starts
 the worker when it loads the plugin. The coordinator can then suggest answers while your
-phone is off. You decide whether to send an answer.
+phone is off. By default you decide what to send.
 
 Update the plugin to 1.5.0 on the Plugins page for permission recommendations and the automatic-answer settings below.
-With 1.3.0 the app can still show advice on ordinary questions. For a permission
-dialog, keep the phone connected. The phone matches the command and choices to
+With 1.3.0 the app can still show advice on ordinary questions. For manual permission advice, keep the phone connected. The phone matches the command and choices to
 the current agent, terminal or session, and the open request in the question list,
 log or tool call. It skips permission advice if it cannot identify that occurrence,
 if the command is incomplete or if it may contain a secret. The server worker
@@ -16,8 +15,7 @@ The server worker saves delivery history before sending a notice. Phones keep
 separate histories for notices they send themselves. Two phones, or a restart
 before a phone saves its history, can send a duplicate request for advice.
 Save the recommendation file before replying in chat. If the turn ends without
-a file, the user can tap **Ask again**. A recommendation never submits an answer.
-If no connected phone can parse a permission dialog, nobody asks about it automatically.
+a file, the user can tap **Ask again**. Only explicitly enabled automatic answers can send a choice.
 
 Without a dialog, a question ending in a question
 mark above a bulleted list gets a typed reply. The notice includes the question
@@ -146,20 +144,19 @@ For example, this setting allows advice while the coordinator is idle.
 The other modes are `always` and `never`. Only a coordinator that accepts messages
 during a turn can receive them while working.
 
-Version 1.5.0 adds two per-server settings, both off unless `true`:
+## Automatic answers
 
-```json
-{"mode":"always","auto_answer_questions":true,"auto_answer_approvals":true}
-```
+Version 1.5.0 offers **Answer ordinary questions automatically** and **Approve commands automatically**. Both start off. Confirm each switch separately for each server. Cancel leaves it off. Installation never turns either on.
 
-With `auto_answer_questions`, the worker may answer an ordinary question with
-the coordinator's recommended option. With `auto_answer_approvals`, it may
-approve a command the coordinator recommends. The app asks for confirmation
-before turning either on, with a separate warning for command approvals.
-Neither answers the coordinator's own request, a request that needs your code,
-a masked or cut command, a queue-tool request, or a question without exact
-options. The worker records the choice; automatic sending lands in a later
-slice, so these settings change nothing by themselves yet.
+**Allow automatic command approvals on this server?** The server can approve a command the coordinator recommends without asking you again. A mistaken approval could delete files or publish work. Requests that need your code will still wait for you.
+
+The server waits 10 minutes by default. Choose 1 to 1440 minutes. It also waits at least two minutes after seeing the exact recommendation. Changing the recommendation restarts that second timer. **Keep waiting** stops one countdown. **Turn off automatic answers on all servers** requests both switches off, including switches another phone enabled. A disconnected server can keep answering until it receives your change. Check the server confirmation when you reconnect.
+
+The worker recognizes a limited set of numbered preferences such as color, language and file format. For commands it needs a complete command and a direct one-time key in a Claude, Codex or OpenCode menu. It never presses Enter on a highlighted option. A menu that needs navigation, a standing grant, a text field, job delegation, a code prompt, a gateway request or an approval queue entry needs you.
+
+The worker gives the current coordinator a one-time word for the blocked pane. Only an exact recommendation carrying that word can start a countdown. The worker checks the coordinator, privacy, holds, terminal, screen, draft and recommendation again before sending. A process with access to the same account may be able to read the word. Turn this feature on only if you trust the other processes and agents on the server. The coordinator can be wrong.
+
+The phone records automatic answers in history. If the server cannot confirm that the prompt cleared, the entry stays unconfirmed and the worker does not retry that input. The server keeps up to 100 recent attempts under its private state directory. A reboot invalidates pending words. The phone's foreground timed default remains a separate setting.
 
 ## Removal
 

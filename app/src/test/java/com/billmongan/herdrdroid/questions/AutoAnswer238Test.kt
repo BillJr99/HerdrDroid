@@ -5,6 +5,8 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.plugins.PluginSetting
+import com.billmongan.herdrdroid.plugins.automaticPatch
+import com.billmongan.herdrdroid.plugins.confirmedAutomatic
 import com.billmongan.herdrdroid.plugins.adviceSettings
 import com.billmongan.herdrdroid.plugins.supportsAutoAnswer
 import com.billmongan.herdrdroid.store.AppPrefs
@@ -17,8 +19,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 2.3.10 (hd238-auto-answer, slice 1): the two default-off toggles, their
- * confirmations, and the flags the worker reads. No send path yet.
+ * 2.3.10 (hd238-auto-answer): the two default-off toggles, their
+ * confirmations, and the flags the worker reads.
  */
 @RunWith(AndroidJUnit4::class)
 class AutoAnswer238Test {
@@ -86,6 +88,20 @@ class AutoAnswer238Test {
         assertEquals(7, adviceSettings(AdviceMode.ALWAYS, null, emptyList(), autoApprovals = true,
             minutes = restarted.autoMinutes("timed")).getInt("auto_minutes"))
         assertTrue(!adviceSettings(AdviceMode.ALWAYS, null, emptyList()).has("auto_minutes"))
+    }
+
+    @Test fun aSecondPhoneOnlyWritesExplicitChangesAndChecksTheReply() {
+        val key = "auto_answer_approvals"
+        val remote = JSONObject().put(key, true)
+        val local = adviceSettings(AdviceMode.ALWAYS, null, emptyList())
+        val reconnect = automaticPatch(local, emptySet(), 10)
+        assertTrue(reconnect.getBoolean("preserve_auto"))
+        assertTrue(!reconnect.has(key))
+        val off = automaticPatch(local, setOf(key), 10)
+        assertTrue(!off.getBoolean(key))
+        assertTrue(!confirmedAutomatic(off, remote, key))
+        assertTrue(confirmedAutomatic(off, remote.put(key, false), key))
+        assertTrue(!automaticPatch(off, emptySet(), 10).has(key))
     }
 
     @Test fun manifestKeysExist() {

@@ -51,6 +51,44 @@ class PluginsSettings2233UiTest {
     private fun more(p: AppPlugin) = rule.onNodeWithTag("plugin-more-${p.key}").performScrollTo().performClick()
     private fun button(p: AppPlugin, server: String = "fixture-a") = rule.onNodeWithTag("plugin-button-${p.key}-$server").performScrollTo()
 
+    @Test fun automaticAnswersRequireSeparateConfirmations() {
+        val rig = AskRig()
+        val vm = rig.vm
+        val server = rig.a.server.id
+        val visible = mutableStateOf(true)
+        try {
+            rule.setContent {
+                if (visible.value) androidx.compose.foundation.layout.Column {
+                    AutomaticControls(vm, server)
+                }
+            }
+            val questions = rule.onNodeWithTag("auto-answer-questions-$server")
+            val approvals = rule.onNodeWithTag("auto-answer-approvals-$server")
+            questions.assertIsOff().performClick()
+            rule.onNodeWithText("Cancel").performClick()
+            questions.assertIsOff().performClick()
+            rule.runOnIdle { visible.value = false }
+            rule.waitForIdle()
+            rule.runOnIdle { visible.value = true }
+            rule.onNodeWithTag("auto-answer-confirm-$server").assertDoesNotExist()
+            questions.assertIsOff().performClick()
+            rule.onNodeWithText("Turn on").performClick()
+            questions.assertIsOn()
+            approvals.assertIsOff().performClick()
+            rule.onNodeWithText("delete files or publish work", substring = true).assertExists()
+            rule.onNodeWithText("Cancel").performClick()
+            approvals.assertIsOff().performClick()
+            rule.onNodeWithText("Turn on").performClick()
+            approvals.assertIsOn()
+            assertTrue(rig.b.server.id !in vm.autoAnswerApprovals)
+            questions.performClick().assertIsOff()
+            approvals.performClick().assertIsOff()
+            rule.onNodeWithTag("auto-answer-confirm-$server").assertDoesNotExist()
+        } finally {
+            rule.runOnUiThread { rig.close() }
+        }
+    }
+
     @Test fun oneButtonForEachState() {
         val p = AppPlugin.APPROVALS
         val installed = PluginState.Installed("1.0.0", true)

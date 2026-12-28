@@ -50,6 +50,9 @@ import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.cogload.CogloadPrefs
 import com.billmongan.herdrdroid.cogload.cogloadSession
 import com.billmongan.herdrdroid.herdr.CrossServerNotice
+import com.billmongan.herdrdroid.plugins.AUTO_APPROVALS
+import com.billmongan.herdrdroid.plugins.AUTO_MINUTES
+import com.billmongan.herdrdroid.plugins.AUTO_QUESTIONS
 import com.billmongan.herdrdroid.plugins.OLDER_STAYS
 import com.billmongan.herdrdroid.plugins.PluginHost
 import com.billmongan.herdrdroid.plugins.PluginSetting
@@ -264,9 +267,9 @@ internal fun CoordinatorAdviceSettings(vm: AppViewModel, servers: List<Server>) 
     val setting = PluginSetting.COORDINATOR_ADVICE
     Text(setting.label, color = Palette.Ink, fontSize = 16.sp)
     if (servers.isEmpty()) SettingNote("Add a server first.")
-    if (vm.autoAnswerQuestions.isNotEmpty() || vm.autoAnswerApprovals.isNotEmpty()) {
+    if (servers.isNotEmpty()) {
         TextButton(onClick = {
-            val enabled = vm.autoAnswerQuestions + vm.autoAnswerApprovals
+            val enabled = vm.servers.map { it.id }.toSet() + vm.autoAnswerQuestions + vm.autoAnswerApprovals
             enabled.forEach { id ->
                 vm.changeAutoAnswerQuestions(id, false)
                 vm.changeAutoAnswerApprovals(id, false)
@@ -292,7 +295,7 @@ internal fun CoordinatorAdviceSettings(vm: AppViewModel, servers: List<Server>) 
     SettingNote(setting.does)
 }
 
-/** 2.3.10: hd238-auto-answer slice 1. Both toggles start off; turning one on needs its confirmation, and Cancel leaves it off. */
+/** 2.3.10: hd238-auto-answer. Both toggles start off; turning one on needs its confirmation, and Cancel leaves it off. */
 internal const val AUTO_ANSWER_QUESTIONS_CONFIRM =
     "Answer ordinary questions on this server automatically? The server sends the answer the coordinator " +
         "recommends without asking you again. Requests that need your code will still wait for you."
@@ -307,36 +310,49 @@ internal const val AUTO_ANSWER_APPROVALS_WARNING =
 internal fun AutoAnswerSettings(vm: AppViewModel, serverId: String) {
     if (!vm.pluginChecks.recommendations.autoAnswerSupported(serverId) &&
         serverId !in vm.autoAnswerQuestions && serverId !in vm.autoAnswerApprovals) return
-    var minutes by remember(serverId) { mutableStateOf(vm.prefs.autoMinutes(serverId).toString()) }
+    AutomaticControls(vm, serverId)
+}
+
+@Composable
+internal fun AutomaticControls(vm: AppViewModel, serverId: String) {
+    val service = vm.pluginChecks.recommendations
+    val delay = service.minutes(serverId)
+    val questionsOn = service.effective(serverId, AUTO_QUESTIONS, serverId in vm.autoAnswerQuestions)
+    val approvalsOn = service.effective(serverId, AUTO_APPROVALS, serverId in vm.autoAnswerApprovals)
+    if (service.awaitingConfirmation(serverId)) SettingNote("Waiting for this server to confirm the change. Its previous settings may still apply.")
+    var minutes by remember(serverId, delay) { mutableStateOf(delay.toString()) }
     androidx.compose.material3.OutlinedTextField(
         value = minutes, onValueChange = { value ->
             if (value.length <= 4 && value.all { it.isDigit() }) {
                 minutes = value
                 value.toIntOrNull()?.takeIf { it in 1..1440 }?.let {
                     vm.prefs.setAutoMinutes(serverId, it)
-                    vm.pluginChecks.recommendations.refresh(serverId, true)
+                    service.change(serverId, AUTO_MINUTES)
                 }
             }
         }, singleLine = true, label = { Text("Wait in minutes (1 to 1440)") },
         isError = (minutes.toIntOrNull() ?: 0) !in 1..1440, modifier = Modifier.testTag("auto-minutes-$serverId")
     )
+    val validDelay = (minutes.toIntOrNull() ?: 0) in 1..1440
     val questions = PluginSetting.AUTO_ANSWER_QUESTIONS
     val approvals = PluginSetting.AUTO_ANSWER_APPROVALS
     var pending by remember(serverId) { mutableStateOf<String?>(null) }
-    SettingSwitch(questions.label, serverId in vm.autoAnswerQuestions, tag = "${questions.key}-$serverId") {
+    SettingSwitch(questions.label, questionsOn, tag = "${questions.key}-$serverId",
+        enabled = validDelay || questionsOn) {
         if (it) pending = questions.key else vm.changeAutoAnswerQuestions(serverId, false)
     }
-    SettingSwitch(approvals.label, serverId in vm.autoAnswerApprovals, tag = "${approvals.key}-$serverId") {
+    SettingSwitch(approvals.label, approvalsOn, tag = "${approvals.key}-$serverId",
+        enabled = validDelay || approvalsOn) {
         if (it) pending = approvals.key else vm.changeAutoAnswerApprovals(serverId, false)
     }
-    SettingNote("Both start off. An automatic answer needs the coordinator's recommendation; requests that need your code always wait for you.")
+    SettingNote("Both start off. The server needs the current coordinator’s recommendation. Requests that need your code always wait for you.")
     if (pending != null) AlertDialog(
         onDismissRequest = { pending = null },
         modifier = Modifier.testTag("auto-answer-confirm-$serverId"),
         title = { Text("Turn on for ${vm.servers.firstOrNull { it.id == serverId }?.label ?: serverId}?") },
         text = {
             val warning = if (pending == questions.key) AUTO_ANSWER_QUESTIONS_CONFIRM else AUTO_ANSWER_APPROVALS_WARNING
-            Text("$warning The server waits ${vm.prefs.autoMinutes(serverId)} minutes and at least two minutes after a recommendation arrives. The coordinator can be wrong. You are responsible for what is sent.")
+            Text("$warning The server waits $delay minutes and at least two minutes after a recommendation arrives. The coordinator can be wrong. HerdrDroid comes without warranty. You are responsible for what is sent.")
         },
         confirmButton = {
             TextButton(onClick = {
