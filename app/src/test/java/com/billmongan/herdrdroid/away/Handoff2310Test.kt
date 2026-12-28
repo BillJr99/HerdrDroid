@@ -1,11 +1,13 @@
 package com.billmongan.herdrdroid.away
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.board.BoardCard
 import com.billmongan.herdrdroid.board.BoardServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.OffsetDateTime
@@ -13,6 +15,7 @@ import java.time.OffsetDateTime
 /** 2.3.10: the handoff lines, from the Board cache alone. */
 @RunWith(AndroidJUnit4::class)
 class Handoff2310Test {
+    @get:Rule val idleMainLooper = IdleMainLooperRule()
     private val visit = OffsetDateTime.parse("2026-12-28T09:00:00Z").toInstant().toEpochMilli()
     private fun at(hour: Int) = "2026-12-28T%02d:00:00Z".format(hour)
 
