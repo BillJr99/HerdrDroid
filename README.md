@@ -1708,13 +1708,13 @@ To keep a new test class safe:
 
 ### 2.3.9
 
-- **Cards close as soon as you answer.** Chat and **Waiting on you** hide the card while the app sends your answer. If the send fails or the app cannot confirm delivery, the card returns so you can check what happened.
-- **Agy file edits.** If Agy redraws the screen before your tap reaches it, the app checks the visible edit and choices again. It stops if the edit has changed.
-- **Agent names and pace.** Agy keeps the model and effort without its task count or `/tasks` shortcut. OpenCode drops `(local)` for llmproxy routes. Local model labels stay unchanged. Claude and other agents with a known quota window show pace even during a hold. Relative reset times count from the original reading. If the reset or window length is missing, the app says **Pace unavailable**.
-- **Approval terminal.** When the terminal asks for your decision, tap **Approve** or **Deny**. You can still type your answer. If the server asks for a code, enter it yourself.
-- **Queued Codex questions.** Open **Waiting on you** to answer or skip each question from a running Codex pane on the current server. Opening the list leaves the choice to you.
-- **Quota pace.** The Agents list and the left menu show **Ahead of pace** in red and **Behind pace** in green. **On pace** means your usage is within one percentage point of the time elapsed in the quota window.
-- **Watching for questions.** The server now checks visible panes together every two seconds. Servers without a compatible text matcher keep checking each pane separately.
+- **Cards close immediately** when you answer in Chat or **Waiting on you**. They return if delivery fails or remains unconfirmed.
+- **Agy file edits.** If Agy redraws the screen before your tap goes through, the app rechecks the visible edit and choices. A changed edit stops the send.
+- **Model names.** Agy drops task counts and `/tasks` from model names. OpenCode removes `(local)` from llmproxy routes.
+- **Approval terminal.** Tap **Approve** or **Deny** when the terminal asks for a decision. You can still type your answer. Enter any requested code yourself.
+- **Queued Codex questions.** Open **Waiting on you** to answer or skip each question from a running Codex pane on the current server.
+- **Quota pace.** The Agents list and left menu show pace even during a hold. Red means ahead, green means behind. **On pace** means usage is within one percentage point of elapsed time. Relative resets count from the original reading.
+- **Watching for questions.** The server checks visible panes together every two seconds when it supports the shared check.
 
 ### 2.3.8
 
