@@ -4528,8 +4528,16 @@ class AppViewModel internal constructor(
             DiagLog.log("send", "to ${p.paneId}: Resend while the pane isn't listed; kept")
             return waitOn(p, UNLISTED_HOLD)
         }
-        if (target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent))
+        // 2.3.10 (hd2310-immediate): Codex steers a working turn from its own verified composer, so its held tap reads
+        // that box at once and is judged by [codexSteeringReady] in [forceSendAfterFreshRead]. Every other agent here
+        // still has no proven mid-turn path, so it waits with its own reason.
+        val codexWorkingSteer = target.status == Status.WORKING && target.agent.equals("codex", true)
+        if (target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent) && !codexWorkingSteer)
             return waitOn(p, "${target.agentName} takes no input while it works")
+        // 2.3.10 (hd2310-immediate, pi delta F1): Codex steers ordinary text only. A `$` skill, a slash or shell
+        // command, or a long attachment is refused or misread mid-turn, so it waits until Codex is idle, as the queue row does.
+        if (codexWorkingSteer && !com.billmongan.herdrdroid.herdr.codexSteeringText(p.text))
+            return waitOn(p, "Waiting for Codex to be idle.")
         if (p.bound != null && boundMoved(p.bound, target.id)) {
             if (!p.bound.keepRow || !p.bound.state.denied) dismissPending(id)
             refuseBound(p.bound, p.serverId, id)
@@ -4543,6 +4551,7 @@ class AppViewModel internal constructor(
         if (hasPendingQuestion(target)) return forceSendAfterFreshRead(p, target, asked != null)
         // 2.2.20: Oh My Pi and Copilot clear the box first, so the box is read at this tap, not taken from the last card.
         if (asked == null && com.billmongan.herdrdroid.herdr.AgentComposers.clearKey(target.agent) != null) return forceSendAfterFreshRead(p, target, false)
+        if (codexWorkingSteer) return forceSendAfterFreshRead(p, target, asked != null)
         forceSendHeld(p, target, asked != null)
     }
 
@@ -4574,14 +4583,25 @@ class AppViewModel internal constructor(
                 if (!hasPendingQuestion(target)) {  // 2.2.20: only the box is read here; an unreadable box leaves the last card to decide
                     if (now == null || !now.sameCardOccupant(target) || herdr !== h || current?.id != server || link != Link.CONNECTED)
                         return@launch sayOnRow(p.id, "Not sent: the pane has another agent now. The message stays here.")
-                    return@launch forceSendHeld(row, now, lossConfirmed, fresh.takeIf { it.isNotBlank() })
+                    // 2.3.10 (hd2310-immediate): a working Codex sends only from its verified steering composer. A draft
+                    // or an unreadable box is not one, so the tap waits with the reason and retries on its own.
+                    val steer = now.agent.equals("codex", true) && now.status == Status.WORKING
+                    if (steer && !com.billmongan.herdrdroid.herdr.codexSteeringReady(fresh))
+                        return@launch waitOn(row, com.billmongan.herdrdroid.herdr.sendNowWaitText(now.agentName),
+                            untilLocked(row.bound ?: BoundSend(now, row.text)))
+                    return@launch forceSendHeld(row, now, lossConfirmed, fresh.takeIf { it.isNotBlank() }, steer)
                 }
                 if (now != null && !now.sameCardOccupant(target)) return@launch sayOnRow(p.id, "Not sent: the pane has another agent now. The message stays here.")
                 if (fresh.isBlank() || now == null || herdr !== h || current?.id != server || link != Link.CONNECTED)
                     return@launch waitOn(row, if (linkDown) LINK_HOLD else "its screen couldn't be read")
                 if (waitingForHermesComposer(now.id) || blocksNormalSend(now, fresh, freshScreen = true))
                     return@launch waitOn(row, "a question is open in it; answer it first")
-                forceSendHeld(row, now, lossConfirmed, fresh)
+                // 2.3.10 (hd2310-immediate): the same verified-composer gate with a question answered.
+                val steer = now.agent.equals("codex", true) && now.status == Status.WORKING
+                if (steer && !com.billmongan.herdrdroid.herdr.codexSteeringReady(fresh))
+                    return@launch waitOn(row, com.billmongan.herdrdroid.herdr.sendNowWaitText(now.agentName),
+                        untilLocked(row.bound ?: BoundSend(now, row.text)))
+                forceSendHeld(row, now, lossConfirmed, fresh, steer)
             } finally { forceReads.remove(p.id) }
         }
     }
@@ -4607,7 +4627,8 @@ class AppViewModel internal constructor(
     }
     internal fun cancelForceLoss() { forceLossConfirm = null; forceLossPane = null }
 
-    private fun forceSendHeld(p: PendingSend, target: Pane, lossConfirmed: Boolean = false, fresh: String? = null) {
+    private fun forceSendHeld(p: PendingSend, target: Pane, lossConfirmed: Boolean = false, fresh: String? = null,
+                              codexSteer: Boolean = false) {
         val id = p.id
         if (id in typingHeld) return sayOnRow(id, ON_ITS_WAY)
         if (sentOrWriting(id)) return sayOnRow(id, JUST_SENT)
@@ -4623,7 +4644,10 @@ class AppViewModel internal constructor(
         val then = heldThen[id] ?: {}
         dismissPending(id)
         // A deliberate force send bypasses the input-line guard, never the app lock.
-        sendMessage(target, p.text, force = true, delivered = then, bound = untilLocked(p.bound ?: BoundSend(target, p.text)))
+        // 2.3.10 (hd2310-immediate, pi delta F2): the verified Codex composer is re-checked on the screen this write reads.
+        val bound = p.bound ?: BoundSend(target, p.text)
+        sendMessage(target, p.text, force = true, delivered = then,
+            bound = untilLocked(if (codexSteer) bound.copy(requireSteering = true) else bound))
     }
 
     internal var pendingResend by mutableStateOf<PendingSend?>(null)
@@ -5748,6 +5772,11 @@ class AppViewModel internal constructor(
          * that goes over it, or null to send nothing ([onDenied]).
          */
         internal val atScreen: (suspend (String, Pane) -> String?)? = null,
+        /**
+         * 2.3.10 (hd2310-immediate, pi delta F2): the write is judged again on the screen it has just read, since the
+         * verified steering composer can gain a draft between the tap's read and the keys. Only the held Codex path sets it.
+         */
+        internal val requireSteering: Boolean = false,
         internal val state: com.billmongan.herdrdroid.herdr.BoundState = com.billmongan.herdrdroid.herdr.BoundState(),
     ) {
         internal fun admit(): Boolean = (!state.over && admitted?.invoke() != false).also { state.denied = !it }
@@ -6002,6 +6031,11 @@ class AppViewModel internal constructor(
                     // 2.2.20: typed behind a "!" command, the message would run with it: not even Force send does that.
                     now.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.claudeBashModeDraft(screenNow) != null ||
                         com.billmongan.herdrdroid.herdr.shellModeDraft(screenNow, now.agent) != null -> DRAFT_HOLD
+                    // 2.3.10 (hd2310-immediate, pi delta F2): the verified Codex composer is read again here, right before the
+                    // write. A draft typed since the tap's read is never typed over; the row stays held with its text.
+                    bound?.requireSteering == true &&
+                        (now.status != Status.WORKING || !com.billmongan.herdrdroid.herdr.codexSteeringReady(screenNow.orEmpty())) ->
+                        com.billmongan.herdrdroid.herdr.sendNowWaitText(now.agentName)
                     force && !opensUsage -> null
                     else -> holdReason(pane.id, screenNow)
                 }
