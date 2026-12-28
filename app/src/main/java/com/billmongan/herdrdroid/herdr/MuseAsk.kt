@@ -28,13 +28,14 @@ private val MUSE_REVIEW_ROW = Regex("""^ {1,4}(⟩ | {2})(\S.*)$""")
 /** The rows Muse adds to every question: their labels are never longer than this. */
 private val MUSE_OWN_ROW = Regex("""^(?:\[[ x]\] )?(?:None of the above|Tell Muse what to do instead)$""")
 internal const val MUSE_REVIEW = "Review answers before submit"
+private fun emptyMuseInput(row: String) = row == "❯" || row == "⟩"
 private val MUSE_BOX_RULE = Regex("""^\s*─{8,}\s*$""")
 
 /** A real question can sit above the empty input box. Check for it before clearing a stale badge. */
 internal fun museWentOn(screen: String): Status? {
     val rows = stripAnsi(screen).lines().map(String::trim).filter(String::isNotEmpty)
     val box = rows.size - 4
-    if (box < 0 || !MUSE_BOX_RULE.matches(rows[box]) || rows[box + 1] != "❯" ||
+    if (box < 0 || !MUSE_BOX_RULE.matches(rows[box]) || !emptyMuseInput(rows[box + 1]) ||
         !MUSE_BOX_RULE.matches(rows[box + 2]) || " · " !in rows.last()) return null
     if (hasRealDialogSignal(screen, "muse") || detectPrompt(screen, blocked = true, agent = "muse") != null) return null
     if (rows.take(box).takeLast(3).any { it.endsWith("esc to interrupt)") }) return Status.WORKING
@@ -43,7 +44,7 @@ internal fun museWentOn(screen: String): Status? {
 
 /** The last row over Muse's empty input box, or the last row of all with no box; null when more than its status is under it. */
 private fun museDialogEnd(rows: List<String>): Int? {
-    val box = (rows.size - 2 downTo 1).firstOrNull { (rows[it].trim() == "❯" || rows[it].trim() == "⟩") && MUSE_BOX_RULE.matches(rows[it - 1]) && MUSE_BOX_RULE.matches(rows[it + 1]) }
+    val box = (rows.size - 2 downTo 1).firstOrNull { emptyMuseInput(rows[it].trim()) && MUSE_BOX_RULE.matches(rows[it - 1]) && MUSE_BOX_RULE.matches(rows[it + 1]) }
     if (box != null && rows.drop(box + 2).count { it.isNotBlank() } > 4) return null
     return (if (box != null) box - 2 else rows.lastIndex).downTo(0).firstOrNull { rows[it].isNotBlank() }
 }
