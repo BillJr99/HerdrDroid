@@ -246,6 +246,25 @@ class CrashDeliveryTest {
         assertTrue(f.writes.isEmpty())
     }
 
+    @Test fun manualReportOnlyPermitsTheVerifiedWorkingCodexRecipient() {
+        val f = fixture()
+        val vm = f.vm
+        vm.foreground = false
+        val current = vm.panes.single().copy(agent = "codex", status = Status.WORKING)
+        f.state("panes", listOf(current))
+        val delivery = vm.crashDelivery
+        delivery.checked("fixture", vm.panes, file, f.connection!!)
+        val report = report()
+        delivery.request(report, delivery.targets().single())
+        f.drainUntil { vm.queued.isNotEmpty() }
+        val row = vm.queued.single()
+        assertFalse(delivery.permits(row, current))
+        assertTrue(delivery.permits(row, current, explicit = true))
+        assertFalse(delivery.permits(row.copy(mayHaveSent = true), current, explicit = true))
+        assertFalse(delivery.permits(row, current.copy(id = "p2"), explicit = true))
+        assertTrue(f.writes.isEmpty())
+    }
+
     @Test fun onlyAConfirmedFailureCanBeRetried() {
         val f = fixture()
         val delivery = f.vm.crashDelivery

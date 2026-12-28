@@ -36,6 +36,7 @@ internal object CodexQueuedQuestion {
     const val TYPED = "Not sent. The typed answer did not show on Codex's Other row. Check the terminal."
     const val TERMINAL_NOTE = "Codex has a question queued that the app could not read whole. Open the terminal and press shift+Left."
 
+    private const val EMPTY_FIELD = "Type your answer"
     private const val TITLE = "• Queued follow-up inputs"
     private val COUNT = Regex("""^ {2}\? ([1-9]\d*) questions?(?: · .+)?$""")
     private val HINT = Regex("""^\s+shift\+← to answer$""")
@@ -136,8 +137,10 @@ internal object CodexQueuedQuestion {
         val footer = pickerFooter(rows, title) ?: return null
         val body = rows.subList(title + 1, footer.first)
         val firstOpt = body.indexOfFirst { PICKER_OPTION.matches(it) }
-        if (firstOpt < 0) return null
-        val lines = body.take(firstOpt).filter { it.isNotBlank() }
+        val field = body.indexOfLast { it.isNotBlank() }
+        val writeOnly = firstOpt < 0 && field > 1 && body[field] == "  $EMPTY_FIELD" && body[field - 1].isBlank()
+        if (firstOpt < 0 && !writeOnly) return null
+        val lines = body.take(if (writeOnly) field else firstOpt).filter { it.isNotBlank() }
         val position = POSITION.matchEntire(lines.firstOrNull()?.trim() ?: return null)
         val hints = rows.slice(footer).joinToString("").filterNot(Char::isWhitespace)
         val index = (position?.groupValues?.get(1) ?: "1").toIntOrNull() ?: return null
@@ -146,6 +149,10 @@ internal object CodexQueuedQuestion {
             ("nextquestion" in hints) != (index < total)) return null
         val question = norm(lines.drop(if (position == null) 0 else 1).joinToString(" "))
         if (question.isBlank()) return null
+        if (writeOnly) {
+            if (lines.any { !it.startsWith("  ") || it.trim() == EMPTY_FIELD }) return null
+            return Picker(question, listOf(OTHER_LABEL), 1, position?.value)
+        }
         val options = mutableListOf<String>()
         var cursor = 0
         for (r in body.drop(firstOpt)) {
@@ -286,21 +293,29 @@ internal object CodexQueuedQuestion {
     }
 
     /** The picker has its own static title-to-footer region, below the live working clock. */
-    fun pickerRegion(raw: String): CardRegion? {
+    fun pickerRegion(raw: String, echo: String? = null): CardRegion? {
         val rows = viewportRows(raw)
         val title = rows.indexOfLast { it == TITLE }
-        if (title < 0 || pickerAt(rows, title) == null) return null
-        val footer = pickerFooter(rows, title)?.last ?: return null
+        if (title < 0) return null
+        val range = pickerFooter(rows, title) ?: return null
+        if (pickerAt(rows, title) == null) {
+            if (echo.isNullOrBlank()) return null
+            val field = (range.first - 1 downTo title + 1).firstOrNull { rows[it].isNotBlank() } ?: return null
+            if (rows[field] != "  $echo") return null
+            val blank = rows.toMutableList().apply { this[field] = "  $EMPTY_FIELD" }
+            if (pickerAt(blank, title)?.options?.size != 1) return null
+        }
+        val footer = range.last
         return CardRegion(rows.lastIndex - footer, footer - title + 1)
     }
 
     /** A fresh read of [pane]'s screen (text, and its check), or null when the pane or its occupant changed or is scrolled. */
-    internal suspend fun look(h: Herdr, id: String, connection: Any, same: (Pane) -> Boolean): Pair<String, CardGuard>? {
+    internal suspend fun look(h: Herdr, id: String, connection: Any, echo: String? = null, same: (Pane) -> Boolean): Pair<String, CardGuard>? {
         val (now, occ) = h.cardPaneGuarded(id, connection) ?: return null
         if (occ == null || !same(now) || now.scrollOffset != 0) return null
         val raw = h.readStyledViewport(id, connection).takeUnless { it.isBlank() } ?: return null
         val plain = sanitizeLivePaneText(stripUntrustedAnsi(raw))
-        val region = pickerRegion(raw) ?: return null
+        val region = pickerRegion(raw, echo) ?: return null
         val screen = cardGuardScreen(raw, region, now.agent) ?: return null
         return stripAnsi(plain) to CardGuard(occ, screen)
     }
@@ -340,6 +355,25 @@ internal object CodexQueuedQuestion {
             io.send(CardInput.Keys(List(kotlin.math.abs(steps)) { if (steps > 0) "down" else "up" }), g)
             kotlinx.coroutines.delay(300)
             look { matches(fresh, it) && it.cursor == row }?.let { pk = it.first; g = it.second } ?: return STALE
+        }
+        if (text != null && pk.options.size == 1) {
+            if (text == EMPTY_FIELD || text != text.trim()) return USAGE
+            io.send(CardInput.Text(text, enter = false), g)
+            repeat(LOOKS) {
+                kotlinx.coroutines.delay(300)
+                val (plain, guard) = io.look() ?: return@repeat
+                val rows = plain.lines().map { it.trimEnd() }.toMutableList()
+                val title = rows.indexOfLast { it == TITLE }
+                if (title < 0) return@repeat
+                val footer = pickerFooter(rows, title) ?: return@repeat
+                val field = (footer.first - 1 downTo title + 1).firstOrNull { rows[it].isNotBlank() } ?: return@repeat
+                if (rows[field] != "  $text") return@repeat
+                rows[field] = "  $EMPTY_FIELD"
+                if (pickerAt(rows, title) != pk) return@repeat
+                io.send(CardInput.Keys(listOf("enter")), guard)
+                return null
+            }
+            return TYPED
         }
         if (text != null) {
             io.send(CardInput.Text(text, enter = false), g)

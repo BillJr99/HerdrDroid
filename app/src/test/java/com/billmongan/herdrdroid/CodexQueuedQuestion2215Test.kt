@@ -63,7 +63,10 @@ class CodexQueuedQuestion2215Test {
         assertEquals("Which host should I use? Give the name only.", prompt.question)
         assertTrue(isCardTypedRow(prompt, prompt.choices.first()))
         assertNotNull(CodexQueuedQuestion.pickerRegion(raw))
-        assertNull(CodexQueuedQuestion.picker(raw.replace("Type your answer", "existing draft")))
+        val filled = raw.replace("Type your answer", "existing draft")
+        assertNull(CodexQueuedQuestion.picker(filled))
+        assertNull(CodexQueuedQuestion.pickerRegion(filled, "other answer"))
+        assertNotNull(CodexQueuedQuestion.pickerRegion(filled, "existing draft"))
         assertNull(CodexQueuedQuestion.picker(raw.substringBefore("enter submit")))
     }
 
