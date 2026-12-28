@@ -8936,7 +8936,7 @@ class AppViewModel internal constructor(
         return ok
     }
 
-    /** 2.2.15: Send never fails silently: waits (retries) while in flight; else delivers, as plain queued text when no write-in fits. */
+    /** A queued Codex reply stays a draft if its question changes. */
     internal fun sendChatAnswerDraft(target: CardTarget?, prompt: Prompt?, draft: ChatAnswerDraft, delivered: () -> Unit) {
         val text = draft.text.trim()
         if (text.isEmpty()) return
@@ -8963,12 +8963,14 @@ class AppViewModel internal constructor(
                 consumeDraft()
             }
         }
+        val fits = prompt != null && draft.fitsCard(prompt)
+        if (draft.prompt.codexQueued && !fits) return flash(CURRENT_CARD_NOTE)
         if (prompt == null) {
             sendClearedAnswerDraft(target, text, ::consumeDraft, draft)
             return
         }
         if (prompt.terminalReview || prompt.clipped) { plainText(); return }
-        if (cardAnswerStillFits(draft.prompt, prompt)) {
+        if (fits) {
             answerTyped(target, prompt, draft.choice, text, delivered = ::consumeDraft)
             return
         }

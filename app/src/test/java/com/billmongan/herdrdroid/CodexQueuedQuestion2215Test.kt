@@ -348,7 +348,10 @@ class CodexQueuedQuestion2215Test {
 
     @Test fun sameQuestionOpenedBeforeSubmitNeedsOnlyOneTap() = submitOther(true)
 
-    private fun submitOther(alreadyOpen: Boolean) = withFixture {
+    @Test fun refreshedPickerUsesTheSavedReply() = submitOther(true, refreshed = true)
+    @Test fun refreshedPickerUsesTheHeldReply() = submitOther(true, refreshed = true, held = true)
+
+    private fun submitOther(alreadyOpen: Boolean, refreshed: Boolean = false, held: Boolean = false) = withFixture {
         val card = chat()
         // The typed fixture's last option is this exact text (picker-other-typed.txt:45); the
         // verify-then-Enter step requires the read-back to normalize to it, so it must match.
@@ -365,8 +368,15 @@ class CodexQueuedQuestion2215Test {
             else -> null
         } }
         afterText = res("picker-other-typed.txt")
-        vm.sendChatAnswerDraft(target, card, draft) {}
-        drainWithTime { !vm.answerInFlight("p1") }
+        val displayed = if (refreshed) checkNotNull(detectPrompt(frame, true, "codex")) else card
+        if (held) {
+            assertTrue(vm.giveTypedAnswer(target.server, vm.pane("p1"), displayed, draft))
+            drainWithTime { vm.heldAnswer(target.server, "p1") == null }
+        } else {
+            vm.sendChatAnswerDraft(target, displayed, draft) {}
+            drainWithTime { !vm.answerInFlight("p1") }
+        }
+        assertTrue(vm.queued.isEmpty())
         val open = if (alreadyOpen) emptyList() else listOf("shift+left")
         assertEquals(open + listOf("down down", "text:Rotate it but keep a copy", "enter"), sent)
         assertNull(vm.chatAnswerDraft(target.server, "p1"))
@@ -394,6 +404,21 @@ class CodexQueuedQuestion2215Test {
         drainWithTime { !vm.answerInFlight("p1") }
         assertTrue("no key may be sent on the repeat tap: $sent", sent.isEmpty())
         assertEquals(line, vm.chatAnswerDraft(target.server, "p1")?.text)
+    }
+
+    @Test fun refreshedChangedPickerNeverQueuesTheDraftAsChat() = withFixture {
+        val card = chat()
+        val target = checkNotNull(vm.paneTextTarget)
+        val draft = AppViewModel.ChatAnswerDraft(target, card, card.choices[2], "Keep a copy")
+        vm.setChatAnswerDraft(target.server, "p1", draft)
+        frame = res("picker.txt").replace("8.5 GiB", "4 GiB")
+        val displayed = checkNotNull(detectPrompt(frame, true, "codex"))
+        assertFalse(vm.giveTypedAnswer(target.server, vm.pane("p1"), displayed, draft))
+        vm.sendChatAnswerDraft(target, displayed, draft) {}
+        assertEquals(CURRENT_CARD_NOTE, vm.notice)
+        assertEquals(draft, vm.chatAnswerDraft(target.server, "p1"))
+        assertTrue(vm.queued.isEmpty())
+        assertTrue(sent.isEmpty())
     }
 
     @Test fun backgroundingDuringThePickerStopsBeforeTheAnswer() = withFixture {

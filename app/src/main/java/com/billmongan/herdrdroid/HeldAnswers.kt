@@ -690,6 +690,10 @@ private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
         else if (said == ANSWER_UNCONFIRMED) CARD_MAY_HAVE_SENT else said, spent = t.delivered)
 }
 
+internal fun AppViewModel.ChatAnswerDraft.fitsCard(card: Prompt): Boolean =
+    if (prompt.codexQueued) !card.clipped && com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.answerFits(prompt, card)
+    else cardAnswerStillFits(prompt, card)
+
 /**
  * The composer's typed answer to the question [card] shows, held like a tap. False when this is not an answer to it
  * (another question, or none): the composer's own route then decides ([AppViewModel.sendChatAnswerDraft]).
@@ -698,7 +702,7 @@ internal fun AppViewModel.giveTypedAnswer(server: String?, pane: Pane?, card: Pr
     val text = draft.text.trim()
     if (server == null || pane == null || card == null || text.isEmpty() || card.terminalReview || card.clipped) return false
     if (draft.target != null && (draft.target.server != server || !draft.target.pane.sameCardOccupant(pane))) return false
-    val choice = if (cardAnswerStillFits(draft.prompt, card)) draft.choice
+    val choice = if (draft.fitsCard(card)) draft.choice
         else if (draft.prompt.isClaudeWriteInChoice(draft.choice)) {
             val other = card.choices.singleOrNull { card.isClaudeWriteInChoice(it) }
             if (other == null || !isMenu(card) || draft.prompt.question != card.question) {
