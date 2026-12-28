@@ -41,6 +41,9 @@ class ReleaseAcceptanceTest(unittest.TestCase):
         the one that added the APK; the dispatch commit is GITHUB_SHA."""
         workflow = (ROOT / ".github/workflows/release-apk.yml").read_text()
         yaml_script = workflow.split("      - name: Create releases\n", 1)[1].split("        run: |\n", 1)[1]
+        # The workflow gained a second step after this one (2.3.10 smaller-update patches); the
+        # script under test is only the Create releases step, so stop at the next step name.
+        yaml_script = yaml_script.split("\n      - name: ", 1)[0]
         script = re.sub(r"^          ", "", yaml_script, flags=re.MULTILINE)
         return self.bash(
             '''
