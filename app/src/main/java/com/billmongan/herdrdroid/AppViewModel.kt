@@ -10120,7 +10120,10 @@ class AppViewModel internal constructor(
         feedback: ((String) -> Unit)? = null, delivered: () -> Unit = {}) {
         val oneLine = rawText.replace('\n', ' ').replace('\r', ' ')
         val text = oneLine.trim()
-        if (!prompt.noteWithChoice || choice !in prompt.choices) return
+        if (!prompt.noteWithChoice || choice !in prompt.choices) {
+            val why = "Not sent. This card takes no note for that option."
+            flash(why); feedback?.invoke(why); return
+        }
         if (text.isEmpty() || text.any(Char::isISOControl)) {
             val why = "Not sent. The note is empty."; flash(why); feedback?.invoke(why); return
         }
@@ -10130,7 +10133,7 @@ class AppViewModel internal constructor(
         var guard: CardGuard? = null
         var refusal: String? = null
         val spent = spendOnce(delivered)
-        answerCardInput(target, prompt, text, spent, onGuard = { guard = it }, feedback = feedback, refusal = { refusal }) { h, t, fresh ->
+        answerCardInput(target, prompt, "${choice.label} (note: $text)", spent, onGuard = { guard = it }, feedback = feedback, refusal = { refusal }) { h, t, fresh ->
             var live = fresh
             var proof = guard ?: return@answerCardInput false
             val id = t.pane.id

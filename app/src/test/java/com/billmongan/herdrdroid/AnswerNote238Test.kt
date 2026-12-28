@@ -2,7 +2,9 @@ package com.billmongan.herdrdroid
 
 import android.os.Looper
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.detectPrompt
@@ -311,8 +313,12 @@ class AnswerNote238Test {
                 onChoice = {}, onKey = {}, onTypeAnswer = {})
         }
         rule.onNodeWithTag("question-add-note").performClick()
-        rule.onNodeWithTag("question-note-option-2").performClick()
-        rule.onNodeWithTag("question-note-send").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("question-note-option-2").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Note for \"Green\"", substring = true).assertExists()
+        rule.onNodeWithTag("question-note-send").performScrollTo().performClick()
+        rule.waitForIdle()
         assertEquals(listOf(p.choices[1] to "a tiger"), got)
     }
 
