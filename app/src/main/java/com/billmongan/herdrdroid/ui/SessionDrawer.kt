@@ -285,6 +285,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
                 DrawerLink(label) { vm.drawerOpen = false; vm.cameFrom = emptyList(); vm.seek = null; open() }
             }
             link("Coordinator") { vm.screen = Screen.Cogload }
+            link("Release dashboard") { vm.screen = Screen.ReleaseDashboard }
             link("Usage") { vm.screen = Screen.Usage }
             item(key = "links-app") { HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(vertical = 4.dp)) }
             link("Servers") { vm.openServers() }

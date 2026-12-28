@@ -52,6 +52,7 @@ sealed interface Screen {
     data object SearchAll : Screen
     /** Every agent's usage on this server, with a week of history. */
     data object Usage : Screen
+    data object ReleaseDashboard : Screen
     /** The pane's past sessions; with [session] set, that one session, read-only. */
     data class History(val paneId: String, val session: PastSession? = null) : Screen
     /** 2.2.8: every open question on the servers the app can see, with its answers ([com.billmongan.herdrdroid.ui.QuestionsScreen]). */
