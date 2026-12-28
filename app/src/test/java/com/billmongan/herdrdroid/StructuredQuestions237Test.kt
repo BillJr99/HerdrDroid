@@ -11,6 +11,7 @@ import com.billmongan.herdrdroid.herdr.LogQuestionState
 import com.billmongan.herdrdroid.herdr.OmpAskWhole
 import com.billmongan.herdrdroid.herdr.PromptMemo
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.StructuredOption
 import com.billmongan.herdrdroid.herdr.StructuredQuestions
 import com.billmongan.herdrdroid.herdr.activePiQuestion
@@ -165,6 +166,35 @@ class StructuredQuestions237Test {
             .fetchSemanticsNodes().isNotEmpty()
 
     /** Point 1: one small type holds question, options with notes, multi or single, answered or open, and call id. */
+    @Test fun fallbackToolKeyCannotServeAsAStableDraftIdentity() {
+        val item = ToolItem("fallback", null, "AskUserQuestion", "", "", claudeAskJson("Which?", listOf("A" to "" , "B" to "")), null, null, null, ToolState.RUNNING)
+        val state = StructuredQuestions.fromItems("claude", listOf(item)) as LogQuestionState.Open
+        assertFalse(state.question.realCallId)
+        assertEquals("fallback", state.question.callId)
+    }
+
+    @Test fun aRealToolIdSurvivesSameWordingReplacement() {
+        fun item(key: String, id: String) = ToolItem(key, id, "AskUserQuestion", "", "", claudeAskJson("Same?", listOf("A" to "", "B" to "")), null, null, null, ToolState.RUNNING)
+        val first = StructuredQuestions.fromItems("claude", listOf(item("k1", "call-1"))) as LogQuestionState.Open
+        val second = StructuredQuestions.fromItems("claude", listOf(item("k2", "call-2"))) as LogQuestionState.Open
+        assertTrue(first.question.realCallId)
+        assertTrue(second.question.realCallId)
+        assertNotEquals(first.question.callId, second.question.callId)
+    }
+
+    @Test fun stepIdentityRejectsFallbackAndBlankSessionButKeepsOrdinal() {
+        val p = Pane("p1", "tab", "ws", "claude", Status.NEEDS_YOU, "", "/tmp", sessionId = "session-1")
+        val q = checkNotNull(StructuredQuestions.parseClaude("real-call", claudeAskJson("Same?", listOf("A" to "", "B" to "")), true))
+            .copy(realCallId = true, steps = listOf(
+                com.billmongan.herdrdroid.herdr.StructuredStep("one", "Same?", listOf(StructuredOption("A"), StructuredOption("B")), false),
+                com.billmongan.herdrdroid.herdr.StructuredStep("two", "Same?", listOf(StructuredOption("A"), StructuredOption("B")), false),
+            ))
+        assertEquals(0, q.stepIdentity("s", p, 0)!!.step)
+        assertEquals(1, q.stepIdentity("s", p, 1)!!.step)
+        assertNull(q.stepIdentity("s", p.copy(sessionId = ""), 0))
+        assertNull(q.copy(realCallId = false).stepIdentity("s", p, 0))
+    }
+
     @Test fun point1StructuredQuestionModelParsesClaudeAndOmpCalls() {
         val claudeSingle = checkNotNull(StructuredQuestions.parseClaude("toolu_1", res("asklog/q1-basic.json"), open = true))
         assertEquals("toolu_1", claudeSingle.callId)

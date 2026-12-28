@@ -38,6 +38,26 @@ data class LogDisplayWords(
     val claude: Boolean = false,
 )
 
+/** Stable identity for a staged step. Fallback call IDs or blank sessions cannot stage an answer. */
+data class StructuredStepIdentity(
+    val server: String,
+    val pane: String,
+    val session: String,
+    val call: String,
+    val step: Int,
+)
+
+internal fun StructuredQuestion.stepIdentity(server: String, pane: Pane, step: Int): StructuredStepIdentity? {
+    val session = pane.namedSession?.takeIf { it.isNotBlank() } ?: return null
+    if (!realCallId || callId.isBlank() || step !in steps.indices) return null
+    return StructuredStepIdentity(server, pane.id, session, callId, step)
+}
+
+internal fun StructuredQuestion.stepMatchesLive(step: Int, live: Prompt): Boolean {
+    val expected = steps.getOrNull(step) ?: return false
+    return StructuredQuestions.matchesQuestion(live, StructuredQuestion(callId, expected.question, expected.options, expected.multi, open = true, steps = listOf(expected), realCallId = realCallId))
+}
+
 /**
  * 2.3.7 slice 1: one small type for an open or answered question read from an agent's own record
  * (Claude AskUserQuestion, Oh My Pi ask). Screen reading stays for the live highlight, key sending,
@@ -52,6 +72,8 @@ data class StructuredQuestion(
     val steps: List<StructuredStep> = listOf(StructuredStep(null, question, options, multi)),
     val lead: List<String> = emptyList(),
     val notes: List<String> = emptyList(),
+    /** False when the tool call ID came from a fallback key rather than the log. */
+    val realCallId: Boolean = false,
 )
 
 /** What the session log says about a structured question call on a pane. */
@@ -206,6 +228,7 @@ internal object StructuredQuestions {
         val open = if (call.name == "request_user_input_async")
             call.state != ToolState.ERROR && session.drop(at + 1).none { it is UserItem }
         else call.state == ToolState.RUNNING
+        val realCallId = !call.id.isNullOrBlank()
         val callId = call.id?.takeIf(String::isNotBlank) ?: call.key
         val parsed = when (a) {
             "claude" -> parseClaude(callId, call.input, open)
@@ -214,9 +237,9 @@ internal object StructuredQuestions {
             else -> parseJson(callId, call.input, open, openCode = true)
         }
         return when {
-            open && parsed != null -> LogQuestionState.Open(parsed, atSessionEnd = session.lastOrNull() === call)
+            open && parsed != null -> LogQuestionState.Open(parsed.copy(realCallId = realCallId), atSessionEnd = session.lastOrNull() === call)
             open -> LogQuestionState.Unavailable
-            else -> LogQuestionState.Clear(parsed)
+            else -> LogQuestionState.Clear(parsed?.copy(realCallId = realCallId))
         }
     }
 
