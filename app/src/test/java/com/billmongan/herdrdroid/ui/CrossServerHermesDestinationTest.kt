@@ -212,6 +212,9 @@ class CrossServerHermesDestinationTest {
         rule.setContent { CrossServerPanel(vm, "p1") }
         rule.onNodeWithText("Approve").performScrollTo().assertIsEnabled().performClick()
         rule.onNodeWithText(exact).assertDoesNotExist()
+        rule.onNodeWithText("Approved. Waiting for server1.").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Cancelled. Nothing was sent.").performScrollTo().assertIsDisplayed()
         assertTrue(server1.writes.isEmpty())
     }
 
