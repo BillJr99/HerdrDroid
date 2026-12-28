@@ -36,6 +36,7 @@ import com.billmongan.herdrdroid.newTaskServer
 import com.billmongan.herdrdroid.reviewNewTask
 import com.billmongan.herdrdroid.reviewSplit
 import com.billmongan.herdrdroid.startNewTask
+import com.billmongan.herdrdroid.startSplit
 
 /**
  * 2.3.2 New task: the form, then exactly what will happen, then each step as it goes. Everything typed and running
@@ -72,7 +73,10 @@ internal fun NewTaskSheet(vm: AppViewModel) {
         },
         confirmButton = {
             when {
-                running || assignments != null -> {}
+                running -> {}
+                assignments != null -> Button(enabled = !t.checking, onClick = { vm.startSplit(assignments) }) {
+                    Text(if (t.checking) "Checking…" else "Start three parts")
+                }
                 split != null -> Button(enabled = !t.checking, onClick = vm::reviewSplit) {
                     Text(if (t.checking) "Checking…" else "Review split")
                 }

@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid
 
 import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.herdr.TmpProbeResult
+import com.billmongan.herdrdroid.herdr.tmpProbe
 import com.billmongan.herdrdroid.herdr.GitFolder
 import com.billmongan.herdrdroid.herdr.gitFolder
 import com.billmongan.herdrdroid.herdr.taskCardTitle
@@ -87,6 +89,72 @@ internal fun AppViewModel.reviewSplit() {
             throw e
         } catch (e: Exception) {
             if (t.split === draft) t.problem = "Could not check the working copies. Review again."
+        } finally {
+            t.checking = false
+        }
+    }
+}
+
+private fun AppViewModel.splitCurrent(draft: SplitDraft, plans: List<NewTaskPlan>): Boolean {
+    val t = newTask
+    if (!t.open || t.split !== draft || draft.review !== plans || plans.size != 3 ||
+        draft.problem(t.agents.orEmpty()) != null) return false
+    val link = newTaskLink(t.serverId) ?: return false
+    return plans.withIndex().all { (index, plan) ->
+        val row = draft.parts[index]
+        plan.client === link.first && plan.connection === link.second && plan.server.id == t.serverId &&
+            plan.board != null && readyBoardEndpoint(plan.server.id) === plan.board &&
+            plan.folder == t.folder.trim().ifEmpty { "~" } && plan.kind == row.agent &&
+            plan.message == row.message(t.goal.trim(), t.doneWhen.trim()) &&
+            plan.label == "${draft.token}-${index + 1}"
+    }
+}
+
+/** Only the confirmation button supplies the exact list that the user saw. */
+internal fun AppViewModel.startSplit(plans: List<NewTaskPlan>) {
+    val t = newTask
+    val draft = t.split ?: return
+    if (t.checking || t.running || t.steps.isNotEmpty() || draft.review !== plans) return
+    t.checking = true
+    t.problem = null
+    viewModelScope.launch {
+        try {
+            check(splitCurrent(draft, plans)) { "The assignments or connection changed. Review again." }
+            val first = plans.first()
+            val installed = first.client.installedAgents()
+            check(draft.problem(installed) == null) { "An assigned agent is no longer installed." }
+            val policy = first.client.tmpProbe(first.connection, tmpScriptBytes()) as? TmpProbeResult.Supported
+                ?: error("The server could not verify its agent policy.")
+            val privateNames = policy.probe.privateAgents ?: error("The server did not confirm privacy settings.")
+            val inventory = first.client.tuiPaneList(withHolds = true)
+            check(inventory.raw == inventory.panes.size && inventory.panes.isNotEmpty() &&
+                inventory.panes.all { it.holdsRead }) { "Could not verify all panes and quota holds." }
+            val cards = requireNotNull(first.board).snapshot().cards
+            for (plan in plans) {
+                check(policy.probe.agents.any { it.name == plan.kind && !it.unknown } &&
+                    privateNames.none { it.equals(plan.kind, true) || it.equals(plan.label, true) }) {
+                    "The server cannot confirm that ${plan.kind} is available for public work."
+                }
+                check(cards.none { it.id == plan.label || it.owner == plan.label } &&
+                    inventory.panes.none { it.tabLabel == plan.label || it.serverTabLabel == plan.label }) {
+                    "A planned tab or card name is already in use."
+                }
+                check(inventory.panes.filter { it.agent.equals(plan.kind, true) }.none {
+                    paneIsPrivateForReport(plan.server.id, it, policy) != false || adviceQuotaHold(plan.server.id, it)
+                }) { "An assigned agent is private or on hold." }
+                check(plan.client.gitFolder(plan.folder, plan.label, plan.connection) == plan.copy) {
+                    "A repository or working copy changed. Review again."
+                }
+            }
+            check(splitCurrent(draft, plans)) { "The assignments or connection changed. Review again." }
+            t.problem = "No work started. Split launch is not available yet."
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (t.split === draft && draft.review === plans) {
+                draft.review = null
+                t.problem = e.message ?: "Could not check the assignments. Review again."
+            }
         } finally {
             t.checking = false
         }
