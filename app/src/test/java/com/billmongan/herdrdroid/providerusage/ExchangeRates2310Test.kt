@@ -1,6 +1,9 @@
 package com.billmongan.herdrdroid.providerusage
 
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.store.AppPrefs
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -13,6 +16,24 @@ class ExchangeRates2310Test {
     private val xml = """<g:Envelope xmlns:g="urn:test" xmlns="urn:rates"><Cube><Cube time="2026-12-29">
         <Cube currency="USD" rate="1.25"/><Cube currency="CNY" rate="8.0"/>
         <Cube currency="JPY" rate="150"/></Cube></Cube></g:Envelope>"""
+
+    @Test fun displayPreferencesPersistAndManualRatesStayWithTheirPair() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = AppPrefs(context)
+        assertEquals("USD", prefs.currencyCode)
+        assertEquals(false, prefs.dayFirst)
+        prefs.currencyCode = "CAD"
+        prefs.dayFirst = true
+        prefs.setManualRate("USD", "CAD", "1.35")
+        val reopened = AppPrefs(context)
+        assertEquals("CAD", reopened.currencyCode)
+        assertEquals(true, reopened.dayFirst)
+        assertEquals("1.35", reopened.manualRate("USD", "CAD"))
+        assertEquals("", reopened.manualRate("EUR", "CAD"))
+        assertEquals("", reopened.manualRate("USD", "AUD"))
+        reopened.setManualRate("USD", "CAD", "")
+        assertEquals("", AppPrefs(context).manualRate("USD", "CAD"))
+    }
 
     @Test fun lookupWinsAndKeepsItsOwnDate() {
         val rates = requireNotNull(readRates(xml, day.plusDays(2)))
