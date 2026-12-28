@@ -156,5 +156,41 @@ class EligibilityNeverList(unittest.TestCase):
             "", a.auto_answer_eligible(ON, "question", item, sug, False))
 
 
+class AutomaticWorker(unittest.TestCase):
+    def test_switch_off_replaces_both_saved_flags(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp, patch.object(a, "STATE", Path(tmp)):
+            a.execute("config", dict(mode="always", **ON))
+            cfg = a.execute("config", {"mode": "always"})
+            self.assertFalse(cfg.get("auto_answer_questions"))
+            self.assertFalse(cfg.get("auto_answer_approvals"))
+
+    def test_minutes_are_bounded_integers(self):
+        self.assertEqual(7, a.settings({"auto_minutes": 7})["auto_minutes"])
+        for n in (0, -1, True, "7", 1441):
+            with self.assertRaises(ValueError):
+                a.settings({"auto_minutes": n})
+
+    def test_only_explicit_single_keys(self):
+        menu = "Pick a color?\n❯ 1. Blue\n  2. Green\nEnter to select"
+        for agent in ("claude", "codex"):
+            pane = dict(agent=agent, pane_id="p1", agent_status="blocked")
+            self.assertEqual("2", a.auto_key(pane, menu, "Green", ON))
+            for text in ("Split this job?", "Allow this command?", "Enter your code?"):
+                self.assertIsNone(a.auto_key(pane, menu.replace("Pick a color?", text), "Green", ON))
+            for pick in ("Always allow", "Type something", "Change mode"):
+                self.assertIsNone(a.auto_key(pane, menu.replace("Green", pick), pick, ON))
+
+    def test_command_uses_its_own_switch(self):
+        pane = dict(agent="codex", pane_id="p1", agent_status="blocked")
+        menu = ("Would you like to run the following command?\n$ pwd\n"
+                "› 1. Yes, proceed (y)\n2. Yes, and always allow\nPress enter to confirm")
+        self.assertIsNone(a.auto_key(pane, menu, "Yes, proceed (y)", {"auto_answer_questions": True}))
+        self.assertEqual("y", a.auto_key(pane, menu, "Yes, proceed (y)", ON))
+        self.assertIsNone(a.auto_key(pane, menu, "Yes, and always allow", ON))
+        self.assertIsNone(a.auto_key(pane, menu.replace("pwd", "pwd …"), "Yes, proceed (y)", ON))
+
+
 if __name__ == "__main__":
     unittest.main()
