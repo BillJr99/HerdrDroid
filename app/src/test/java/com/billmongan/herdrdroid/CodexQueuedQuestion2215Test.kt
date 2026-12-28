@@ -192,6 +192,16 @@ class CodexQueuedQuestion2215Test {
         assertTrue(b.terminalReview); assertTrue(b.choices.isEmpty())
     }
 
+    @Test fun openingOnlyTheSameSingleQuestionCanCarryAnAnswer() {
+        val shown = checkNotNull(detectPrompt(res("queued.txt"), true, "codex"))
+        val live = checkNotNull(detectPrompt(res("picker-row2.txt"), true, "codex"))
+        assertTrue(CodexQueuedQuestion.answerFits(shown, live))
+        assertFalse(CodexQueuedQuestion.answerFits(live, shown))
+        assertFalse(CodexQueuedQuestion.answerFits(shown, live.copy(codexQueuePosition = "1 of 2")))
+        assertFalse(CodexQueuedQuestion.answerFits(shown, live.copy(choices = live.choices.reversed())))
+        assertFalse(CodexQueuedQuestion.answerFits(shown, live.copy(terminalReview = true)))
+    }
+
     @Test fun otherAgentsAreNotAffected() {
         assertNull(detectPrompt(res("queued.txt"), false, "claude")?.takeIf { it.codexQueued })
     }
@@ -363,9 +373,7 @@ class CodexQueuedQuestion2215Test {
     }
 
     /**
-     * H1b, second Send entry: a stored ChatAnswerDraft for the collapsed queued card, with the
-     * live pane already on the open picker, takes sendChatAnswerDraft -> answerTyped. The stale
-     * Codex refusal must flash CURRENT_CARD_NOTE, send zero keys, and keep the stored draft.
+     * A changed question with identical options must still keep the typed draft on both taps.
      */
     @Test fun staleQueuedCardWithStoredAnswerDraftFlashesAndKeepsIt() = withFixture {
         val card = chat()
@@ -373,7 +381,7 @@ class CodexQueuedQuestion2215Test {
         val line = "Rotate it but keep a copy"
         val target = checkNotNull(vm.paneTextTarget)
         vm.setChatAnswerDraft(target.server, "p1", AppViewModel.ChatAnswerDraft(target, card, other, line))
-        frame = res("picker.txt")
+        frame = res("picker.txt").replace("8.5 GiB", "4 GiB")
         ansiOverride = frame
         vm.sendChatAnswerDraft(target, card, checkNotNull(vm.chatAnswerDraft(target.server, "p1"))) {}
         drainWithTime { !vm.answerInFlight("p1") }

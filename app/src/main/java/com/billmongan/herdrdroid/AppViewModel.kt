@@ -10157,9 +10157,9 @@ class AppViewModel internal constructor(
         var note: String? = null
         val spent = spendOnce { delivered?.invoke() }
         answerCardInput(target, shown, text ?: choice.label, spent, onGuard = { guard = it },
-            feedback = feedback, refusal = { note }) { h, t, fresh ->
+            feedback = feedback, refusal = { note }, fits = queued::answerFits) { h, t, fresh ->
             val id = t.pane.id
-            if (!fresh.codexQueued || shown.codexPickerOpen != fresh.codexPickerOpen || choice !in fresh.choices) return@answerCardInput false
+            if (!fresh.codexQueued || choice !in fresh.choices) return@answerCardInput false
             val first = guard?.takeIf { it.screen.startsWith("r:") }
                 ?: run { note = FREE_TEXT_NO_CHECK; return@answerCardInput false }
             fun current() = foreground && t.isCurrent(h)

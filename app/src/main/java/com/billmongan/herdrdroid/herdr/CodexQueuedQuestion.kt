@@ -171,6 +171,16 @@ internal object CodexQueuedQuestion {
     }
 
     // A collapsed picker can lose its position without advancing to a new question.
+    // A collapsed question can open while a reply is being composed. Only the live picker
+    // supplies the cursor and send guard. Keep queue position, wording and all choices exact.
+    fun answerFits(shown: Prompt, live: Prompt): Boolean {
+        if (!shown.codexQueued || !live.codexQueued) return false
+        val expected = if (!shown.codexPickerOpen && live.codexPickerOpen && shown.codexQueuePosition == null)
+            shown.copy(codexPickerOpen = true, selectedAssumed = false)
+        else shown
+        return cardAnswerStillFits(expected, live)
+    }
+
     fun questionChanged(shown: Prompt, next: Prompt?): Boolean =
         next != null && (next.question.trim() != shown.question.trim() ||
             shown.codexQueuePosition != null && next.codexQueuePosition != null &&
