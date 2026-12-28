@@ -4531,10 +4531,9 @@ class AppViewModel internal constructor(
         // 2.3.10 (hd2310-immediate): Codex steers a working turn from its own verified composer, so its held tap reads
         // that box at once and is judged by [codexSteeringReady] in [forceSendAfterFreshRead]. Every other agent here
         // still has no proven mid-turn path, so it waits with its own reason.
-        if (target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent)) {
-            if (target.agent.equals("codex", true)) return forceSendAfterFreshRead(p, target, asked != null)
+        val codexWorkingSteer = target.status == Status.WORKING && target.agent.equals("codex", true)
+        if (target.status == Status.WORKING && !takesInputDuringBackgroundWork(target.agent) && !codexWorkingSteer)
             return waitOn(p, "${target.agentName} takes no input while it works")
-        }
         if (p.bound != null && boundMoved(p.bound, target.id)) {
             if (!p.bound.keepRow || !p.bound.state.denied) dismissPending(id)
             refuseBound(p.bound, p.serverId, id)
@@ -4548,6 +4547,7 @@ class AppViewModel internal constructor(
         if (hasPendingQuestion(target)) return forceSendAfterFreshRead(p, target, asked != null)
         // 2.2.20: Oh My Pi and Copilot clear the box first, so the box is read at this tap, not taken from the last card.
         if (asked == null && com.billmongan.herdrdroid.herdr.AgentComposers.clearKey(target.agent) != null) return forceSendAfterFreshRead(p, target, false)
+        if (codexWorkingSteer) return forceSendAfterFreshRead(p, target, asked != null)
         forceSendHeld(p, target, asked != null)
     }
 
