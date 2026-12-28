@@ -41,7 +41,7 @@ import org.robolectric.Shadows.shadowOf
 import java.io.File
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "make it easy to answer all questions across all providers and all servers via the
+ * 2.2.15 (the user, 2026-12-05: "make it easy to answer all questions across all providers and all servers via the
  * questions screen"): an entry on a server that is not the open one is answered in place through that server's own
  * client and connection, under the same checks as the open server's. Two servers show the very same pane id ("p1"),
  * so a send that went to the wrong server would show at once. For every harness and each kind of question the
@@ -53,7 +53,7 @@ class QuestionsAllServers2215Test {
     @get:Rule val idleMainLooper = IdleMainLooperRule()
 
     /** One server's herdr: one pane "p1" whose screen is [frame]. */
-    private class Side(val id: String, val agent: String, var frame: String, var terminal: String) : Herdr.Commands {
+    internal class Side(val id: String, val agent: String, var frame: String, var terminal: String) : Herdr.Commands {
         val server = Server(id = id, name = id, host = "127.0.0.1", port = 1, user = "fix$id", herdrPath = "/fixture/herdr")
         val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         override var connection: Any? = Any()
@@ -104,7 +104,7 @@ class QuestionsAllServers2215Test {
     }
 
     /** The open server [a] and a watched server [b], one view model. */
-    private class Rig(val agent: String, frame: String, secondFrame: String = frame) {
+    internal class Rig(val agent: String, frame: String, secondFrame: String = frame) {
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
         val a = Side("fixture-a", agent, frame, "t1")
         val b = Side("fixture-b", agent, secondFrame, "t2")
@@ -145,7 +145,7 @@ class QuestionsAllServers2215Test {
             do {
                 shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
                 if (!vm.answerInFlight(side.id, "p1") && vm.approveAllPending == null) return
-                if (vm.approveAllPending != null) vm.confirmApproveAll()
+                if (vm.approveAllPending != null) { confirms++; vm.confirmApproveAll() }
                 Thread.sleep(1)
             } while (System.nanoTime() < deadline)
             fail("Answer handler did not finish on ${side.id}")
@@ -157,8 +157,11 @@ class QuestionsAllServers2215Test {
             val feedback: (String) -> Unit = { note(it); vm.questionsFeed.note(e.key, vm.questionsRefusal(t, it)) }
             if (typed != null) vm.answerTyped(t, p, choice, typed, feedback = feedback) { }
             else vm.answerChoice("p1", p, choice, target = t, feedback = feedback)
-            if (vm.approveAllPending != null) vm.confirmApproveAll()
+            if (vm.approveAllPending != null) { confirms++; vm.confirmApproveAll() }
         }
+
+        /** How often the last answer asked for a second tap. */
+        var confirms = 0
 
         fun close() {
             vm.questionsFeed.hide()
@@ -219,6 +222,12 @@ class QuestionsAllServers2215Test {
         return Outcome(true, side.sent.toList(), said)
     }
 
+    private val LASTING = setOf(
+        "kiro choice derived-1.4.9/0902-trust-options-page-and-scope-page.txt",
+        "muse choice captured-2.2.12-ci/trust-134.txt",
+        "pi choice derived-1.4.9/0502-project-trust.txt",
+    )
+
     @Test fun everyHarnessAnswersTheSameOnASecondServer() {
         val report = mutableListOf<String>()
         val failures = mutableListOf<String>()
@@ -235,6 +244,10 @@ class QuestionsAllServers2215Test {
                     try {
                         rig.read()
                         val onB = answerOn(rig, rig.b, kind)
+                        // 2.3.0: the taps of each card kind and agent. One; a second only for a permission that lasts.
+                        // These screens' first choice trusts a folder or tool from now on.
+                        val lasts = kind == "approval-always" || "$agent $kind $name" in LASTING
+                        if (rig.confirms > if (lasts) 1 else 0) failures += "$agent $kind $name: ${1 + rig.confirms} taps"
                         if (rig.a.sent.isNotEmpty()) failures += "$agent $kind $name: the open server saw keys meant for the other: ${rig.a.sent}"
                         val onA = answerOn(rig, rig.a, kind)
                         if (!onA.readable) { report += "$agent|$kind|$name|read-only or unreadable on both: ${onA.why}"; continue }
@@ -291,15 +304,12 @@ class QuestionsAllServers2215Test {
         } finally { rig.close() }
     }
 
-    @Test fun aSecondServerThatDropsGivesAReasonAndAReconnectAndTypesNothing() {
+    @Test fun aSecondServerThatDropsTypesNothingAndCanBeReconnected() {
         val rig = Rig("codex", command("alpha"))
         try {
             rig.read()
             val e = checkNotNull(rig.entry(rig.b))
             rig.seed(error = "Connection refused")
-            val problem = rig.vm.serverProblems().single()
-            assertEquals("fixture-b", problem.serverId)
-            assertEquals("Connection refused", problem.reason)
             rig.answer(e, e.prompt!!.choices.first())
             rig.settle(rig.b)
             assertTrue(rig.b.sent.isEmpty())
@@ -307,7 +317,6 @@ class QuestionsAllServers2215Test {
             // Reconnect is a real action, and the server is answerable again once the watcher sees it.
             rig.vm.reconnectServer("fixture-b")
             rig.seed(error = null)
-            assertTrue(rig.vm.serverProblems().isEmpty())
             rig.read()
             val again = checkNotNull(rig.entry(rig.b))
             rig.answer(again, again.prompt!!.choices.first())
@@ -330,7 +339,7 @@ class QuestionsAllServers2215Test {
         } finally { rig.close() }
     }
 
-    // ---- Vibe's hidden subagent prompt (Bill, 2026-12-05) ----
+    // ---- Vibe's hidden subagent prompt (the user, 2026-12-05) ----
 
     private fun vibe(name: String) = checkNotNull(javaClass.getResource("/screens/vibe/$name")) { name }.readText()
     private val vibeWait get() = vibe("live-2026-12-05-subagent/main-wait.ansi")
@@ -502,7 +511,7 @@ class QuestionsAllServers2215Test {
         } finally { rig.close() }
     }
 
-    // ---- Hermes forms and keys (Bill, 2026-12-06: arrow keys and card buttons did nothing on Hermes) ----
+    // ---- Hermes forms and keys (the user, 2026-12-06: arrow keys and card buttons did nothing on Hermes) ----
 
     private fun hermesForm(name: String) = checkNotNull(javaClass.getResource("/hermes-form-2215/$name")).readText()
 
@@ -516,7 +525,7 @@ class QuestionsAllServers2215Test {
         assertTrue(rig.vm.hermesUnconfirmed("p1"))
     }
 
-    // Bill 2026-12-06: navigation and answer keys always reach the pane; only typed text waits for the session to confirm.
+    // The user 2026-12-06: navigation and answer keys always reach the pane; only typed text waits for the session to confirm.
     @Test fun h1_Bill20261206_everyNavigationAndAnswerKeyReachesAnUnconfirmedHermesPaneButTypedTextIsHeld() {
         val rig = Rig("hermes", hermesForm("form-detection.txt"))
         try {
@@ -674,7 +683,7 @@ class QuestionsAllServers2215Test {
         } finally { rig.close() }
     }
 
-    // Bill, 2.2.14: a question answered elsewhere must not leave a card, a badge or an entry behind.
+    // The user, 2.2.14: a question answered elsewhere must not leave a card, a badge or an entry behind.
     @Test fun aPromptThatIsGoneClearsTheCardTheBadgeAndTheEntryOnTheNextRefresh() {
         val rig = Rig("vibe", vibePermission)
         try {

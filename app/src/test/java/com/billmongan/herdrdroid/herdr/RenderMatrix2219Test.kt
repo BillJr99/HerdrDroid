@@ -12,7 +12,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.2.19 (Bill, 2026-12-17: "Another rendering failure really press through simulation to cover all the
+ * 2.2.19 (the user, 2026-12-17: "Another rendering failure really press through simulation to cover all the
  * rendering edge cases. Seamless, responsive, accurate, non-refusing"; "Update installed printed in the
  * terminal seems to throw it off of rendering questions"). Every captured question in the test resources
  * (captures/, claudecorpus/, qcorpus/ and the lane's own live captures) whose screen reads as a card is the
@@ -23,7 +23,7 @@ import java.io.File
  * the screen settling on the fast reads, the template's own card (the same options) or, when no card can be
  * read, the raw-key panel: never nothing, never another question's options.
  *
- * Bill, 2026-12-17: "Question only rendered as text in chat view not as a card". Two more kinds of cell: a dialog
+ * the user, 2026-12-17: "Question only rendered as text in chat view not as a card". Two more kinds of cell: a dialog
  * open in the agent's log whose screen shows no sign of one (its footer not drawn), which must still be answerable,
  * and a question asked in a message, on every agent's screen at phone to desktop widths. A dialog on the pane always
  * keeps the message's own reply card away.
@@ -145,7 +145,7 @@ class RenderMatrix2219Test {
                 if ((accurate || panel) && TextQuestion.allowed(card.takeIf { accurate }, promptLike, panel))
                     failures += "$cell: a message's reply card next to the dialog"
                 when {
-                    // Claude's own status rows (the update notice Bill saw, the agent list...) never cost a card the
+                    // Claude's own status rows (the update notice the user saw, the agent list...) never cost a card the
                     // screen without them gives.
                     !accurate && name in noticeVariants && cell.copy(variant = "") in cardAsCaptured ->
                         failures += "$cell: lost the card under a status row: card=${labels(card)} ms=$ms"
@@ -162,6 +162,45 @@ class RenderMatrix2219Test {
         degraded.take(400).forEach { println("panel: $it") }
         assertTrue("no capture fed the matrix", cells > 0)
         assertTrue(report + "\n" + failures.take(200).joinToString("\n"), failures.isEmpty())
+    }
+
+    /** 2.2.33: herdr says done or idle, the input box is drawn and no menu is: no question, whatever the message says. */
+    @Test fun aMessageOverTheInputBoxIsNeverADialog() {
+        val said = listOf("Do you want to allow the timer to start again tomorrow morning at the usual time?", "Do you want to continue with the second bed?",
+            "Would you like to proceed with the next one?", "It asks yes/no each time. Should I pick always allow, or allow once?",
+            "Please review your answers first. Do you want to make a change?")
+        val rows = listOf("● The garden plan is drawn.", "", "  - Paths: gravel on both sides.", "  - Shade: the pear tree covers the bench.", "")
+        val under = listOf(emptyList(), listOf("  ✔ Update installed · /restart to apply"))
+        // Nothing typed, a line, a draft that wraps, and one that begins with a number.
+        val drafts = listOf("", "water the beds first", "water the beds first and then ".repeat(8).trim(), "3 pots are cracked")
+        var cells = 0
+        val failures = mutableListOf<String>()
+        fun check(cell: String, screen: String, agent: String) {
+            cells++
+            val card = detectPrompt(screen, ChatFallback.effectiveBlocked(false, screen, agent), agent, null)?.forCard()
+            val reads = QuestionReads()
+            val states = List(QuestionReads.CAP) { reads.onRead("m", screen, agent, card, confirmed = false, waits = false, mayWait = true) }.toSet()
+            if (card != null || ChatFallback.promptLike(screen, agent) || states != setOf(QuestionState.NONE)) failures += "$agent $cell: $states ${labels(card)}"
+        }
+        for (width in listOf(40, 60, 80, 94, 120, 200)) for (ask in said) for (draft in drafts) for (notice in under) for (foot in listOf("  ⏵⏵ auto mode on", "  ⏵⏵ auto mode on · 2 shells · ↓ to manage")) {
+            val box = drawn(draft, width).mapIndexed { i, row -> (if (i == 0) "❯ " else "  ") + row }
+            val screen = (rows + drawn(ask, width).map { "  $it" } + "" + "✻ Worked for 41s · 2 shells still running" + notice +
+                "─".repeat(width) + box + "─".repeat(width) + foot).joinToString("\n") { it.take(width) }
+            check("$width \"$ask\" draft \"${draft.take(20)}\"", screen, "claude")
+        }
+        // The same over the empty box of agents that draw another one.
+        for ((agent, mark) in listOf("opencode" to "┃", "codex" to "›")) for (ask in said) {
+            val live = checkNotNull(javaClass.getResource("/screens/$agent/live-2026-11-20-composer/empty.ansi")).readText().replace("\r", "").lines()
+            val last = live.indexOfLast { mark in stripAnsi(it) }
+            val top = (last downTo 0).takeWhile { mark in stripAnsi(live[it]) }.last()
+            check("\"$ask\"", (live.take(top) + "  $ask" + "" + live.drop(top)).joinToString("\n"), agent)
+        }
+        assertTrue("$cells cells, ${failures.size} failures\n" + failures.take(40).joinToString("\n"), failures.isEmpty())
+        // With no box under it the same words may be a dialog that is still being drawn.
+        assertTrue(ChatFallback.promptLike("● Ready.\n\n  Do you want to allow this?", "claude"))
+        // And a numbered row under the cursor is no input box.
+        val rule = "─".repeat(60)
+        assertTrue(ChatFallback.promptLike("  Do you want to allow this?\n$rule\n❯ 1. Yes\n$rule", "claude"))
     }
 
     /** Claude and OpenCode log their question tool: while it is open Chat is answerable whatever the screen shows. */

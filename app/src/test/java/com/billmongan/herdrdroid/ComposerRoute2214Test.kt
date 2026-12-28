@@ -7,7 +7,6 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.PaneDispatch
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.unreadQuestionCard
-import com.billmongan.herdrdroid.ui.QUEUED_FOR_QUESTION
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -18,7 +17,7 @@ import org.robolectric.Shadows.shadowOf
 /**
  * 2.2.14 (card hd2214-question-card-render): where the message box's Send goes ([AppViewModel.sendComposerText]).
  * Only a question card the reads confirmed changes it; the "Reading it..." and couldn't-read cards and a stale
- * blocked status never hold Bill's text, and the Terminal view types into the pane.
+ * blocked status never hold the user's text, and the Terminal view types into the pane.
  */
 @RunWith(AndroidJUnit4::class)
 class ComposerRoute2214Test {
@@ -36,7 +35,7 @@ class ComposerRoute2214Test {
         drainUntil { sent.isNotEmpty() || vm.pendingSends.any { it.waiting } }
         assertEquals(listOf("text:hello", "enter"), sent)
         assertEquals(0, vm.queued.size)
-        assertNotEquals(QUEUED_FOR_QUESTION, vm.notice)
+        assertNull(vm.notice)
     }
 
     @Test fun chatTextBehindTheReadingCardSendsWhenNoQuestionIsOnScreen() = fixture("claude", afterCancel) {
@@ -55,18 +54,17 @@ class ComposerRoute2214Test {
         assertEquals(listOf("text:ls", "enter"), sent)
     }
 
-    @Test fun chatTextWithALiveTypedRowAnswersThroughIt() = fixture("claude", liveAsk) {
+    @Test fun chatTextWithALiveTypedRowWaitsBehindTheQuestion() = fixture("claude", liveAsk) {
         readSelectedPane()
         val card = displayed()
         assertTrue(card.choices.any { it.label == "Type something." })
         val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, vm.cardTarget("p1"), terminalView = false)
-        assertEquals(ComposerRoute.ANSWERING, route)
-        assertEquals("not queued as a message", 0, vm.queued.size)
-        drainWithTime { !vm.answerInFlight("p1") }
-        // The answer path moves to the typed row first; nothing went in as a plain message with Enter.
-        assertTrue("moved toward the typed row first: $sent", sent.isEmpty() || sent.first().startsWith("down"))
-        assertFalse("no ordinary message: $sent", sent.zipWithNext().any { (a, b) -> a == "text:purple" && b == "enter" } &&
-            sent.none { it.startsWith("down") })
+        assertEquals(ComposerRoute.QUEUED, route)
+        assertEquals("purple", vm.queued.single().text)
+        assertNotNull(vm.queued.single().occupant)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(vm.answerInFlight("p1"))
+        assertTrue("no text or keys reached the question: $sent", sent.isEmpty())
     }
 
     @Test fun chatTextWithALiveQuestionWithoutATypedRowWaitsBehindIt() = fixture("claude", liveAsk) {
@@ -74,22 +72,21 @@ class ComposerRoute2214Test {
         val card = Prompt("Continue?", listOf(Choice("Yes", "1", true), Choice("No", "2", true)))
         assertEquals(ComposerRoute.QUEUED, vm.sendComposerText(checkNotNull(vm.pane("p1")), "later", card, vm.cardTarget("p1"), terminalView = false))
         assertEquals(1, vm.queued.size)
-        assertEquals(QUEUED_FOR_QUESTION, vm.notice)
+        assertNull("2.2.20: the row shows it, no passing note", vm.notice)
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(sent.isEmpty())
     }
 
-    // 2.2.15: a live question with a typed row is answered through it from the Terminal view too (as in Chat:
-    // typed-answer path, read back, one Enter), never pasted into the pane without Enter.
-    @Test fun terminalTextWithALiveTypedRowAnswersThroughIt() = fixture("claude", liveAsk) {
+    @Test fun terminalTextWithALiveTypedRowWaitsBehindTheQuestion() = fixture("claude", liveAsk) {
         readSelectedPane()
         val card = displayed()
         val route = vm.sendComposerText(checkNotNull(vm.pane("p1")), "purple", card, null, terminalView = true, terminal = readTerminal())
-        assertEquals(ComposerRoute.ANSWERING, route)
-        assertEquals(0, vm.queued.size)
-        drainWithTime { !vm.answerInFlight("p1") }
-        assertTrue("never pasted without Enter: $sent", sent.none { it == "TEXT:purple" })
-        assertTrue("moved toward the typed row first: $sent", sent.isEmpty() || sent.first().startsWith("down"))
+        assertEquals(ComposerRoute.QUEUED, route)
+        assertEquals("purple", vm.queued.single().text)
+        assertNotNull(vm.queued.single().occupant)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(vm.answerInFlight("p1"))
+        assertTrue("no text or keys reached the question: $sent", sent.isEmpty())
     }
 
     @Test fun terminalTextFromAStaleFrameWaitsForAFreshReadAndGoesOnce() = tallFixture {

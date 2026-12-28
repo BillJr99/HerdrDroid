@@ -19,7 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill, 2026-12-04): "for the background shells and subagents list show the command of each shell and let
+ * 2.2.15 (the user, 2026-12-04): "for the background shells and subagents list show the command of each shell and let
  * me click on them to see a terminal output view of them and same for subagents let me click and see their
  * transcript when possible". The phone's side, from the sanitized fixtures in /bg-tasks-2215 (work.json is what
  * the computer's __work__ returns for them; subagent-items.json is what its reader makes of subagent.jsonl, checked
@@ -199,6 +199,13 @@ class BgTaskViewer2215Test {
         for (line in listOf("Authorization: required for this step", "OLDPWD=/srv/old", "trespass=0", "Bearer of good news")) {
             assertEquals(line, line, redactSecrets(line))
         }
+    }
+
+    @Test fun onlyTheWorkingFolderKeysMayShowAPathAndAPasscodeIsMasked() {
+        val cases = listOf("MYSQL_PWD=/fakepw1" to "MYSQL_PWD=•••", "dbPwd=~fakepw2" to "dbPwd=•••", "pwd=/srv/app" to "pwd=/srv/app",
+            "passcode: 123456" to "passcode: •••", "PASSCODE=fakepc1" to "PASSCODE=•••", "pass_code=4321" to "pass_code=•••",
+            "passkey=fakepk1" to "passkey=•••", "OLD_PWD=/srv/old" to "OLD_PWD=/srv/old", "passport=none" to "passport=none")
+        for ((line, want) in cases) assertEquals(line, want, redactSecrets(line))
     }
 
     @Test fun aValueThatIsNotASecretIsStillSearchedForOne() {

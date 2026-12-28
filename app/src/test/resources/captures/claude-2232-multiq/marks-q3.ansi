@@ -1,0 +1,27 @@
+     [0m[38;2;168;168;168mit (Recommended) / I'll check the links / Try one more run)[0m
+[0m[38;2;168;168;168m     · Meadow offline trail map: which area should the built-in path map cover? A 1 km test[0m
+[0m[38;2;168;168;168m     area in the valley took about 6.6 KB. Larger areas haven't been measured, so I would keep[0m
+[0m[38;2;168;168;168m     to main paths and trim to fit. The map would be updated with each sample release. (North[0m
+[0m[38;2;168;168;168m     valley, zone 4 (Recommended) / Whole ridge region / No built-in map)[0m
+[0m[38;2;168;168;168m     · Meadow is based on the Tidal library, and Tidal 1.7 changes 114 files. Should we move[0m
+[0m[38;2;168;168;168m     Meadow onto all of 1.7 now? (Wait for next release (Recommended) / Full update now)[0m
+     [0m[38;2;168;168;168m· Which of these extras should go into the next Meadow version? Each one is small and has[0m
+[0m[38;2;168;168;168m     been checked on its own. Choose any number of them now. (5-minute display limit / Louder[0m
+[0m[38;2;168;168;168m     sample sound / Longer names in lists / Quiet start option)[0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mRead ask3.json here and call AskUserQuestion once with exactly that input, headers and [0m[48;2;50;50;50m     [0m
+[0m[48;2;50;50;50m  [0m[38;2;255;255;255m[48;2;50;50;50mtexts unchanged. It is a sample to test how the menu is drawn; I will answer or cancel it.[0m[48;2;50;50;50m  [0m
+
+  [0m[38;2;168;168;168mRead [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mfile[0m
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk  [0mReady? ✔   Tidal v0.1.0 ✔  [0m[1m[7m Time: start [0m  Submit
+
+  When should the sample start?
+  [0m[38;2;177;185;249m❯ [0m[38;2;168;168;168m1. [0m[38;2;177;185;249mNow[0m
+       [0m[38;2;168;168;168mStart at once.[0m
+[0m[38;2;168;168;168m    2. [0mLater
+       [0m[38;2;168;168;168mStart in the evening.[0m
+[0m[38;2;168;168;168m    3. Type something else[0m
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel[0m

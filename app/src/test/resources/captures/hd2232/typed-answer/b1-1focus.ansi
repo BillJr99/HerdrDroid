@@ -1,0 +1,28 @@
+[0m[38;2;78;186;101m● [0m[1m7 [0mbackground agents launched [0m[38;2;168;168;168m(↓ to manage)[0m
+[0m[38;2;168;168;168m   ├ [0m[1mSample one[0m
+[0m[1m   [0m[38;2;168;168;168m├ [0m[1mSample two[0m
+[0m[1m   [0m[38;2;168;168;168m├ [0m[1mSample three[0m
+[0m[1m   [0m[38;2;168;168;168m├ [0m[1mSample four[0m
+[0m[1m   [0m[38;2;168;168;168m├ [0m[1mSample five[0m
+[0m[1m   [0m[38;2;168;168;168m├ [0m[1mSample six[0m
+[0m[1m   [0m[38;2;168;168;168m└ [0m[1mSample seven[0m
+
+[0m[38;2;255;255;255m● [0mAll seven agents are started in the background. Now the menu sample.
+
+─────────────────────────────────────────────────────────────────────────────────────────────
+  [0m[1mAsk [0m[1m[7m Budget $240   [0mExpiry date   Submit
+
+  [0m[2m│ [0mPrint shop credit: when you told the desk on March 14 that you have $240, was that the
+  [0m[2m│ [0mbalance left at that point or the whole spring allotment? The ledger treats it as the
+  [0m[2m│ [0mwhole allotment and counts $185.50 as already used, so it stops after another $30.50.
+  [0m[2m│ [0mThe balance is on the shop's account page.
+   [0m[38;2;177;185;249m [0m[38;2;168;168;168m1. [0m$240 was left on Mar 14
+       [0m[38;2;168;168;168mI raise the limit so the desks can use the full $240, still stopping just short of[0m
+       [0m[38;2;168;168;168mit so nothing is billed.[0m
+[0m[38;2;168;168;168m    2. [0mWhole spring allotment
+       [0m[38;2;168;168;168mI leave the ledger as it is and use the last $30.50.[0m
+    [0m[38;2;168;168;168m3. [0mNot sure
+       [0m[38;2;168;168;168mI use only the $30.50 for now, until you can check the balance.[0m
+  [0m[38;2;177;185;249m❯[0m [0m[38;2;168;168;168m4. [0m[2mType something else[0m
+
+  [0m[38;2;168;168;168m↑/↓ to navigate · enter to submit · ctrl+g to edit in Vim · esc to cancel[0m

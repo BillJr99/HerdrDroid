@@ -34,7 +34,7 @@ import org.robolectric.Shadows.shadowOf
 import kotlin.math.abs
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "Herdrdroid should have a status color in the server list for when a
+ * 2.2.15 (the user, 2026-12-05: "Herdrdroid should have a status color in the server list for when a
  * message draft is in the chat pane maybe a neon pink"): unit tests for status precedence,
  * neon pink hue and WCAG AA contrast across light and dark palettes, and AppViewModel draft queries.
  */
@@ -142,6 +142,26 @@ class ChatDraftStatus2215Test {
             assertEquals(Palette.DraftPinkSoft, l.bg)
         }
         assertEquals(Palette.Purple, look(Status.IDLE, draft = true, chatDraft = false).ink)
+    }
+
+    @Test fun onlyWaitingCommandsOverrideLiveWorkAndPaneDraftsLeadQuestions() {
+        val busy = Pane("busy", "t1", "w1", "pi", Status.WORKING, "", "/fixture")
+        val done = busy.copy(id = "done", status = Status.DONE)
+        val commands = commandPaneIds(listOf(busy, done)) { it.id == "done" }
+        assertEquals(setOf("done"), commands)
+        val order = listOf(
+            paneAttention(Status.DONE, blocked = true, draft = true),
+            paneAttention(Status.NEEDS_YOU, pending = true, command = true, draft = true),
+            paneAttention(done.status, command = done.id in commands),
+            paneAttention(busy.status, command = busy.id in commands),
+            paneAttention(done.status),
+        )
+        assertEquals(listOf(PaneAttention.BLOCKED, PaneAttention.DRAFT, PaneAttention.QUESTION,
+            PaneAttention.WORKING, PaneAttention.DONE), order)
+        assertEquals(order, order.sorted())
+        assertEquals("Unavailable", look(Status.DONE, draft = true, blocked = true).label)
+        assertEquals("Draft", look(Status.NEEDS_YOU, draft = true, command = true).label)
+        assertEquals("Draft", look(Status.WORKING, draft = true).label)
     }
 
     @Test fun attentionOrdersEveryHigherAndLowerPairAndPicksTheMatchingColor() {

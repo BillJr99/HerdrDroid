@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.chooseBothBackends
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.FilterChip
+import com.billmongan.herdrdroid.quotaOffline
 import com.billmongan.herdrdroid.ssh.normalizeFingerprint
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,7 +23,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,25 +73,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
-import com.billmongan.herdrdroid.herdr.planPercent
 import com.billmongan.herdrdroid.herdr.quotaHeldLabel
-import com.billmongan.herdrdroid.store.PasswordVault
+import com.billmongan.herdrdroid.forgetGeneratedKey
+import com.billmongan.herdrdroid.generateKey
+import com.billmongan.herdrdroid.keyLineFor
+import com.billmongan.herdrdroid.sealKeyFile
+import com.billmongan.herdrdroid.accountLink
 import com.billmongan.herdrdroid.store.Server
 import java.util.UUID
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** The saved herdr servers. Tap one to connect. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ServersScreen(vm: AppViewModel) {
     var finding by remember { mutableStateOf(false) }
-    var askPasswordFor by remember { mutableStateOf<Server?>(null) }
 
     // Reset times move with the clock, so a held badge is re-read every half minute while the list
     // shows. The ticker runs only while some agent is held: below the hold there is no reset time to
     // keep current.
     val anyHeld = vm.servers.any { s ->
         vm.serverPanes[s.id].orEmpty().any { p ->
-            quotaHeldLabel(vm.quotaFor(s.id, p, s.id == vm.current?.id), java.time.ZonedDateTime.now()) != null
+            quotaHeldLabel(vm.quotaFor(s.id, p, s.id == vm.current?.id), java.time.ZonedDateTime.now(), vm.holdFor(s.id, p), vm.modelFor(s.id, p.id)) != null
         }
     }
     val quotasNow by produceState(java.time.ZonedDateTime.now(), anyHeld) {
@@ -103,24 +109,7 @@ fun ServersScreen(vm: AppViewModel) {
     // The view model checks every server in the background; this only asks for a check now.
     LaunchedEffect(Unit) { vm.startBackgroundChecks() }
 
-    fun start(server: Server) {
-        // A WebSocket server signs in with its key only; there is never a password to ask for.
-        if (server.overWebSocket && !(server.useKey && server.hasKey)) {
-            vm.error = "This server connects over a WebSocket and signs in with a key only. Edit it, turn on " +
-                "\"Use an SSH key\" and make a key."
-            return
-        }
-        if (!vm.canSignInSilently(server)) {
-            askPasswordFor = server
-            return
-        }
-        val go = {
-            val pw = vm.savedPassword(server)
-            if (pw == null && !(server.useKey && server.hasKey)) askPasswordFor = server
-            else vm.connect(server, pw, remember = pw != null)
-        }
-        go()
-    }
+
 
     // 2.1.3: Back (and the arrow) returns to where the list was opened from. 2.2.7: always, with
     // or without a server open: with no origin it goes to the main screen, never out of the app.
@@ -136,11 +125,11 @@ fun ServersScreen(vm: AppViewModel) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Palette.Ink)
                 }
                 Column(Modifier.weight(1f).padding(top = 8.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("HerdrDroid", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BarTitle("HerdrDroid", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, modifier = Modifier.align(Alignment.Bottom))
                         Text(
                             com.billmongan.herdrdroid.BuildConfig.VERSION_NAME,
-                            fontSize = 14.sp, color = Palette.Muted, modifier = Modifier.padding(bottom = 5.dp),
+                            fontSize = 14.sp, color = Palette.Muted, modifier = Modifier.align(Alignment.Bottom).padding(bottom = 5.dp),
                         )
                     }
                     Text("Pick the computer running your agents.", color = Palette.Muted, fontSize = 15.sp)
@@ -149,6 +138,7 @@ fun ServersScreen(vm: AppViewModel) {
                     Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Palette.Muted)
                 }
             }
+            ScreenToast()
             vm.error?.let { ErrorBanner(it) { vm.error = null } }
             if (vm.pendingShare != null) {
                 Text(
@@ -169,9 +159,11 @@ fun ServersScreen(vm: AppViewModel) {
                     )
                 }
             }
-            PullRefresh({ vm.checkServers() }, Modifier.fillMaxSize()) {
+            PullRefresh({ vm.checkServers() }, Modifier.weight(1f).fillMaxWidth()) {
+            val list = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(vm.seek) { if (vm.seek == SEEK_CONNECTION) { list.scrollToItem(vm.servers.size); vm.seek = null } }
             LazyColumn(
-                Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                state = list, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(vm.servers, key = { it.id }) { s ->
@@ -179,7 +171,7 @@ fun ServersScreen(vm: AppViewModel) {
                         shape = RoundedCornerShape(16.dp),
                         color = Palette.Card,
                         border = BorderStroke(1.dp, Palette.Line),
-                        modifier = Modifier.fillMaxWidth().clickable(enabled = !vm.connecting) { start(s) },
+                        modifier = Modifier.fillMaxWidth().clickable(enabled = !vm.connecting) { vm.startServer(s) },
                     ) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             // Use the highest-priority known server state for the light.
@@ -244,17 +236,19 @@ fun ServersScreen(vm: AppViewModel) {
                                         modifier = Modifier.testTag("server-stuck-draft-${s.id}"),
                                     )
                                 }
-                                // Its agents, each with the percent of its highest real usage window.
+                                // Its agents, each with the same figure as its card, drawer row and title.
                                 vm.serverPanes[s.id]?.filter { it.agent != null }?.takeIf { it.isNotEmpty() }?.let { list ->
                                     Text(
                                         list.joinToString(" · ") { p ->
+                                            if (!vm.showQuotas) return@joinToString p.agentName
                                             val r = vm.quotaFor(s.id, p, s.id == vm.current?.id)
-                                            val held = quotaHeldLabel(r, quotasNow)
-                                            p.agentName + (planPercent(r)?.let { " $it%" } ?: "") +
-                                                (held?.let { " · $it" } ?: "")
+                                            val held = quotaHeldLabel(r, maxOf(quotasNow, java.time.ZonedDateTime.now()), vm.holdFor(s.id, p), vm.modelFor(s.id, p.id))
+                                            val figure = com.billmongan.herdrdroid.herdr.shownPaneQuota(r, p, vm.modelFor(s.id, p.id), vm.quotaOffline(s.id))
+                                            p.agentName + (figure?.let { f -> " ${quotaFigure(f)}" +
+                                                quotaAge(f, java.time.Instant.now())?.let { " ($it)" }.orEmpty() } ?: if (held != null && !com.billmongan.herdrdroid.herdr.QuotaProfiles.noPlan(p.agent)) " · " + quotaMissing(r, p.agent) else "") +
+                                                " · " + quotaStatus(figure, r, held, agent = p.agent, hold = vm.holdFor(s.id, p))
                                         },
-                                        // The whole list; a very long one ends with "…" after eight lines.
-                                        color = Palette.Muted, fontSize = 12.sp, maxLines = 8, overflow = TextOverflow.Ellipsis,
+                                        color = Palette.Muted, fontSize = 12.sp,
                                     )
                                 }
                                 if (s.useKey && s.hasKey) {
@@ -270,44 +264,62 @@ fun ServersScreen(vm: AppViewModel) {
                         }
                     }
                 }
-                item { Spacer(Modifier.height(96.dp)) }
+                item(key = "connection") { Section("Connection") { KeepConnectedSetting(vm) } }
             }
+            }
+            // Find on this network: machines on the same Wi-Fi that answer SSH, to add in one tap. 2.3.5: under the list, not over its text.
+            androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).testTag("servers-buttons"),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.OutlinedButton(onClick = { finding = true }, modifier = Modifier.align(Alignment.CenterVertically)) { Text("Find on this network") }
+                ExtendedFloatingActionButton(
+                    onClick = { vm.screen = Screen.EditServer(null) },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text("Add server") },
+                    containerColor = Palette.Blue,
+                    contentColor = Palette.OnBlue,
+                    // Named for screen readers and UI automation, which did not see its text.
+                    modifier = Modifier.semantics { contentDescription = "Add server" },
+                )
             }
         }
-        if (vm.connecting) {
-            Box(Modifier.fillMaxSize().background(Palette.Ground.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator()
-                    vm.connectNote?.let { Text(it, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 32.dp)) }
-                    OutlinedButton(onClick = { vm.cancelConnect() }) { Text("Cancel") }
-                }
-            }
-        }
-        // Find on this network: machines on the same Wi-Fi that answer SSH, to add in one tap.
-        androidx.compose.material3.OutlinedButton(
-            onClick = { finding = true },
-            modifier = Modifier.align(Alignment.BottomStart).padding(20.dp),
-        ) { Text("Find on this network") }
-        ExtendedFloatingActionButton(
-            onClick = { vm.screen = Screen.EditServer(null) },
-            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-            text = { Text("Add server") },
-            containerColor = Palette.Blue,
-            contentColor = Palette.OnBlue,
-            // Named for screen readers and UI automation, which did not see its text.
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)
-                .semantics { contentDescription = "Add server" },
-        )
+        if (vm.connecting) ServerConnecting(vm.connectNote, vm::cancelConnect)
     }
 
     if (finding) LanFinderDialog(vm) { finding = false }
 
-    (askPasswordFor ?: vm.needPasswordFor)?.let { s ->
+    ServerSignInDialogs(vm)
+}
+
+@Composable
+internal fun ServerConnecting(note: String?, onCancel: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Palette.Ground.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            CircularProgressIndicator()
+            note?.let { Text(it, color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 32.dp)) }
+            OutlinedButton(onClick = onCancel) { Text("Cancel") }
+        }
+    }
+}
+
+internal fun AppViewModel.startServer(server: Server) {
+    error = null
+    val hasKey = server.useKey && server.hasKey
+    if (server.overWebSocket && !hasKey) {
+        error = "This server connects over a WebSocket and signs in with a key only. Edit it, turn on " +
+            "\"Use an SSH key\" and make a key."
+        return
+    }
+    if (server.passwordCipher == null && !hasKey) needPasswordFor = server
+    else connect(server, null, remember = false)
+}
+
+@Composable
+internal fun ServerSignInDialogs(vm: AppViewModel) {
+    vm.needPasswordFor?.let { s ->
         PasswordDialog(
             server = s,
-            onDismiss = { askPasswordFor = null; vm.needPasswordFor = null },
+            onDismiss = { vm.needPasswordFor = null },
             onConnect = { pw, rememberIt ->
-                askPasswordFor = null
                 vm.needPasswordFor = null
                 vm.connect(s, pw, rememberIt)
             },
@@ -326,7 +338,7 @@ fun ServersScreen(vm: AppViewModel) {
                             "the agents of each). The choice is saved and can be changed in the server's settings.",
                     )
                     Button(onClick = { vm.chooseBackend(core = false) }, modifier = Modifier.fillMaxWidth()) { Text("herdr (TUI)") }
-                    Button(onClick = { vm.chooseBackend(core = true) }, modifier = Modifier.fillMaxWidth()) { Text("Herdr App (herdr-core)") }
+                    Button(onClick = { vm.chooseBackend(core = true) }, modifier = Modifier.fillMaxWidth()) { Text("herdr-core (Herdr App)") }
                     OutlinedButton(onClick = { vm.chooseBothBackends() }, modifier = Modifier.fillMaxWidth()) { Text("Both, as two entries") }
                 }
             },
@@ -377,7 +389,7 @@ private fun MonoBox(text: String) {
 private fun PasswordDialog(server: Server, onDismiss: () -> Unit, onConnect: (String, Boolean) -> Unit) {
     var pw by remember { mutableStateOf("") }
     var rememberIt by remember { mutableStateOf(true) }
-    AlertDialog(
+    FieldDialog(
         onDismissRequest = onDismiss,
         title = { Text("Password for ${server.user}") },
         text = {
@@ -436,12 +448,19 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
     var user by remember { mutableStateOf(existing?.user ?: "") }
     var herdrPath by remember { mutableStateOf(existing?.herdrPath ?: "herdr") }
     var paneQuotaCommand by remember { mutableStateOf(existing?.paneQuotaCommand.orEmpty()) }
+    // A link to a server that is gone shows as none, and saving clears it.
+    var sameAccountsAs by remember {
+        mutableStateOf(vm.servers.accountLink(draftId, existing?.sameAccountsAs))
+    }
     var biometric by remember { mutableStateOf(existing?.biometric ?: false) }
     var useKey by remember { mutableStateOf(existing?.useKey ?: false) }
     var keyKind by remember { mutableStateOf(existing?.keyKind) }
     var keyCipher by remember { mutableStateOf(existing?.keyCipher) }
     var keyPassCipher by remember { mutableStateOf(existing?.keyPassCipher) }
-    var publicLine by remember { mutableStateOf(existing?.let { e -> vm.keyLineFor(e) }) }
+    var publicLine by remember { mutableStateOf<String?>(null) }
+    val keyWork = androidx.compose.runtime.rememberCoroutineScope()
+    var keyBusy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { existing?.let { e -> keyLineFor(e)?.let { if (publicLine == null && !keyBusy) publicLine = it } } }
     var importedPem by remember { mutableStateOf<String?>(null) }
     var replaceKeyConfirm by remember { mutableStateOf(false) }
     var forgetPassword by remember { mutableStateOf(false) }
@@ -461,8 +480,14 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
     }
 
     fun makeKey() {
-        vm.generateKey(draftId)?.let {
-            keyKind = "keystore"; keyCipher = null; keyPassCipher = null; publicLine = it; keyError = null
+        if (keyBusy) return
+        keyBusy = true
+        keyWork.launch {
+            try {
+                vm.generateKey(draftId)?.let {
+                    keyKind = "keystore"; keyCipher = null; keyPassCipher = null; publicLine = it; keyError = null
+                }
+            } finally { keyBusy = false }
         }
     }
 
@@ -491,6 +516,7 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(if (existing == null) "Add a server" else "Edit server", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Palette.Ink)
+        ScreenToast()
         OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Text("Connect through", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Palette.Ink)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -553,10 +579,30 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
         OutlinedTextField(
             paneQuotaCommand,
             { paneQuotaCommand = it.filterNot(Char::isISOControl).take(com.billmongan.herdrdroid.herdr.QUOTA_COMMAND_LIMIT) },
-            label = { Text("Pane quota command (optional)") }, singleLine = true,
+            label = { Text("Command that reads the quota (optional)") }, singleLine = true,
             supportingText = { Text("Runs over SSH. Use a trusted, read-only command that prints quota JSON keyed by pane ID.") },
             modifier = Modifier.fillMaxWidth(),
         )
+
+        Text("Same accounts as", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Palette.Ink)
+        Text(
+            "Choose another saved server when this computer signs in to the same agent accounts. " +
+                "This server shows the newer reading for each agent and the chart from the same source. " +
+                "Only that server's own readings are used, never a server it shares with, and a server that is removed counts as none.",
+            color = Palette.Muted, fontSize = 13.sp,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            FilterChip(selected = sameAccountsAs == null, onClick = { sameAccountsAs = null }, label = { Text("None", softWrap = false) })
+            vm.servers.filter { it.id != draftId }.forEach { other ->
+                key(other.id) {
+                    FilterChip(
+                        selected = sameAccountsAs == other.id,
+                        onClick = { sameAccountsAs = other.id },
+                        label = { Text(other.label, softWrap = false) },
+                    )
+                }
+            }
+        }
 
         Text("Signing in", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = Palette.Ink, modifier = Modifier.padding(top = 6.dp))
         if (viaWs) {
@@ -641,6 +687,7 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
                     base.copy(
                         name = name.trim(), host = newHost, port = newPort, user = user, herdrPath = herdrPath.trim(),
                         paneQuotaCommand = paneQuotaCommand.trim().takeUnless(String::isBlank),
+                        sameAccountsAs = vm.servers.accountLink(draftId, sameAccountsAs),
                         biometric = false,
                         passwordCipher = if (viaWs || forgetPassword || (existing != null && existing.user != user)) null else base.passwordCipher,
                         fingerprint = fp,
@@ -653,7 +700,7 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
                     )
                 )
             },
-            enabled = valid,
+            enabled = valid && !keyBusy,
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) { Text("Save") }
         OutlinedButton(
@@ -669,7 +716,7 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
 
     importedPem?.let { pem ->
         var passphrase by remember { mutableStateOf("") }
-        AlertDialog(
+        FieldDialog(
             onDismissRequest = { importedPem = null },
             title = { Text("Import the key") },
             text = {
@@ -686,18 +733,20 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
             confirmButton = {
                 Button(onClick = {
                     val pass = passphrase.ifEmpty { null }
-                    val result = vm.checkKeyFile(pem, pass)
-                    if (result.isFailure) {
-                        keyError = result.exceptionOrNull()?.message ?: "That key couldn't be read."
-                    } else {
-                        if (keyKind == "keystore") vm.forgetGeneratedKey(draftId)
-                        keyKind = "imported"
-                        keyCipher = PasswordVault.encrypt(pem)
-                        keyPassCipher = pass?.let { PasswordVault.encrypt(it) }
-                        publicLine = result.getOrNull()
-                        keyError = null
-                    }
                     importedPem = null
+                    keyBusy = true
+                    keyWork.launch {
+                        try {
+                            sealKeyFile(pem, pass).onFailure { keyError = it.message ?: "That key couldn't be read." }.onSuccess { sealed ->
+                                if (keyKind == "keystore") vm.forgetGeneratedKey(draftId)
+                                keyKind = "imported"
+                                keyCipher = sealed.cipher
+                                keyPassCipher = sealed.passCipher
+                                publicLine = sealed.line
+                                keyError = null
+                            }
+                        } finally { keyBusy = false }
+                    }
                 }) { Text("Import") }
             },
             dismissButton = { TextButton(onClick = { importedPem = null }) { Text("Cancel") } },
@@ -719,7 +768,7 @@ fun EditServerScreen(vm: AppViewModel, existing: Server?, prefillHost: String? =
             onDismissRequest = { confirmDelete = false },
             title = { Text("Remove ${existing.label}?") },
             text = { Text("Its saved password, key and fingerprint are deleted from this phone. Nothing changes on the computer.") },
-            confirmButton = { Button(onClick = { vm.deleteServer(existing) }) { Text("Remove") } },
+            confirmButton = { Button(onClick = { vm.deleteServer(existing) }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Palette.Orange)) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
@@ -737,10 +786,13 @@ fun ErrorBanner(
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
-        Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(message, color = Palette.OrangeInk, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            if (secondLabel != null && onSecond != null) TextButton(onClick = onSecond) { Text(secondLabel, color = Palette.OrangeInk) }
-            TextButton(onClick = onAction) { Text(actionLabel, color = Palette.OrangeInk) }
+        Column {
+            Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(message, color = Palette.OrangeInk, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                if (secondLabel != null && onSecond != null) TextButton(onClick = onSecond) { Text(secondLabel, color = Palette.OrangeInk) }
+                TextButton(onClick = onAction) { Text(actionLabel, color = Palette.OrangeInk) }
+            }
+            ReportButton(message)
         }
     }
 }
@@ -779,8 +831,8 @@ private fun LanFinderDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         Text("  Checking ${net.first.substringBeforeLast('.')}.x for SSH… $checked of $total", color = Palette.Muted, fontSize = 13.sp)
                     }
-                    found.isEmpty() -> Text("No machine on this network answered SSH on port 22.", color = Palette.Muted)
-                    else -> Text("Machines that answer SSH. Tap one to add it; herdr is checked when you first connect.", color = Palette.Muted, fontSize = 13.sp)
+                    found.isEmpty() -> Text("No server on this network answered SSH on port 22.", color = Palette.Muted)
+                    else -> Text("Servers that answer SSH. Tap one to add it; herdr is checked when you first connect.", color = Palette.Muted, fontSize = 13.sp)
                 }
                 androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(found.sortedBy { h -> h.ip.split('.').map { it.toIntOrNull() ?: 0 }.fold(0L) { a, b -> a * 256 + b } }, key = { it.ip }) { h ->

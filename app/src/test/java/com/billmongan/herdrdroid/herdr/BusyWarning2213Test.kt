@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.13 (Bill: tapping codex's warning chip said "The pane is busy. Try again when it is idle."). The codex captures
+ * 2.2.13 (the user: tapping codex's warning chip said "The pane is busy. Try again when it is idle."). The codex captures
  * in the test resources: on an idle screen nothing reads as busy; a working one is [PaneWarningResult.Busy] (read
  * again when idle), never a refusal, and no key goes to a working pane.
  */

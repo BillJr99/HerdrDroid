@@ -11,3 +11,6 @@ keystore/*.jks
 keystore/*.keystore
 __pycache__/
 .dockrun-out/
+
+# zstd source fetched by tools/build-zstd-patch.sh
+app/src/main/cpp/zstd-lib/

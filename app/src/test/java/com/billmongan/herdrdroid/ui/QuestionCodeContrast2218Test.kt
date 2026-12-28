@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.18 (Bill, 2026-12-16: "The codex update now question card renders awkwardly since there is a command in the
+ * 2.2.18 (the user, 2026-12-16: "The codex update now question card renders awkwardly since there is a command in the
  * response button so that part renders as black on black please fix in 2.2.18"). An option button's inline code
  * (Codex's "Update now (runs `...`)") kept the page's code background, near black in the dark theme, under the
  * highlighted button's dark label ink, and near white under its white ink in the light theme. The code stays in the

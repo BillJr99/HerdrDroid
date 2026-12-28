@@ -56,29 +56,51 @@ jobs:
           echo "files<<EOF" >> "$GITHUB_OUTPUT"; echo "$files" >> "$GITHUB_OUTPUT"; echo "EOF" >> "$GITHUB_OUTPUT"
           echo "New APKs: ${files:-none}"
 
+      - name: Install zstd
+        if: steps.find.outputs.files != ''
+        run: |
+          if ! command -v zstd >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq zstd
+          fi
+          zstd --version
+
+      # A new release is created once, with its APK and its smaller-update patch assets in the same
+      # asset list. A release that already exists is left completely alone: this job never uploads to
+      # or clobbers an existing release, so a manual version=all backfill cannot rewrite live assets.
       - name: Create releases
         if: steps.find.outputs.files != ''
         env:
           GH_TOKEN: ${{ github.token }}
           FILES: ${{ steps.find.outputs.files }}
         run: |
+          set -euo pipefail
           newest=$(ls release/HerdrDroid-*.apk | sed -E 's#.*/HerdrDroid-(.*)\.apk#\1#' | sort -V | tail -1)
           for f in $FILES; do
             v=$(basename "$f" .apk); v=${v#HerdrDroid-}
             echo "$v" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "skip $f: not a version"; continue; }
-            if gh release view "v$v" >/dev/null 2>&1; then echo "v$v already has a release"; continue; fi
+            if gh release view "v$v" >/dev/null 2>&1; then echo "v$v already has a release; leaving it unchanged"; continue; fi
             sha=$(sha256sum "$f" | cut -d' ' -f1)
             mkdir -p out && cp "$f" out/HerdrDroid.apk
             latest=false; [ "$v" = "$newest" ] && latest=true
             # On a push the new APK's own commit; by hand (a backfill), the commit that added this APK.
             target="$GITHUB_SHA"
-            assets=("$f" out/HerdrDroid.apk); install="built and signed locally; installs over earlier versions"
+            install="built and signed locally; installs over earlier versions"
             if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
               added=$(git log --diff-filter=A --format=%H -1 -- "$f"); [ -n "$added" ] && target="$added"
               # A backfilled older version: no HerdrDroid.apk copy unless it is the newest, and no install
               # claim, since early builds may predate the current signing key.
-              [ "$latest" = true ] || { assets=("$f"); install="built and signed locally"; }
+              [ "$latest" = true ] || install="built and signed locally"
             fi
+            # Build and verify the patches for the previous two releases, then attach them to this
+            # release at creation. release-patches.py rebuilds every patch and compares it byte for
+            # byte with this exact APK, and refuses an incomplete, duplicate or missing-source set.
+            patch_assets=()
+            if [ -f tools/release-patches.py ]; then
+              mkdir -p "out/patches-$v"
+              python3 -I tools/release-patches.py "$v" --apk-dir release --out "out/patches-$v" --expect 2
+              patch_assets=(out/patches-$v/*)
+            fi
+            assets=("$f" out/HerdrDroid.apk "${patch_assets[@]}")
             notes=$(printf 'HerdrDroid %s, the APK committed as `%s` (%s).\n\nsha256 `%s`\n\nExperimental software with no warranty; use it at your own risk. See the README for what changed.' "$v" "$f" "$install" "$sha")
             # GitHub refuses the workflow token a tag on some old commits (403 "Resource not accessible by
             # integration" on the commit that imported 0.6.0 and later APKs, 2026-11-15); fall back to
@@ -88,5 +110,5 @@ jobs:
               || { [ "$target" != "$GITHUB_SHA" ] && echo "tag on $target refused; using $GITHUB_SHA" && \
                    gh release create "v$v" "${assets[@]}" --target "$GITHUB_SHA" \
                      --title "HerdrDroid $v" --notes "$notes" --latest=$latest; }
-            echo "released v$v (latest=$latest)"
+            echo "released v$v with ${#patch_assets[@]} patch asset(s) (latest=$latest)"
           done

@@ -43,6 +43,24 @@ captures/claude-2214/long-three-wide	CARD	The sample export has two sections (a 
 captures/claude-2214/multi-four-narrow	CARD	Which fictional fields should appear in the sample export (c	[ ] Title | [ ] Summary | [ ] Example rows | [ ] Totals | [ ] Type something | Chat about this	
 captures/claude-2214/preview-two-narrow	CARD	Which view should the fictional widget report use (the displ	Plain list | Small table | Chat about this	
 captures/claude-2214/preview-two-wide	CARD	Which fictional sample card should the demo show?	Compact card | Detailed card | Chat about this	
+captures/claude-2232-multiq/helper-tall	CARD		Yes | No	
+captures/claude-2232-multiq/helper-wide	CARD		Yes | No	
+captures/claude-2232-multiq/marks-q1	CARD	Is the sample page ready to go?	Yes | Not yet | Type something else	
+captures/claude-2232-multiq/marks-q2	CARD	Which parts of the sample should be kept?	[ ] Header | [ ] Footer | [ ] Type something else	
+captures/claude-2232-multiq/marks-q3	CARD	When should the sample start?	Now | Later | Type something else	
+captures/claude-2232-multiq/marks-review	CARD	Review your answers	Submit answers | Cancel	
+captures/claude-2232-multiq/q1-94-answered	CARD	Harbor record check (harbor-sweep-1204): both ledgers match	Close it (Recommended) ✔ | I'll check the links | Try one more run | Type something else	
+captures/claude-2232-multiq/q1-94	CARD	Harbor record check (harbor-sweep-1204): both ledgers match	Close it (Recommended) | I'll check the links | Try one more run | Type something else	
+captures/claude-2232-multiq/q1-narrow	CARD	Harbor record check (harbor-sweep-1204): both ledgers match	Close it (Recommended) ✔ | I'll check the links | Try one more run | Type something else	
+captures/claude-2232-multiq/q1-short	REVIEW			
+captures/claude-2232-multiq/q2-94	CARD	Meadow offline trail map: which area should the built-in pat	North valley, zone 4 (Recommended) | Whole ridge region | No built-in map | Type something else	
+captures/claude-2232-multiq/q2-narrow	CARD	Meadow offline trail map: which area should the built-in pat	North valley, zone 4 (Recommended) | Whole ridge region ✔ | No built-in map | Type something else	
+captures/claude-2232-multiq/q3-94	CARD	Meadow is based on the Tidal library, and Tidal 1.7 changes	Wait for next release (Recommended) | Full update now | Type something else	
+captures/claude-2232-multiq/q3-narrow	CARD	Meadow is based on the Tidal library, and Tidal 1.7 changes	Wait for next release (Recommended) ✔ | Full update now | Type something else	
+captures/claude-2232-multiq/q4-94	CARD	Which of these extras should go into the next Meadow version	[ ] 5-minute display limit | [ ] Louder sample sound | [ ] Longer names in lists | [ ] Quiet start option | [ ] Type something else	
+captures/claude-2232-multiq/q4-narrow	CARD	Which of these extras should go into the next Meadow version	[ ] 5-minute display limit | [ ] Louder sample sound | [ ] Longer names in lists | [ ] Quiet start option | [ ] Type something else	
+captures/claude-2232-multiq/q4-short	REVIEW			
+captures/claude-2232-multiq/review-94	CARD	Review your answers	Submit answers | Cancel	
 captures/grok-4.7-2213/grok-prompt-auto-review	CARD	Copy report screenshots and rerun host checks: cd /work/agen	Yes, proceed | No, reject (type to add feedback) | Yes, and don't ask again for anything (always-approve mode)	
 captures/grok-4.7-2213/grok-prompt-permission-rule	CARD	Watch bug-report run until it exits: EXIT=/tmp/sample-bugrep	Yes, proceed | No, reject (type to add feedback) | Yes, and don't ask again for anything (always-approve mode)	
 captures/hd2214-keys/codex/02-question	CARD	Which color do you prefer?	Red | Green | Blue | None of the above	
@@ -85,7 +103,7 @@ captures/hd2215-keys/grok/04-typed	CARD	Which color do you prefer?	Red | Green |
 captures/hd2215-keys/grok/05-after	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2215-keys/grok/08-q3	CARD	Which fruit do you prefer?	Apple | Pear | Plum | Type your answer…	
 captures/hd2215-keys/grok/09-pressed-2	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
-captures/hd2215-keys/grok/10-after-esc	CARD	Which tool do you prefer?	Hammer  Prefer a hammer | Saw     Prefer a saw z (○) Type your answer here	
+captures/hd2215-keys/grok/10-after-esc	REVIEW	Which tool do you prefer?		
 captures/hd2215-keys/grok/21-narrow-multi-q1	CARD	Question 1/2: Which color do you want?	red | green | blue | Type your answer…	
 captures/hd2215-keys/grok/22-after-2	CARD	Question 2/2: Which animal do you want?	cat | dog | fox | Type your answer…	
 captures/hd2215-keys/grok/24-q2-typed	CARD	Question 2/2: Which animal do you want?	cat | dog | fox | Type your answer…	
@@ -119,7 +137,7 @@ captures/hd2215-tall/copilot/after-esc	NONE			captured after Esc dismissed the q
 captures/hd2215-tall/copilot/tall-134x47	CARD	Before I change the release pipeline I need one decision abo	Named volume: Fast, but the volume can grow past 12 GB. | Rebuild nightly: Slow but always clean. | Remote cache: Needs a small cache server kept running. | Volume wiped Sundays: Fast on weekdays, clean once a week. | Other (type your answer)	
 captures/hd2215-tall/copilot/tall-44x21-down	NONE			live probe at a phone size: the harness drew only part of its dialog and its history holds no more
 captures/hd2215-tall/copilot/tall-44x21	NONE			live probe at a phone size: the harness drew only part of its dialog and its history holds no more
-captures/hd2215-tall/grok/after-esc	CARD	Before I change the release pipeline I need one decision abo	Named volume          Fast, but the volume can grow past 12 GB. | Rebuild nightly       Slow but always clean. | Remote cache          Needs a small cache server kept running. | Volume wiped Sundays  Fast on weekdays, clean once a week. z (○) Type your answer here	
+captures/hd2215-tall/grok/after-esc	REVIEW	Before I change the release pipeline I need one decision abo		
 captures/hd2215-tall/grok/tall-134x47	CARD	Before I change the release pipeline I need one decision abo	Named volume | Rebuild nightly | Remote cache | Volume wiped Sundays | Type your answer…	
 captures/hd2215-tall/grok/tall-44x21-down	REVIEW	Before I change the release…		
 captures/hd2215-tall/grok/tall-44x21	REVIEW	Before I change the release…		
@@ -154,14 +172,22 @@ captures/hd2215/opencode/36-right2	CARD	Permission required	Allow once | Always 
 captures/hd2215/opencode/37-reject-confirm	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-grok-ask/grok-1.0.106-ask2-q1	CARD	Question 1/2: Which database should demo-box use?	SQLite | Postgres | Type your answer…	
 captures/hd2217-grok-ask/grok-1.0.106-ask2-q2	CARD	Question 2/2: Which port should demo-box listen on?	8080 | 9090 | Type your answer…	
+captures/hd2233-tall/omp/down1	REVIEW	Packet screen id		
+captures/hd2233-tall/omp/down2	REVIEW	Packet screen id		
+captures/hd2233-tall/omp/down3	REVIEW	Packet screen id		
+captures/hd2233-tall/omp/down4	CARD	Submit all answers?	Submit all answers | Cancel the questions (Esc)	
+captures/hd2233-tall/omp/two-answered	REVIEW	Inventory id for the orders screen		
+captures/hd2233-tall/omp/visible	REVIEW	Packet screen id		
+captures/hd2233-tall/pi/confirm-1	REVIEW	pi asks for an answer; part of its prompt is off screen, so answer it in Terminal		
+captures/hd2233-tall/pi/confirm-2	REVIEW	pi asks for an answer; part of its prompt is off screen, so answer it in Terminal		
 captures/omp-19.3-other/07-q2	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: type your own | Cancel the questions (Esc)	
 captures/omp-19.3-other/08-space-on-other	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: | Cancel the questions (Esc)	
 captures/omp-19.3-other/09-typed	CARD	Which animal do you prefer?	Cat | Dog | Fox | Other: tiger | Cancel the questions (Esc)	
 captures/omp-19.3-other/10-after-enter	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/omp-19.3-other/SOURCE	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 claudecorpus/live/live-20261128-175503-ec0d402d55	CARD	Bash command · from the general-purpose agent Rework forced	Yes | No	
-claudecorpus/neg-invalid-tool/t1-134	CARD	⎿  · Which color should the status badge use? (Blue (Recomme	Read q1-nodesc-2opt.json in this folder, then call the AskUserQuestion tool once with exac | every field including preview). No other text or tools.	
-claudecorpus/neg-invalid-tool/t1-60	CARD	(Recommended) / Green / Orange)	Read q1-nodesc-2opt.json in this folder, then call the | AskUserQuestion tool once with exactly that JSON as its | input (verbatim, every field including preview). No | other text or tools.	
+claudecorpus/neg-invalid-tool/t1-134	NONE			not a live question: the call was refused as invalid and Claude is back at its message box; the old card was made from the user's own words
+claudecorpus/neg-invalid-tool/t1-60	NONE			not a live question: the call was refused as invalid and Claude is back at its message box; the old card was made from the user's own words
 claudecorpus/neg-invalid-tool/t1-60x21	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 claudecorpus/perm-bash/t1-134	CARD	Bash command Create empty file probe-marker.txt touch probe-	Yes | No	
 claudecorpus/perm-bash/t1-60	CARD	Bash command Create empty file probe-marker.txt touch probe-	Yes | No	
@@ -224,7 +250,7 @@ claudecorpus/q2-preview/t1-60x21	CARD	Which header layout?	Title only | Title an
 claudecorpus/q2-preview/t2-134	CARD	Show timestamps?	Yes | No | Type something. | Chat about this	
 claudecorpus/q2-preview/t2-60	CARD	Show timestamps?	Yes | No | Type something. | Chat about this	
 claudecorpus/q2-preview/t2-60x21	CARD	Show timestamps?	Yes | No | Type something. | Chat about this	
-claudecorpus/q2-preview/t3-134	CARD	Review your answers ⚠ Some questions are unanswered	Submit answers | Cancel	
+claudecorpus/q2-preview/t3-134	CARD	Review your answers	Submit answers | Cancel	
 claudecorpus/q2-preview/t3-60	CARD	Review your answers	Submit answers | Cancel	
 claudecorpus/q2-preview/t3-60x21	CARD	Review your answers	Submit answers | Cancel	
 claudecorpus/q3-longdesc/t1-134	CARD	How should cards show long questions?	Scroll inside the card | Expand on tap | Open the terminal | Type something. | Chat about this	
@@ -297,7 +323,7 @@ qcorpus/claude/06-two-questions	CARD	What size should the new dashboard card be?
 qcorpus/claude/07-four-questions	CARD	What size should the card be?	Small | Large | Type something. | Chat about this	
 qcorpus/claude/08-preview-panes	CARD	Which layout do you prefer for the settings page?	Single column | Two columns | Chat about this	
 qcorpus/claude/09-write-in-open	CARD	Which pet should the mascot be?	Cat | Dog | Fish | Type something. | Chat about this	
-qcorpus/claude/09-write-in-open-typed	REVIEW	Which pet should the mascot be?		
+qcorpus/claude/09-write-in-open-typed	CARD	Which pet should the mascot be?	Cat | Dog | Fish | Type something. | Chat about this	
 qcorpus/claude/10-reask-in-place	CARD	First question: should the build use caching?	Yes | No | Type something. | Chat about this	
 qcorpus/claude/10-reask-in-place-second	CARD	Second question: which cache backend should it use, a local	Local disk | Remote server | Both | Type something. | Chat about this	
 qcorpus/claude/11-after-long-assistant-message	CARD	Which of the practices above should we adopt first?	Small commits | Fast CI | Feature flags | Type something. | Chat about this	
@@ -432,9 +458,10 @@ captures/hd2217-draft/pi-ansi	NONE			not a live question: an empty working compo
 captures/hd2217-draft/pi-visible	NONE			not a live question: an empty working composer, pinned in DraftFalseAlarm2217Test
 captures/hd2217-freehand/fixture-idle	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-freehand/fixture-idle-placeholder-1210	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
-captures/hd2217-freehand/fixture-trust	CARD	Either way, commands run with your permissions: Freehand has	Yes, I trust this folder · its AGENTS.md and project skills are loaded | No · its AGENTS.md and project skills are left out	
-captures/hd2217-freehand/fixture-undo	CARD	Undo these changes?	No, keep them | Yes, restore these files	
+captures/hd2217-freehand/fixture-trust	CARD	Do you trust the files in this folder?	Yes, I trust this folder | No	
+captures/hd2217-freehand/fixture-undo	REVIEW			2.2.20: the list of files is not on this screen, so the card points to the terminal
 captures/hd2217-freehand/fixture-working	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
+captures/hd230-freehand/freehand-empty	NONE			not a live question: an empty composer with its placeholder, pinned in FreehandAutomaticNotice230Test
 captures/hd2217/agy/tasks-under-composer	NONE			an agy task list under the empty composer, not a question: the composer read is pinned in AgyTasksDraft2217Test, and this generic card path shows no question
 captures/hd2217/claude-ask/claude-2.1.337-ask1-q1-133	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something. | Chat about this	
 captures/hd2217/claude-ask/claude-2.1.337-bg-ask1-q1-133	CARD	How should Tasks task data be classed for pane routing?	Private: subscription only (Recommended) | Public if task is public | Leave as is | Type something. | Chat about this	
@@ -461,8 +488,8 @@ captures/hd2217/opencode/40-two-questions-answered	NONE			not a live question on
 captures/hd2217/opencode/40-two-questions-live	REVIEW	The gate is failing with `PRECHECK FAIL 0df30b7f50fe`		
 captures/hd2217-junie/fixture-brave-on	NONE			The footer shows Brave mode and context use without a question.
 captures/hd2217-junie/fixture-idle	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
-captures/hd2217-junie/fixture-permission	CARD	Allow running this command?	Allow once | Always allow | Deny | Or reject with a reason	
-captures/hd2217-junie/fixture-permission-session	CARD	Allow running this command?	Allow once | Allow for session | Deny | Or reject with a reason	
+captures/hd2217-junie/fixture-permission	CARD	Allow running this command?	Allow once | Always allow ("printf *", "herdr tab list *", "herdr agent list *") | Deny | Or reject with a reason	
+captures/hd2217-junie/fixture-permission-session	REVIEW			2.2.20: the command is not on this screen, so the card points to the terminal
 captures/hd2217-junie/fixture-question-single	CARD	Which color do you prefer?	Red (recommended) | Green | Blue | Or type your own answer…	
 captures/hd2217-junie/fixture-task-result	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-junie/fixture-trust	CARD	Do you trust the contents of this project?	Trust this project | Trust all projects in /home/user/Documents/workspace/active | Keep untrusted	
@@ -472,8 +499,8 @@ captures/hd2217-junie/fixture-working-tool	NONE			not a live question on this sc
 captures/hd2217-codex-update/dir-picker	NONE			a Codex resume-directory picker, not a Claude dialog: the Codex parser reads it in CodexUpdate2217Test, and this generic card path shows no question
 captures/hd2217-stale/claude-a	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-stale/claude-b	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
-captures/hd2217-stale/codex-a	REVIEW	Pick a size?		
-captures/hd2217-stale/codex-b	REVIEW	Pick a size?		
+captures/hd2217-stale/codex-a	CARD	Pick a size?	Small (Recommended) | Large | Other | Skip	Complete open Codex picker with verified cursor and choices
+captures/hd2217-stale/codex-b	CARD	Pick a size?	Small (Recommended) | Large | Other | Skip	Complete open Codex picker with verified cursor and choices
 captures/hd2217-stale/opencode-a	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-stale/opencode-b	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
 captures/hd2217-stale/reworded-hint	NONE			not a live question on this screen (answered, dismissed, working or another view); same before 2.2.15
@@ -613,3 +640,102 @@ captures/hd2219/opencode/251-permission-subagent	CARD	Permission required	Allow 
 captures/hd2219/opencode/251-permission-wide	CARD	Permission required	Allow once | Always allow | Reject	
 captures/hd2219/opencode/251-permission-wrapped	CARD	Permission required	Allow once | Always allow | Reject	
 captures/hd2219/opencode/251-permission-mount	CARD	Permission required	Allow once | Always allow | Reject	
+captures/hd2220/opencode/permission-blocked-longchain	CARD	Permission required	Allow once | Always allow | Reject
+captures/hd2232/typed-answer/b1-0open	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something else	
+captures/hd2232/typed-answer/b1-1focus	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something else	
+captures/hd2232/typed-answer/b1-2typed	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something.	
+captures/hd2232/typed-answer/b1-3after	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/b2-0open	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/b2-1focus	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/b2-2typed	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something.	
+captures/hd2232/typed-answer/b2-3after	CARD		Submit answers | Cancel	
+captures/hd2232/typed-answer/c1-0open	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something else	
+captures/hd2232/typed-answer/c1-1focus	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something else	
+captures/hd2232/typed-answer/c1-2typed	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something.	
+captures/hd2232/typed-answer/c1-3after	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/c2-0open	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/c2-1focus	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/c2-2typed	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something.	
+captures/hd2232/typed-answer/c2-3after	CARD	Which papers should the desk stock?	[ ] Matte | [ ] Gloss | [ ] Card | [ ] Type something else	
+captures/hd2232/typed-answer/c3-0open	CARD	Which papers should the desk stock?	[ ] Matte | [ ] Gloss | [ ] Card | [ ] Type something else	
+captures/hd2232/typed-answer/c3-1focus	CARD	Which papers should the desk stock?	[ ] Matte | [ ] Gloss | [ ] Card | [ ] Type something else	
+captures/hd2232/typed-answer/c3-2typed	CARD	Which papers should the desk stock?	[ ] Matte | [ ] Gloss | [ ] Card | [✔] it was a separate allotment, because the shop's plan changed for a week, so please count both of them	
+captures/hd2232/typed-answer/c3-3after	CARD	Which papers should the desk stock?	[ ] Matte | [ ] Gloss | [ ] Card | [✔] it was a separate allotment, because the shop's plan changed for a week, so please count both of them	
+captures/hd2232/typed-answer/c4-0open	CARD	Where should the prints be picked up?	Front desk | Side door | Type something else	
+captures/hd2232/typed-answer/c4-1focus	CARD	Where should the prints be picked up?	Front desk | Side door | Type something else	
+captures/hd2232/typed-answer/c4-2typed	CARD	Where should the prints be picked up?	Front desk | Side door | Type something.	
+captures/hd2232/typed-answer/c4-3after	CARD		Submit answers | Cancel	
+captures/hd2232/typed-answer/n1-0open	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something else	
+captures/hd2232/typed-answer/n1-1focus	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something else	
+captures/hd2232/typed-answer/n1-2typed	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something.	
+captures/hd2232/typed-answer/n1-3after	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/n2-0open	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/n2-1focus	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/n2-2typed	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something.	
+captures/hd2232/typed-answer/n2-3after	CARD		Submit answers | Cancel	
+captures/hd2232/typed-answer/r1-0open	CARD	Print shop credit: when you told the desk on March	$240 was left on Mar 14 | Whole spring allotment | Not sure | Type something.	
+captures/hd2232/typed-answer/s1-0open	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/s1-1focus	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232/typed-answer/s1-2typed	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something.	
+captures/hd2232/typed-answer/s1-3after	NONE			the menu is answered: Claude shows its review or the chat
+captures/hd2232/typed-answer/t1-0open	NONE			the menu's top rows are off the screen, and no history was kept with this capture
+captures/hd2232/typed-answer/t1-1focus	NONE			the menu's top rows are off the screen, and no history was kept with this capture
+captures/hd2232/typed-answer/t1-2typed	NONE			the menu's top rows are off the screen, and no history was kept with this capture
+captures/hd2232/typed-answer/t1-3after	CARD	When does that print shop credit expire? I couldn'	March 23 | March 31 | Not sure | Type something else	
+captures/hd2232-render/omp/two-q1	CARD	Which snack should the sample picnic have	Apples \u2014 Crisp and easy to pack for a long walk in the park | Pretzels \u2014 Salty | Popcorn \u2014 Light | Other: type your own | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-q1-down	CARD	Which snack should the sample picnic have	Apples \u2014 Crisp and easy to pack for a long walk in the park | Pretzels \u2014 Salty | Popcorn \u2014 Light | Other: type your own | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-q2	CARD	Which games should we bring?	[ ] Chess | [ ] Cards | [ ] Kites | [ ] Other: type your own | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-q2-ticked	CARD	Which games should we bring?	[x] Chess | [ ] Cards | [ ] Kites | [ ] Other: type your own | Submit all answers | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-q2-other	CARD	Which games should we bring?	[x] Chess | [ ] Cards | [ ] Kites | [ ] Other: type your own | Submit all answers | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-q2-other-open	CARD	Which games should we bring?	[x] Chess | [ ] Cards | [ ] Kites | [ ] Other: | Submit all answers | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-q2-other-typed	CARD	Which games should we bring?	[x] Chess | [ ] Cards | [ ] Kites | [x] Other: Marbles | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-submit	CARD		Submit all answers | Cancel the questions (Esc)	
+captures/hd2232-render/omp/two-submit-typed	CARD		Cancel the questions (Esc)	
+captures/hd2232-render/omp/single	CARD	Which lamp colour suits the sample room?	Red \u2014 warm and cosy for late evenings. | Blue \u2014 cool and calm for a focused atmosphere. | Other: type your own | Submit all answers | Cancel the questions (Esc)	
+captures/hd2232-render/muse/trust	CARD	Only trust this workspace when you trust its contents.	Trust and continue | Quit	
+captures/hd2232-render/muse/two-q1	CARD	Which snack should the sample picnic have	Apples (Recommended) | Pretzels | Popcorn | None of the above | Tell Muse what to do instead	
+captures/hd2232-render/muse/two-q1-down	CARD	Which snack should the sample picnic have	Apples (Recommended) | Pretzels | Popcorn | None of the above | Tell Muse what to do instead	
+captures/hd2232-render/muse/two-q2	CARD	Which games should we bring?	[ ] Cards (Recommended) | [ ] Chess | [ ] Kites | [ ] None of the above | Submit answer | Tell Muse what to do instead	
+captures/hd2232-render/muse/two-q2-ticked	CARD	Which games should we bring?	[x] Cards (Recommended) | [ ] Chess | [ ] Kites | [ ] None of the above | Submit answer | Tell Muse what to do instead	
+captures/hd2232-render/muse/two-q2-submit-row	CARD	Which games should we bring?	[ ] Cards (Recommended) | [ ] Chess | [x] Kites | [ ] None of the above | Submit answer | Tell Muse what to do instead	
+captures/hd2232-render/muse/two-q2-note	NONE			a note field is open and takes the keys: Chat shows the raw keys, pinned in NewAskBoxes2232Test
+captures/hd2232-render/muse/two-review	CARD	Review answers before submit	Snack: Pretzels | Games: Kites | Submit answers | Interrupt turn	
+captures/hd2232-render/opencode/two-q1	CARD	Which snack should the sample picnic have	Apples | Pretzels | Popcorn | Type your own answer	
+captures/hd2232-render/opencode/two-q2	CARD	Which games should we bring?	[ ] Chess | [ ] Cards | [ ] Kites | [ ] Type your own answer	
+captures/hd2232-render/opencode/two-q2-ticked	CARD	Which games should we bring?	[✓] Chess | [ ] Cards | [ ] Kites | [ ] Type your own answer	
+captures/hd2232-render/opencode/two-review	CARD		Submit answers	
+captures/hd2232-render/muse/narrow-q1	CARD	Which snack should the sample picnic have	Apples | Pretzels with a long name that needs two rows | Popcorn | None of the above | Tell Muse what to do instead	
+captures/hd2232-render/muse/narrow-q2	CARD	Which games should we bring?	[ ] Chess | [ ] Cards | [ ] Kites | [ ] None of the above | Submit answer | Tell Muse what to do instead	
+captures/hd2232-render/muse/narrow-q2-submit	CARD	Which games should we bring?	[x] Chess | [ ] Cards | [ ] Kites | [ ] None of the above | Submit answer | Tell Muse what to do instead	
+captures/hd2232-render/muse/narrow-review	CARD	Review answers before submit	Snack: Apples | Games: Chess | Submit answers | Interrupt turn	
+captures/hd2233-ask/dotted-tabs-94	CARD	Test each green one Recommended we table two	Page on can trip sheet (Recommended) | Table wide it collection | Keep test each | Type something else	
+captures/hd230-grok/dashboard	NONE			Grok's dashboard asks nothing; its card comes from herdr's status
+captures/hd230-grok/question	CARD		Always allow: ssh -o BatchMode=yes user@192.0.2.6 docker run --rm -v host-doc… | Yes, proceed | No, reject (type to add feedback) | Never allow: ssh -o | Yes, and don't ask again for anything (always-approve mode)
+captures/hd230-grok/working	NONE			a session at work asks nothing
+captures/hd230-pi/phone-07	CARD	Run this shell command? (needs the user:	Yes | No
+captures/hd230-pi/phone-08	CARD	Run this shell command? (needs the user:	Yes | No
+captures/hd230-pi/phone-09	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/phone-10	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/phone-11	CARD	Run this shell command? (needs the user:	Yes | No
+captures/hd230-pi/phone-12	CARD	Run this shell command? (needs the user:	Yes | No
+captures/hd230-pi/phone-13	CARD	Run this shell command? (needs the user:	Yes | No
+captures/hd230-pi/phone-14	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/phone-15	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/phone-16	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/phone-17	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/phone-long-20	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/phone-long-3	CARD	Run this shell command? (needs the user:	Yes | No
+captures/hd230-pi/phone-long-80	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/wide-20	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-pi/wide-3	CARD	Run this shell command? (needs the user:	Yes | No
+captures/hd230-pi/wide-80	REVIEW	pi asks for an answer; part of its prompt is off screen
+captures/hd230-claude-draft/empty-box-ansi	NONE			not a question: a running turn with an empty input box
+captures/hd236-claude-dupes/ask-last	CARD	Cema 669: gece t nazupas bodahod ranaz ranetucap va t muguma	Cak, 4.4 co cegeca (Recommended) | Ze, rem tefac mef zat | Type something else	
+captures/lone236/multi-0	CARD	Row 12: the seed list names four beds, but only two have bee	[ ] Tomatoes by the south wall | [ ] Beans | [ ] Pumpkins near the gate | [ ] None | [ ] Type something	
+captures/lone236/multi-1-space	CARD	Row 12: the seed list names four beds, but only two have bee	[✔] Tomatoes by the south wall | [ ] Beans | [ ] Pumpkins near the gate | [ ] None | [ ] Type something	
+captures/lone236/multi-2-digit3	CARD	Row 12: the seed list names four beds, but only two have bee	[✔] Tomatoes by the south wall | [ ] Beans | [✔] Pumpkins near the gate | [ ] None | [ ] Type something	
+captures/lone236/multi-3-down-enter	CARD	Row 12: the seed list names four beds, but only two have bee	[✔] Tomatoes by the south wall | [✔] Beans | [✔] Pumpkins near the gate | [ ] None | [ ] Type something	
+captures/lone236/multi-4-on-typerow	CARD	Row 12: the seed list names four beds, but only two have bee	[✔] Tomatoes by the south wall | [✔] Beans | [✔] Pumpkins near the gate | [ ] None | [ ] Type something	
+captures/lone236/multi-5-typed	CARD	Row 12: the seed list names four beds, but only two have bee	[✔] Tomatoes by the south wall | [✔] Beans | [✔] Pumpkins near the gate | [ ] None | [✔] Type something	
+captures/lone236/multi-6-on-submit	CARD	Row 12: the seed list names four beds, but only two have bee	[✔] Tomatoes by the south wall | [✔] Beans | [✔] Pumpkins near the gate | [ ] None | [✔] Type something	
+captures/lone236/multi-7-after	NONE			the question was answered and the box is gone

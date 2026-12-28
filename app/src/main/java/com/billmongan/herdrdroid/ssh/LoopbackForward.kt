@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ssh
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -8,12 +9,33 @@ import java.net.ServerSocket
 import java.net.Socket
 
 /** The port can be advertised when the listener reaches accept, without dialing the remote service. */
-internal suspend fun startLoopbackForward(listen: (ServerSocket) -> Unit): Forward {
+internal suspend fun startLoopbackForward(
+    reserve: suspend () -> () -> Unit = { {} },
+    listen: (ServerSocket) -> Unit,
+): Forward {
     val ready = CompletableDeferred<Unit>()
     val socket = object : ServerSocket() {
         override fun accept(): Socket {
             ready.complete(Unit)
-            return super.accept()
+            // The listener uses no SSH channel. SSHJ opens one per accepted socket and
+            // closes the socket after its channel, including when that open fails.
+            var release: (() -> Unit)? = null
+            val peer = object : Socket() {
+                @Synchronized override fun close() {
+                    try { super.close() } finally {
+                        release?.invoke()
+                        release = null
+                    }
+                }
+            }
+            try {
+                implAccept(peer)
+                runBlocking { release = reserve() }
+                return peer
+            } catch (failure: Exception) {
+                peer.close()
+                throw failure
+            }
         }
     }
     var worker: Thread? = null

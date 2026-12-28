@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 2.2.13 (Bill: "backgrounding a task in Claude didn't move it ... running view changed"). Real captures
+ * 2.2.13 (the user: "backgrounding a task in Claude didn't move it ... running view changed"). Real captures
  * from Claude Code 2.1.332: a foreground Bash loop whose row reads "(13s · 8 lines)" and whose
  * footer counts shells; the same task a few seconds later; and the screen after Ctrl+B.
  */
@@ -62,6 +62,13 @@ class ClaudeBackground2213Test {
     @Test fun theTextNeverClaimsAMove() {
         assertEquals("Sent Ctrl+B; check the pane", claudeKeySentText(ClaudeTaskKey.CTRL_B))
         assertEquals("Sent Ctrl+Enter; check the pane", claudeKeySentText(ClaudeTaskKey.CTRL_ENTER))
+        for (key in listOf(ClaudeTaskKey.CTRL_ENTER, ClaudeTaskKey.CTRL_X_CTRL_S)) {
+            assertEquals(null, claudeKeyShown(claudeKeySentText(key)))
+            assertEquals(null, claudeKeyShown(claudeKeySentText(key) + ". " + claudeSendNowAfterText(2, 0)))
+            assertEquals(claudeSendNowAfterText(2, 1), claudeKeyShown(claudeKeySentText(key) + ". " + claudeSendNowAfterText(2, 1)))
+            assertEquals(claudeSendNowAfterText(2, null), claudeKeyShown(claudeKeySentText(key) + ". " + claudeSendNowAfterText(2, null)))
+        }
+        for (said in listOf("Sent Ctrl+B; check the pane", "Not sent: this pane is closing.")) assertEquals(said, claudeKeyShown(said))
         assertEquals("No change seen yet.", claudeKeyAfterText(1, 1))
         assertEquals("No change seen yet.", claudeKeyAfterText(null, 2))
         assertEquals("Claude now shows 2 background tasks (it showed 1).", claudeKeyAfterText(1, 2))

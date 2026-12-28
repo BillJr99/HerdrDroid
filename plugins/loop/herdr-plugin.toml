@@ -1,0 +1,15 @@
+id = "herdrdroid.loop"
+name = "Loop"
+version = "1.0.1"
+min_herdr_version = "0.9.5"
+description = "Types one prompt into an idle pane every few minutes, and stops on a rule."
+platforms = ["linux", "macos"]
+
+[[startup]]
+command = ["python3", "-I", "-B", "loop.py", "run"]
+
+[[actions]]
+id = "info"
+title = "Loop plugin status"
+contexts = ["workspace"]
+command = ["python3", "-I", "-B", "loop.py", "info"]

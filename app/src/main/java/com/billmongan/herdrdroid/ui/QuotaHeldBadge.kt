@@ -6,27 +6,222 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.herdr.QuotaItem
+import com.billmongan.herdrdroid.herdr.QuotaProfiles
+import com.billmongan.herdrdroid.herdr.WINDOW_DAY
+import com.billmongan.herdrdroid.herdr.WINDOW_FIVE_HOUR
+import com.billmongan.herdrdroid.herdr.WINDOW_MONTH
+import com.billmongan.herdrdroid.herdr.WINDOW_WEEK
+import com.billmongan.herdrdroid.herdr.PaneQuotaHold
+import com.billmongan.herdrdroid.herdr.PaneQuotaReading
+import com.billmongan.herdrdroid.herdr.real
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.itemsForModel
+import com.billmongan.herdrdroid.herdr.quotaGroupNote
 import com.billmongan.herdrdroid.herdr.quotaHeldLabel
+import com.billmongan.herdrdroid.quota.QUOTA_HOLD_PERCENT
+import com.billmongan.herdrdroid.quota.QUOTA_REPORT_MAX_AGE_MS
 import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 
-/**
- * The held badge for a pane at or over its usage hold: "Held until <reset time>", or just "Held"
- * when the reading carries no reset time. Nothing is shown when there is no reading or the pane is
- * below the hold.
- */
 @Composable
-internal fun QuotaHeldBadge(reading: QuotaReading?) {
-    // The ticker runs only while the pane is held: below the hold there is no reset time to keep
-    // current, so the loop exits and the coroutine ends until the reading changes.
-    val now by produceState(ZonedDateTime.now(), reading) {
-        while (quotaHeldLabel(reading, value) != null) {
-            value = ZonedDateTime.now()
-            delay(30_000)
+internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model: String?, hold: PaneQuotaHold?, agent: String? = null, withServer: Boolean = true) {
+    val now by produceState(java.time.Instant.now(), figure) {
+        value = java.time.Instant.now()
+        if (figure != null) {
+            while (true) {
+                delay(30_000)
+                value = java.time.Instant.now()
+            }
         }
     }
-    quotaHeldLabel(reading, now)?.let {
-        Text(it, color = Palette.OrangeInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    figure?.let { PaneQuotaText(it, withServer) }
+    val held = liveHold(reading, model, hold)
+    val pace = reading?.let { paceStatus(it.itemsForModel(model), now.toEpochMilli(), it.estimated, it.at) }
+    if (figure != null) {
+        val label = drawerPace(pace, quotaAge(figure, now) != null)
+        val color = when {
+            label.startsWith("Ahead") -> Palette.Red
+            label.startsWith("Behind") -> Palette.Green
+            else -> Palette.Muted
+        }
+        Text(label, color = color, fontSize = 12.sp)
     }
+    if (held == null) {
+        val status = quotaStatus(figure, reading, held, now, agent, hold, model)
+        // Keep hold, remote account and limit notices alongside the drawer's pace.
+        if (figure == null || pace == null || reading?.from != null || reading?.plan == null ||
+            figure.usedPercent >= QUOTA_HOLD_PERCENT || status.startsWith("At limit") || status == "Was at limit") {
+            Text(status, color = Palette.Muted, fontSize = 12.sp)
+        }
+    } else {
+        if (figure == null && !QuotaProfiles.noPlan(agent)) Text(quotaMissing(reading, agent), color = Palette.Muted, fontSize = 12.sp)
+        HeldText(held)
+    }
+    quotaGroupNote(reading, model)?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
+}
+
+/** The worst window's pace against the part of it that has passed (2.3.5, the user plans by pace). */
+internal data class PaceStatus(
+    val word: String, val window: String, val usedPercent: Double, val elapsedPercent: Double, val estimated: Boolean,
+)
+
+internal fun drawerPace(pace: PaceStatus?, stale: Boolean): String {
+    if (pace == null) return "Pace unavailable"
+    val label = paceDirection(pace.usedPercent, pace.elapsedPercent)
+    val prefix = if (stale) "Was " + label.lowercase() else label
+    return "$prefix (${paceWindow(pace.window)})" + if (pace.estimated) " (estimated)" else ""
+}
+
+private fun paceDirection(used: Double, elapsed: Double) = when {
+    used > elapsed + 1.0 -> "Ahead of pace"
+    used < elapsed - 1.0 -> "Behind pace"
+    else -> "On pace"
+}
+
+/** Compare use to elapsed time within one percentage point. A limit takes priority. */
+internal fun paceStatus(items: List<QuotaItem>, nowMs: Long, estimated: Boolean = false, observedAt: Long = nowMs): PaceStatus? {
+    var worst: PaceStatus? = null
+    for (item in items) {
+        val reset = item.resets?.let { com.billmongan.herdrdroid.herdr.resetMillis(it, observedAt) } ?: continue
+        val duration = item.durationSeconds ?: com.billmongan.herdrdroid.herdr.durationOf(item.label) ?: continue
+        if (duration <= 0L || reset <= nowMs) continue
+        val elapsed = 1.0 - (reset - nowMs).toDouble() / (duration * 1000.0)
+        if (elapsed < 0.0) continue
+        val direction = paceDirection(item.usedPercent, elapsed * 100.0)
+        val word = when {
+            item.usedPercent >= QUOTA_HOLD_PERCENT -> "At limit"
+            direction == "Ahead of pace" -> "Above pace"
+            else -> direction
+        }
+        if (worst == null || paceRank(word) > paceRank(worst.word)) {
+            worst = PaceStatus(word, item.label, item.usedPercent, elapsed * 100.0, estimated || item.estimated)
+        }
+    }
+    return worst
+}
+
+private fun paceRank(word: String): Int = when (word) {
+    "At limit" -> 3
+    "Above pace" -> 2
+    "On pace" -> 1
+    else -> 0
+}
+
+/** "week", "5h", "month": the window's short name for the menu form. */
+internal fun paceWindow(label: String): String = when {
+    WINDOW_FIVE_HOUR.containsMatchIn(label) -> "5h"
+    WINDOW_WEEK.containsMatchIn(label) -> "week"
+    WINDOW_MONTH.containsMatchIn(label) -> "month"
+    WINDOW_DAY.containsMatchIn(label) -> "day"
+    else -> label
+}
+
+internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held: String?, now: java.time.Instant = java.time.Instant.now(), agent: String? = null, hold: PaneQuotaHold? = null, model: String? = null): String {
+    // 2.3.0: an estimate never makes a pane look held; the status compares the last real figure. Only a reset that has
+    // passed estimates less than that, and then the window is no longer at its limit.
+    val last = figure?.realPercent ?: reading?.real()?.plan?.usedPercent ?: figure?.usedPercent
+    val realPercent = if (figure?.estimated == true && last != null) minOf(last, figure.usedPercent) else last
+    held?.let { return it }
+    if (figure == null) {
+        // A free route has no plan at all: the reason alone, with no hold note (2.2.32).
+        if (QuotaProfiles.noPlan(agent)) return quotaMissing(reading, agent)
+        return quotaMissing(reading, agent) + if (reading?.plan == null) " · ${unheld(hold)}" else ""
+    }
+    // 2.3.1: the user's own limit warns; a hold on it would have come first, as held.
+    if (figure.manual && figure.usedPercent >= QUOTA_HOLD_PERCENT) {
+        return (if (figure.usedPercent > 100) "Over" else "At") + " the limit you set"
+    }
+    // Another server's account at its limit is no hold on this pane; only this pane's own server can say that.
+    if (reading?.from != null) {
+        return if ((realPercent ?: 0.0) >= QUOTA_HOLD_PERCENT) "At limit on ${reading.from} · ${unheld(hold)}" else unheld(hold)
+    }
+    if (reading?.plan == null) return unheld(hold)
+    val old = quotaAge(figure, now) != null
+    // 2.2.32: an old figure stands beside this with its age, so it says what was so then.
+    if (old && (realPercent ?: 0.0) >= QUOTA_HOLD_PERCENT) return "Was at limit"
+    val pace = paceStatus(reading.itemsForModel(model), now.toEpochMilli(), reading.estimated, reading.at)
+    if (pace == null) {
+        // No reset or no duration: no word on pace, only the figure (2.3.5).
+        val pct = quotaPercent(realPercent ?: figure.usedPercent)
+        return if (old) "Was $pct used" else "$pct used"
+    }
+    val est = if (pace.estimated) " (estimated)" else ""
+    if (old) {
+        return when (pace.word) {
+            "At limit" -> "Was at limit"
+            "Above pace" -> "Was above pace"
+            "Behind pace" -> "Was behind pace"
+            else -> "Was on pace"
+        } + est
+    }
+    return when (pace.word) {
+        "At limit" -> "At limit" + est
+        "Above pace" -> "Above pace (${paceWindow(pace.window)})" + est
+        "Behind pace" -> "Behind pace (${paceWindow(pace.window)})" + est
+        else -> "On pace (${paceWindow(pace.window)})" + est
+    }
+}
+
+/** The Usage screen's longer form: "Above pace this week, 35% used, 17% of the time gone". */
+internal data class PaceDetail(val text: String, val highlight: Boolean)
+
+internal fun quotaStatusDetail(reading: QuotaReading?, now: java.time.Instant = java.time.Instant.now()): PaceDetail? {
+    if (reading?.plan == null) return null
+    val pace = paceStatus(reading.items, now.toEpochMilli(), reading.estimated, reading.at) ?: return null
+    val stale = reading.past || reading.offline ||
+        now.toEpochMilli() - reading.at > QUOTA_REPORT_MAX_AGE_MS
+    val est = if (pace.estimated) " (estimated)" else ""
+    val window = paceWindow(pace.window)
+    val thisWindow = if (window == "5h") "this 5 hours" else "this $window"
+    val word = if (stale) when (pace.word) {
+        "At limit" -> "Was at limit"
+        "Above pace" -> "Was above pace"
+        "Behind pace" -> "Was behind pace"
+        else -> "Was on pace"
+    } else pace.word
+    return PaceDetail(
+        word + " " + thisWindow + ", ${quotaPercent(pace.usedPercent)} used, ${quotaPercent(pace.elapsedPercent)} of the time gone" + est,
+        highlight = (pace.word == "Above pace" || pace.word == "At limit") && !stale,
+    )
+}
+
+private fun unheld(hold: PaneQuotaHold?): String = if (hold?.none == true) "No hold" else "Hold unknown"
+
+/**
+ * Why a pane has no figure: its route has no plan, nothing reads its agent's usage, nothing was read yet, or its account
+ * has a figure per model group and its model isn't known.
+ */
+internal fun quotaMissing(reading: QuotaReading?, agent: String?): String = when {
+    reading?.plan != null -> "Quota depends on the model"
+    QuotaProfiles.noPlan(agent) -> "No plan quota"
+    agent != null && QuotaProfiles.forAgent(agent)?.hasPassiveSource != true -> "No quota to read"
+    else -> "Quota unknown"
+}
+
+@Composable
+internal fun QuotaHeldBadge(reading: QuotaReading?, model: String? = null, hold: PaneQuotaHold? = null) {
+    liveHold(reading, model, hold)?.let { HeldText(it) }
+    quotaGroupNote(reading, model)?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
+}
+
+@Composable
+private fun HeldText(label: String) {
+    Text(label, color = Palette.OrangeInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+}
+
+@Composable
+internal fun liveHold(reading: QuotaReading?, model: String?, hold: PaneQuotaHold?): String? {
+    // A missing report can produce a fresh timestamp on every composition. Publish only
+    // the displayed label so restarting the ticker cannot trigger another composition.
+    fun label() = quotaHeldLabel(reading, ZonedDateTime.now(), hold, model)
+    val initial = label() ?: return null
+    val held by produceState<String?>(initial, reading, hold, model) {
+        value = initial
+        while (value != null) {
+            delay(30_000)
+            value = label()
+        }
+    }
+    return held
 }

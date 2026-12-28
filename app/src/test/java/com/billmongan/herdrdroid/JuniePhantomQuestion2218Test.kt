@@ -12,7 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * 2.2.18 (Bill, 2026-12-15: "Junie had a phantom question card please fix in 2.2.18"). Junie's
+ * 2.2.18 (the user, 2026-12-15: "Junie had a phantom question card please fix in 2.2.18"). Junie's
  * ask_user picker keeps its footer ("enter / space to select", "esc to cancel") in scrollback after
  * the answer, so the detector matched an old, answered question and left a card on a pane that was
  * working again.

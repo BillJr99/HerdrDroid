@@ -8,6 +8,8 @@ import com.billmongan.herdrdroid.*
 import android.app.Application
 import android.os.Looper
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -15,8 +17,10 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,11 +28,11 @@ import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.*
 import com.billmongan.herdrdroid.ssh.*
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.store.AppPrefs
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.ui.CrossServerNoticeSettings
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -41,7 +45,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.1.4 (Bill: "Herdrdroid should tell the panes about the instructions and other panes and
+ * 2.1.4 (the user: "Herdrdroid should tell the panes about the instructions and other panes and
  * servers when the cross server feature is enabled"). The phone has laptop open, with Claude in p1,
  * and watches server1, with Hermes and a reviewer. Every notice goes through the guarded send paths.
  */
@@ -110,7 +114,7 @@ class CrossServerNoticeDeliveryTest {
         assertEquals(2, server1.writes.size)
     }
 
-    // 2.2.15 (Bill: the notice reopened Grok's limit dialog): an agent out of usage, or with a question open, is told nothing.
+    // 2.2.15 (the user: the notice reopened Grok's limit dialog): an agent out of usage, or with a question open, is told nothing.
     @Test fun agentsOutOfUsageOrWithAQuestionOpenAreSkippedOnBothServersAndSaidSo() {
         server1.rows += Row("w2:p6", "w2:t5", "fresh", "claude", "s-fresh")
         laptop.screen["p1"] = "  some output\n  Weekly limit left: 0% \u00b7 Grok 4.7 (high) \u00b7 auto-review\n\u276f "
@@ -199,6 +203,22 @@ class CrossServerNoticeDeliveryTest {
         }
         tick()
         assertEquals(2, server1.writes.size)
+    }
+
+    /** herdr names pi's session by its log's path: the notice is confirmed in that log, not in the newest of the folder. */
+    @Test fun aPiPaneNamedByItsLogConfirmsTheNoticeInIt() {
+        val pi = Row("w2:p8", "w2:t8", "pi", "pi", "s-pi", log = "/home/u/.pi/agent/sessions/--fixture--/2026-01-10T10-00-00-000Z_s-pi.jsonl")
+        server1.rows.clear()
+        server1.rows += pi
+        server1.screen[pi.id] = checkNotNull(javaClass.getResource("/screens/pi/live-2026-11-22-menus/empty.ansi")).readText()
+        server1.noticeHistory[pi.id] = checkNotNull(CrossServerNotice.text(listOf("Claude on laptop")))
+        watch()
+
+        vm.changeAgentMessaging(true)
+        tick()
+        assertEquals(server1.writes.toString(), 1, server1.writes.size)
+        assertEquals(listOf(pi.id, pi.id), server1.noticeReads)
+        assertTrue(JSONObject(AppPrefs(app).crossServerNoticeLedger).getJSONObject("${server1.server.id}|${pi.id}").getBoolean("confirmed"))
     }
 
     /** Grok's RC review 4: an unnamed server is "server N" in the notice, with no account, host or port. */
@@ -381,7 +401,7 @@ class CrossServerNoticeDeliveryTest {
     }
 
     @Test fun agentsOverTheQuotaLimitWaitAndUnknownUsageIsSent() {
-        fun reading(p: Double) = QuotaReading(now, listOf(QuotaItem("week", p, null)))
+        fun reading(p: Double) = QuotaReading(System.currentTimeMillis(), listOf(QuotaItem("week", p, null)))
         state(vm, "serverQuotas", mapOf("server1" to mapOf("claude" to reading(95.0))))
         vm.changeAgentMessaging(true)
         tick()
@@ -395,7 +415,7 @@ class CrossServerNoticeDeliveryTest {
 
     @Test fun theThresholdIsASettingThatPersists() {
         assertEquals(95, vm.crossServerNoticeQuota)
-        fun reading(p: Double) = QuotaReading(now, listOf(QuotaItem("week", p, null)))
+        fun reading(p: Double) = QuotaReading(System.currentTimeMillis(), listOf(QuotaItem("week", p, null)))
         state(vm, "serverQuotas", mapOf("server1" to mapOf("claude" to reading(85.0))))
         vm.changeCrossServerNoticeQuota(80)
         vm.changeAgentMessaging(true)
@@ -445,6 +465,8 @@ class CrossServerNoticeDeliveryTest {
         rule.waitForIdle()
         assertEquals(3, laptop.writes.size + server1.writes.size)
         rule.onNodeWithText("Skip agents at or above 95% of quota").assertExists()
+        rule.onNodeWithText("An agent whose usage is unknown is not skipped", substring = true).assertDoesNotExist()
+        rule.onNodeWithContentDescription("More about the quota limit").performClick()
         rule.onNodeWithText("An agent whose usage is unknown is not skipped", substring = true).assertExists()
         rule.onNodeWithContentDescription("Lower quota limit").performClick()
         rule.onNodeWithText("Skip agents at or above 90% of quota").assertExists()
@@ -459,7 +481,115 @@ class CrossServerNoticeDeliveryTest {
         rule.onNodeWithText("Tell agents now").assertIsNotEnabled()
     }
 
-    private data class Row(val id: String, val tab: String, val label: String, val agent: String, val session: String)
+    // ---- 2.2.33: the notice about questions and approvals ----
+
+    private fun readQueues() = runBlocking { vm.waiting.round() }
+    /** The questions notice leaves Hermes out, so its tests need another agent in that pane. */
+    private fun noHermes() { server1.rows[0] = server1.rows[0].copy(label = "writer"); watch() }
+    private fun toldCards(e: Endpoint) = e.writes.count { "answers approval requests" in it }
+
+    /** What the look at the plugins finds on [server1]. */
+    private fun look(approvals: Boolean) {
+        server1.plugins = if (approvals) """{"plugin_id":"herdrdroid.approvals","version":"1.0.0","enabled":true,"plugin_root":"/work/mine"}""" else ""
+        val job = vm.pluginChecks.check("server1")
+        repeat(500) { shadowOf(Looper.getMainLooper()).idle(); if (job.isCompleted) return; Thread.sleep(10) }
+        throw AssertionError("the look did not end")
+    }
+
+    /** 2.3.6: Hermes is no longer private by itself, so the notice reaches it like any other agent. */
+    @Test fun hermesIsToldLikeAnyOtherAgent() {
+        server1.queue = true
+        vm.changeApprovalNotice("server1", true)
+        readQueues(); tick(); vm.tellApprovalNoticeNow(); shadowOf(Looper.getMainLooper()).idle(); tick()
+        assertEquals(listOf("w2:p5"), server1.writes.map { it.substringAfter("'prompt' '").substringBefore("'") })
+    }
+
+    @Test fun aServerWithoutAQueueGetsOnlyThePartAboutQuestions() {
+        noHermes()
+        look(approvals = true)
+        vm.changeApprovalNotice("server1", true)
+        tick()
+        assertEquals("not before it is known whether there is a queue", 0, server1.writes.size)
+        readQueues(); tick()
+        assertEquals(2, server1.writes.size); assertEquals(0, laptop.writes.size)
+        for (w in server1.writes) {
+            assertTrue(w, "question tool (for example AskUserQuestion or ask)" in w && "list the choices" in w)
+            assertFalse(w, "approval" in w.lowercase() || "a code" in w)
+        }
+    }
+
+    @Test fun theReminderDoesNothingWithoutItsPluginAndKeepsItsValue() {
+        noHermes()
+        server1.queue = true
+        look(approvals = false)
+        vm.changeApprovalNotice("server1", true)
+        readQueues(); tick(); vm.tellApprovalNoticeNow(); shadowOf(Looper.getMainLooper()).idle(); tick()
+        assertEquals(0, server1.writes.size)
+        assertEquals(setOf("server1"), vm.approvalNoticeServers)
+        look(approvals = true); tick()
+        assertEquals(2, toldCards(server1))
+    }
+
+    @Test fun onlyAgentsOnAServerWithAQueueAreToldAboutApprovalsAndOnce() {
+        noHermes()
+        vm.changeApprovalNotice("server1", true)
+        server1.queue = true
+        server1.status["w2:p5"] = "working"; watch()
+        server1.connection = Any()
+        readQueues(); tick()
+        assertEquals(0, laptop.writes.size)
+        assertEquals("not in the middle of a turn", listOf("w2:p9"), server1.writes.map { it.substringAfter("'prompt' '").substringBefore("'") })
+        server1.status["w2:p5"] = "idle"; watch()
+        repeat(3) { tick() }
+        assertEquals(2, server1.writes.size); assertEquals(2, toldCards(server1))
+        vm.changeApprovalNotice("server1", false); now += 2 * 3_600_000
+        tick()
+        assertEquals(2, server1.writes.size)
+    }
+
+    @Test fun aPaneGetsOneOfTheTwoNoticesInAPass() {
+        noHermes()
+        server1.queue = true; readQueues()
+        tick()
+        assertEquals("off until it is turned on for that server", 0, server1.writes.size)
+        vm.changeApprovalNotice("server1", true)
+        vm.changeAgentMessaging(true)
+        tick()
+        assertEquals(2, server1.writes.size); assertEquals(0, toldCards(server1))
+        tick()
+        assertEquals(4, server1.writes.size); assertEquals(2, toldCards(server1))
+        tick()
+        assertEquals(4, server1.writes.size); assertEquals(1, laptop.writes.size)
+    }
+
+    @Test fun theApprovalNoticeWaitsForADraftAndAQuestion() {
+        server1.queue = true
+        vm.changeApprovalNotice("server1", true)
+        server1.screen["w2:p9"] = "\u276f half typed"
+        server1.screen["w2:p5"] = "Do you want to proceed?\n\u276f 1. Yes\n  2. No\n"
+        readQueues(); tick()
+        assertEquals(emptyList<String>(), server1.writes)
+        assertEquals(1, checkNotNull(vm.approvalNoticeSummary["server1"]).waiting.size)
+    }
+
+    /** 2.3.5: a text that the user had changed on the phone is not used any more, and nothing on the phone changes one. */
+    @Test fun theNoticesTextIsTheAppsOwn() {
+        app.getSharedPreferences("app", android.content.Context.MODE_PRIVATE).edit().putString("approvalNoticeText", "My own words.").commit()
+        noHermes(); server1.queue = true
+        vm.changeApprovalNotice("server1", true); readQueues(); tick()
+        assertEquals(2, toldCards(server1)); assertTrue(server1.writes.none { "My own words." in it })
+        vm.changeApprovalNotice("server1", false)
+        rule.setContent { Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { ApprovalNoticeSettings(vm) } }
+        rule.onNodeWithTag("approval-notice-server1").performScrollTo().assertIsOff().performClick().assertIsOn()
+        rule.onNodeWithTag("approval-notice-edit").assertDoesNotExist()
+        assertEquals(setOf("server1"), AppPrefs(app).approvalNoticeServers)
+        rule.onNodeWithTag("approval-notice-server1").performScrollTo().performClick()
+        assertEquals(emptySet<String>(), AppPrefs(app).approvalNoticeServers)
+        assertTrue(ApprovalNotice.DEFAULT.length <= CrossServerNotice.MAX_CHARS)
+    }
+
+    private data class Row(val id: String, val tab: String, val label: String, val agent: String, val session: String,
+        val log: String? = null)
 
     /** A herdr server with claude-style panes: lists, `pane get`, screens, and recorded prompts. */
     private class Endpoint(name: String, initial: List<Row>) : Herdr.Commands {
@@ -475,8 +605,11 @@ class CrossServerNoticeDeliveryTest {
         val promptResult = mutableMapOf<String, ExecResult>()
         val noticeHistory = mutableMapOf<String, String>()
         val noticeReads = mutableListOf<String>()
+        var queue = false
+        /** The rows of `herdr plugin list`; null: the list can't be read. */
+        var plugins: String? = null
 
-        private fun json(r: Row) = """{"pane_id":"${r.id}","workspace_id":"${r.id.substringBefore(':', "w1")}","tab_id":"${r.tab}","agent":"${r.agent}","agent_session":{"agent":"${r.agent}","kind":"id","source":"herdr:${r.agent}","value":"${r.session}"},"agent_status":"${status[r.id] ?: "idle"}","cwd":"/fixture","terminal_id":"term-${r.id}","scroll":{"offset_from_bottom":0}}"""
+        private fun json(r: Row) = """{"pane_id":"${r.id}","workspace_id":"${r.id.substringBefore(':', "w1")}","tab_id":"${r.tab}","agent":"${r.agent}","agent_session":{"agent":"${r.agent}","kind":"${if (r.log == null) "id" else "path"}","source":"herdr:${r.agent}","value":"${r.log ?: r.session}"},"agent_status":"${status[r.id] ?: "idle"}","cwd":"/fixture","terminal_id":"term-${r.id}","scroll":{"offset_from_bottom":0}}"""
         private fun tabs() = rows.joinToString(",") { """{"tab_id":"${it.tab}","label":"${it.label}"}""" }
         fun panes(): List<Pane> = runBlocking { client.panes() }
 
@@ -502,6 +635,9 @@ class CrossServerNoticeDeliveryTest {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             val id = rows.firstOrNull { "'${it.id}'" in command }?.id
             return when {
+                "'plugin' 'list'" in command && plugins != null -> ExecResult(0, """{"result":{"plugins":[$plugins]}}""", "")
+                "probe-done" in command -> ExecResult(0, "python3\nprobe-done", "")
+                " ask-queue " in command && "'list'" in command -> if (queue) ExecResult(0, """{"v":1,"now":1,"items":[]}""", "") else ExecResult(127, "", "")
                 "'pane' 'get'" in command && id != null ->
                     ExecResult(0, """{"result":{"pane":${json(rows.single { it.id == id })}}}""", "")
                 "'agent' 'prompt'" in command -> { writes += command; id?.let(promptResult::get) ?: ExecResult(0, "", "") }

@@ -286,8 +286,8 @@ if [ -n "$codex_below" ]; then
       t = raw[at]
       gsub(/\033\[[0-9;?]*[ -\/]*[@-~]/, "", t)
       sub(/[ \t\r\v\f]+$/, "", t)
-      if (t !~ /^(•|◦) Working \(([0-9]+h )?([0-9]+m )?[0-9]+s • esc to interrupt\)$/) exit 3
-      for (i = 1; i <= NR; i++) print (i == at ? "<codex-working>" : raw[i])
+      if (!sub(/^(•|◦) Working \(([0-9]+h )?([0-9]+m )?[0-9]+s • esc to interrupt\)/, "", t)) exit 3
+      for (i = 1; i <= NR; i++) print (i == at ? "<codex-working>" t : raw[i])
     }
   ' "$v" | sha)
   [ "$a" -eq 0 ] && [ "$b" -eq 0 ] && [ "$before" = "$id" ] &&
@@ -389,7 +389,7 @@ END {
     else if (!bottom) x = timer(x, row[i])
     else if (i >= top && i <= bottom) x = x
     else if (i == elapsed) sub(/elapsed [0-9hms.]+/, "elapsed N", x)
-    else if (i == bottom + 1 && row[i] ~ /^[^ ]+ ([^ ]+ )?> .* > 📁 [^ ]+ (> .* )?▶─/) { y = row[i]; sub(/^[^ ]+ /, "", y); if (y !~ /^> /) sub(/^[^ ]+ /, "", y); x = "<status> " y }
+    else if (i == bottom + 1 && row[i] ~ /^[^ ]+ ([^ ]+ )?> (.* > )?📁 [^ ]+ (> .* )?▶─/) { y = row[i]; sub(/^[^ ]+ /, "", y); if (y !~ /^> /) sub(/^[^ ]+ /, "", y); gsub(/(─)+/, "─", y); x = "<status> " y }
     else x = timer(x, row[i])
     print x
   }

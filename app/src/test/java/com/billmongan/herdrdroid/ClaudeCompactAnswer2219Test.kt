@@ -24,7 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.19 (Bill, 2026-12-17: "no refusals no failed renders"): a Claude question too tall for its pane hides some of
+ * 2.2.19 (the user, 2026-12-17: "no refusals no failed renders"): a Claude question too tall for its pane hides some of
  * its options ("↑ 3 more lines · +3 more options", or "↓ 4 more" in the list). It is answered from Chat: the whole
  * question comes from the session log, the highlight is moved with the arrows and read again, and Enter or Space goes
  * only when the screen shows the chosen option highlighted. Card hd2219-compact-answer.

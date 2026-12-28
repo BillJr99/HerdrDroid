@@ -5,7 +5,7 @@ import com.billmongan.herdrdroid.herdr.QKind
 import com.billmongan.herdrdroid.herdr.QuestionParts
 
 /**
- * 2.1.1 (Bill: "text in question cards could be formatted in a more friendly way it's kind of a
+ * 2.1.1 (the user: "text in question cards could be formatted in a more friendly way it's kind of a
  * wall of text and code right now"): how a question card's body is laid out on the phone.
  *
  * This is display only. The parsers' [QuestionParts] are not changed, so option detection, the
@@ -60,13 +60,17 @@ object CardFormat {
     /** One line that reads as a shell command: a lower-case program, then flags or paths ("rm -rf /x/build"). */
     private val SHELL = Regex("""^[a-z][\w.-]*(\s+(-{1,2}[\w-]+|\S*/\S*))+(\s+\S+)*$""")
 
+    /** The rows of [screen] in plain text, without what OpenCode draws beside its dialog. */
+    private fun rowsOf(screen: String): List<String> =
+        com.billmongan.herdrdroid.herdr.withoutOpenCodeSidebar(com.billmongan.herdrdroid.herdr.stripAnsi(screen).replace("\r", "")).lines()
+
     /** A screen line: [norm] as questionParts sees it, [text] without the box around it, [col] where it starts. */
     private class Line(val norm: String, val text: String, val col: Int)
 
     private fun squash(s: String) = s.filterNot { it.isWhitespace() }
     private val GROK_ICON = Regex("""^\?\s{2,}(?=\S)""")
 
-    private fun screenLines(screen: String): List<Line> = screen.lines().map { raw ->
+    private fun screenLines(screen: String): List<Line> = rowsOf(screen).map { raw ->
         val l = raw.trimEnd().trimEnd { it in FRAME || it in "╮╯" }
         var norm = l.trim().trimStart { it in MARKS }.trimEnd { it in "│┃╮╯─ " }.trim()
         norm = norm.removePrefix("$ ").trim()
@@ -145,7 +149,7 @@ object CardFormat {
         fun flushProse() { if (prose.isNotEmpty()) out += single(joined()).let { if (it is CardBlock.Code) CardBlock.Prose(joined()) else it }; prose.clear() }
         fun flushItems() { if (items.isNotEmpty()) out += CardBlock.Items(items.toList()); items.clear(); itemCol = -1 }
         fun flushCode() { if (code.isNotEmpty()) out += CardBlock.Code(dedented(code), diff = true); code.clear() }
-        // 2.2.2 (Bill: "rendering commands and code a bit more nicely in the question text so that it's
+        // 2.2.2 (the user: "rendering commands and code a bit more nicely in the question text so that it's
         // not a wall of text"): a fenced block, or command rows the agent wrote inside its text, as one
         // monospace block with its lines, indentation and characters exactly as on the screen.
         val shell = mutableListOf<Line>()
@@ -300,7 +304,7 @@ object CardFormat {
     }
 
     /**
-     * 2.2.2 (Bill: "the rendering could be a little bit nicer on question text"): every block's
+     * 2.2.2 (the user: "the rendering could be a little bit nicer on question text"): every block's
      * text through [QuestionText]: no focus marker, gutter, box edge, key hint, ANSI remnant or
      * repeated space, and a hyphen a join left dangling closed up. Code keeps its characters (only
      * ANSI remnants go). A block left empty is dropped, and so is a paragraph that only repeats the
@@ -381,7 +385,7 @@ object CardFormat {
     fun optionNotes(screen: String?, choices: List<Choice>): Map<String, String> {
         if (screen.isNullOrBlank() || choices.isEmpty()) return emptyMap()
         // 2.2.8: a styled read, or one whose rows end in "\r" (herdr's ANSI reads), reads the same.
-        val raw = com.billmongan.herdrdroid.herdr.stripAnsi(screen).replace("\r", "").lines()
+        val raw = rowsOf(screen)
         val rows = raw.indices.mapNotNull { i ->
             OPTION_ROW.find(raw[i])?.let { m -> Triple(i, m.groupValues[1].ifEmpty { m.groupValues[2] }, m.groups[3]!!.range.first) }
         }
@@ -433,7 +437,7 @@ object CardFormat {
     private val NUMBERED = Regex("""^\s*(?:\[[ xX✓✔]]\s+)?(\d{1,2})[.)]\s""")
 
     /**
-     * 2.2.0 (Bill: on a Claude question "I could see the vertical pipe and the sort of greater than
+     * 2.2.0 (the user: on a Claude question "I could see the vertical pipe and the sort of greater than
      * sign that picks the currently chosen answer from the terminal"): the screen card's rows without
      * the dialog's "│" gutter and without the "❯" focus marker, so they read like any other card; the
      * focused row is returned so the card marks it itself. Display only: the card's identity, its

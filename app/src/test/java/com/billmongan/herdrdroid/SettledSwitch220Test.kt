@@ -25,7 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 2.2.0 (Bill: "when I switch panes the rendering is briefly incorrect while it reads the terminal
+ * 2.2.0 (the user: "when I switch panes the rendering is briefly incorrect while it reads the terminal
  * view"): a switch's first reads are held until two in a row match, or one must show at once, and the
  * pane's last good view stays up meanwhile with "Updating". Neutral fixture text only.
  */
@@ -119,7 +119,7 @@ class SettledSwitch220Test {
         assertTrue(f.vm.paneViewSettled)
     }
 
-    // 2.2.2 (Bill: "renders whatever is in the terminal before snapping to the proper chat"): before,
+    // 2.2.2 (the user: "renders whatever is in the terminal before snapping to the proper chat"): before,
     // TRANSCRIPT_WAIT_READS settled screen reads let the screen view stand in for a slow log, and an
     // answer from an earlier visit counted. Now only this visit's answer from the log does (or a
     // reader that keeps failing to run), so this test no longer expects the screen-read bound.
@@ -170,9 +170,9 @@ class SettledSwitch220Test {
         override var connection: Any? = Any()
         val screens = mutableMapOf<String, String>()
 
-        /** The chat log's answer for [paneId] arriving: no log for this agent (as a reader says). */
+        /** The chat log's answer for [paneId] arriving: no log for this agent (said twice, 2.2.32). */
         suspend fun answerLog(paneId: String) {
-            assertFalse(vm.readTranscript(paneId))
+            repeat(com.billmongan.herdrdroid.herdr.TRANSCRIPT_MISSING_ANSWERS) { assertFalse(vm.readTranscript(paneId)) }
         }
 
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {

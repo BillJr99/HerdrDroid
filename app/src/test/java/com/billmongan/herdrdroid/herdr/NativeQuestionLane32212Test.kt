@@ -106,7 +106,7 @@ class NativeQuestionLane32212Test {
             .replace(Regex("(?m)^ *☤[^\n]*$"), " ☤ Ready")
         val p = checkNotNull(detectPrompt(altered, false, "hermes"))
         assertTrue(p.hermesTypedClarify && !p.terminalReview)
-        assertTrue(checkNotNull(screenWakeRegex("hermes")).let(::Regex)
+        assertTrue(WakePattern("hermes")
             .containsMatchIn("  type your answer and press Enter  (45s)"))
         assertNull(hermesClassicClarify("$altered\n❯ another prompt"))
     }
