@@ -42,7 +42,24 @@ internal class NewTaskPlan(
     val startIn: String get() = copy?.startIn ?: folder
 }
 
+internal class SplitPart {
+    var title by mutableStateOf("")
+    var agent by mutableStateOf("")
+    var deliverable by mutableStateOf("")
+    var paths by mutableStateOf("")
+    var acceptance by mutableStateOf("")
+}
+
+internal class SplitDraft {
+    val token = "job-" + UUID.randomUUID().toString().take(12)
+    val parts = List(3) { SplitPart() }
+    var independent by mutableStateOf(false)
+    var review by mutableStateOf<List<NewTaskPlan>?>(null)
+}
+
 internal class NewTaskForm {
+    var proposal by mutableStateOf("")
+    var split by mutableStateOf<SplitDraft?>(null)
     var open by mutableStateOf(false)
     var serverId by mutableStateOf<String?>(null)
     var agents by mutableStateOf<List<String>?>(null)
@@ -74,6 +91,7 @@ internal fun AppViewModel.openNewTask() {
 
 internal fun AppViewModel.newTaskServer(id: String?) {
     val t = newTask
+    if (t.serverId != id) t.proposal = ""
     t.serverId = id
     t.agents = null
     t.git = null
@@ -86,7 +104,7 @@ internal fun AppViewModel.newTaskFolder(folder: String) {
 }
 
 /** The connected client of [serverId] and its connection, or null. */
-private fun AppViewModel.newTaskLink(serverId: String?): Pair<Herdr, Any>? {
+internal fun AppViewModel.newTaskLink(serverId: String?): Pair<Herdr, Any>? {
     if (serverId == null || locked || !serverLive(serverId)) return null
     val client = clientFor(serverId) ?: return null
     return client.connectionIdentity?.let { client to it }
@@ -121,7 +139,7 @@ internal suspend fun AppViewModel.checkNewTaskFolder() {
 /** Builds the review: the folder is read again for a free name. Nothing changes on the server. */
 internal fun AppViewModel.reviewNewTask() {
     val t = newTask
-    if (t.checking || t.plan != null || t.steps.isNotEmpty()) return
+    if (t.split != null || t.checking || t.plan != null || t.steps.isNotEmpty()) return
     val server = servers.firstOrNull { it.id == t.serverId }
     val link = newTaskLink(server?.id)
     val kind = t.kind
@@ -176,6 +194,7 @@ private fun stateOf(e: Throwable): StepState = when {
 /** Start task: each step once, in order; the first that does not go stops the rest. Nothing is ever deleted. */
 internal fun AppViewModel.startNewTask() {
     val t = newTask
+    if (t.split != null) return
     val p = t.plan ?: return
     // A second tap finds the steps already there.
     if (t.steps.isNotEmpty()) return
@@ -299,7 +318,14 @@ internal fun AppViewModel.backNewTask() {
         // Only a stopped run is left here; the goal is kept, so it need not be typed again.
         t.steps.isNotEmpty() -> {
             t.steps = emptyList(); t.plan = null; t.made = null; t.git = null
+            t.split = null; t.proposal = ""; t.problem = null
             t.open = false
+        }
+        t.split?.review != null -> t.split?.review = null
+        t.split != null -> {
+            t.split = null
+            t.proposal = ""
+            t.problem = null
         }
         t.plan != null -> t.plan = null
         else -> t.open = false

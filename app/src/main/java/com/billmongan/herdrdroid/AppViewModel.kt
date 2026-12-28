@@ -12647,45 +12647,46 @@ class AppViewModel internal constructor(
     // -- Send when idle --------------------------------------------------------------------------
 
     data class QueuedPrompt(val id: Long, val serverId: String, val paneId: String, val text: String,
-                            /** The pane's agent when it was queued (2.2.20: for every agent): it never goes to another one (see [agentGone]). */
-                            internal val writtenFor: Pane? = null,
-                            /** 2.2.20: another agent was in the pane at the last check; a second check in a row takes the message back. */
-                            internal val agentAway: Boolean = false,
-                            /** 2.2.20: handed to the send that types it, so Remove and Edit come too late. */
-                            internal val leaving: Boolean = false,
-                            /** 2.2.7: Send now is sending it (Ctrl+B first, or the message); the idle loop leaves it. */
-                            val sending: Boolean = false,
-                            /** 2.2.7: a Send now write failed after it may have reached the computer: never sent again by itself. */
-                            val mayHaveSent: Boolean = false,
-                            /** 2.2.7: why Send now didn't send it, shown on its row. */
-                            val note: String? = null,
-                            /** 2.2.7: the Send now attempt that owns the row while [sending] (pre-review M2). */
-                            internal val sendToken: Long = 0L,
-                            /** 2.2.7: when [sending] began; a row stuck sending past [SENDING_STALE_MS] is free again (pre-review L1). */
-                            internal val sendingSince: Long = 0L,
-                            /** 2.2.7: a send of it failed; it waits for a tap (Send immediately) instead of the idle loop (pre-review M4). */
-                            val needsTap: Boolean = false,
-                            /**
-                             * 2.2.8 (Codex's review 1): the pane's occupant when the message was queued behind an open
-                             * question; it goes only to that occupant (see [occupantChanged]).
-                             */
-                            internal val occupant: Pane? = null,
-                            /** 2.2.20: a "! command" run while the link was down: it goes only through Execute's own guarded write. */
-                            internal val command: Boolean = false,
-                            /** 2.2.20: for a [command], on the clock that counts sleep: when it was asked for, its last try, and how many tries. */
-                            internal val askedAt: Long = android.os.SystemClock.elapsedRealtime(),
-                            internal val triedAt: Long = 0L,
-                            internal val tries: Int = 0,
-                            /** 2.2.20: for a [command]: a "!" alone in the agent's box is this row's own, from a try that broke off. */
-                            internal val ownBang: Boolean = false,
-                            /** 2.2.33: when its last try began to type, by the computer's clock; 0 before that. 2.3.2: for a message too. */
-                            internal val sentAt: Long = 0L,
-                            /** The user asked to submit this row when a live Codex composer accepts steering. */
-                            internal val steerWhenReady: Boolean = false,
-                            /** 2.2.32: since when a send of it that typed nothing is tried again ([waitsAgain]). */
-                            internal val blockedAt: Long = 0L,
-                            internal val recovering: Boolean = false,
-                            internal val report: String? = null) {
+        /** The pane's agent when it was queued (2.2.20: for every agent): it never goes to another one (see [agentGone]). */
+        internal val writtenFor: Pane? = null,
+        /** 2.2.20: another agent was in the pane at the last check; a second check in a row takes the message back. */
+        internal val agentAway: Boolean = false,
+        /** 2.2.20: handed to the send that types it, so Remove and Edit come too late. */
+        internal val leaving: Boolean = false,
+        /** 2.2.7: Send now is sending it (Ctrl+B first, or the message); the idle loop leaves it. */
+        val sending: Boolean = false,
+        /** 2.2.7: a Send now write failed after it may have reached the computer: never sent again by itself. */
+        val mayHaveSent: Boolean = false,
+        /** 2.2.7: why Send now didn't send it, shown on its row. */
+        val note: String? = null,
+        /** 2.2.7: the Send now attempt that owns the row while [sending] (pre-review M2). */
+        internal val sendToken: Long = 0L,
+        /** 2.2.7: when [sending] began; a row stuck sending past [SENDING_STALE_MS] is free again (pre-review L1). */
+        internal val sendingSince: Long = 0L,
+        /** 2.2.7: a send of it failed; it waits for a tap (Send immediately) instead of the idle loop (pre-review M4). */
+        val needsTap: Boolean = false,
+        /**
+         * 2.2.8 (Codex's review 1): the pane's occupant when the message was queued behind an open
+         * question; it goes only to that occupant (see [occupantChanged]).
+         */
+        internal val occupant: Pane? = null,
+        /** 2.2.20: a "! command" run while the link was down: it goes only through Execute's own guarded write. */
+        internal val command: Boolean = false,
+        /** 2.2.20: for a [command], on the clock that counts sleep: when it was asked for, its last try, and how many tries. */
+        internal val askedAt: Long = android.os.SystemClock.elapsedRealtime(),
+        internal val triedAt: Long = 0L,
+        internal val tries: Int = 0,
+        /** 2.2.20: for a [command]: a "!" alone in the agent's box is this row's own, from a try that broke off. */
+        internal val ownBang: Boolean = false,
+        /** 2.2.33: when its last try began to type, by the computer's clock; 0 before that. 2.3.2: for a message too. */
+        internal val sentAt: Long = 0L,
+        /** The user asked to submit this row when a live Codex composer accepts steering. */
+        internal val steerWhenReady: Boolean = false,
+        /** 2.2.32: since when a send of it that typed nothing is tried again ([waitsAgain]). */
+        internal val blockedAt: Long = 0L,
+        internal val recovering: Boolean = false,
+        internal val report: String? = null,
+        internal val splitLabel: String? = null) {
         /** 2.2.20: nothing sends it without a tap, so it holds the later rows of its pane too. */
         internal val stuck: Boolean get() = (needsTap || mayHaveSent) && !inFlight()
 
@@ -12832,6 +12833,7 @@ class AppViewModel internal constructor(
     internal fun occupantChanged(q: QueuedPrompt, now: Pane): Boolean {
         val bound = q.occupant ?: return false
         if (bound.sameCardOccupant(now)) return false
+        if (q.splitLabel != null) return holdSplit(q)
         agentGone(q)
         return true
     }
@@ -12860,6 +12862,7 @@ class AppViewModel internal constructor(
         onServer: String? = null,
         startedPane: Pane? = null,
         report: String? = null,
+        splitLabel: String? = null,
     ): Boolean {
         val serverId = onServer ?: current?.id ?: return false
         if (text.isBlank()) return false
@@ -12874,8 +12877,8 @@ class AppViewModel internal constructor(
         // Several rows are queued in one go, so the clock alone must not name them.
         queued = queued + QueuedPrompt(maxOf(System.nanoTime(), (queued.maxOfOrNull { it.id } ?: 0) + 1), serverId, paneId, text, now,
             // While a switched-to server's own list is awaited, the pane is a kept one: the row goes only to that agent.
-            occupant = if (report != null) now else if (onServer == null && switchCache.inventory != null) displayedPane ?: now
-                else displayedPane?.takeIf { behindQuestion }, command = command, report = report)
+            occupant = if (report != null || splitLabel != null) now else if (onServer == null && switchCache.inventory != null) displayedPane ?: now
+                else displayedPane?.takeIf { behindQuestion }, command = command, report = report, splitLabel = splitLabel)
         saveQueue()
         return true
     }
@@ -13006,10 +13009,10 @@ class AppViewModel internal constructor(
     /** A pane out of the list this long is closed, not just missing from one odd read. */
     private val PANE_AWAY_MS = 60_000L
 
-    /** The queued rows of a closed pane show nowhere: their text becomes that pane's draft, and a note says what did not go. */
+    /** Return ordinary rows to drafts. Keep assignments bound. */
     private fun paneClosed(server: String, paneId: String) {
         paneAway.remove("$server|$paneId")
-        val rows = queued.filter { it.serverId == server && it.paneId == paneId && it.report == null }
+        val rows = queued.filter { it.serverId == server && it.paneId == paneId && it.report == null && !holdSplit(it) }
         if (rows.isEmpty()) return
         val text = returnToBox(rows)
         flash("Not sent, because its pane was closed: ${text.take(200)}")
@@ -13133,6 +13136,13 @@ class AppViewModel internal constructor(
     fun sendQueuedNow(q: QueuedPrompt) {
         val item = queuedById(q.id) ?: return
         if (item.inFlight() || item.serverId != current?.id) return
+        if (item.splitLabel != null) {
+            if (!item.mayHaveSent) {
+                updateQueued(item.id) { it.copy(needsTap = false) }
+                queuePass()
+            }
+            return
+        }
         if (item.report != null) {
             if (item.mayHaveSent) sayOnRow(item.id, "Check the chat. This report may already have arrived.")
             else queuePass()
@@ -13385,6 +13395,12 @@ class AppViewModel internal constructor(
                 updateQueued(item.id) { it.copy(leaving = false, sending = false) }
                 true
             })
+        if (item.splitLabel != null) {
+            checkSplitDelivery(item, target) { sendQueuedBound(item, target, automatic, then, it) }
+        } else sendQueuedBound(item, target, automatic, then, bound)
+    }
+
+    private fun sendQueuedBound(item: QueuedPrompt, target: Pane, automatic: Boolean, then: (() -> Unit)?, bound: BoundSend?) {
         sendMessage(target, item.text, bound = bound,
             onHold = if (automatic) ({ updateQueued(item.id) { it.copy(sending = false, leaving = false) } }) else null,
             delivered = {

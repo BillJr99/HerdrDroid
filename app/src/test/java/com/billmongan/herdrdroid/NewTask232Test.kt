@@ -28,6 +28,131 @@ class NewTask232Test {
 
     private fun NewTaskRig.states() = vm.newTask.steps.map { it.state }
 
+    private fun NewTaskRig.reviewThree(): List<NewTaskPlan> {
+        fill()
+        splitServer = true
+        val names = listOf("claude", "codex", "pi")
+        val draft = SplitDraft()
+        vm.newTask.agents = names
+        vm.newTask.split = draft
+        draft.independent = true
+        draft.parts.forEachIndexed { i, row ->
+            row.title = "Task $i"
+            row.agent = names[i]
+            row.paths = "src/$i"
+            row.deliverable = "Example $i"
+            row.acceptance = "Check $i"
+        }
+        vm.reviewSplit()
+        idle()
+        return requireNotNull(draft.review)
+    }
+
+    @Test fun splitLaunchBindsThreeMessagesAndCreatesThreeLinkedCards() = rig {
+        val plans = reviewThree()
+        val token = requireNotNull(vm.newTask.split).token
+        vm.startSplit(plans)
+        repeat(15) { idle() }
+        assertEquals(vm.newTask.problem, List(12) { StepState.DONE }, states())
+        assertEquals(List(3) { listOf("copy", "folder", "tab", "agent", "card") }.flatten(), writes)
+        assertEquals(List(3) { token }, cards.map { org.json.JSONObject(it).getJSONObject("extra").getString("job") })
+        assertEquals(plans.map { it.label }, vm.queued.map { it.splitLabel })
+        assertEquals(plans.map { it.message }, vm.queued.map { it.text })
+        assertEquals(listOf("p0", "p1", "p2"), vm.queued.map { it.occupant?.id })
+    }
+
+    @Test fun splitQueueSurvivesClosedPanesWithoutBecomingAnUnboundDraft() = rig {
+        vm.startSplit(reviewThree())
+        repeat(15) { idle() }
+        val rows = vm.queued
+        assertEquals(3, rows.size)
+        val prefs = vm.getApplication<android.app.Application>().getSharedPreferences("test-split-queue", 0)
+        val store = QueuedPromptStore(prefs)
+        val seal = DraftSeal.seal
+        val open = DraftSeal.open
+        val restored = try {
+            DraftSeal.seal = { it }
+            DraftSeal.open = { it }
+            assertTrue(store.save(rows))
+            store.load()
+        } finally {
+            DraftSeal.seal = seal
+            DraftSeal.open = open
+        }
+        assertEquals(rows.map { it.splitLabel }, restored.map { it.splitLabel })
+        assertTrue(restored.all { it.needsTap && it.occupant != null })
+        state("panes", emptyList<com.billmongan.herdrdroid.herdr.Pane>())
+        vm.queuePass()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(61))
+        vm.queuePass()
+        assertEquals(rows.map { it.id }, vm.queued.map { it.id })
+    }
+
+    @Test fun splitDeliveryRequiresFreshQuotaAndTheSameOccupant() = rig {
+        vm.startSplit(reviewThree())
+        repeat(15) { idle() }
+        val row = vm.queued.first()
+        val pane = requireNotNull(row.occupant)
+        state("panes", listOf(pane))
+        var admitted = 0
+        fun tryDelivery() {
+            vm.updateQueued(row.id) { it.copy(leaving = true, sending = true, sendingSince = System.currentTimeMillis()) }
+            assertTrue(vm.queuedById(row.id)?.leaving == true)
+            vm.checkSplitDelivery(row, pane) { admitted++ }
+            repeat(4) { idle() }
+        }
+        holdReply = """{"${row.splitLabel}":null}"""
+        tryDelivery()
+        assertEquals(0, admitted)
+        holdReply = """{"another":null}"""
+        val fresh = kotlinx.coroutines.runBlocking {
+            vm.splitRecipient(row.serverId, requireNotNull(connection), pane.id, requireNotNull(row.splitLabel), requireNotNull(pane.agent))
+        }
+        assertTrue("recipient changed", fresh.sameCardOccupant(pane))
+        // A fresh remote read alone must not override a hold still displayed in the local list.
+        val held = com.billmongan.herdrdroid.herdr.PaneQuotaHold(null, java.time.Instant.now())
+        state("panes", listOf(pane.copy(quotaHold = held)))
+        tryDelivery()
+        assertEquals("local hold still applies", 0, admitted)
+        state("panes", listOf(fresh))
+        assertTrue("fresh hold", !vm.adviceQuotaHold(row.serverId, requireNotNull(vm.pane(pane.id))))
+        assertTrue("local privacy", vm.paneIsPrivate(row.serverId, pane) != true)
+        tryDelivery()
+        assertEquals("live=${vm.pane(pane.id)?.id} note=${vm.queuedById(row.id)?.note}", 1, admitted)
+        holdReply = ""
+        tryDelivery()
+        assertEquals("A cached unrelated hold cannot prove the recipient is available", 1, admitted)
+        holdReply = "{}"
+        state("panes", listOf(pane.copy(terminalId = "replacement")))
+        tryDelivery()
+        assertEquals(1, admitted)
+    }
+
+    @Test fun privateAfterLaunchStopsBeforeCardOrMessage() = rig {
+        val plans = reviewThree()
+        privateAfterStart = true
+        vm.startSplit(plans)
+        repeat(8) { idle() }
+        assertEquals(listOf("copy", "folder", "tab", "agent"), writes)
+        assertTrue(cards.isEmpty() && vm.queued.isEmpty())
+        assertTrue(states().drop(2).all { it == StepState.WAITING })
+    }
+
+    @Test fun failedFirstSplitCopyStopsAllRowsAndRepeatedStartCannotRetryIt() = rig {
+        val plans = reviewThree()
+        fail["copy"] = { ExecResult(3, "", "existing folder") }
+        vm.startSplit(plans)
+        vm.startSplit(plans)
+        repeat(5) { idle() }
+        assertEquals(vm.newTask.problem, listOf("copy"), writes)
+        assertEquals(StepState.FAILED, states().first())
+        assertTrue(states().drop(1).all { it == StepState.WAITING })
+        vm.startSplit(plans)
+        idle()
+        assertEquals(listOf("copy"), writes)
+        assertTrue(cards.isEmpty())
+    }
+
     @Test fun theReviewShowsWhatWillHappenAndChangesNothing() = rig {
         fill()
         review()
