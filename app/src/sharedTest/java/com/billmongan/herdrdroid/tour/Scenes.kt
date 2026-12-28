@@ -9,6 +9,8 @@ import androidx.compose.ui.test.isDialog
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.board.BoardCard
 import com.billmongan.herdrdroid.board.BoardSnapshot
+import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.ui.SettingsPart
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -241,6 +243,66 @@ internal val SCENES: List<Scene> = listOf(
         part("summary") { openPane("w1:p1"); more("Summary"); settle(3_000); pages("Summary", 9) }
         part("search chats") { openPane("w1:p1"); more("Search chats"); picture("empty"); type("search-all-box", "dark theme"); goTag("search-all-submit"); settle(5_000); pages("found", 2); goTag("search-hit"); settle(3_000); picture("opened") }
         part("search the drawer") { drawer(); type("Search sessions", "build"); settle(800); picture("found"); type("build", "zzz", replace = true); settle(800); picture("nothing found") }
+    },
+    // Supplement the button-driven scenes with an independent rendering check for each route.
+    Scene("screen-inventory", mapOf(HARBOR to scene(*AGENTS, run = REPO))) {
+        part("sign in") { signIn() }
+        val home = Screen.Home
+        val agent = "w1:p1"
+        val screens = listOf(
+            home, Screen.Tabs, Screen.Servers, Screen.EditServer(null), Screen.Agent(agent),
+            Screen.Settings(home), Screen.Plugins(home), Screen.Files(".", home), Screen.Away(home),
+            Screen.Work(agent), Screen.Changes(agent), Screen.Challenge(agent, ask = true),
+            Screen.AskTwo, Screen.Search, Screen.SearchAll, Screen.Usage, Screen.History(agent),
+            Screen.Questions, Screen.Board, Screen.Cogload, Screen.ParserSelfCheck(home),
+            Screen.Bench(home), Screen.WhatsNew,
+        ) + SettingsPart.entries.map { Screen.Part(it, home) }
+        for (screen in screens) {
+            val label = if (screen is Screen.Part) screen.part.name else screen.javaClass.simpleName
+            part(label) {
+                at(screen)
+                settle(1_200)
+                check(vm.screen == screen) { "Expected $label, opened ${vm.screen}" }
+                picture(label)
+            }
+        }
+    },
+    Scene("plugin-destinations", mapOf(HARBOR to scene(*AGENTS), MEADOW to scene(*AGENTS))) {
+        part("sign in") { signIn() }
+        for (plugin in AppPlugin.entries) part(plugin.key) {
+            at(Screen.Plugins(Screen.Home))
+            goTag("plugin-open-${plugin.key}")
+            check((vm.screen as? Screen.Plugin)?.plugin == plugin.key)
+            for (server in listOf(HARBOR, MEADOW)) {
+                val row = "plugin-row-${plugin.key}-$server"
+                reveal(row, hasTestTag(row))
+                see(row)
+                picture("${plugin.key}-$server")
+            }
+            back()
+            check(vm.screen is Screen.Plugins)
+        }
+    },
+    Scene("display-formats", mapOf(HARBOR to scene(*AGENTS))) {
+        part("sign in") { signIn() }
+        part("appearance") {
+            fromDrawer("Settings")
+            go("Appearance")
+            picture("defaults")
+            go("DD/MM")
+            go("24-hour (15:05)")
+            check(vm.prefs.dayFirst && vm.prefs.quotaClock24)
+            val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+            vm.prefs.saveRates("""<Cube time="$today"><Cube currency="USD" rate="1.2"/><Cube currency="AUD" rate="1.8"/></Cube>""")
+            goTag("display-currency")
+            goTag("display-currency-AUD")
+            check(vm.prefs.currencyCode == "AUD")
+            picture("day-first-aud")
+            back()
+            go("Appearance")
+            check(vm.prefs.dayFirst && vm.prefs.quotaClock24 && vm.prefs.currencyCode == "AUD")
+            picture("reopened")
+        }
     },
     Scene("loop", mapOf(HARBOR to scene(*AGENTS))) {
         part("sign in") { signIn(); settle(3_000) }
