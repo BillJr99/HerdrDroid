@@ -99,8 +99,9 @@ os.replace(f.name, os.path.join(sys.argv[1], "token"))"""
         if (!running(server) || !eligible(server, pane)) return
         val body = JSONObject().put("pane", pane.id).put("occupant", JSONArray(pane.loopIdentity()))
             .put("interval", interval)
-        // A goal loop reads the board each round, so it sends no prompt of its own.
-        if (goal != null) body.put("goal", goal) else body.put("prompt", prompt)
+        // A goal loop reads the board each round, so it sends no prompt of its own. Its owner is
+        // the label the card menu already filtered by, so the page and the worker agree.
+        if (goal != null) body.put("goal", goal).put("owner", pane.tabLabel) else body.put("prompt", prompt)
         rounds?.let { body.put("rounds", it) }
         phrase?.takeIf { it.isNotBlank() }?.let { body.put("phrase", it) }
         replace?.let { body.put("replace", true).put("id", it) }

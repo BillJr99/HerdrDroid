@@ -56,6 +56,7 @@ internal fun loopReason(reason: String?): String = when (reason) {
     "pane closed" -> "The pane closed"
     "board unreadable" -> "The board could not be read"
     "no card" -> "No doing card had a next step"
+    "bad prompt" -> "The card's text could not be sent"
     "phrase" -> "The stop phrase appeared"
     "rounds" -> "It ran its rounds"
     else -> reason

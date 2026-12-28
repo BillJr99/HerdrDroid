@@ -609,6 +609,29 @@ def do_round(loop, now):
             prompt = goal_prompt(cards, loop.get("owner"), loop.get("goal"))
             if prompt is None:
                 return remember(loop, "no card", now)
+            try:
+                check_prompt(prompt)
+            except Failure:
+                return remember(loop, "bad prompt", now)
+            # The board read takes time; look once more so a late draft or question is never typed over.
+            try:
+                snap = snapshot()
+                p = snap.get(pane)
+                names, pane_ids = private_lists()
+                text = screen(pane) if p is not None else None
+            except private_panes.Unreadable:
+                return remember(loop, "private list unreadable", now)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return remember(loop, "unreadable", now)
+            reason = ready(loop, p, text, names, pane_ids)
+            if reason:
+                if reason == "pane closed":
+                    remove_loop(pane)
+                    return reason
+                return remember(loop, reason, now)
+            if loop.get("phrase") and phrase_said(loop["phrase"], text or "", p["agent"]):
+                remove_loop(pane)
+                return "phrase"
         else:
             check_prompt(loop["prompt"])
             prompt = loop["prompt"]
@@ -671,6 +694,9 @@ def start(data):
     if not isinstance(pane, str) or not PANE.fullmatch(pane):
         raise Failure("pane", "A valid pane id is required.")
     goal = data.get("goal")
+    owner = data.get("owner")
+    if owner is not None and (not isinstance(owner, str) or len(owner.strip()) > 200):
+        raise Failure("owner", "The owner is a pane label.")
     if goal is not None:
         if not isinstance(goal, str) or (goal != "board" and not CARD_ID.fullmatch(goal)):
             raise Failure("goal", "The goal is the board or one card id.")
@@ -724,7 +750,8 @@ def start(data):
         now = time.time()
         loop = dict(id=secrets.token_hex(8), pane=pane, agent=p.get("agent") or "",
                     occupant=occupant(p), prompt=prompt, goal=goal if isinstance(goal, str) else None,
-                    owner=p.get("label") or "", interval=interval,
+                    owner=(owner.strip() if isinstance(owner, str) else "") or p.get("label") or "",
+                    interval=interval,
                     rounds=MAX_PHRASE_ROUNDS if rounds is None else rounds,
                     phrase=phrase if isinstance(phrase, str) else None,
                     rounds_done=0, next_round=now, started=now,

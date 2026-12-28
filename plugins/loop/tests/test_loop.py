@@ -832,6 +832,40 @@ class GoalBoard(Rig):
             self.assertEqual(1, self.once()["stopped"])
         self.assertFalse(self.typed())
 
+    def test_goal_owner_comes_from_the_request(self):
+        self.screen()
+        self.assertEqual("pi-tmp9", self.start(goal="board", prompt=None, owner="pi-tmp9")["loop"]["owner"])
+        self.assertEqual("claude", self.start(goal="board", prompt=None, owner="   ", replace=True)["loop"]["owner"])
+
+    def test_goal_generated_prompt_is_guarded(self):
+        self.screen()
+        cards = [self.card("bad", title="Card\x7f")]
+        self.start(goal="board", prompt=None)
+        with mock.patch.object(loop, "board_cards", return_value=cards):
+            self.assertEqual(0, self.once()["rounds"])
+        self.assertEqual([], self.typed())
+        self.assertEqual("bad prompt", loop.read_loop("w1:p1")["last"]["reason"])
+
+    def test_goal_late_draft_is_not_typed(self):
+        self.screen()
+        (self.fake / "read_after").write_text("3")
+        (self.fake / "screen2.txt").write_text(DRAFT)
+        self.start(goal="board", prompt=None)
+        with mock.patch.object(loop, "board_cards", return_value=[self.card("a")]):
+            self.assertEqual(0, self.once()["rounds"])
+        self.assertEqual([], self.typed())
+        self.assertEqual("draft", loop.read_loop("w1:p1")["last"]["reason"])
+
+    def test_goal_late_approval_is_not_typed(self):
+        self.screen()
+        (self.fake / "change_after").write_text("3")
+        (self.fake / "change_status").write_text("blocked")
+        self.start(goal="board", prompt=None)
+        with mock.patch.object(loop, "board_cards", return_value=[self.card("a")]):
+            self.assertEqual(0, self.once()["rounds"])
+        self.assertEqual([], self.typed())
+        self.assertEqual("question", loop.read_loop("w1:p1")["last"]["reason"])
+
     def test_goal_prompt_is_never_stored_or_printed(self):
         self.screen()
         self.start(goal="board", prompt=None)

@@ -291,6 +291,7 @@ fi
         val start = requests.firstOrNull { it.first == "start" }?.second
         assertNotNull("the real program got the start", start)
         assertEquals("board", start!!.optString("goal"))
+        assertEquals("worker", start!!.optString("owner"))
         assertFalse("a goal loop sends no prompt", start.has("prompt"))
         assertEquals("p1", start.optString("pane"))
         val row = JSONObject(rowFile().readText())
@@ -322,6 +323,7 @@ fi
         val start = requests.firstOrNull { it.first == "start" }?.second
         assertNotNull("the real program got the start", start)
         assertEquals("lane-1", start!!.optString("goal"))
+        assertEquals("worker", start!!.optString("owner"))
         assertFalse("a goal loop sends no prompt", start.has("prompt"))
     }
 
