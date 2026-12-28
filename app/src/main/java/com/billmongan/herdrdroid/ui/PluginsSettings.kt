@@ -397,7 +397,9 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
         work?.let { Text(it.text, color = if (it.failed) Palette.Red else Palette.Blue, fontSize = 13.sp, modifier = Modifier.polite().testTag("plugin-work-$row")) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (button.act != PluginAct.ENABLE && (button.act != null || button.enabled)) {
-                Text("On ${server.label}", color = Palette.Muted, fontSize = 13.sp,
+                // 2.3.10: this names where the action applies. It must not read as the notice's own
+                // "On <server>" switch lower down, which would put two alike texts in one reading order.
+                Text("Applies on ${server.label}", color = Palette.Muted, fontSize = 13.sp,
                     modifier = Modifier.testTag("plugin-destination-$row"))
             }
             if (!away && state is PluginState.Installed && state.changed && replaceable(plugin, state) && work?.running != true) TextButton(onClick = { asking = PluginAct.UPDATE },
