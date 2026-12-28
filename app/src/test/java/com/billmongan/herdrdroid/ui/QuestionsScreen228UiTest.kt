@@ -146,7 +146,8 @@ class QuestionsScreen228UiTest {
         rule.onNodeWithText("Open pane").assertDoesNotExist()
     }
 
-    @Config(sdk = [34], qualifiers = "w360dp-h800dp")
+    // Robolectric never idles with this wide text field. See NewTmpPane2217UiTest.
+    @Config(sdk = [34], qualifiers = "w320dp-h800dp")
     @Test fun writeInNamesTheServerAtSend() {
         val remote = entry("desk", "garden", current = false)
         val typed = TypedAnswer(remote, approval, null)
