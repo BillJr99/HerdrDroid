@@ -17,16 +17,39 @@ import java.io.File
 sealed interface UpdateDialogState {
     /** "HerdrDroid X.Y.Z is available", with Update and Not now. */
     data class Available(val release: ReleaseInfo) : UpdateDialogState
-    data class Downloading(val release: ReleaseInfo, val done: Long, val total: Long) : UpdateDialogState
+    data class Downloading(val release: ReleaseInfo, val done: Long, val total: Long, val label: String? = null) : UpdateDialogState
     /** "Install unknown apps" is off for HerdrDroid; the verified APK waits in the cache. */
     data class NeedsPermission(val release: ReleaseInfo) : UpdateDialogState
     data class Installing(val release: ReleaseInfo) : UpdateDialogState
     data class Failed(val message: String) : UpdateDialogState
 }
 
+/** A bounded reconstruction session (2.3.10). The app supplies the buffer, so it bounds the
+ *  output, hashes it and stops on cancellation; the native side only fills the buffer. */
+interface PatchSession : AutoCloseable {
+    /** The frame's recorded content size, or -1 when the frame does not record one. */
+    val declaredSize: Long
+    /** The next chunk, 0 at the end of the frame. Throws IOException when the frame is unreadable. */
+    fun read(buffer: ByteArray): Int
+    override fun close()
+}
+
+/** Makes a [PatchSession] for a patch and its prefix. Tests substitute a fake. */
+interface PatchReconstructor {
+    fun open(prefix: File, patch: File, maxWindow: Long): PatchSession
+}
+
+/** The real reconstructor: zstd prefix mode through the bundled libzstdpatch. */
+object ZstdPatchReconstructor : PatchReconstructor {
+    override fun open(prefix: File, patch: File, maxWindow: Long): PatchSession =
+        ZstdPatchReader(prefix, patch, maxWindow)
+}
+
 /**
  * Checks for a newer release once per launch or when requested.
  * An accepted offer downloads and verifies the APK before opening Android's installer.
+ * 2.3.10: when the release carries a zstd patch for the installed version, that smaller download
+ * is rebuilt and checked first; any failure falls back to the full APK once.
  */
 class Updater(
     private val prefs: UpdatePrefs,
@@ -35,6 +58,7 @@ class Updater(
     private val scope: CoroutineScope,
     cacheDir: File,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val reconstructor: PatchReconstructor = ZstdPatchReconstructor,
 ) {
     private val dir = File(cacheDir, "updates")
     private val userAgent = updateUserAgent(platform.installedVersionName)
@@ -57,10 +81,6 @@ class Updater(
     /** Whether the check at this start asked about a new app: then nothing else is asked at this start. */
     var asked by mutableStateOf(false)
         private set
-
-    fun offer() { newer?.let { if (!busy()) dialog = UpdateDialogState.Available(it) } }
-
-    val installedVersion: String get() = platform.installedVersionName
 
     @Volatile private var cancelled = false
     private var job: Job? = null
@@ -150,6 +170,24 @@ class Updater(
             return
         }
         cancelled = false
+        val forceFull = recoverInterruptedPatch()
+        val plan = if (forceFull) null else withContext(io) { fetchPatchPlan(release) }
+        val rebuilt = if (plan == null) null else downloadPatch(release, plan)
+        if (cancelled) { dialog = null; return }
+        if (rebuilt != null) {
+            pending = rebuilt
+            if (!platform.canInstall()) {
+                dialog = UpdateDialogState.NeedsPermission(release)
+                return
+            }
+            install(release)
+            return
+        }
+        downloadFull(release)
+    }
+
+    /** The full APK, the path both a failed patch and no patch at all take. */
+    private suspend fun downloadFull(release: ReleaseInfo) {
         val file = File(dir, release.apkName)
         dialog = UpdateDialogState.Downloading(release, 0, release.apkSize)
         try {
@@ -177,6 +215,123 @@ class Updater(
         } catch (e: Exception) {
             discard(file)
             dialog = if (cancelled) null else UpdateDialogState.Failed("The download failed: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * A marker left by a rebuild that never finished (the app was killed, the process died). Its
+     * presence means this explicit attempt uses the full APK; nothing is downloaded by itself.
+     */
+    private fun recoverInterruptedPatch(): Boolean {
+        val marker = File(dir, PATCH_MARKER)
+        if (!marker.exists()) return false
+        runCatching { dir.listFiles()?.forEach { it.delete() } }
+        return true
+    }
+
+    /** Reads the release's metadata asset and picks the patch for the installed version, applying
+     *  every bound before anything is downloaded. Null means the full APK. */
+    private fun fetchPatchPlan(release: ReleaseInfo): UpdatePatch? {
+        val name = release.metadataName ?: return null
+        val url = release.metadataUrl ?: return null
+        if (release.metadataSize <= 0 || release.metadataSize > MAX_METADATA_BYTES) return null
+        val metaFile = File(dir, name)
+        return try {
+            http.download(url, userAgent, metaFile, MAX_METADATA_BYTES, {}, { cancelled })
+            if (cancelled) { metaFile.delete(); return null }
+            val metadata = parseUpdateMetadata(metaFile.readText())
+            metaFile.delete()
+            if (metadata == null || metadata.apkName != release.apkName || metadata.apkSize != release.apkSize) return null
+            choosePatch(metadata, release)
+        } catch (e: Exception) {
+            runCatching { metaFile.delete() }
+            null
+        }
+    }
+
+    private fun choosePatch(metadata: UpdateMetadata, release: ReleaseInfo): UpdatePatch? {
+        val installed = AppVersion.parse(platform.installedVersionName) ?: return null
+        val patch = metadata.patches.firstOrNull { it.from == installed } ?: return null
+        if (patch.to != release.version) return null
+        if (patch.size <= 0 || patch.size > MAX_PATCH_BYTES || patch.size > release.apkSize) return null
+        if (patch.window <= 0 || patch.window > MAX_DECODER_WINDOW) return null
+        if (patch.targetSize != release.apkSize) return null
+        if (patch.targetSha256 != metadata.apkSha256) return null
+        val source = platform.installedApkPath?.let { File(it) } ?: return null
+        if (!source.isFile) return null
+        if (source.length() != patch.sourceSize) return null
+        if (sha256File(source) != patch.sourceSha256) return null
+        val needed = patch.sourceSize + patch.size + patch.targetSize + MIN_PATCH_FREE_DISK
+        if (platform.freeDiskBytes() < needed) return null
+        if (platform.availableMemoryBytes() < MIN_PATCH_MEMORY) return null
+        return patch
+    }
+
+    /** Downloads the patch, rebuilds the APK and checks it. Any failure returns null, so the caller
+     *  downloads the full APK once. The temp files are removed on every path. */
+    private suspend fun downloadPatch(release: ReleaseInfo, patch: UpdatePatch): File? {
+        val patchFile = File(dir, patch.name)
+        val target = File(dir, "rebuilt-${release.apkName}")
+        val marker = File(dir, PATCH_MARKER)
+        var ok = false
+        try {
+            withContext(io) {
+                dir.mkdirs()
+                dir.listFiles()?.forEach { it.delete() }
+                http.download(patch.url, userAgent, patchFile, patch.size, { n ->
+                    dialog = UpdateDialogState.Downloading(release, n, patch.size, "Downloading the smaller update")
+                }, { cancelled })
+            }
+            if (cancelled) return null
+            if (patchFile.length() != patch.size) return null
+            if (sha256File(patchFile) != patch.sha256) return null
+            // The marker is written before decoding: a rebuild that never finishes is detected next time.
+            marker.writeText(patch.name)
+            val rebuilt = reconstruct(release, patch, patchFile, target)
+            marker.delete()
+            if (!rebuilt) return null
+            if (cancelled) return null
+            if (target.length() != patch.targetSize) return null
+            if (sha256File(target) != patch.targetSha256) return null
+            patchFile.delete()
+            ok = true
+            return target
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        } finally {
+            if (!ok) {
+                runCatching { patchFile.delete() }
+                runCatching { target.delete() }
+                runCatching { marker.delete() }
+            }
+        }
+    }
+
+    /** Streams the patch into [target], bounding the output and checking cancellation each chunk. */
+    private fun reconstruct(release: ReleaseInfo, patch: UpdatePatch, patchFile: File, target: File): Boolean {
+        val prefix = platform.installedApkPath?.let { File(it) } ?: return false
+        var total = 0L
+        return try {
+            reconstructor.open(prefix, patchFile, MAX_DECODER_WINDOW).use { session ->
+                if (session.declaredSize >= 0 && session.declaredSize != patch.targetSize) return false
+                val buffer = ByteArray(1 shl 16)
+                target.outputStream().use { out ->
+                    while (true) {
+                        if (cancelled) return false
+                        dialog = UpdateDialogState.Downloading(release, total, patch.targetSize, "Rebuilding the update")
+                        val n = session.read(buffer)
+                        if (n <= 0) break
+                        total += n
+                        if (total > patch.targetSize) return false
+                        out.write(buffer, 0, n)
+                    }
+                }
+                total == patch.targetSize
+            }
+        } catch (e: Exception) {
+            false
         }
     }
 
@@ -244,5 +399,17 @@ class Updater(
     fun release() {
         job?.cancel()
         if (UpdateEvents.listener === events) UpdateEvents.listener = null
+    }
+
+    companion object {
+        /** A patch is never more than 30 MB, and never more than the APK it rebuilds. */
+        const val MAX_PATCH_BYTES = 30L * 1024 * 1024
+        /** The decoder's window limit, from the design's container measurement. */
+        const val MAX_DECODER_WINDOW = 128L * 1024 * 1024
+        /** The rebuild needs the prefix, the patch, the target and room to install. */
+        const val MIN_PATCH_FREE_DISK = 50L * 1024 * 1024
+        /** The prefix map plus the decoder window, with headroom. */
+        const val MIN_PATCH_MEMORY = 160L * 1024 * 1024
+        const val PATCH_MARKER = "patch-attempt"
     }
 }
