@@ -66,10 +66,24 @@ internal class NewTaskRig : Herdr.Commands {
     fun start() { vm.startNewTask(); idle() }
 
     var splitServer = false
+    var privateAfterStart = false
+    private val splitTabs = mutableListOf<String>()
+
+    private fun splitInventory(): String {
+        if (splitTabs.isEmpty()) return PANES
+        val panes = splitTabs.mapIndexed { i, label ->
+            val agent = listOf("claude", "codex", "pi")[i]
+            """{"pane_id":"p$i","workspace_id":"w1","tab_id":"t$i","agent":"$agent","agent_status":"working","cwd":"/home/demo/$label","terminal_id":"term$i","scroll":{"offset_from_bottom":0}}"""
+        }
+        val tabs = splitTabs.mapIndexed { i, label -> """{"tab_id":"t$i","label":"$label"}""" }
+        return """{"result":{"panes":$panes}}
+            |@@herdrdroid-tabs@@
+            |{"result":{"tabs":$tabs}}""".trimMargin()
+    }
 
     override suspend fun bulk(command: String): ExecResult = when {
         splitServer && "bash -lc" in command -> ok("claude\ncodex\npi\n")
-        splitServer && "@@herdrdroid-holds@@" in command -> ok(PANES + "\n@@herdrdroid-holds@@\n{}")
+        splitServer && "@@herdrdroid-holds@@" in command -> ok(splitInventory() + "\n@@herdrdroid-holds@@\n{}")
         "bash -lc" in command -> ok("claude\ncodex\n")
         else -> ok(PANES)
     }
@@ -93,6 +107,11 @@ internal class NewTaskRig : Herdr.Commands {
                 val name = Regex("job-[a-f0-9-]+-[123]").find(command)?.value ?: "fix-the-login"
                 ok("GIT\n/home/demo/repo\n0123456789abcdef\n\n\n$name\n")
             }
+            splitServer && write == "tab" -> {
+                val id = splitTabs.size
+                splitTabs += requireNotNull(Regex("job-[a-f0-9-]+-[123]").find(command)).value
+                ok("""{"result":{"root_pane":{"pane_id":"p$id"}}}""")
+            }
             write == "tab" -> ok("""{"result":{"root_pane":{"pane_id":"p9"}}}""")
             "'plugin' 'list'" in command ->
                 ok("""{"result":{"plugins":[{"plugin_id":"herdrdroid.board","enabled":true,"plugin_root":"$BOARD_ROOT_FOR_TEST"}]}}""")
@@ -102,6 +121,10 @@ internal class NewTaskRig : Herdr.Commands {
     }
 
     override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+        if (splitServer && command.endsWith(" - privacy")) {
+            val names = if (privateAfterStart) """["claude"]""" else "[]"
+            return ok("""{"ok":true,"agents":[],"private":$names,"tmp":[]}""")
+        }
         if (splitServer && command.endsWith(" - probe")) return ok(
             """{"ok":true,"launcher":true,"agents":[{"name":"claude"},{"name":"codex"},{"name":"pi"}],"private":[],"tmp":[]}"""
         )
@@ -110,7 +133,7 @@ internal class NewTaskRig : Herdr.Commands {
         writes += "card"
         cards += String(input)
         fail["card"]?.let { return it() }
-        return ok("""{"ok":true,"card":{"id":"c1","title":"Fix the login","status":"doing"}}""")
+        return ok("""{"ok":true,"card":{"id":"c${cards.size}","title":"Fix the login","status":"doing"}}""")
     }
 
     val cards = mutableListOf<String>()

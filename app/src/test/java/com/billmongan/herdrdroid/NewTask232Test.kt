@@ -28,7 +28,7 @@ class NewTask232Test {
 
     private fun NewTaskRig.states() = vm.newTask.steps.map { it.state }
 
-    @Test fun failedFirstSplitCopyStopsAllRowsAndRepeatedStartCannotRetryIt() = rig {
+    private fun NewTaskRig.reviewThree(): List<NewTaskPlan> {
         fill()
         splitServer = true
         val names = listOf("claude", "codex", "pi")
@@ -45,7 +45,34 @@ class NewTask232Test {
         }
         vm.reviewSplit()
         idle()
-        val plans = requireNotNull(draft.review)
+        return requireNotNull(draft.review)
+    }
+
+    @Test fun splitLaunchBindsThreeMessagesAndCreatesThreeLinkedCards() = rig {
+        val plans = reviewThree()
+        val token = requireNotNull(vm.newTask.split).token
+        vm.startSplit(plans)
+        repeat(15) { idle() }
+        assertEquals(vm.newTask.problem, List(12) { StepState.DONE }, states())
+        assertEquals(List(3) { listOf("copy", "folder", "tab", "agent", "card") }.flatten(), writes)
+        assertEquals(List(3) { token }, cards.map { org.json.JSONObject(it).getJSONObject("extra").getString("job") })
+        assertEquals(plans.map { it.label }, vm.queued.map { it.splitLabel })
+        assertEquals(plans.map { it.message }, vm.queued.map { it.text })
+        assertEquals(listOf("p0", "p1", "p2"), vm.queued.map { it.occupant?.id })
+    }
+
+    @Test fun privateAfterLaunchStopsBeforeCardOrMessage() = rig {
+        val plans = reviewThree()
+        privateAfterStart = true
+        vm.startSplit(plans)
+        repeat(8) { idle() }
+        assertEquals(listOf("copy", "folder", "tab", "agent"), writes)
+        assertTrue(cards.isEmpty() && vm.queued.isEmpty())
+        assertTrue(states().drop(2).all { it == StepState.WAITING })
+    }
+
+    @Test fun failedFirstSplitCopyStopsAllRowsAndRepeatedStartCannotRetryIt() = rig {
+        val plans = reviewThree()
         fail["copy"] = { ExecResult(3, "", "existing folder") }
         vm.startSplit(plans)
         vm.startSplit(plans)
