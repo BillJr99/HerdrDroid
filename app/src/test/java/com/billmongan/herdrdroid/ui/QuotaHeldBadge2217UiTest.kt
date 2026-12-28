@@ -331,6 +331,24 @@ $holds""").panes.single()
         rule.onNodeWithText("Quota week 97.3", substring = true).assertIsDisplayed()
     }
 
+    @Test fun paceUsesSecondaryTextInBothDirections() {
+        rule.setContent {
+            androidx.compose.foundation.layout.Column {
+                for (used in listOf(90.0, 10.0)) {
+                    val reading = quotas(used, nextReset).getValue("claude")
+                    AgentQuota(PaneQuotaReading(used, Instant.ofEpochMilli(reading.at)), reading, null, null, "claude", withServer = false)
+                }
+            }
+        }
+        for (label in listOf("Ahead of pace (week)", "Behind pace (week)")) {
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            rule.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().config[
+                androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
+            ].action?.invoke(layouts)
+            org.junit.Assert.assertEquals(Palette.Muted, layouts.single().layoutInput.style.color)
+        }
+    }
+
     @Test fun claudeAgentRowShowsPaceEvenWithAHold() {
         val reading = quotas(99.0, nextReset).getValue("claude")
         rule.setContent {
