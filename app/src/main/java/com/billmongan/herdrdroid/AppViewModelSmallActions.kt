@@ -60,7 +60,10 @@ internal suspend fun AppViewModel.readHit(hit: com.billmongan.herdrdroid.herdr.S
 }
 
 /** Puts the shared text (and a shared file, uploaded first) into [pane]'s message box. */
-internal fun AppViewModel.sendShareTo(pane: Pane) {
+internal fun AppViewModel.sendShareTo(
+    pane: Pane,
+    upload: (android.net.Uri, (String) -> Unit) -> Unit = ::attach,
+) {
     val s = pendingShare ?: return
     pendingShare = null
     val text = s.text.orEmpty()
@@ -71,7 +74,7 @@ internal fun AppViewModel.sendShareTo(pane: Pane) {
         openPane(pane.id)
         return
     }
-    attach(s.uri) { path ->
+    upload(s.uri) { path ->
         prefills[prefillKey(serverId, pane.id)] = if (text.isNotBlank()) "$text\n\n$path " else com.billmongan.herdrdroid.herdr.withAttachment("", path)
         openPane(pane.id)
     }

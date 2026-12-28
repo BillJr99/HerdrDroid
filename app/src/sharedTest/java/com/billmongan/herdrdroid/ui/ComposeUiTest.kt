@@ -1116,7 +1116,7 @@ class ComposeUiTest {
         var opened: String? = null
         val items = listOf(UserItem("u1", "Question"), TextItem("t1", "The whole answer"))
         rule.setContent {
-            // A narrow phone: every reply button must show without scrolling sideways.
+            // A narrow phone: open the reply menu by holding the message.
             Box(Modifier.width(360.dp).height(600.dp)) {
                 TranscriptChat(
                     rows = rowsOf(items), working = false, workingLabel = "", agentName = "Claude",
@@ -1126,9 +1126,12 @@ class ComposeUiTest {
                 )
             }
         }
-        listOf("Copy", "Share", "Quote", "Read").forEach { rule.onNodeWithText(it).assertIsDisplayed() }
+        rule.onNodeWithText("The whole answer").performTouchInput { longClick() }
+        listOf("Copy", "Share", "Quote in reply", "Read aloud", "Select text").forEach {
+            rule.onNodeWithText(it).performScrollTo().assertIsDisplayed()
+        }
         rule.onNodeWithText("Forward").assertDoesNotExist()
-        rule.onNodeWithText("Expand").performClick()
+        rule.onNodeWithText("Open full screen").performScrollTo().performClick()
         assertEquals("The whole answer", opened)
     }
 
