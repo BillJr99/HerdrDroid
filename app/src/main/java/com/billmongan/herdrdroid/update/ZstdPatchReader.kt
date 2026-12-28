@@ -13,7 +13,7 @@ import java.io.File
  */
 class ZstdPatchReader(prefix: File, patch: File, maxWindow: Long) : PatchSession {
     private var handle: Long = 0L
-    val declaredSize: Long
+    override val declaredSize: Long
 
     init {
         handle = nativeBegin(prefix.absolutePath, patch.absolutePath, maxWindow)
@@ -21,7 +21,7 @@ class ZstdPatchReader(prefix: File, patch: File, maxWindow: Long) : PatchSession
     }
 
     /** The next chunk, 0 at the end of the frame. Throws IOException when the frame is unreadable. */
-    fun read(buffer: ByteArray): Int {
+    override fun read(buffer: ByteArray): Int {
         require(handle != 0L) { "the patch reader is closed" }
         val n = nativeStep(handle, buffer)
         if (n == 0) close()
