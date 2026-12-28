@@ -145,6 +145,33 @@ class NewTaskSheet232Test {
         assertEquals(emptyList<String>(), rig.writes)
     }
 
+    @Test fun interruptedSplitShowsUncertainWorkAfterRestartWithoutReplayingIt() {
+        val app = rig.vm.getApplication<android.app.Application>()
+        val journal = app.getSharedPreferences("split-progress", android.content.Context.MODE_PRIVATE)
+        val token = "job-12345678-123"
+        val record = org.json.JSONObject().put("server", "fixture")
+            .put("states", org.json.JSONArray(listOf("DONE", "DONE", "DONE", "RUNNING") + List(8) { "WAITING" }))
+            .put("cards", org.json.JSONObject().put("$token-1", "c1"))
+        journal.edit().putString(token, record.toString())
+            .putString("job-99999999-999", record.put("server", "other").toString()).commit()
+        rig.splitServer = true
+        rig.boardRows = """[{"id":"c1","title":"Filter","owner":"$token-1","status":"review","extra":{"job":"$token"}},
+            {"id":"c2","title":"Unrelated","owner":"other","status":"done","extra":{"job":"other"}}]"""
+        rule.setContent { if (shown) SessionDrawer(rig.vm, opening = false) }
+        tap("＋ New task")
+        rule.onNodeWithText("Check $token").performScrollTo().performClick()
+        settle()
+        rule.onNodeWithText("Filter · review").assertExists()
+        rule.onNodeWithText("$token-1 · Message: May have happened").assertExists()
+        rule.onNodeWithText("Unrelated", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Start three parts").assertDoesNotExist()
+        assertEquals(emptyList<String>(), rig.writes)
+        assertEquals(0, rig.vm.queued.size)
+        tap("Close")
+        tap("＋ New task")
+        rule.onNodeWithText("Check job-99999999-999").assertDoesNotExist()
+    }
+
     @Test fun fromTheDrawerToOneStartedTaskKeepingTheGoalAcrossARebuild() {
         rule.setContent { if (shown) SessionDrawer(rig.vm, opening = false) }
         tap("＋ New task")
