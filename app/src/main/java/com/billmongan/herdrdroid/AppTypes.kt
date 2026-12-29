@@ -101,6 +101,7 @@ internal fun Screen.navigationKey(server: String?): String {
         is Screen.ParserSelfCheck -> "parser|${back.navigationKey(server)}"
         is Screen.Bench -> "bench|${back.navigationKey(server)}"
         Screen.WhatsNew -> "whatsnew"
+        else -> "screen|${javaClass.simpleName}"
     }
 }
 
