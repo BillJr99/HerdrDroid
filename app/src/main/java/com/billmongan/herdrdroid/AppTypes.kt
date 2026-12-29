@@ -86,10 +86,10 @@ internal fun Screen.navigationKey(server: String?): String {
         is Screen.Plugins -> "plugins|${back.navigationKey(server)}"
         is Screen.Plugin -> "plugin|$plugin|${enc(this.server)}|${back.navigationKey(server)}"
         is Screen.Files -> "files|${enc(path)}|${back.navigationKey(server)}"
-        Screen.Away -> "away|${back.navigationKey(server)}"
+        is Screen.Away -> "away|${back.navigationKey(server)}"
         is Screen.Work -> "work|${enc(server)}|${enc(paneId)}|${enc(kind)}|${enc(file)}"
         is Screen.Changes -> "changes|${enc(server)}|${enc(paneId)}|${enc(file?.key)}"
-        Screen.Challenge -> "challenge|${enc(server)}|${enc(paneId)}|$ask|${enc(workId)}"
+        is Screen.Challenge -> "challenge|${enc(server)}|${enc(paneId)}|$ask|${enc(workId)}"
         Screen.AskTwo -> "asktwo|${enc(server)}"
         Screen.Search -> "search|${enc(server)}"
         Screen.SearchAll -> "searchall|${enc(server)}"
@@ -101,7 +101,6 @@ internal fun Screen.navigationKey(server: String?): String {
         is Screen.ParserSelfCheck -> "parser|${back.navigationKey(server)}"
         is Screen.Bench -> "bench|${back.navigationKey(server)}"
         Screen.WhatsNew -> "whatsnew"
-        else -> "screen|${javaClass.simpleName}"
     }
 }
 
