@@ -303,6 +303,47 @@ class CrossServerHermesDestinationTest {
         assertTrue(server1.writes.isEmpty())
     }
 
+    /** Past its ten minutes the card says so, and Approve has nothing to send. */
+    @Test fun anExpiredProposalSaysItExpiredAndStopsApprove() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        var now = 5_000_000L
+        vm.crossServerClock = { now }
+        runBlocking { frame("Hermes on server1") }
+        now += 10 * 60_000L
+        // No readPane after this: one would run the expiry sweep itself.
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        rule.onNodeWithText("Approve").assertIsNotEnabled()
+        rule.onNodeWithText("This message expired.").performScrollTo().assertIsDisplayed()
+        assertTrue(server1.writes.isEmpty())
+    }
+
+    /** The source chat scrolled away is no longer current; the card says where to go back to. */
+    @Test fun aScrolledAwaySourcePointsBackToItsLatestMessage() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        runBlocking { frame("Hermes on server1") }
+        state(vm, "panes", listOf(source.pane.copy(scrollOffset = 1)))
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        rule.onNodeWithText("Approve").assertIsNotEnabled()
+        rule.onNodeWithText("Return to the original chat and scroll to the latest message.")
+            .performScrollTo().assertIsDisplayed()
+        assertTrue(server1.writes.isEmpty())
+    }
+
+    /** No reachable agent carries the requested name; the card asks the sender for the server name. */
+    @Test fun noMatchingAgentAsksTheSenderForTheServerName() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        state(field(vm, "fleet").get(vm), "states", emptyMap<String, FleetState>())
+        runBlocking { frame("Somebody") }
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        rule.onNodeWithText("Approve").assertIsNotEnabled()
+        rule.onNodeWithText("Waiting for a matching agent. Ask the sender to include the server name.")
+            .performScrollTo().assertIsDisplayed()
+        assertTrue(server1.writes.isEmpty())
+    }
+
 
     // ---- 2.2.20: what is under the finger stays there when the agent proposes or the list changes ----
 
