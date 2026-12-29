@@ -73,6 +73,19 @@ class QuestionsScreen228UiTest {
         rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()
     }
 
+    @Test fun queuedQuestionShowsOptionsWhileCheckingWithoutSendControls() {
+        val prompt = approval.copy(question = "Which build?", choices = listOf(
+            com.billmongan.herdrdroid.herdr.Choice("Local", "1", false),
+            com.billmongan.herdrdroid.herdr.Choice("Hosted", "2", false)),
+            codexQueued = true, codexQuestion = true, selectedAssumed = true)
+        val preview = entry("laptop", "codex-1", current = true, state = EntryState.READING, target = null).copy(prompt = prompt)
+        rule.setContent { list(listOf(preview)) }
+        rule.onNodeWithText("Local").assertIsDisplayed()
+        rule.onNodeWithText("Hosted").assertIsDisplayed()
+        rule.onNodeWithText("Checking this question…").assertIsDisplayed()
+        rule.runOnIdle { assertTrue(events.isEmpty()) }
+    }
+
     @Test fun aSavedQuestionHasNoAnswerControlsAndDisappearsWhenClosedElsewhere() {
         val preview = entry("laptop", "claude-1", current = true, state = EntryState.READING).copy(prompt = approval)
         var rows by mutableStateOf(listOf(preview))

@@ -58,6 +58,12 @@ import com.billmongan.herdrdroid.questions.questionNote
 import com.billmongan.herdrdroid.questions.recommendedOf
 
 /** A waiting list can show several servers. Read advice only for the pane that owns this card. */
+private fun pickerAdvice(p: Prompt): QuestionAdvice? {
+    if (!p.codexQueued || !p.codexPickerOpen || p.selectedAssumed) return null
+    val choice = com.billmongan.herdrdroid.questions.batchChoice(p, null) ?: return null
+    return QuestionAdvice(listOf(choice.label), "Codex highlighted the marked option.", fromPicker = true)
+}
+
 internal class QuestionAdviceSource(
     private val prompt: (Prompt) -> QuestionAdvice?, private val text: (TextQuestion) -> QuestionAdvice?,
     private val promptNote: (Prompt) -> String? = { null }, private val textNote: (TextQuestion) -> String? = { null },
@@ -67,7 +73,7 @@ internal class QuestionAdviceSource(
     fun note(p: Prompt) = promptNote(p)
     fun note(q: TextQuestion) = textNote(q)
 
-    @Composable fun menu(p: Prompt) = atRest(p, prompt(p))
+    @Composable fun menu(p: Prompt) = atRest(p, prompt(p) ?: pickerAdvice(p))
     @Composable fun prose(q: TextQuestion) = atRest(q, text(q))
 
     /** Advice above another card can move that card. Defer additions until lift, but drop stale advice immediately. */
@@ -115,7 +121,7 @@ internal fun QuestionAdvice?.marks(label: String): Boolean =
 
 internal fun Modifier.adviceMark(advice: QuestionAdvice?, label: String, shape: Shape = RoundedCornerShape(14.dp)): Modifier =
     if (!advice.marks(label)) this else background(Palette.GreenSoft, shape).border(3.dp, Palette.Green, shape)
-        .semantics { contentDescription = "Coordinator recommends ${inertLine(label.replace(CHECKBOX_LABEL, "").withoutRecommendation())}" }
+        .semantics { contentDescription = (if (advice?.fromPicker == true) "Codex" else "Coordinator") + " recommends ${inertLine(label.replace(CHECKBOX_LABEL, "").withoutRecommendation())}" }
 
 internal fun String.withoutRecommendation(): String {
     val suffix = "(Recommended)"
@@ -195,7 +201,8 @@ internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>,
     }
     Column(Modifier.fillMaxWidth().polite()) {
         val display = advice.answers.joinToString(", ") { if (it in choices) it.withoutRecommendation() else it }
-        Text("Coordinator recommends: ${inertLine(display)}", color = Palette.Green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        val author = if (advice.fromPicker) "Codex" else "Coordinator"
+        Text("$author recommends: ${inertLine(display)}", color = Palette.Green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         Text(inertLine(advice.reason), color = Palette.Ink, fontSize = 13.sp)
         val other = agentPick ?: recommendedOf(choices)
         if (other != null && !advice.marks(other)) {

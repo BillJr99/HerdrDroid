@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class QuestionAdvice(val answers: List<String>, val reason: String) {
+internal data class QuestionAdvice(val answers: List<String>, val reason: String, val fromPicker: Boolean = false) {
     val answer get() = answers.joinToString(", ")
 }
 

@@ -607,6 +607,13 @@ internal fun QuestionsList(
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(w.entry.source.pane.tabName, color = Palette.Ink, fontWeight = FontWeight.SemiBold)
                             Text(w.entry.prompt.reminderQuestion(), color = Palette.Ink)
+                            val preview = w.entry.prompt
+                            if (preview.codexQueued && !preview.terminalReview && !preview.clipped) {
+                                val marked = com.billmongan.herdrdroid.questions.batchChoice(preview, null)
+                                preview.choices.filter { it.keys.all(Char::isDigit) }.forEach { choice ->
+                                    Text(choice.label, color = if (choice == marked) Palette.Green else Palette.Muted)
+                                }
+                            }
                             Text("Checking this question…", color = Palette.Muted, fontSize = 13.sp)
                         }
                     }

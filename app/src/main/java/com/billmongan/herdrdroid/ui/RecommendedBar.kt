@@ -79,7 +79,8 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String,
             agents.forEach { PickRow(it) }
             if (agents.any { it.hint != null }) HintNote()
             if (agents.isNotEmpty()) {
-                val words = "Answer ${agents.size} as the agents recommend"
+                val words = if (coordinator.isEmpty()) "Send all recommended (${agents.size})"
+                    else "Answer ${agents.size} as the agents recommend"
                 val tap = { vm.answerRecommended(agents, place) }
                 val wide = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("answer-recommended")
                 if (coordinator.isEmpty()) {

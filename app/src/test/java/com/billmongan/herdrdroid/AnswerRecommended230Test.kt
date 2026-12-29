@@ -8,6 +8,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertCountEquals
@@ -188,7 +189,7 @@ class AnswerRecommended230Test {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithText("Answer 2 as the agents recommend").assertExists()
+        rule.onNodeWithText("Send all recommended (2)").assertExists()
         rule.onNodeWithTag("answer-recommended").assertIsEnabled()
         rule.onAllNodesWithText("Scroll to the end", substring = true).assertCountEquals(0)
     }
@@ -208,7 +209,8 @@ class AnswerRecommended230Test {
         assertEquals(2, drawn.picks.size)
         assertEquals(0, drawn.others)
         assertTrue(drawn.picks.all { "(Recommended)" in it.answer && it.by == "claude" })
-        answer(drawn.picks)
+        rule.setContent { com.billmongan.herdrdroid.ui.RecommendedBar(vm, drawn, "list") }
+        rule.onNodeWithTag("answer-recommended").assertIsEnabled().performClick()
         settleBoth()
         assertTrue("${a.sent}", a.sent.isNotEmpty())
         assertEquals(a.sent, b.sent)
