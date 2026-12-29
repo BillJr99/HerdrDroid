@@ -824,7 +824,7 @@ class StructuredQuestions237Test {
 
     private fun livePrompt(tab: Int, marked: Boolean = true): Prompt {
         val tabs = if (marked) listOf(QTab("Color", false, tab == 0), QTab("Size", false, tab == 1))
-        else listOf(QTab("Color"), QTab("Size"))
+        else listOf(QTab("Color", false, false), QTab("Size", false, false))
         return Prompt(question = "Same?", choices = listOf(Choice("A", "1", pressEnter = false), Choice("B", "2", pressEnter = false)),
             selected = "1", parts = QuestionParts(tabs, emptyList()), claudeAsk = true)
     }
