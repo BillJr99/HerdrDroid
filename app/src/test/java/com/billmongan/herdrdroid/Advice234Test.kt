@@ -187,6 +187,8 @@ internal class AdviceRig(val a: AdviceSide = AdviceSide("fixture-a"), val b: Adv
 }
 
 internal fun adviceRig(test: AdviceRig.() -> Unit) {
+    // A previous composer test can leave the process-wide typing pause active for 20 seconds.
+    com.billmongan.herdrdroid.cogload.TypingHold.reset()
     val r = AdviceRig()
     try { r.test() } finally { r.ask.close(); r.a.home.deleteRecursively(); r.b.home.deleteRecursively() }
 }
