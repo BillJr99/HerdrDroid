@@ -874,6 +874,7 @@ class StructuredQuestions237Test {
                 vm.sendStructuredStepDraft("fixture", "p1", id1, livePrompt(0), null) {})
             assertEquals(id1, vm.structuredStepDrafts[id1]?.identity)
             loadLiveLog(toolJson("k2", "call-2", "AskUserQuestion", identicalStepsJson(), "run"))
+            vm.pruneStructuredStepDrafts("fixture", "p1")
             val rows = vm.structuredStepDraftRows("fixture", "p1", livePrompt(1))
             assertEquals(2, rows.size)
             assertNull("the replacement call drops the old draft", rows.single { it.identity.step == 1 }.draft)

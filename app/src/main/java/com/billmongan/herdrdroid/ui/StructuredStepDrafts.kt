@@ -13,6 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -22,6 +23,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.StructuredStepDraftRow
 import com.billmongan.herdrdroid.saveStructuredStepDraft
 import com.billmongan.herdrdroid.sendStructuredStepDraft
+import com.billmongan.herdrdroid.pruneStructuredStepDrafts
 import com.billmongan.herdrdroid.structuredStepDraftRows
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -41,6 +43,7 @@ internal fun StructuredStepDrafts(
     onNote: (String) -> Unit,
 ) {
     val rows = vm.structuredStepDraftRows(serverId, paneId, prompt).filter { !it.live || it.draft != null }
+    LaunchedEffect(serverId, paneId, prompt) { vm.pruneStructuredStepDrafts(serverId, paneId) }
     StructuredStepDraftList(
         rows,
         onSave = { row, choice -> vm.saveStructuredStepDraft(row.identity, choice) },

@@ -24,8 +24,7 @@ internal fun AppViewModel.saveStructuredStepDraft(identity: StructuredStepIdenti
 
 /**
  * The steps of this pane's open call, oldest first, with any local draft and whether the live dialog
- * is on that step now. Drafts belonging to an older call or session on this pane are dropped here,
- * the first time the replacement is seen.
+ * is on that step now. Read-only, so it is safe during composition.
  */
 fun AppViewModel.structuredStepDraftRows(serverId: String?, paneId: String, prompt: Prompt?): List<StructuredStepDraftRow> {
     val server = serverId ?: return emptyList()
@@ -33,9 +32,6 @@ fun AppViewModel.structuredStepDraftRows(serverId: String?, paneId: String, prom
     val state = logQuestionState(server, paneId, pane.agent) as? LogQuestionState.Open ?: return emptyList()
     val valid = state.question.stepIdentities(server, pane)
     if (valid.isEmpty()) return emptyList()
-    structuredStepDrafts.keys
-        .filter { it.server == server && it.pane == pane.id && it !in valid }
-        .forEach(structuredStepDrafts::remove)
     val live = prompt?.let { p -> structuredStepIdentity(server, paneId, p) }
     return valid.sortedBy { id -> id.step }.map { id ->
         val st = state.question.steps[id.step]
@@ -43,6 +39,16 @@ fun AppViewModel.structuredStepDraftRows(serverId: String?, paneId: String, prom
             st.options.mapIndexed { i, o -> Choice(o.label, (i + 1).toString(), pressEnter = false, description = o.note) },
             structuredStepDrafts[id], id == live)
     }
+}
+
+/** Drops drafts whose call or session on this pane was replaced. Called outside composition. */
+internal fun AppViewModel.pruneStructuredStepDrafts(serverId: String?, paneId: String) {
+    val server = serverId ?: return
+    val valid = structuredCallIdentities(server, paneId).toHashSet()
+    if (valid.isEmpty()) return
+    structuredStepDrafts.keys
+        .filter { it.server == server && it.pane == paneId && it !in valid }
+        .forEach(structuredStepDrafts::remove)
 }
 
 /**
