@@ -11,6 +11,7 @@ import com.billmongan.herdrdroid.board.BoardCard
 import com.billmongan.herdrdroid.board.BoardSnapshot
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.ui.SettingsPart
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -226,6 +227,53 @@ internal val SCENES: List<Scene> = listOf(
         part("start the task") {
             go("Start task"); arrived("one new agent", test = { it.optString("kind") == "agent start" && it.optString("text") == "claude" && it.optString("pane") != "w1:n1" }); settle(6_000); pages("running", 3)
             arrived("the goal", test = { it.optString("kind") in setOf("message", "text") && "planting calendar" in it.optString("text") }); picture("started")
+        }
+    },
+    Scene("split-job", mapOf(HARBOR to scene(
+        pane("w1:p1", "garden"), agents = listOf("claude", "codex", "pi"),
+        run = REPO, more = { put("split_fixture", true) },
+    ))) {
+        val agents = listOf("claude", "codex", "pi")
+        val seasons = listOf("Spring", "Summer", "Autumn")
+        part("sign in") { signIn(); settle(3_000) }
+        part("install board") {
+            onScreen { vm.showPlugin(AppPlugin.entries.first { it.key == "board" }) }
+            settle(3_500); goTag("plugin-button-board-harbor"); settle(1_500); goTag("plugin-confirm")
+            arrived("board link") { it.optString("kind") == "plugin" && it.optString("text").startsWith("link ") && "/board" in it.optString("text") }
+            settle(4_000); picture("installed")
+        }
+        part("propose three assignments") {
+            fromDrawer("New task")
+            type("Folder", "~/demo", replace = true)
+            type("Goal", "Write a planting guide for three seasons")
+            type("Agent proposal", seasons.mapIndexed { i, season ->
+                "$season crops | ${agents[i]} | $season.md | Planting dates for $season | List three crops"
+            }.joinToString("\n"))
+            picture("proposal"); go("Review split")
+            go("Each part can start independently"); pages("parts", 5)
+        }
+        part("review assignments") {
+            go("Review split"); see("Start three parts"); pages("assignments", 5)
+        }
+        part("start three agents") {
+            go("Start three parts")
+            arrived("three agent starts", times = 3) { it.optString("kind") == "agent start" }
+            val starts = received().filter { it.optString("kind") == "agent start" }
+            check(starts.map { it.getString("pane") }.distinct().size == 3)
+            agents.forEachIndexed { i, agent ->
+                val id = starts.single { it.getString("text") == agent }.getString("pane")
+                arrived("assignment for $agent") {
+                    it.optString("pane") == id && it.optString("kind") in setOf("message", "text") &&
+                        "${seasons[i]}.md" in it.optString("text")
+                }
+            }
+            val endpoint = requireNotNull(vm.readyBoardEndpoint(HARBOR))
+            val cards = runBlocking { endpoint.snapshot() }.cards
+            check(cards.size == 3 && cards.map { it.id }.distinct().size == 3)
+            val job = cards.map { it.data.getJSONObject("extra").getString("job") }.distinct().single()
+            check(job.isNotBlank() && cards.map { it.owner }.toSet() == (1..3).map { "$job-$it" }.toSet())
+            pages("launched", 4); go("Close")
+            fromDrawer("Board"); settle(3_000); pages("three cards", 3)
         }
     },
     Scene("ask-two", mapOf(HARBOR to scene(pane("w1:p1", "garden", more = { put("reply", "Plant the beans in **May**, after the last frost.") }),
