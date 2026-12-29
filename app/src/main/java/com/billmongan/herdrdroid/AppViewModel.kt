@@ -4392,7 +4392,10 @@ class AppViewModel internal constructor(
             val seen = mine.filter { p -> (!p.waiting || p.again) && !p.awaitingLink && (
                 logShows(p) || p.text.startsWith("/") && noted(p))
             }
-            seen.forEach { markAcknowledged(current?.id, paneId, it.text) }
+            seen.forEach { p ->
+                val queuedId = p.bound?.queuedId
+                if (queuedId != null) markAcknowledged(queuedId) else markAcknowledged(current?.id, paneId, p.text)
+            }
             // Safety net: an agent that is idle again has taken every message queued before it went
             // idle, so anything sent more than ten seconds ago is no longer waiting.
             val idle = pane(paneId)?.status.let { it == Status.IDLE || it == Status.DONE }
@@ -13252,7 +13255,7 @@ class AppViewModel internal constructor(
                     }
                     else {
                         val card = bangCards.endRow(q.id, ran = true)
-                        leaveQueue(q.id)
+                        leaveQueue(q.id, delivered = true)
                         if (card != null || why == Herdr.BangSend.SUBMITTED)
                             flashNote("Command sent to ${p.agentName}. Check the chat for the result.")
                     }

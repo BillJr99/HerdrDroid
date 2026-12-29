@@ -44,7 +44,10 @@ fun AppViewModel.deliveryHistory(serverId: String?, paneId: String): List<Delive
 fun AppViewModel.deliveryHistoryShown(serverId: String?, paneId: String): List<DeliveryReceipt> {
     val active = queued.map { it.id }.toHashSet()
     return deliveryHistory(serverId, paneId).filterNot { it.id in active }
-        .filter { it.state == DeliveryState.DELIVERED || it.state == DeliveryState.ACKNOWLEDGED || it.state == DeliveryState.FAILED }
+        .filter {
+            it.state == DeliveryState.DELIVERED || it.state == DeliveryState.ACKNOWLEDGED ||
+                it.state == DeliveryState.FAILED || it.state == DeliveryState.RETRIED
+        }
 }
 
 private const val HISTORY_KEPT = 20
@@ -68,8 +71,8 @@ internal fun AppViewModel.markSending(id: Long) {
     deliveryReceipts[id] = r.copy(
         state = if (retry) DeliveryState.RETRIED else DeliveryState.SENDING,
         attempts = attempts, updatedAt = System.currentTimeMillis(),
-        // A retry keeps the reason the earlier attempt failed, so the history still explains it.
-        note = if (r.state == DeliveryState.FAILED) r.note else null,
+        // A retry keeps the reason an earlier attempt failed, so the history still explains it.
+        note = if (r.state == DeliveryState.FAILED || r.state == DeliveryState.RETRIED) r.note else null,
     )
 }
 
@@ -88,6 +91,14 @@ internal fun AppViewModel.markFailed(id: Long, why: String?) {
  * for the same server, pane and text. The newest matching one moves, so an older copy of the same
  * words is not acknowledged by a newer copy's evidence.
  */
+/** The agent's log named this queue row's own message: acknowledge that receipt and no other. */
+internal fun AppViewModel.markAcknowledged(id: Long) {
+    val r = deliveryReceipts[id] ?: return
+    if (r.state == DeliveryState.DELIVERED)
+        deliveryReceipts[id] = r.copy(state = DeliveryState.ACKNOWLEDGED, updatedAt = System.currentTimeMillis())
+}
+
+/** Fallback for a sent row with no queue binding: match the same server, pane and text. */
 internal fun AppViewModel.markAcknowledged(serverId: String?, paneId: String, text: String) {
     if (serverId == null) return
     deliveryReceipts.values
