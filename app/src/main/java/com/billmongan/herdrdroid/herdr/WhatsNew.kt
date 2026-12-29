@@ -25,6 +25,17 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.11",
+        listOf(
+            WhatsNewItem("Check each quota window for the active model. Its pace follows the next reset.", WhatsNewTarget.USAGE),
+            WhatsNewItem("Read queued choices while the app checks the question. A green mark identifies a verified recommendation.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Manage plugins beside each server’s status and find settings by server.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Agent messaging now has its own page in Settings.", WhatsNewTarget.SETTINGS),
+            WhatsNewItem("The Board chart shows unfinished work. Find the release dashboard in the left menu."),
+            WhatsNewItem("Send keeps its label and the options arrow sits on the right."),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.10",
         listOf(
             WhatsNewItem("Review three assignments before starting a split task with one board card per agent."),
