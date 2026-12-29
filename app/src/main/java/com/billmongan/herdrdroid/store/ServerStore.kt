@@ -661,7 +661,11 @@ class AppPrefs(context: Context) {
                     at = r.getLong("at"),
                     items = (0 until items.length()).map { i ->
                         val it = items.getJSONObject(i)
-                        QuotaItem(it.getString("label"), it.getDouble("used"), it.optString("reset").ifBlank { null }, it.optString("group").ifBlank { null })
+                        QuotaItem(it.getString("label"), it.getDouble("used"), it.optString("reset").ifBlank { null }, it.optString("group").ifBlank { null },
+                            estimated = it.optBoolean("estimated"),
+                            realPercent = (it.opt("real") as? Number)?.toDouble(),
+                            manual = it.optBoolean("manual"),
+                            durationSeconds = it.optLong("duration").takeIf { seconds -> seconds > 0 })
                     },
                 )
             }
@@ -673,7 +677,9 @@ class AppPrefs(context: Context) {
         readings.forEach { (agent, r) ->
             val items = JSONArray()
             r.items.forEach {
-                items.put(JSONObject().put("label", it.label).put("used", it.usedPercent).put("reset", it.resets ?: "").put("group", it.group ?: ""))
+                items.put(JSONObject().put("label", it.label).put("used", it.usedPercent).put("reset", it.resets ?: "").put("group", it.group ?: "")
+                    .put("estimated", it.estimated).put("real", it.realPercent).put("manual", it.manual)
+                    .put("duration", it.durationSeconds))
             }
             o.put(agent, JSONObject().put("at", r.at).put("items", items))
         }

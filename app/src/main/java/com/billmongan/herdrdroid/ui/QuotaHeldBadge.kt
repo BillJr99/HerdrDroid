@@ -27,7 +27,7 @@ import com.billmongan.herdrdroid.herdr.WINDOW_DAY
 import com.billmongan.herdrdroid.herdr.WINDOW_FIVE_HOUR
 import com.billmongan.herdrdroid.herdr.WINDOW_MONTH
 import com.billmongan.herdrdroid.herdr.WINDOW_WEEK
-import com.billmongan.herdrdroid.herdr.windowLengthMs
+import com.billmongan.herdrdroid.herdr.usageWindowStart
 import com.billmongan.herdrdroid.herdr.PaneQuotaHold
 import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.real
@@ -192,13 +192,9 @@ internal fun paceStatus(items: List<QuotaItem>, nowMs: Long, estimated: Boolean 
 private fun paceOf(item: QuotaItem, nowMs: Long, estimated: Boolean = false, observedAt: Long = nowMs,
                     zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): PaceStatus? {
     val reset = item.resets?.let { com.billmongan.herdrdroid.herdr.resetMillis(it, observedAt) } ?: return null
-    // The item's own duration when it has one, else the same rule the chart uses, so a restored
-    // reading (which loses durationSeconds) and a multi-day or calendar-month label stay right.
-    val lengthMs = item.durationSeconds?.times(1000L) ?: windowLengthMs(item.label, reset, zone)
-        ?: com.billmongan.herdrdroid.herdr.durationOf(item.label)?.times(1000L) ?: return null
-    if (lengthMs <= 0L || reset <= nowMs) return null
-    val elapsed = 1.0 - (reset - nowMs).toDouble() / lengthMs
-    if (elapsed < 0.0) return null
+    val start = usageWindowStart(item, reset, zone) ?: return null
+    if (nowMs < start || reset <= nowMs) return null
+    val elapsed = (nowMs - start).toDouble() / (reset - start)
     val direction = paceDirection(item.usedPercent, elapsed * 100.0)
     val word = when {
         item.usedPercent >= QUOTA_HOLD_PERCENT -> "At limit"

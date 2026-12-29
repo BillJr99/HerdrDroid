@@ -36,12 +36,13 @@ internal fun windowLengthMs(label: String, reset: Long, zone: ZoneId): Long? {
 
 /**
  * When a quota [item]'s window began: its explicit duration when it has one, else its label's rule.
- * A restored reading loses [QuotaItem.durationSeconds], so it falls back to the label and stays right.
+ * Older saved readings may have only the label.
  */
 internal fun usageWindowStart(item: QuotaItem, reset: Long, zone: ZoneId): Long? {
     val seconds = item.durationSeconds
     if (seconds != null) return seconds.takeIf { it > 0 && it <= reset / 1000 }?.let { reset - it * 1000 }
     return windowStart(item.label, reset, zone)
+        ?: parsedDurationSeconds(item.label)?.takeIf { it > 0 && it <= reset / 1000 }?.let { reset - it * 1000 }
 }
 
 /**
@@ -50,7 +51,7 @@ internal fun usageWindowStart(item: QuotaItem, reset: Long, zone: ZoneId): Long?
  */
 internal fun chartAxis(first: Long, now: Long, reset: Long?, start: Long?, zone: ZoneId): ChartAxis {
     val next = reset?.takeIf { it > now }
-    val from = start?.takeIf { next != null && it < now } ?: maxOf(first, now - PLOT_MS)
+    val from = start?.takeIf { next != null && it <= now } ?: maxOf(first, now - PLOT_MS)
     val end = next ?: now
     val span = end - from
     val byDay = span > 2 * DAY_MS

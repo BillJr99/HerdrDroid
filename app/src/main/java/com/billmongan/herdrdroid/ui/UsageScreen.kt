@@ -65,9 +65,11 @@ fun UsageScreen(vm: AppViewModel) {
     var partsTarget by remember { mutableStateOf<PartsTarget?>(null) }
     val all = vm.usageAccounts()
     // The screen's own round: read when it opens, then every minute, and on a pull.
+    var chartNow by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(vm.servers.any { vm.serverLive(it.id) }) {
         var request = UsageRequest.OPEN
         while (true) {
+            chartNow = System.currentTimeMillis()
             vm.refreshUsageServers(request)
             vm.refreshProviderUsage(request)
             request = UsageRequest.NORMAL
@@ -147,7 +149,11 @@ fun UsageScreen(vm: AppViewModel) {
                                         .let { read -> if (i.estimated) read + PlotPoint(System.currentTimeMillis(), i.usedPercent, estimated = true) else read }
                                     val reset = i.resets?.takeUnless { r.past }?.let { resetMillis(it, r.at) }
                                     val start = reset?.let { usageWindowStart(i, it, java.time.ZoneId.systemDefault()) }
-                                    if (points.size >= 2) UseChart(points, reset = reset, start = start) else Text("Not enough readings for a chart yet.", color = Palette.Muted, fontSize = 12.sp)
+                                    val now = maxOf(chartNow, r.at)
+                                    if (points.size >= 2 || (start != null && reset != null && now >= start && now < reset)) {
+                                        val plot = points.ifEmpty { listOf(PlotPoint(r.at, i.usedPercent, estimated = i.estimated)) }
+                                        UseChart(plot, reset = reset, start = start, now = now)
+                                    } else Text("Not enough readings for a chart yet.", color = Palette.Muted, fontSize = 12.sp)
                                 }
                             }
                         }
