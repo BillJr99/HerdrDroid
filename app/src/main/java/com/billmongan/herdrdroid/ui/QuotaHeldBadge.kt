@@ -21,6 +21,7 @@ import com.billmongan.herdrdroid.herdr.WINDOW_DAY
 import com.billmongan.herdrdroid.herdr.WINDOW_FIVE_HOUR
 import com.billmongan.herdrdroid.herdr.WINDOW_MONTH
 import com.billmongan.herdrdroid.herdr.WINDOW_WEEK
+import com.billmongan.herdrdroid.herdr.windowLengthMs
 import com.billmongan.herdrdroid.herdr.PaneQuotaHold
 import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.real
@@ -125,13 +126,17 @@ private fun paceDirection(used: Double, elapsed: Double) = when {
 }
 
 /** Compare use to elapsed time within one percentage point. A limit takes priority. */
-internal fun paceStatus(items: List<QuotaItem>, nowMs: Long, estimated: Boolean = false, observedAt: Long = nowMs): PaceStatus? {
+internal fun paceStatus(items: List<QuotaItem>, nowMs: Long, estimated: Boolean = false, observedAt: Long = nowMs,
+                        zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): PaceStatus? {
     var worst: PaceStatus? = null
     for (item in items) {
         val reset = item.resets?.let { com.billmongan.herdrdroid.herdr.resetMillis(it, observedAt) } ?: continue
-        val duration = item.durationSeconds ?: com.billmongan.herdrdroid.herdr.durationOf(item.label) ?: continue
-        if (duration <= 0L || reset <= nowMs) continue
-        val elapsed = 1.0 - (reset - nowMs).toDouble() / (duration * 1000.0)
+        // The item's own duration when it has one, else the same rule the chart uses, so a restored
+        // reading (which loses durationSeconds) and a multi-day or calendar-month label stay right.
+        val lengthMs = item.durationSeconds?.times(1000L) ?: windowLengthMs(item.label, reset, zone)
+            ?: com.billmongan.herdrdroid.herdr.durationOf(item.label)?.times(1000L) ?: continue
+        if (lengthMs <= 0L || reset <= nowMs) continue
+        val elapsed = 1.0 - (reset - nowMs).toDouble() / lengthMs
         if (elapsed < 0.0) continue
         val direction = paceDirection(item.usedPercent, elapsed * 100.0)
         val word = when {
