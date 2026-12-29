@@ -315,14 +315,15 @@ class MainActivity : FragmentActivity() {
 
 @androidx.compose.runtime.Composable
 internal fun AppScreens(vm: AppViewModel) {
-    // 2.3.10 (hd2310-navigation): keep each screen's saved scroll, filter and draft while a detail
-    // page or another server is up, under a key that names the screen, server and pane.
-    val places = rememberSaveableStateHolder()
-    places.SaveableStateProvider(vm.screen.navigationKey(vm.current?.id)) { AppScreenBody(vm) }
+    AppScreenBody(vm)
 }
 
 @androidx.compose.runtime.Composable
 private fun AppScreenBody(vm: AppViewModel) {
+    // 2.3.10 (hd2310-navigation): each screen keeps its saved scroll, filter and draft while a
+    // detail page or another server is up. One holder lives here, above the screen choice; every
+    // page registers under a key naming the screen, the open server and the pane.
+    val places = rememberSaveableStateHolder()
     TransferDialog(vm.transfers)
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Palette.Ground).onPreviewKeyEvent { event ->
@@ -346,6 +347,7 @@ private fun AppScreenBody(vm: AppViewModel) {
             // already out here, so there is nothing to open or close, and the app never closes from it.
             com.billmongan.herdrdroid.ui.StayInApp()
             com.billmongan.herdrdroid.ui.BackToWaiting(vm, s0)
+            SaveableScreen(places, vm, s0) {
             Row(Modifier.fillMaxSize()) {
                 com.billmongan.herdrdroid.ui.SessionDrawer(vm)
                 VerticalDivider(color = Palette.Line)
@@ -356,8 +358,10 @@ private fun AppScreenBody(vm: AppViewModel) {
                     else com.billmongan.herdrdroid.ui.HomeScreen(vm)
                 }
             }
+            }
         } else if (wide && s0 == Screen.Tabs) {
             BackHandler { vm.disconnect() }
+            SaveableScreen(places, vm, s0) {
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(0.42f).fillMaxHeight()) { TabsScreen(vm) }
                 VerticalDivider(color = Palette.Line)
@@ -372,10 +376,12 @@ private fun AppScreenBody(vm: AppViewModel) {
                     }
                 }
             }
+            }
         } else if (vm.starting && vm.screen == Screen.Servers) {
             // Startup is still finding a server that answers: not the server screen yet.
             // 2.2.7: Back goes to the main screen (startup carries on), never out of the app.
             BackHandler { vm.screen = Screen.Home }
+            SaveableScreen(places, vm, vm.screen) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     androidx.compose.material3.CircularProgressIndicator(color = Palette.Blue)
@@ -384,89 +390,103 @@ private fun AppScreenBody(vm: AppViewModel) {
                     androidx.compose.material3.TextButton(onClick = { vm.screen = Screen.Servers; vm.cancelStarting() }) { Text("Servers") }
                 }
             }
+            }
         } else when (val s = vm.screen) {
             // Back on these two is handled inside them (2.1.3): the form closes to the
             // list, and the list returns to where it was opened from while a server is open.
-            Screen.Servers -> ServersScreen(vm)
-            is Screen.EditServer -> EditServerScreen(vm, s.server, s.prefillHost, s.prefillName)
+            Screen.Servers -> SaveableScreen(places, vm, s) { ServersScreen(vm) }
+            is Screen.EditServer -> SaveableScreen(places, vm, s) { EditServerScreen(vm, s.server, s.prefillHost, s.prefillName) }
             Screen.Tabs -> {
                 BackHandler { vm.disconnect() }
-                TabsScreen(vm)
+                SaveableScreen(places, vm, s) { TabsScreen(vm) }
             }
             is Screen.Agent, Screen.Home, Screen.Questions, Screen.Board, Screen.Cogload ->
-                SessionDrawerScreen(vm, s)
+                SaveableScreen(places, vm, s) { SessionDrawerScreen(vm, s) }
             Screen.Usage -> {
                 BackHandler { vm.leavePage() }
-                com.billmongan.herdrdroid.ui.UsageScreen(vm)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.UsageScreen(vm) }
             }
             is Screen.ParserSelfCheck -> {
                 BackHandler { vm.screen = s.back }
-                com.billmongan.herdrdroid.ui.ParserSelfCheckScreen(vm, s.back)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.ParserSelfCheckScreen(vm, s.back) }
             }
             is Screen.Bench -> {
                 BackHandler { vm.screen = s.back }
-                com.billmongan.herdrdroid.ui.BenchScreen(vm, s.back, server = vm.current?.id)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.BenchScreen(vm, s.back, server = vm.current?.id) }
             }
             is Screen.Files -> {
                 BackHandler { vm.screen = s.back }
-                com.billmongan.herdrdroid.ui.FilesScreen(vm, s.path, s.back)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.FilesScreen(vm, s.path, s.back) }
             }
             is Screen.Settings -> {
                 BackHandler { vm.screen = s.back }
-                SettingsScreen(vm, s.back)
+                SaveableScreen(places, vm, s) { SettingsScreen(vm, s.back) }
             }
             is Screen.Part -> {
                 BackHandler { vm.screen = s.back }
-                com.billmongan.herdrdroid.ui.SettingsPartScreen(vm, s)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.SettingsPartScreen(vm, s) }
             }
             is Screen.Away -> {
                 BackHandler { vm.screen = s.back }
-                com.billmongan.herdrdroid.ui.SummaryScreen(vm, s.back)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.SummaryScreen(vm, s.back) }
             }
             is Screen.Plugins -> {
                 BackHandler { vm.screen = s.back }
-                com.billmongan.herdrdroid.ui.PluginsScreen(vm, s.back)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.PluginsScreen(vm, s.back) }
             }
             is Screen.Plugin -> {
                 BackHandler { vm.screen = s.back }
-                val plugin = com.billmongan.herdrdroid.plugins.AppPlugin.entries.firstOrNull { it.key == s.plugin }
-                if (plugin != null) com.billmongan.herdrdroid.ui.PluginScreen(vm, plugin, s.server, s.back) else vm.screen = s.back
+                SaveableScreen(places, vm, s) {
+                    val plugin = com.billmongan.herdrdroid.plugins.AppPlugin.entries.firstOrNull { it.key == s.plugin }
+                    if (plugin != null) com.billmongan.herdrdroid.ui.PluginScreen(vm, plugin, s.server, s.back) else vm.screen = s.back
+                }
             }
             Screen.Search -> {
                 BackHandler { vm.goHome() }
-                com.billmongan.herdrdroid.ui.SearchScreen(vm)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.SearchScreen(vm) }
             }
             Screen.SearchAll -> {
                 BackHandler { vm.screen = vm.chatToolBack }
-                com.billmongan.herdrdroid.ui.SearchAllScreen(vm)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.SearchAllScreen(vm) }
             }
             Screen.WhatsNew -> {
                 BackHandler { vm.leavePage() }
-                com.billmongan.herdrdroid.ui.WhatsNewScreen(vm)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.WhatsNewScreen(vm) }
             }
             is Screen.Work -> {
                 BackHandler { vm.screen = if (s.kind != null) Screen.Work(s.paneId) else Screen.Agent(s.paneId) }
-                com.billmongan.herdrdroid.ui.WorkScreen(vm, s)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.WorkScreen(vm, s) }
             }
             is Screen.Changes -> {
                 BackHandler { vm.screen = if (s.file != null) Screen.Changes(s.paneId) else Screen.Agent(s.paneId) }
-                com.billmongan.herdrdroid.ui.ChangesScreen(vm, s)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.ChangesScreen(vm, s) }
             }
             is Screen.Challenge -> {
                 BackHandler { vm.screen = Screen.Agent(s.paneId) }
-                com.billmongan.herdrdroid.ui.ChallengeScreen(vm, s)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.ChallengeScreen(vm, s) }
             }
             is Screen.AskTwo -> {
                 BackHandler { vm.screen = vm.chatToolBack }
-                com.billmongan.herdrdroid.ui.AskTwoScreen(vm)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.AskTwoScreen(vm) }
             }
             is Screen.History -> {
                 BackHandler { vm.screen = if (s.session != null) Screen.History(s.paneId) else Screen.Agent(s.paneId) }
-                com.billmongan.herdrdroid.ui.HistoryScreen(vm, s.paneId, s.session)
+                SaveableScreen(places, vm, s) { com.billmongan.herdrdroid.ui.HistoryScreen(vm, s.paneId, s.session) }
             }
         }
         }
     }
+}
+
+/** Draws [screen] under its navigation key, so coming back restores what was saved for it. */
+@androidx.compose.runtime.Composable
+private fun SaveableScreen(
+    places: androidx.compose.runtime.saveable.SaveableStateHolder,
+    vm: AppViewModel,
+    screen: Screen,
+    content: @Composable () -> Unit,
+) {
+    places.SaveableStateProvider(screen.navigationKey(vm.current?.id)) { content() }
 }
 
 /** Coordinator keeps its full width until the user opens the menu, even on a tablet. */
