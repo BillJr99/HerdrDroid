@@ -158,22 +158,22 @@ private fun SplitForm(vm: AppViewModel, draft: SplitDraft) {
     Text(t.goal)
     Text("The board may be visible to others. Keep private details out of these assignments.")
     Text("Choose three different agents. Each part needs its own files and must work without the other two. You combine the branches and run the final checks.")
-    draft.parts.forEachIndexed { index, part ->
+    draft.parts.forEachIndexed { index, part -> key(part) {
         Text("Part ${index + 1}")
         OutlinedTextField(part.title, { part.title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Text("Agent")
         if (part.agent.isNotBlank() && part.agent !in t.agents.orEmpty()) {
             Text("${part.agent} is unavailable. Choose an installed agent.", color = Palette.OrangeInk)
         }
-        t.agents.orEmpty().forEach { agent ->
+        t.agents.orEmpty().forEach { agent -> key(agent) {
             TextButton(onClick = { part.agent = agent }) {
                 Text(if (part.agent == agent) "Selected $agent" else agent)
             }
-        }
+        } }
         OutlinedTextField(part.deliverable, { part.deliverable = it }, label = { Text("Deliverable") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(part.paths, { part.paths = it }, label = { Text("Files or folders, one per line") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(part.acceptance, { part.acceptance = it }, label = { Text("Acceptance check") }, modifier = Modifier.fillMaxWidth())
-    }
+    } }
     TaskSwitch("Each part can start independently", draft.independent, true,
         "No part needs another part’s changes before it can start.") { draft.independent = it }
 
