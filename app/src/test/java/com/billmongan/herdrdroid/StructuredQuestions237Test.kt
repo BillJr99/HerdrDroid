@@ -882,6 +882,57 @@ class StructuredQuestions237Test {
         }
     }
 
+    @Test fun aRejectedSendKeepsTheDraftForAnotherTry() {
+        withFixture("claude", "") {
+            status(Status.NEEDS_YOU, sessionId = "session-1")
+            loadLiveLog(toolJson("k1", "call-1", "AskUserQuestion", identicalStepsJson(), "run"))
+            val live = livePrompt(1)
+            val id = checkNotNull(vm.structuredStepIdentity("fixture", "p1", live))
+            val draft = StructuredStepDraft(id, Choice("A", "1", pressEnter = false))
+            vm.saveStructuredStepDraft(id, draft.choice)
+            // An answer is already going, so giveAnswer refuses this one without sending.
+            val old = HeldAnswer("fixture", requireNotNull(vm.pane("p1")), live, AnswerAct.Pick(draft.choice), draft.choice.label)
+            old.phase = AnswerPhase.SENDING
+            vm.heldAnswers["fixture" to "p1"] = old
+            var why = ""
+            assertTrue(vm.sendStructuredStepDraft("fixture", "p1", id, live, vm.cardTarget("p1")) { why = it })
+            assertEquals(ANSWER_ALREADY_SENDING, why)
+            assertEquals("the refused draft stays", draft, vm.structuredStepDrafts[id])
+        }
+    }
+
+    @Test fun completionClearsOnlyTheDraftThatWasSentAndNeverANewerEdit() {
+        withFixture("claude", "") {
+            status(Status.NEEDS_YOU, sessionId = "session-1")
+            loadLiveLog(toolJson("k1", "call-1", "AskUserQuestion", identicalStepsJson(), "run"))
+            val live = livePrompt(1)
+            val id = checkNotNull(vm.structuredStepIdentity("fixture", "p1", live))
+            val first = StructuredStepDraft(id, Choice("A", "1", pressEnter = false))
+            vm.saveStructuredStepDraft(id, first.choice)
+            vm.completeStructuredStepDraft(id, first)
+            assertNull(vm.structuredStepDrafts[id])
+            val newer = StructuredStepDraft(id, Choice("B", "2", pressEnter = false))
+            vm.saveStructuredStepDraft(id, newer.choice)
+            vm.completeStructuredStepDraft(id, first)
+            assertEquals("a newer edit of the same step survives", newer, vm.structuredStepDrafts[id])
+        }
+    }
+
+    @Test fun aDraftForAnotherPaneOrServerIsNotSent() {
+        withFixture("claude", "") {
+            status(Status.NEEDS_YOU, sessionId = "session-1")
+            loadLiveLog(toolJson("k1", "call-1", "AskUserQuestion", identicalStepsJson(), "run"))
+            val live = livePrompt(1)
+            val id = checkNotNull(vm.structuredStepIdentity("fixture", "p1", live))
+            vm.saveStructuredStepDraft(id, Choice("A", "1", pressEnter = false))
+            val right = checkNotNull(vm.cardTarget("p1"))
+            var why = ""
+            assertFalse(vm.sendStructuredStepDraft("fixture", "p1", id, live, right.copy(server = "other")) { why = it })
+            assertTrue(why, why.contains("another pane or server"))
+            assertNotNull("a refused target keeps the draft", vm.structuredStepDrafts[id])
+        }
+    }
+
     @Test fun blankSessionHasNoStepIdentity() {
         withFixture("claude", "") {
             status(Status.NEEDS_YOU)
