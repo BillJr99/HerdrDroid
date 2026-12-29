@@ -33,6 +33,12 @@ class AgyQuestionStatus2212Test {
         assertEquals(Status.DONE, shown.status)
     }
 
+    @Test fun workingScreenFooterStillNamesTheModelAndUnknownShapesDoNot() {
+        val working = "Thinking about the change\n\n> \n\nesc to cancel" + " ".repeat(40) + "Orchestrator · Gemini 4 Neon · high\n"
+        assertEquals("Orchestrator · Gemini 4 Neon · high", footerModel("agy", working))
+        assertNull(footerModel("agy", "esc to cancel   Orchestrator · Gemini 4 Neon"))
+    }
+
     @Test fun answeredDialogScrolledAboveNewOutputIsNotAQuestion() {
         val later = capture + "\nRead the file, continuing.\n> \n\nesc to cancel   Orchestrator · Gemini 4 Neon · high\n"
         val shown = markScreenNeedsYou(listOf(pane(Status.DONE)), mapOf("p1" to later)).single()

@@ -1652,6 +1652,8 @@ To keep a new test class safe:
 
 ### 2.3.12
 
+Muse’s five-hour pace starts five hours before the reported reset in both Usage and the agent menu. Weekly pace follows its own reset.
+
 The agent menu reads Agy’s model separately from its approval mode. It shows that model’s quota windows and leaves the space blank if the group is unknown. Holds stay visible.
 
 ### 2.3.11

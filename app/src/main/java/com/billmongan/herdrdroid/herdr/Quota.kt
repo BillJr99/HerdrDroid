@@ -152,7 +152,7 @@ internal fun quotaWindowName(label: String): String? {
     val days = Regex("\\b(\\d+)[ -]?days?\\b", RegexOption.IGNORE_CASE).find(label)?.groupValues?.get(1)
     val length = when {
         has("week|\\b7[ -]?day") -> "week"
-        has("\\b5[ -]?h|five[ -]hour") || isFiveHourLabel(label) -> "5h"
+        has("\\b5[ -]?h|five[ -]hour") || isFiveHourLabel(label) || WINDOW_FIVE_HOUR.matches(label) -> "5h"
         has("month") -> "month"
         days != null && days != "1" -> "$days days"
         days == "1" || has("\\b(day|daily)\\b") -> "day"
@@ -389,8 +389,8 @@ fun museUsage(json: String): List<QuotaItem> {
         val used = w.optDouble("usedPercent")
         if (used.isNaN()) continue
         val resets = w.optLong("resetsAtMs", 0L).takeIf { it > 0 }?.let { java.time.Instant.ofEpochMilli(it).toString() }
-        // The weekly allowance is a week; the other window's length is not in the JSON, so it carries none (2.3.5).
-        out += QuotaItem(label, used.coerceIn(0.0, 100.0), resets, durationSeconds = if (key == "weekly") 604_800L else null)
+        // Keep the stable labels shared with saved history and the native quota report.
+        out += QuotaItem(label, used.coerceIn(0.0, 100.0), resets, durationSeconds = parsedDurationSeconds(label))
     }
     return out
 }
@@ -707,7 +707,7 @@ private val BAR = Regex("[█░▓▒■□▤▦▩▏▎▍▌▋▊▉━]")
 private val PERCENT = Regex("""(\d{1,3}(?:\.\d+)?)\s*%""")
 private val RESET_INLINE = Regex("""resets?:?\s+(?:in\s+)?([^)·•│┃]+)""", RegexOption.IGNORE_CASE)
 
-internal val WINDOW_FIVE_HOUR = Regex("(?i)five[ -]?hour|5[ -]?hour|5h")
+internal val WINDOW_FIVE_HOUR = Regex("(?i)five[ -]?hour|5[ -]?hour|5h|^Muse (?:native )?window$")
 internal val WINDOW_WEEK = Regex("(?i)week")
 internal val WINDOW_MONTH = Regex("(?i)month")
 internal val WINDOW_DAY = Regex("(?i)day|24[ -]?hour|daily")
@@ -916,7 +916,7 @@ fun footerModel(agent: String?, screen: String): String? {
             ?.replace(Regex("""\s+(default|minimal|low|medium|high|xhigh)$"""), " · $1")
         // "? for shortcuts            Gemini 4 Argon · medium"
         // The text on its left changes, and is blank while a dialog covers the screen.
-        "agy", "antigravity" -> lastMatch(Regex("""^(?:.*\S\s{3,}|\s*)([^\s│][^│·]*·\s*(?:minimal|low|medium|high|xhigh|max))\s*$"""))
+        "agy", "antigravity" -> lastMatch(Regex("""^(?:.*\S\s{3,}|\s*)((?:Orchestrator\s+·\s+)?[^\s│][^│·]*·\s*(?:minimal|low|medium|high|xhigh|max))\s*$"""))
             // A footer with the model alone: "? for shortcuts            Gemini 4 Argon"
             ?: lastMatch(Regex("""for shortcuts\s{3,}(\S.*?)\s*$"""))
         // "╰────── Grok 4.7 (high) ─╯"

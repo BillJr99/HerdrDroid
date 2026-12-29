@@ -27,6 +27,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.12",
         listOf(
+            WhatsNewItem("Muse shows five-hour and weekly pace from each allowance’s next reset.", WhatsNewTarget.USAGE),
             WhatsNewItem("The agent menu shows Agy quota for the active model even when the footer includes an approval mode.", WhatsNewTarget.USAGE),
         ),
     ),

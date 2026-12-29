@@ -51,6 +51,20 @@ class AgentPaceWindows2311UiTest {
         rule.setContent { AgentQuota(figure, reading, model = model, hold = null, agent = "agy") }
     }
 
+    @Test fun museNativeWindowShowsItsOwnPaceBesideTheWeek() {
+        val now = Instant.now().epochSecond
+        val json = """{"observed_at":$now,"providers":{"muse":{"windows":[
+            {"scope":"all","period":"native window","used_percent":80,"reset_at":${now + 7200}},
+            {"scope":"all","period":"weekly","used_percent":20,"reset_at":${now + 302400}}
+        ]}}}"""
+        val reading = parseQuotaReport(json).readings.getValue("muse")
+        val figure = shownPaneQuota(reading, pane.copy(agent = "muse"))
+        rule.setContent { AgentQuota(figure, reading, model = null, hold = null, agent = "muse") }
+        rule.onNodeWithContentDescription("Ahead of pace (5h), 80% used, 60% elapsed").assertExists()
+        rule.onNodeWithContentDescription("Behind pace (week), 20% used, 50% elapsed").assertExists()
+        rule.onNodeWithText("Pace unavailable").assertDoesNotExist()
+    }
+
     @Test fun missingClaudeResetsKeepBothBarsWithoutBorrowingGeminiPace() {
         val now = Instant.now()
         val reading = paceReading(now,
