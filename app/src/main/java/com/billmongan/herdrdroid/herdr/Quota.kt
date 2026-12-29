@@ -709,17 +709,31 @@ internal val WINDOW_FIVE_HOUR = Regex("(?i)five[ -]?hour|5[ -]?hour|5h")
 internal val WINDOW_WEEK = Regex("(?i)week")
 internal val WINDOW_MONTH = Regex("(?i)month")
 internal val WINDOW_DAY = Regex("(?i)day|24[ -]?hour|daily")
-internal val WINDOW_HOUR = Regex("(?i)hour")
 
-/** A window's length in seconds from its label, or null when the label does not say (2.3.5 pace). */
-internal fun durationOf(label: String): Long? = when {
-    WINDOW_FIVE_HOUR.containsMatchIn(label) -> 18_000L
-    WINDOW_WEEK.containsMatchIn(label) -> 604_800L
-    WINDOW_MONTH.containsMatchIn(label) -> 2_592_000L
-    WINDOW_DAY.containsMatchIn(label) -> 86_400L
-    WINDOW_HOUR.containsMatchIn(label) -> 3_600L
-    else -> null
+/**
+ * A window's fixed length in seconds from its label, or null when the label does not say one (2.3.5 pace).
+ *
+ * This is the same rule [quotaWindowName] and [windowStart] read, so "3 day limit" is three days and not one.
+ * A month is the flat 30-day figure, which only the poll schedule uses; a chart or a pace word with a reset
+ * reads the calendar month through [windowLengthMs].
+ */
+internal fun durationOf(label: String): Long? {
+    val words = quotaWindowName(label)?.split(' ') ?: return null
+    return when (words.last()) {
+        "5h" -> 18_000L
+        "week" -> 604_800L
+        "day" -> 86_400L
+        "days" -> words.getOrNull(words.size - 2)?.toLongOrNull()?.takeIf { it > 0 }?.times(86_400L)
+        "month" -> 2_592_000L
+        else -> null
+    }
 }
+
+/**
+ * The duration a parsed reading carries: a fixed length, or null for a calendar month, whose length only
+ * [windowStart] knows. A provider's explicit duration still wins in [usageWindowStart] and [paceStatus].
+ */
+internal fun parsedDurationSeconds(label: String): Long? = durationOf(label)?.takeIf { !WINDOW_MONTH.containsMatchIn(label) }
 
 private fun clean(line: String) = line.trim().trim { it in BOX || it.isWhitespace() }
 
@@ -823,7 +837,7 @@ fun parseQuota(text: String, bareMeansLeft: Boolean = false): List<QuotaItem> {
 
         val sec = section
         val full = if (sec != null && !label.contains(sec, true)) "${titleCase(sec)} · $label" else label
-        found[full] = QuotaItem(full, used, reset?.substringBefore(" (")?.trimEnd('.', ' ', ',')?.ifBlank { null }, durationSeconds = durationOf(full))
+        found[full] = QuotaItem(full, used, reset?.substringBefore(" (")?.trimEnd('.', ' ', ',')?.ifBlank { null }, durationSeconds = parsedDurationSeconds(full))
         }
     }
     return found.values.toList()

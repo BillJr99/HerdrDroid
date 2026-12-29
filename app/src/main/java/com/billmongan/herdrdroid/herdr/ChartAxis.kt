@@ -26,6 +26,25 @@ internal fun windowStart(label: String, reset: Long, zone: ZoneId): Long? {
 }
 
 /**
+ * A window's length in milliseconds, from the same rule [windowStart] uses; null when the label does not say.
+ * This is the one source for a window whose length depends on the date, such as a calendar month.
+ */
+internal fun windowLengthMs(label: String, reset: Long, zone: ZoneId): Long? {
+    val start = windowStart(label, reset, zone) ?: return null
+    return reset - start
+}
+
+/**
+ * When a quota [item]'s window began: its explicit duration when it has one, else its label's rule.
+ * A restored reading loses [QuotaItem.durationSeconds], so it falls back to the label and stays right.
+ */
+internal fun usageWindowStart(item: QuotaItem, reset: Long, zone: ZoneId): Long? {
+    val seconds = item.durationSeconds
+    if (seconds != null) return seconds.takeIf { it > 0 && it <= reset / 1000 }?.let { reset - it * 1000 }
+    return windowStart(item.label, reset, zone)
+}
+
+/**
  * From the window's [start] to its next [reset]; with no reset ahead, the last week of readings up to [now], as before.
  * Guides are midnights for more than two days, else whole hours at a step that gives at most eight.
  */

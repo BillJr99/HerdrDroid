@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
+import java.time.ZoneId
 
 /** 2.3.5 (hd235-usage): the status is the worst window's pace against the part of it that has passed. */
 class QuotaPaceTest {
@@ -55,6 +56,19 @@ class QuotaPaceTest {
         assertEquals("On pace (week)", status(listOf(item("Claude weekly", 50.0, 604_800L, 0.5))))
         val passed = QuotaItem("Claude weekly", 90.0, now.minusSeconds(100).toString(), durationSeconds = 604_800L)
         assertNull(paceStatus(listOf(passed), now.toEpochMilli()))
+    }
+
+    @Test fun aRestoredMultiDayReadingKeepsItsLength() {
+        // A restored reading has no durationSeconds; the label still says three days (2.3.10 hd2310-usage-line).
+        val item = QuotaItem("3 day limit", 30.0, now.plusSeconds(2 * 86_400).toString())
+        val pace = paceStatus(listOf(item), now.toEpochMilli(), zone = ZoneId.of("America/New_York"))!!
+        assertEquals("Behind pace", pace.word)
+    }
+
+    @Test fun aRestoredCalendarMonthReadingKeepsItsLength() {
+        val item = QuotaItem("Kiro monthly", 40.0, now.plusSeconds(15 * 86_400).toString())
+        val pace = paceStatus(listOf(item), now.toEpochMilli(), zone = ZoneId.of("America/New_York"))!!
+        assertEquals("Behind pace", pace.word)
     }
 
     @Test fun drawerShowsBothDirectionsAndKeepsStaleAndUnknownDistinct() {
