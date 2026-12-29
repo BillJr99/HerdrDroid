@@ -50,6 +50,21 @@ class AgentPaceWindows2311UiTest {
         rule.setContent { AgentQuota(figure, reading, model = model, hold = null, agent = "agy") }
     }
 
+    @Test fun missingClaudeResetsKeepBothBarsWithoutBorrowingGeminiPace() {
+        val now = Instant.now()
+        val reading = paceReading(now,
+            geminiFiveHour = 85.0 to now.plusSeconds(3600).epochSecond,
+            geminiWeek = 30.0 to now.plusSeconds(423360).epochSecond,
+            claudeFiveHour = 20.0 to now.plusSeconds(3600).epochSecond,
+            claudeWeek = 10.0 to now.plusSeconds(423360).epochSecond)
+        show(reading.copy(items = reading.items.map {
+            if (it.group == "claude-gpt-shared") it.copy(resets = null) else it
+        }), "GPT-6")
+        rule.onNodeWithContentDescription("Reset unknown (5h), 20% used").assertExists()
+        rule.onNodeWithContentDescription("Reset unknown (week), 10% used").assertExists()
+        rule.onNodeWithText("85%").assertDoesNotExist()
+    }
+
     @Test fun fiveHourRowShowsBarElapsedAndDirection() {
         val now = Instant.now()
         val reading = paceReading(now,

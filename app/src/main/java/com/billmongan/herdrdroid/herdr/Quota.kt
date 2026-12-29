@@ -352,7 +352,9 @@ internal fun QuotaReading.withVibeReset(saved: QuotaReading?): QuotaReading {
     val reset = window.resets ?: return this
     val until = runCatching { java.time.Instant.parse(reset) }.getOrNull() ?: return this
     if (!until.isAfter(java.time.Instant.ofEpochMilli(at))) return this
-    return copy(items = listOf(gauge.copy(resets = reset)))
+    val duration = window.durationSeconds ?: windowLengthMs(window.label, until.toEpochMilli(),
+        java.time.ZoneId.systemDefault())?.div(1000)
+    return copy(items = listOf(gauge.copy(resets = reset, durationSeconds = duration)))
 }
 
 /**

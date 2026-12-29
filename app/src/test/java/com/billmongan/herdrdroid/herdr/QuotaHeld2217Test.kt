@@ -24,6 +24,8 @@ class QuotaHeld2217Test {
         val reset = now.plusHours(2).toInstant().toString()
         val saved = QuotaReading(at - 1000, listOf(QuotaItem("Vibe usage", 97.0, reset)))
         val combined = live.withVibeReset(saved)
+        val timed = live.withVibeReset(saved.copy(items = listOf(QuotaItem("Vibe 5-hour", 97.0, reset))))
+        assertEquals(18_000L, timed.items.single().durationSeconds)
         assertEquals(98.0, combined.plan!!.usedPercent, 0.0)
         assertEquals("Held until 11:00a", quotaHeldLabel(combined, now))
         assertEquals("Held", quotaHeldLabel(live.withVibeReset(null), now))

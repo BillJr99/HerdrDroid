@@ -133,6 +133,7 @@ class PluginsScreen2233UiTest {
     @Test fun anOfflineServerKeepsWhatItHadAndSaysSo() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals; look()
         a.plugins.listWorks = false
+        look() // A quick revisit uses the cached result until a fresh check fails.
         open(); detail()
         rule.onNodeWithTag("approval-notice-${a.server.id}").assertExists()
         rule.onNodeWithTag("plugin-state-approvals-${a.server.id}").assertTextContains("It was there at the last look.", substring = true)

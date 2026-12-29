@@ -151,6 +151,7 @@ class PluginChecks2233Test {
         // The last answer stays on screen, and no old label is set.
         assertEquals(PluginState.Installed("1.0.0", true), checks.state(a.server.id, AppPlugin.COGLOAD))
         assertEquals(null, checks.previous(a.server.id, AppPlugin.COGLOAD))
+        a.plugins.gate = gate // Keep the explicit probe in flight for the Checking assertion.
         val forced = checks.check(a.server.id)
         assertFalse(again === forced)
         assertEquals(PluginState.Checking, checks.state(a.server.id, AppPlugin.COGLOAD))

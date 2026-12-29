@@ -63,10 +63,10 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
     if (held == null && figure == null && QuotaProfiles.noPlan(agent)) return
     val pace = reading?.takeIf { it.planForModel(model) != null }?.let { paceStatus(it.itemsForModel(model), now.toEpochMilli(), it.estimated, it.at) }
     val label = drawerPace(pace, figure != null && quotaAge(figure, now) != null)
-    if (figure != null && (pace == null || held != null || quotaAge(figure, now) != null)) PaneQuotaText(figure, withServer)
+    if (figure != null && (reading?.planForModel(model) == null || held != null || quotaAge(figure, now) != null)) PaneQuotaText(figure, withServer)
     if (held == null && figure != null && reading?.planForModel(model) != null) {
         val stale = quotaAge(figure, now) != null
-        if (pace == null || stale) Text(label, color = Palette.Muted, fontSize = 12.sp)
+        if (stale) Text(label, color = Palette.Muted, fontSize = 12.sp)
         else AgentPaceRows(reading, model, now.toEpochMilli())
     }
     if (held == null) {
@@ -93,32 +93,36 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
 /**
  * 2.3.11 (hd2311-pace): one line per real window of the active model group, each with its own
  * percent, a bar whose contrasting tick marks how much of the window has passed, and the direction
- * in words. A window with no reset or length is skipped, so an unknown or no-plan reading draws
- * nothing rather than an empty bar.
+ * in words. A known percentage without a reset or length still has a bar, with no pace tick.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun AgentPaceRows(reading: QuotaReading?, model: String?, nowMs: Long) {
     if (reading?.planForModel(model) == null) return
     val rows = reading.itemsForModel(model)
-        .mapNotNull { item -> paceOf(item, nowMs, reading.estimated, reading.at)?.let { item to it } }
+        .map { item -> item to paceOf(item, nowMs, reading.estimated, reading.at) }
         .distinctBy { it.first.label + "|" + (it.first.group ?: "") + "|" + (it.first.resets ?: "") }
     if (rows.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         rows.forEach { (item, pace) ->
             val window = paceWindow(item.label)
-            val ink = paceInk(pace.word)
-            val direction = paceWord(pace) + if (pace.estimated) " (estimated)" else ""
+            val ink = pace?.let { paceInk(it.word) } ?: Palette.Muted
+            val direction = when {
+                pace != null -> paceWord(pace) + if (pace.estimated) " (estimated)" else ""
+                item.resets == null -> "Reset unknown"
+                else -> "Pace unavailable"
+            }
             FlowRow(
                 modifier = Modifier.fillMaxWidth().testTag("agent-pace-row-$window").semantics {
-                    contentDescription = "$direction ($window), ${quotaPercent(pace.usedPercent)} used, ${quotaPercent(pace.elapsedPercent)} elapsed"
+                    contentDescription = "$direction ($window), ${quotaPercent(item.usedPercent)} used" +
+                        (pace?.let { ", ${quotaPercent(it.elapsedPercent)} elapsed" } ?: "")
                 },
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(window, color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
                 Text(quotaPercent(item.usedPercent), color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
-                PaceCanvas(pace, ink, window)
+                PaceCanvas(item.usedPercent, pace?.elapsedPercent, ink, window)
                 Text(direction, color = ink, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("agent-pace-direction-$window"))
             }
         }
@@ -127,17 +131,18 @@ private fun AgentPaceRows(reading: QuotaReading?, model: String?, nowMs: Long) {
 
 /** The fill is usage. A contrasting tick marks elapsed time even inside the fill. */
 @Composable
-private fun PaceCanvas(pace: PaceStatus, ink: Color, window: String) {
+private fun PaceCanvas(usedPercent: Double, elapsedPercent: Double?, ink: Color, window: String) {
     val track = Palette.Line
     val gap = Palette.Card
     val fill = Palette.Muted
     Canvas(Modifier.size(68.dp, 14.dp).testTag("agent-pace-bar-$window")) {
         val width = size.width - 8.dp.toPx()
         val start = Offset(2.dp.toPx(), center.y)
-        val tick = start.x + width * (pace.elapsedPercent / 100).toFloat().coerceIn(0f, 1f)
-        val used = width * (pace.usedPercent / 100).toFloat().coerceIn(0f, 1f)
+        val used = width * (usedPercent / 100).toFloat().coerceIn(0f, 1f)
         drawLine(track, start, start.copy(x = start.x + width), 4.dp.toPx())
         drawLine(fill, start, start.copy(x = start.x + used), 4.dp.toPx())
+        if (elapsedPercent == null) return@Canvas
+        val tick = start.x + width * (elapsedPercent / 100).toFloat().coerceIn(0f, 1f)
         val top = Offset(tick, 1.dp.toPx())
         val bottom = Offset(tick, size.height - 1.dp.toPx())
         drawLine(gap, top, bottom, 4.dp.toPx())
