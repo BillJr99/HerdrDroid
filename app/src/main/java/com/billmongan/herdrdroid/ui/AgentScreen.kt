@@ -42,6 +42,7 @@ import com.billmongan.herdrdroid.instantCard
 import com.billmongan.herdrdroid.herdr.displayChoiceLabel
 import com.billmongan.herdrdroid.herdr.displayChoiceNote
 import com.billmongan.herdrdroid.herdr.displayParts
+import com.billmongan.herdrdroid.deliveryHistoryShown
 import com.billmongan.herdrdroid.structuredCheckingCard
 import com.billmongan.herdrdroid.questionState
 import com.billmongan.herdrdroid.rowsSeenAbove
@@ -1547,13 +1548,18 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 }
             }
             val controlRows = vm.controlRows(paneId)
-            if ((!inChat && idleQueue.isNotEmpty()) || heldSends.isNotEmpty() || controlRows.isNotEmpty()) {
+            if ((!inChat && (idleQueue.isNotEmpty() || vm.deliveryHistoryShown(vm.current?.id, paneId).isNotEmpty())) ||
+                heldSends.isNotEmpty() || controlRows.isNotEmpty()) {
                 val rows = rememberScrollState()
                 Column(
                     Modifier.heightIn(max = 160.dp).scrollMark(rows).verticalScroll(rows),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (!inChat) queuedMessages()
+                    if (!inChat) DeliveryHistoryList(vm, paneId) {
+                        fullTerminal = false
+                        vm.pickTerminal(paneId, false)
+                    }
                     heldSends.forEach { pendingRow(it) }
                     // 2.2.20: a menu action (a model change, a new session) that waits for its pane.
                     controlRows.forEach { androidx.compose.runtime.key(it.key, it.what) { ControlWaitRow(vm, paneId, it) } }

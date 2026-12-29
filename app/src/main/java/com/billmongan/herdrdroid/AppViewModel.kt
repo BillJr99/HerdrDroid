@@ -4244,6 +4244,10 @@ class AppViewModel internal constructor(
             val seen = mine.filter { p -> (!p.waiting || p.again) && !p.awaitingLink && (
                 logShows(p) || p.text.startsWith("/") && noted(p))
             }
+            seen.forEach { p ->
+                val queuedId = p.bound?.queuedId
+                if (queuedId != null) markAcknowledged(queuedId) else markAcknowledged(current?.id, paneId, p.text)
+            }
             // Safety net: an agent that is idle again has taken every message queued before it went
             // idle, so anything sent more than ten seconds ago is no longer waiting.
             val idle = pane(paneId)?.status.let { it == Status.IDLE || it == Status.DONE }
@@ -12764,10 +12768,12 @@ class AppViewModel internal constructor(
             return false
         }
         // Several rows are queued in one go, so the clock alone must not name them.
-        queued = queued + QueuedPrompt(maxOf(System.nanoTime(), (queued.maxOfOrNull { it.id } ?: 0) + 1), serverId, paneId, text, now,
+        val row = QueuedPrompt(maxOf(System.nanoTime(), (queued.maxOfOrNull { it.id } ?: 0) + 1), serverId, paneId, text, now,
             // While a switched-to server's own list is awaited, the pane is a kept one: the row goes only to that agent.
             occupant = if (report != null || splitLabel != null) now else if (onServer == null && switchCache.inventory != null) displayedPane ?: now
                 else displayedPane?.takeIf { behindQuestion }, command = command, report = report, splitLabel = splitLabel)
+        queued = queued + row
+        markQueued(row)
         saveQueue()
         return true
     }
@@ -12989,6 +12995,7 @@ class AppViewModel internal constructor(
         queuedById(id)?.let { askTwoRowLeft(it) }
         queuedById(id)?.takeIf { it.leaving }?.let { settledAt["${it.serverId}|${it.paneId}"] = android.os.SystemClock.elapsedRealtime() }
         queued = queued.filterNot { it.id == id }
+        if (delivered) markDelivered(id)
         saveQueue()
     }
 
@@ -13123,6 +13130,7 @@ class AppViewModel internal constructor(
         val h = herdr ?: return
         val origin = CardTarget(h, h.connectionIdentity ?: return, q.serverId, paneVisit, p)
         if (!foreground || occupantChanged(q, p)) return
+        markSending(q.id)
         updateQueued(q.id) {
             it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), needsTap = false,
                 triedAt = android.os.SystemClock.elapsedRealtime(), tries = it.tries + 1)
@@ -13146,7 +13154,7 @@ class AppViewModel internal constructor(
                     }
                     else {
                         val card = bangCards.endRow(q.id, ran = true)
-                        leaveQueue(q.id)
+                        leaveQueue(q.id, delivered = true)
                         if (card != null || why == Herdr.BangSend.SUBMITTED)
                             flashNote("Command sent to ${p.agentName}. Check the chat for the result.")
                     }
@@ -13161,7 +13169,11 @@ class AppViewModel internal constructor(
                     back(null, tap = false)
                     updateQueued(q.id) { it.copy(recovering = true) }
                 }
-                else -> back(bangWaitNote(why, p.agentName, force), tap = why == Herdr.BangSend.NO_SHELL_MODE)
+                else -> {
+                    val wait = bangWaitNote(why, p.agentName, force)
+                    markFailed(q.id, wait)
+                    back(wait, tap = why == Herdr.BangSend.NO_SHELL_MODE)
+                }
             }
         }, queuedId = q.id) { t, allowed ->
             if (!checkBangLog(q, t, allowed, allowUnreadable)) return@runGuardedPaneWrite false
@@ -13275,6 +13287,7 @@ class AppViewModel internal constructor(
         if (item.report != null && !crashDelivery.permits(now, target))
             return sayOnRow(item.id, "Waiting for the verified report recipient.")
         if (occupantChanged(now, target)) return
+        markSending(item.id)
         updateQueued(item.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = false, note = null) }
         val bound = if (item.report == null) item.bound() else item.bound()?.copy(
             admitted = { crashDelivery.permits(item, target) },
@@ -13296,6 +13309,7 @@ class AppViewModel internal constructor(
                 then?.invoke()
             },
             failed = { why, started ->
+                if (!started) markFailed(item.id, why)
                 updateQueued(item.id) {
                     // Pre-review L10: a refused write is said as it is, not as a dropped link.
                     if (!started && !it.mayHaveSent) it.waitsAgain(why).let { row ->
@@ -13344,6 +13358,9 @@ class AppViewModel internal constructor(
     }
 
     internal val sendAllRuns = mutableStateMapOf<Pair<String, String>, SendAllProgress>()
+
+    /** 2.3.10: recent delivery receipts by queue row id, scoped by server and pane. */
+    internal val deliveryReceipts = mutableStateMapOf<Long, DeliveryReceipt>()
 
     /** Pending sends (by id) whose Send immediately is running. */
     var pushingSends by mutableStateOf<Set<Long>>(emptySet())
