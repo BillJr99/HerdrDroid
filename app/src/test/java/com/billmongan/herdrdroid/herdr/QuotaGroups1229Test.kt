@@ -24,7 +24,7 @@ internal class QuotaGroups1229Test {
         assertTrue(budgetReadings(grouped, null, null, now).isEmpty())
         val known = budgetReadings(grouped, null, "Gemini 4 Neon", now)
         assertTrue(known.isNotEmpty())
-        assertEquals(listOf("week" to 99.0, "5h" to 10.0), known.map { it.window to it.percent })
+        assertEquals(listOf("Gemini week" to 99.0, "Gemini 5h" to 10.0), known.map { it.window to it.percent })
     }
 
     @Test fun unknownGroupHoldsNothing() {
@@ -42,9 +42,11 @@ internal class QuotaGroups1229Test {
             shownPaneQuota(grouped, tmpPane, model)!!.usedPercent, 0.0)
     }
 
-    @Test fun agentWithoutAProfileFallsBackToThePlan() {
+    @Test fun agentWithoutAProfileUsesKnownGroupOrFallsBackToPlan() {
         val shellPane = agyPane.copy(agent = "shell")
         assertEquals(99.0, shownPaneQuota(grouped, shellPane, "Gemini 4 Neon")!!.usedPercent, 0.0)
-        assertEquals(99.0, shownPaneQuota(grouped, shellPane, "Claude Sonnet 5.5")!!.usedPercent, 0.0)
+        assertEquals(0.0, shownPaneQuota(grouped, shellPane, "Claude Sonnet 5.5")!!.usedPercent, 0.0)
+        assertEquals(99.0, shownPaneQuota(grouped, shellPane, null)!!.usedPercent, 0.0)
+        assertNull(shownPaneQuota(grouped, agyPane, null))
     }
 }
