@@ -62,6 +62,14 @@ internal fun AppViewModel.applyStructuredCard(
  * in the session log while the terminal screen is temporarily unreadable, provided the pane is
  * waiting (NEEDS_YOU) or the open call is the last item of the session.
  */
+internal fun AppViewModel.structuredStepIdentity(serverId: String?, paneId: String, prompt: Prompt): com.billmongan.herdrdroid.herdr.StructuredStepIdentity? {
+    val server = serverId ?: return null
+    val pane = paneOn(server, paneId) ?: return null
+    val state = logQuestionState(server, paneId, pane.agent) as? com.billmongan.herdrdroid.herdr.LogQuestionState.Open ?: return null
+    val step = state.question.steps.indexOfFirst { it.question == prompt.question }.takeIf { it >= 0 } ?: return null
+    return state.question.stepIdentity(server, pane, step)?.takeIf { state.question.stepMatchesLive(step, prompt) }
+}
+
 internal fun AppViewModel.structuredCheckingCard(paneId: String): Prompt? {
     val pane = pane(paneId) ?: return null
     val state = logQuestionState(current?.id, paneId, pane.agent) as? LogQuestionState.Open ?: return null

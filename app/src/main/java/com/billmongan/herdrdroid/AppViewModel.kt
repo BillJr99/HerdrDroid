@@ -8836,7 +8836,10 @@ class AppViewModel internal constructor(
         }
     }
 
-    internal data class ChatAnswerDraft(val target: CardTarget?, val prompt: Prompt, val choice: Choice?, val text: String = "") {
+    internal data class ChatAnswerDraft(
+        val target: CardTarget?, val prompt: Prompt, val choice: Choice?, val text: String = "",
+        val structuredStep: com.billmongan.herdrdroid.herdr.StructuredStepIdentity? = null,
+    ) {
         fun withText(text: String) = copy(text = text)
     }
 
