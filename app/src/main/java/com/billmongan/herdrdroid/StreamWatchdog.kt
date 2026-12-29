@@ -129,8 +129,9 @@ internal suspend fun AppViewModel.checkQuietTurn(
             if (belief == null || belief.pane.status != Status.WORKING) streamWatches.remove(key)
             return@withLock StreamWatchdog.Verdict.KeepWatching
         }
-        val track = streamWatches.getOrPut(key) { QuietTurn(0, 0L) }
-        if (!StreamWatchdog.shouldRecheck(track, now)) return@withLock StreamWatchdog.Verdict.KeepWatching
+        // A first read has no previous timestamp, even when the elapsed clock is near zero.
+        if (!StreamWatchdog.shouldRecheck(streamWatches[key], now)) return@withLock StreamWatchdog.Verdict.KeepWatching
+        val track = streamWatches.getOrPut(key) { QuietTurn(0, now) }
         val h = herdr
         val connection = h?.connectionIdentity
         val fresh: StreamWatchdog.Fresh = if (h == null || connection == null) {
