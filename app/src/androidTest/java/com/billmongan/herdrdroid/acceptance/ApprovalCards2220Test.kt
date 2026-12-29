@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.acceptance
 
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -28,6 +29,28 @@ internal class ApprovalCards2220Test {
             " escape/ctrl+c cancel", "", border, "~/demo", "↑2k ↓1k 3%/128k (auto)",
         ).joinToString("\n")
         checkCard("pi", "working", screen, listOf("Yes", "No"))
+    }
+
+    @Test fun piLongCommandApprovalAnswerReachesAgentExactlyOnceAndNeverReplays() {
+        val border = "─".repeat(40)
+        val screen = asset("hd230-pi/phone-07.ansi")
+        val host = RecordingHost("pi", screen, "working")
+        // Answering finishes the long command: the pane goes idle on a plain prompt.
+        val done = listOf(border, "", "~/demo", "↑2k ↓1k 3%/128k (auto)").joinToString("\n")
+        host.react = { if (it == "enter") { host.screen = done; host.status = "idle" } }
+        OpenApp(rule, host).use { app ->
+            app.untilShown("the long-command approval card") {
+                assertTrue("no Yes row:\n${app.report()}", app.topOf("Yes") != null)
+                assertTrue("no No row:\n${app.report()}", app.topOf("No") != null)
+            }
+            assertEquals("opening the card sent input", emptyList<String>(), host.received.toList())
+            app.answer("Yes")
+            assertEquals("the approval answer reaches the agent exactly once", listOf("enter"), host.received.toList())
+            // Completion must not replay the answer.
+            app.settle()
+            assertEquals("no replay after the command completes", listOf("enter"), host.received.toList())
+            assertTrue("the fake host refused a write:\n${app.report()}", host.refused.isEmpty())
+        }
     }
 
     @Test fun openCodeBlockedWithTallPermission() {
