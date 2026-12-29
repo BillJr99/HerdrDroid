@@ -80,6 +80,14 @@ In **Settings**, type `quiet` in **Find a setting**. Tap **Quiet hours** to open
 
 ## Features
 
+### Checking work before you start another agent
+
+A board card can show why it is waiting, what would let it move and when to check again. Look for **Reason**, **Release criteria** and **Review due** on cards that supply these fields.
+
+When you create a temporary pane, you can ask for a backup if the selected agent is on hold. The phone checks the available agents and their shared quota groups. **Use** selects the suggested backup. **Create** checks it again before opening the pane.
+
+If a working pane goes quiet, the phone checks for a missed update without sending another message. If a launch loses its connection, check the server before trying again. The open task form blocks a repeat while the result is uncertain. Leaving the run clears that protection for a single task. The phone also saves split job progress and refuses to start a recorded job a second time.
+
 ### Servers and agents
 
 - **Servers.** You add each computer yourself: a name, its address, its SSH port, your username, and the command that runs herdr there (for example `herdr` or `~/.local/bin/herdr`). The app works with the herdr terminal app and with herdr-core (the Herdr App); it uses whichever is running and asks once if both are.
