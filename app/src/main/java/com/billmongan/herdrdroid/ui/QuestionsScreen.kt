@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.ui
 
+import com.billmongan.herdrdroid.cogload.coordinatorTab
 import com.billmongan.herdrdroid.submittingCard
 import com.billmongan.herdrdroid.herdr.reminderQuestion
 
@@ -821,7 +822,7 @@ internal fun questionImpact(
         if (!board.loaded || board.replaced || !board.available || board.edits.isNotEmpty()) continue
         if (now - (board.lastSync ?: continue) !in 0L..300_000L) continue
         val cards = board.cards.values.toList()
-        for ((owner, matches) in questions.groupBy { it.source.pane.tabLabel.trim().lowercase() }) {
+        for ((owner, matches) in questions.groupBy { it.source.pane.coordinatorTab.trim().lowercase() }) {
             val entry = matches.singleOrNull() ?: continue
             if (owner.isBlank() || entry.state != EntryState.READY || entry.prompt == null) continue
             val blocker = cards.singleOrNull { it.status == "waiting-on-user" && it.owner.trim().lowercase() == owner } ?: continue
