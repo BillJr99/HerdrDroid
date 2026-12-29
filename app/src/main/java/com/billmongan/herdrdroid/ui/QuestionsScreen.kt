@@ -622,7 +622,8 @@ internal fun QuestionsList(
                         timedRemainingMs = timedRemainingMs(e),
                         onKeepWaiting = { onKeepWaiting(e) },
                         onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
-                        onBack = onBack?.let { back -> { back(e) } }, held = held(e), canWait = { canWait(e, it) })
+                        onBack = onBack?.let { back -> { back(e) } },
+                        onStepNote = { feed.note(e.key, it) }, held = held(e), canWait = { canWait(e, it) })
                 } } }
                     if (alsoChat(w.entry.source.serverId, w.entry.source.pane.id, ""))
                         Text("Also in this chat", color = Palette.Muted, fontSize = 12.sp)
@@ -853,6 +854,7 @@ private fun QuestionEntryCard(
     onNoteDraft: (Choice, String) -> Unit = { _, _ -> }, onSendNote: (Choice) -> Unit = {},
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    onStepNote: (String) -> Unit = {},
     autoCountdown: String? = null,
     timedRemainingMs: Long? = null,
     onKeepWaiting: (() -> Unit)? = null,
@@ -927,9 +929,11 @@ private fun QuestionEntryCard(
                         onSendNote = onSendNote,
                         onStep = stepHandler,
                         onBack = if (pane.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(p)) onBack else null,
+                        onStepNote = onStepNote,
                         // The terminal is the pane's own: open it there.
                         onShowTerminal = onOpen,
                     )
+                    StructuredStepDrafts(vm, e.source.serverId, pane.id, p, e.target as? AppViewModel.CardTarget, onStepNote)
                     if (why != null) {
                         Text(if (!offline) why else if (!canWait(p)) "${e.source.serverLabel} isn't connected right now. The app will check the question when it reconnects. You may need to tap again."
                             else "${e.source.serverLabel} isn't connected right now. An answer you give waits here and goes when it is.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))

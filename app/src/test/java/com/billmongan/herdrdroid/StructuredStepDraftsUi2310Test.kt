@@ -1,0 +1,56 @@
+package com.billmongan.herdrdroid
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.StructuredStepIdentity
+import com.billmongan.herdrdroid.ui.StructuredStepDraftList
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** 2.3.10: later steps show local draft choices; only a live drafted step offers the explicit send. */
+@RunWith(AndroidJUnit4::class)
+class StructuredStepDraftsUi2310Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private fun identity(step: Int) = StructuredStepIdentity("fixture", "p1", "session-1", "call-1", step)
+
+    private fun row(step: Int, live: Boolean, draft: StructuredStepDraft? = null) = StructuredStepDraftRow(
+        identity(step), "Same?", listOf(Choice("A", "1"), Choice("B", "2")), draft, live,
+    )
+
+    @Test fun futureStepTapOnlySavesALocalDraft() {
+        var saved: Pair<StructuredStepDraftRow, Choice>? = null
+        var sent: StructuredStepDraftRow? = null
+        val future = row(1, live = false)
+        rule.setContent {
+            StructuredStepDraftList(listOf(future), onSave = { r, c -> saved = r to c }, onSend = { sent = it })
+        }
+        rule.onNodeWithText("Later in this question").assertIsDisplayed()
+        rule.onNodeWithTag("draft-step-1-A").performClick()
+        assertEquals(future, saved?.first)
+        assertEquals("A", saved?.second?.label)
+        assertNull("a future step has no send action", sent)
+        rule.onNodeWithTag("send-step-draft-1").assertDoesNotExist()
+    }
+
+    @Test fun liveDraftedStepOffersTheExplicitSend() {
+        var sent: StructuredStepDraftRow? = null
+        val live = row(0, live = true, StructuredStepDraft(identity(0), Choice("A", "1")))
+        rule.setContent {
+            StructuredStepDraftList(listOf(live), onSave = { _, _ -> }, onSend = { sent = it })
+        }
+        rule.onNodeWithText("This step is on screen now.").assertIsDisplayed()
+        rule.onNodeWithTag("send-step-draft-0").performClick()
+        assertEquals(live, sent)
+        rule.onNodeWithTag("draft-step-0-A").assertDoesNotExist()
+    }
+}

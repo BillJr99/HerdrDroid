@@ -5,6 +5,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.StructuredQuestions
+import com.billmongan.herdrdroid.herdr.StructuredStepIdentity
 
 /**
  * 2.3.7 slice 1: connects [StructuredQuestions] to the open pane's live session log (and Claude's
@@ -42,6 +43,27 @@ internal fun AppViewModel.logQuestionState(serverId: String?, paneId: String, ag
         }
     }
     return LogQuestionState.Unavailable
+}
+
+/**
+ * 2.3.10: the identity of the one step the live [prompt] shows, when the call is real, the pane's
+ * session is verified and nonblank, and the step can be told apart. Two identical steps are only
+ * told apart by the styled current tab; with no marked tab an ambiguous question has no identity.
+ */
+internal fun AppViewModel.structuredStepIdentity(serverId: String?, paneId: String, prompt: Prompt): StructuredStepIdentity? {
+    val server = serverId ?: return null
+    val pane = paneOn(server, paneId) ?: return null
+    val state = logQuestionState(server, paneId, pane.agent) as? LogQuestionState.Open ?: return null
+    val step = state.question.liveStep(prompt) ?: return null
+    return state.question.stepIdentity(server, pane, step)
+}
+
+/** Every stagable step of this pane's open call, or empty when there is no real verified call. */
+internal fun AppViewModel.structuredCallIdentities(serverId: String?, paneId: String): List<StructuredStepIdentity> {
+    val server = serverId ?: return emptyList()
+    val pane = paneOn(server, paneId) ?: return emptyList()
+    val state = logQuestionState(server, paneId, pane.agent) as? LogQuestionState.Open ?: return emptyList()
+    return state.question.stepIdentities(server, pane)
 }
 
 /** Applies the pane's structured log state (Points 2, 4, 5, 6) onto a screen-parsed [card]. */
