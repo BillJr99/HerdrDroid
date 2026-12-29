@@ -9,7 +9,8 @@ RUN for u in harbor meadow; do useradd -m -s /bin/bash "$u" && echo "$u:made-up"
 COPY app/src/test/resources/screens /screens
 COPY app/src/test/resources/captures /screens/captures
 COPY plugins /plugins
-COPY tools/tour/host/herdr tools/tour/host/gh /usr/local/bin/
+COPY tools/tour/host/herdr tools/tour/host/reset_guard.py tools/tour/host/gh /usr/local/bin/
 COPY tools/tour/host/entry.sh /entry.sh
+RUN touch /etc/herdr-tour-image
 RUN chmod 755 /usr/local/bin/herdr /usr/local/bin/gh && chmod -R a+rX /screens /plugins
 CMD ["bash", "/entry.sh"]

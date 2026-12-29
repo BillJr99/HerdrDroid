@@ -10,6 +10,7 @@ Everything else answers as herdr's own commands do. The scene and the record are
 import fcntl
 import json
 import os
+import pwd
 import re
 import shutil
 import signal
@@ -20,6 +21,8 @@ import textwrap
 import time
 import tomllib
 from datetime import datetime, timedelta, timezone
+
+from reset_guard import IMAGE_MARKER, reset_eligible
 
 HOME = os.path.expanduser("~")
 HERE = HOME + "/.tour"
@@ -200,6 +203,9 @@ def remove(path):
 
 
 def reset():
+    # Reset clears a synthetic home. Refuse before reading the scene or changing anything.
+    if HOME != os.path.realpath(HOME) or not reset_eligible(pwd.getpwuid(os.geteuid()).pw_name, HOME, os.path.isfile(IMAGE_MARKER)):
+        raise Refused("tour reset is allowed only in the dedicated marked harbor/meadow image")
     scene = json.load(sys.stdin)
     for d in os.listdir(HOME):
         if d not in (".ssh", ".profile", ".bashrc", ".config"):
