@@ -30,6 +30,26 @@ STATE, RECORD, LOCK = HERE + "/state.json", HERE + "/received.jsonl", HERE + "/l
 SCREENS = "/screens/"
 SOCKET = HOME + "/.config/herdr/herdr.sock"
 
+# --- the synthetic split-job fixture ---------------------------------------------
+# A scene that sets `"split_fixture": true` gets three invented agents, one board
+# card per part and one approval request per part. Nothing here runs for any other
+# scene: every addition is gated on the flag, and the scene contract is documented
+# in docs/tour.md and the split lane notes.
+SPLIT_AGENTS = ("claude", "codex", "pi")
+SPLIT_BOARD_ID = "herdrdroid.board"
+SPLIT_BOARD_ROOT = "/plugins/board"
+SPLIT_LAUNCHER = "import sys\nprint('tour-agent 1.0')\n"
+SPLIT_APPROVALS = (
+    "Check the Spring planting dates.",
+    "Check the Summer planting dates.",
+    "Check the Autumn planting dates.",
+)
+SPLIT_RESULTS = (
+    "Spring crops: peas, lettuce and carrots.",
+    "Summer crops: tomatoes, peppers and beans.",
+    "Autumn crops: kale, spinach and turnips.",
+)
+
 
 class Refused(Exception):
     pass
@@ -167,6 +187,16 @@ def arrived(pane, kind, text):
     record(pane=pane, kind=kind, text=text)
     with changing() as state:
         p = shown(pane_of(state, pane))
+        split = state.get("split_panes", {}).get(pane)
+        if split and kind in ("message", "text") and "Assignment:" in text:
+            # The assignment reached this part's agent: its own result goes on its
+            # screen and into the record, so the card can be read back distinctly.
+            result = SPLIT_RESULTS[split["index"] - 1]
+            p["status"] = "done"
+            p["screen"] = result
+            say(p, [["user", text], ["text", result]])
+            record(pane=pane, kind="split result", text=result)
+            return
         for i, step in enumerate(p.get("then", [])):
             if step.get("on") in (None, text, kind):
                 del p["then"][i]
@@ -202,6 +232,71 @@ def remove(path):
         time.sleep(0.1)
 
 
+def split_index(name, state):
+    """Which of the three parts an `agent start` belongs to (1..3).
+
+    The app names the agent after the card label, ``job-<token>-<1..3>``. A name
+    without the suffix falls back to the next free slot, so a shorter fixture still
+    gives three distinct assignments.
+    """
+    match = re.search(r"-(\d+)$", name or "")
+    if match:
+        index = int(match.group(1))
+        if 1 <= index <= 3:
+            return index
+    return min(len(state.get("split_panes", {})) + 1, 3)
+
+
+def prepare_split_fixture():
+    """What the split scene needs on the computer: a Python agent launcher, the
+    approval-queue tool on PATH, and the packaged Board plugin initialized once.
+
+    The launcher is real Python because tmp_pane.py runs it as `python3 <file>
+    show <agent> --fresh`; a shell script there would be a syntax error and the
+    probe would report no agents. The Board store is the plugin's own git store,
+    created by its own startup command, not a fake reply.
+    """
+    config_dir = os.path.dirname(SOCKET)
+    os.makedirs(config_dir, exist_ok=True)
+    with open(os.path.join(config_dir, "agent-startup.json"), "w", encoding="utf-8") as f:
+        json.dump({"agents": {name: {} for name in SPLIT_AGENTS}, "never_open": []}, f)
+    with open(os.path.join(config_dir, "agent-startup.py"), "w", encoding="utf-8") as f:
+        f.write(SPLIT_LAUNCHER)
+    os.chmod(os.path.join(config_dir, "agent-startup.py"), 0o755)
+
+    source = "/plugins/approval-queue/user-ask-queue"
+    tool = HOME + "/.local/bin/user-ask-queue"
+    if os.path.isfile(source):
+        os.makedirs(os.path.dirname(tool), exist_ok=True)
+        shutil.copyfile(source, tool)
+        os.chmod(tool, 0o755)
+
+    root = SPLIT_BOARD_ROOT
+    if os.path.isfile(root + "/board.py"):
+        env = {**os.environ, "HERDR_PLUGIN_ID": SPLIT_BOARD_ID,
+               "HERDR_PLUGIN_CONFIG_DIR": HOME + "/.config/herdr/plugins/config/" + SPLIT_BOARD_ID,
+               "HERDR_PLUGIN_STATE_DIR": HOME + "/.local/state/herdr/plugins/" + SPLIT_BOARD_ID}
+        for key in ("HERDR_PLUGIN_CONFIG_DIR", "HERDR_PLUGIN_STATE_DIR"):
+            os.makedirs(env[key], exist_ok=True)
+        subprocess.run(["python3", "-I", "-B", "board.py", "startup"], cwd=root, env=env,
+                       stdout=subprocess.DEVNULL, check=True, timeout=60)
+
+
+def split_approval(pane, index, kind):
+    """One synthetic approval request for one part, through the queue's own tool."""
+    tool = HOME + "/.local/bin/user-ask-queue"
+    if not os.path.isfile(tool):
+        return
+    try:
+        subprocess.run(
+            [tool, "request", "--reason", "Part %d needs your yes." % index,
+             "--summary", SPLIT_APPROVALS[index - 1], "--undo", "unknown", "--agent", kind],
+            input=("echo part %d result\n" % index).encode(), env={**os.environ, "HERDR_PANE_ID": pane},
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def reset():
     # Reset clears a synthetic home. Refuse before reading the scene or changing anything.
     if HOME != os.path.realpath(HOME) or not reset_eligible(pwd.getpwuid(os.geteuid()).pw_name, HOME, os.path.isfile(IMAGE_MARKER)):
@@ -233,9 +328,17 @@ def reset():
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
+    split = bool(scene.get("split_fixture"))
+    if split:
+        prepare_split_fixture()
     with changing() as state:
         state.clear()
-        state.update(panes=scene["panes"], plugins=scene.get("plugins", {}), made=0)
+        plugins = dict(scene.get("plugins", {}))
+        if split:
+            plugins[SPLIT_BOARD_ID] = {"plugin_root": SPLIT_BOARD_ROOT, "version": "1.2.0",
+                                    "enabled": True, "name": "Board"}
+        state.update(panes=scene["panes"], plugins=plugins, made=0,
+                     split_fixture=split, split_panes={})
     open(RECORD, "w").close()
     for line in scene.get("run", []):
         done = subprocess.run(["bash", "-lc", line], cwd=HOME, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -371,9 +474,18 @@ def main(args):
         result(tab={"tab_id": p["tab"], "label": label}, root_pane=public(p))
     elif two == ["agent", "start"]:
         kind, pane = option(rest, "--kind"), option(rest, "--pane")
+        name = rest[0] if rest else pane
         record(kind="agent start", text=kind, pane=pane)
+        split_on = load().get("split_fixture")
+        index = 0
         with changing() as state:
-            pane_of(state, pane).update(agent=kind, status="idle", session="new-" + pane.replace(":", "-"), screen="claude/idle.ansi" if kind == "claude" else "codex/idle.ansi")
+            p = pane_of(state, pane)
+            p.update(agent=kind, status="idle", session="new-" + pane.replace(":", "-"), screen="claude/idle.ansi" if kind == "claude" else "codex/idle.ansi")
+            if split_on:
+                index = split_index(p["label"], state)
+                state.setdefault("split_panes", {})[pane] = {"label": name, "index": index, "kind": kind}
+        if split_on and 1 <= index <= 3:
+            split_approval(pane, index, kind)
         result(agent={"pane_id": pane})
     elif two == ["agent", "wait"]:
         until = [rest[i + 1] for i, a in enumerate(rest) if a == "--until"]

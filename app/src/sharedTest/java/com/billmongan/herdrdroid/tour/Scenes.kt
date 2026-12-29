@@ -236,12 +236,6 @@ internal val SCENES: List<Scene> = listOf(
         val agents = listOf("claude", "codex", "pi")
         val seasons = listOf("Spring", "Summer", "Autumn")
         part("sign in") { signIn(); settle(3_000) }
-        part("install board") {
-            onScreen { vm.showPlugin(AppPlugin.entries.first { it.key == "board" }) }
-            settle(3_500); goTag("plugin-button-board-harbor"); settle(1_500); goTag("plugin-confirm")
-            arrived("board link") { it.optString("kind") == "plugin" && it.optString("text").startsWith("link ") && "/board" in it.optString("text") }
-            settle(4_000); picture("installed")
-        }
         part("propose three assignments") {
             fromDrawer("New task")
             type("Folder", "~/demo", replace = true)
@@ -274,6 +268,20 @@ internal val SCENES: List<Scene> = listOf(
             check(job.isNotBlank() && cards.map { it.owner }.toSet() == (1..3).map { "$job-$it" }.toSet())
             pages("launched", 4); go("Close")
             fromDrawer("Board"); settle(3_000); pages("three cards", 3)
+        }
+        part("one approval list") {
+            fromDrawer("Waiting on you"); settle(4_000)
+            for (season in seasons) reveal("Check the $season planting dates.")
+            pages("three requests", 5)
+        }
+        part("one result per assignment") {
+            val events = received()
+            agents.forEachIndexed { i, agent ->
+                val paneId = events.single { it.optString("kind") == "agent start" && it.optString("text") == agent }.getString("pane")
+                val result = events.single { it.optString("kind") == "split result" && it.optString("pane") == paneId }
+                check(result.getString("text").startsWith("${seasons[i]} crops:"))
+                openPane(paneId); picture("result ${i + 1}")
+            }
         }
     },
     Scene("ask-two", mapOf(HARBOR to scene(pane("w1:p1", "garden", more = { put("reply", "Plant the beans in **May**, after the last frost.") }),
