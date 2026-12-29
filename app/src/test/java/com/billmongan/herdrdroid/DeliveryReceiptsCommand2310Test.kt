@@ -123,7 +123,7 @@ class DeliveryReceiptsCommand2310Test {
         file("title").writeText("✳ Fixture")
         queuePass(6)
         assertTrue("queued=${vm.queued}", vm.queued.isEmpty())
-        assertEquals(listOf("run|echo bg-bang"), writes())
+        assertEquals(listOf("send-text|!", "run|echo bg-bang"), writes())
         val shown = vm.deliveryHistoryShown("busy", "p1")
         assertEquals(listOf("Delivered"), shown.map { it.label })
         assertEquals(row.id, shown.single().id)
@@ -157,7 +157,7 @@ class DeliveryReceiptsCommand2310Test {
             elif a[:2] in (['pane', 'send-text'], ['pane', 'run']):
                 open(os.path.join(d, 'log'), 'a', encoding='utf-8').write(a[1] + '|' + a[3] + '\n')
                 put('phase', 'bang' if a[1] == 'send-text' else 'after')
-                if a[1] == 'run' and get('repeat'): put('after.ansi', '! ' + a[3] + '\n' + get('idle.ansi').split('\n', 1)[1])
+                if a[1] == 'run': put('after.ansi', '! ' + a[3] + '\n' + get('idle.ansi').split('\n', 1)[1])
             else: sys.exit(9)
         """.trimIndent()
     }

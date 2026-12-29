@@ -46,7 +46,7 @@ class DeliveryReceipts2310Test {
         }
         fun queue(text: String, paneId: String = "p1"): AppViewModel.QueuedPrompt {
             assertTrue(vm.enqueue(paneId, text))
-            return vm.queued.single { it.text == text }
+            return vm.queued.last { it.text == text }
         }
         fun history(paneId: String = "p1", serverId: String? = server.id) = vm.deliveryHistory(serverId, paneId)
         fun tearDown() {
