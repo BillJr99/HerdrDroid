@@ -46,12 +46,7 @@ internal fun parseHermesNativePrompt(
         val note = if (hidden.isEmpty()) null else "Use the original conversation to pick a choice with text hidden by Hermes."
         return HermesNativePrompt(target, kind, question, null, note, safeChoices, data.opt("multi_select") == true, hidden)
     }
-    // The native gateway projects the full command with sensitive values redacted.
-    // An edit or explicitly clipped command needs its original approval surface.
-    val command = (data.opt("command") as? String)?.takeIf {
-        it.isNotBlank() && data.opt("truncated") != true && data.opt("command_truncated") != true &&
-            !it.trimEnd().endsWith("…") && !it.trimEnd().endsWith("...") && !data.has("edit")
-    }
+    val command = visibleHermesCommand(data)
     val actions = APPROVAL_CHOICES.filter { it in choices && (it == "deny" || command != null) }
     return HermesNativePrompt(target, kind, "Permission required", command, description, actions, false)
 }
@@ -82,7 +77,16 @@ private val HERMES_PROJECTED_LABEL_MARKER = Regex(
     """«|»|\.\.\.|…|(?i:\[REDACTED)|\*{3}|⟨|⟩|\\(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|r)|[\p{C}\p{Zl}\p{Zp}]""",
 )
 
-private fun hermesClarifyLabelIsUnchanged(text: String): Boolean =
+internal fun visibleHermesCommand(data: JSONObject): String? {
+    // The native gateway projects the full command with sensitive values redacted.
+    // An edit or explicitly clipped command needs its original approval surface.
+    return (data.opt("command") as? String)?.takeIf {
+        it.isNotBlank() && data.opt("truncated") != true && data.opt("command_truncated") != true &&
+            !it.trimEnd().endsWith("…") && !it.trimEnd().endsWith("...") && !data.has("edit")
+    }
+}
+
+internal fun hermesClarifyLabelIsUnchanged(text: String): Boolean =
     !HERMES_PROJECTED_LABEL_MARKER.containsMatchIn(text)
 
 /** A typed answer is one element even when the user's text itself looks like a JSON array. */

@@ -30,7 +30,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15 refusal audit (Bill, 2026-12-04: "Really make 2.2.15 robust against these silly refusals I hate them").
+ * 2.2.15 refusal audit (the user, 2026-12-04: "Really make 2.2.15 robust against these silly refusals I hate them").
  * Each converted site: the false-refusal scenario now proceeds, and the real guard still holds with Send anyway.
  * The registry of every refusal message is docs/refusals.md (tools/refusal-registry in CI).
  */
@@ -74,18 +74,6 @@ class RefusalAudit2215Test {
         val unread = harnessChanged(pane("claude"), {}) { error("read failed") }
         assertEquals(listOf("the pane could not be read", "the pane could not be read"), unread!!.map(::occupantReading))
         assertNull("a same-agent first read never waits", harnessChanged(pane("claude"), { error("no pause") }) { pane("claude", session = "x") })
-    }
-
-    @Test fun rereadOnceRetriesOnlyAnUncertainResultAndOnlyOnce() = runBlocking {
-        var calls = 0
-        assertEquals("ok", RefusalPolicy.rereadOnce<String>({ it == "refused" }, {}) { calls++; if (calls == 1) "refused" else "ok" })
-        assertEquals(2, calls)
-        calls = 0
-        assertEquals("refused", RefusalPolicy.rereadOnce<String>({ it == "refused" }, {}) { calls++; "refused" })
-        assertEquals("one re-read, not a loop", 2, calls)
-        calls = 0
-        assertEquals("sent", RefusalPolicy.rereadOnce<String>({ it == "refused" }, { error("no pause") }) { calls++; "sent" })
-        assertEquals(1, calls)
     }
 
     @Test fun sendAnywayRunsTheActionOnlyOnConfirmAndShowTerminalOpensTheTerminal() {
@@ -204,11 +192,11 @@ class RefusalAudit2215Test {
         assertEquals(listOf("esc"), sent)
     }
 
-    /** R123 (silent drop): a Send draft tap on a draft the card no longer offers now says why. */
+    /** R123 (silent drop): a Clear draft tap on a draft the card no longer offers says why (Send checks for itself, 2.2.32). */
     @Test fun aDraftTapThatCannotActSaysSo() = fixture("claude", "working on it") {
         status(Status.IDLE)
         val target = checkNotNull(vm.cardTarget("p1"))
-        vm.sendPaneDraft(AppViewModel.PaneDraftShown(target, "half typed", actionable = false, clearable = false))
+        vm.clearPaneDraftImpl(AppViewModel.PaneDraftShown(target, "half typed", actionable = false, clearable = false))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(DRAFT_NOT_OFFERED, vm.notice)
         assertTrue(sent.isEmpty())

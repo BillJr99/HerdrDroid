@@ -10,7 +10,7 @@ import java.util.Base64
 import org.json.JSONObject
 
 /**
- * 2.1.5 (Bill: "we will get rid of the listen for agent proposal menu and just replace it with
+ * 2.1.5 (the user: "we will get rid of the listen for agent proposal menu and just replace it with
  * when I ask you to do a cross server send then you reply with a code that I will reply with right
  * there in the chat and that's how we'll confirm"). The agent picks a short code itself and
  * renders this frame in its chat:
@@ -66,16 +66,27 @@ internal fun crossServerFrames(output: String): List<CrossServerFrame> {
 /** Frames require evidence from an agent reply. Screen decorations alone do not prove authorship. */
 internal fun crossServerProposalFrames(output: String, agent: String?, items: List<Item>): List<CrossServerFrame> {
     val rows = output.takeLast(65_536).lines().map(String::trimEnd)
-    val candidates = crossServerFrames(output)
-    if (candidates.isEmpty()) return emptyList()
-    val lastUser = items.indexOfLast { it is UserItem }
-    val replies = items.drop(lastUser + 1).filterIsInstance<TextItem>().flatMap { reply ->
+    // 2.2.20: the agent's own reply is evidence too, wherever it sits in the
+    // transcript. A frame the screen no longer shows, or one a later user
+    // message follows, still proposes within its lifetime; the transcript
+    // filter below keeps non-reply items (tool output, thinking, notes,
+    // images) and user text out, and a code with two different contents
+    // anywhere stays ambiguous. A frame quoted inside a reply still parses
+    // (pre-existing); the conflict guard and the standalone check hold it
+    // for a Deliver tap instead of auto-sending.
+    val replyFrames = items.filterIsInstance<TextItem>().flatMap { reply ->
         val lines = reply.text.lines().map { it.trim(' ') }
         lines.mapIndexedNotNull { i, row ->
             row.takeIf { it.startsWith("HDMSG2 ") }
                 ?.let { parseFrame(lines, i, it.removePrefix("HDMSG2 "))?.first }
         }
     }
+    val conflicted = (crossServerFrames(output) + replyFrames).groupBy { it.code }
+        .filterValues { frames -> frames.distinct().size > 1 }.keys
+    val candidates = (crossServerFrames(output) + replyFrames).distinct()
+        .filter { it.code !in conflicted }
+    if (candidates.isEmpty()) return emptyList()
+    val replies = replyFrames
     val marker = when (agent?.lowercase()) {
         "claude" -> "⏺●"
         "codex" -> "•"
@@ -172,12 +183,32 @@ private fun decodeMessage(encoded: String): String? {
  * an app restart never raises a second card for a spent or expired code.
  */
 internal class CrossServerCodeLedger(private val load: () -> String, private val save: (String) -> Unit) {
-    private data class Entry(val firstSeen: Long, val spent: Boolean, val fingerprint: String?)
+    private data class Entry(val firstSeen: Long, val spent: Boolean, val fingerprint: String?,
+        val binding: String? = null, val until: Long = 0L, val expired: Boolean = false)
+
+    fun binding(key: String) = entries[key]?.binding
+    fun expired(key: String) = entries[key]?.expired == true
+
+    fun queue(key: String, now: Long, binding: String): Long {
+        val until = now + DELIVERY_WAIT_MS
+        entries[key] = entries.getValue(key).copy(binding = binding, until = until, expired = false)
+        persist(now)
+        return until
+    }
+
+    fun renew(key: String, now: Long): Long {
+        entries[key] = entries.getValue(key).copy(firstSeen = now, binding = null, until = 0, expired = true)
+        persist(now)
+        return now + CrossServerCode.LIFETIME_MS
+    }
+
+    private companion object { const val DELIVERY_WAIT_MS = 30L * 60_000 }
 
     private val entries: MutableMap<String, Entry> = runCatching {
         val o = JSONObject(load().ifBlank { "{}" })
         o.keys().asSequence().associateWith { k ->
-            o.getJSONObject(k).let { Entry(it.getLong("at"), it.getBoolean("spent"), it.optString("fingerprint").takeIf(String::isNotEmpty)) }
+            o.getJSONObject(k).let { Entry(it.getLong("at"), it.getBoolean("spent"), it.optString("fingerprint").takeIf(String::isNotEmpty),
+                it.optString("binding").takeIf(String::isNotEmpty), it.optLong("until"), it.optBoolean("expired")) }
         }.toMutableMap()
     }.getOrDefault(mutableMapOf())
 
@@ -190,6 +221,7 @@ internal class CrossServerCodeLedger(private val load: () -> String, private val
         }
         val e = entries[key] ?: Entry(now, false, fingerprint).also { entries[key] = it; persist(now) }
         if (e.spent || e.fingerprint != fingerprint) return null
+        if (e.binding != null) return if (now < e.until) e.until else renew(key, now)
         val deadline = e.firstSeen + CrossServerCode.LIFETIME_MS
         return deadline.takeIf { now < it }
     }
@@ -217,7 +249,8 @@ internal class CrossServerCodeLedger(private val load: () -> String, private val
     private fun persist(now: Long) {
         entries.entries.removeAll { now - it.value.firstSeen > 30L * 24 * 3_600_000 }
         save(JSONObject().apply {
-            entries.forEach { (k, e) -> put(k, JSONObject().put("at", e.firstSeen).put("spent", e.spent).put("fingerprint", e.fingerprint)) }
+            entries.forEach { (k, e) -> put(k, JSONObject().put("at", e.firstSeen).put("spent", e.spent).put("fingerprint", e.fingerprint)
+                .put("binding", e.binding).put("until", e.until).put("expired", e.expired)) }
         }.toString())
     }
 }

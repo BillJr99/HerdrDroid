@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * hd2217-chat-send (Bill 2026-12-12: "not always letting me send chats"):
+ * hd2217-chat-send (the user 2026-12-12: "not always letting me send chats"):
  * a chat send either goes out or is held with a visible reason and its text
  * kept; never a silent drop. Drives the real [ChatComposer] composable
  * (typing + Send button) into [AppViewModel.sendMessage] across
@@ -83,7 +83,7 @@ class ChatSend2217Test {
 
     private fun sendViaComposer(vm: AppViewModel, pane: Pane, text: String) {
         val questionCard = vm.questionCardFor(pane.id, vm.cardParse(pane.id, vm.paneText), pane.agentName, vm.paneText)
-        val placeholder = if (questionCard != null) "Send after answer" else "Message ${pane.agentName}"
+        val placeholder = if (questionCard != null) "Send after the question" else "Message ${pane.agentName}"
         val working = vm.shownStatus(pane) == Status.WORKING
         val mounted = mutableStateOf(true)
         compose.setContent {

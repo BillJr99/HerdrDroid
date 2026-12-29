@@ -22,7 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 2.2.12 (Bill): in the drawer and in the card list's menu, Board and Questions sit above Settings, which is last. */
+/** 2.2.12 (the user): in the drawer and in the card list's menu, Board and Questions sit above Settings, which is last. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w420dp-h2000dp")
 class MenuOrder2212UiTest {
@@ -50,10 +50,16 @@ class MenuOrder2212UiTest {
         val board = rule.onNodeWithTag("drawer-board").assertIsDisplayed().getUnclippedBoundsInRoot().top
         val questions = rule.onNodeWithTag("drawer-questions").assertIsDisplayed().getUnclippedBoundsInRoot().top
         val settings = rule.onNodeWithText("Settings").assertIsDisplayed().getUnclippedBoundsInRoot().top
-        val servers = rule.onNodeWithText("Servers…").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        val servers = rule.onNodeWithText("Servers").assertIsDisplayed().getUnclippedBoundsInRoot().top
         assertAbove("Board", board, "Settings", settings)
         assertAbove("Questions", questions, "Settings", settings)
-        assertAbove("Servers…", servers, "Settings", settings)
+        assertAbove("Servers", servers, "Settings", settings)
+        rule.onNodeWithText("Servers…").assertDoesNotExist()
+        // 2.3.5: what you work with, then the app itself.
+        val order = listOf("Waiting on you", "Board", "Coordinator", "Usage", "Servers", "Plugins", "Voice Control", "Notifications", "Diagnostics", "Settings")
+        val tops = order.map { rule.onNodeWithText(it).assertIsDisplayed().getUnclippedBoundsInRoot().top }
+        assertTrue("$order $tops", tops == tops.sorted() && tops.toSet().size == tops.size)
+        for (gone in listOf("What's new", "Ask two agents", "Summary", "Search chats")) rule.onNodeWithText(gone).assertDoesNotExist()
     }
 
     @Test fun cardListMenuListsBoardAndQuestionsAboveSettingsLast() = withBoard { vm ->
@@ -63,11 +69,13 @@ class MenuOrder2212UiTest {
         rule.onNodeWithContentDescription("More").performClick()
         rule.mainClock.advanceTimeBy(500)
         val board = rule.onNodeWithText("Board").assertIsDisplayed().getUnclippedBoundsInRoot().top
-        val questions = rule.onNodeWithText("Questions").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        val questions = rule.onNodeWithText("Waiting on you").assertIsDisplayed().getUnclippedBoundsInRoot().top
         val stop = rule.onNodeWithText("Stop everything", substring = true).assertIsDisplayed().getUnclippedBoundsInRoot().top
         val settings = rule.onNodeWithText("Settings").assertIsDisplayed().getUnclippedBoundsInRoot().top
         assertAbove("Board", board, "Settings", settings)
         assertAbove("Questions", questions, "Settings", settings)
         assertAbove("Stop everything", stop, "Settings", settings)
+        val plugins = rule.onNodeWithText("Plugins").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        assertAbove("Waiting on you", questions, "Plugins", plugins); assertAbove("Plugins", plugins, "Settings", settings)
     }
 }

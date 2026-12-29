@@ -66,6 +66,45 @@ jobs:
       - name: Robolectric prefetch tests
         run: python3 -I tools/test_prefetch_robolectric.py
 
+      # hd238: every Python test file under tools/ has a step here, so a new one cannot go unrun.
+      - name: Emulator boot unit tests
+        run: python3 -I tools/ci/test_emulator_boot.py
+
+      - name: Coordinator file unit tests
+        run: python3 -I tools/test_coordinator_file.py
+
+      - name: Release acceptance unit tests
+        run: python3 -I tools/test_release_acceptance.py
+
+      - name: Smaller-update patch tests
+        run: |
+          python3 -I tools/test_release_patches.py
+          python3 -I tools/test_release_workflow_patches.py
+
+      - name: Tools meta tests
+        run: |
+          python3 -I tools/tests/test_prefetch_order.py
+          python3 -I tools/tests/test_strip_owner_name.py
+          python3 -I tools/tests/test_workflow_test_coverage.py
+          python3 -I tools/agent-use/test_context_parts.py
+
+      - name: Tour index unit tests
+        run: python3 -I tools/tour/test_index.py
+
+      - name: Transcript reader tests
+        working-directory: tools/transcript-tests
+        run: python3 -m unittest discover -s . -p 'test_*.py'
+
+      - name: Pane stream and tmp pane tests
+        run: |
+          python3 -I tools/tmp-pane/test_tmp_pane.py
+          python3 -I tools/pane-stream/test_pane_stream.py
+
+      - name: Shard split tests
+        run: |
+          python3 -I tools/test-shards/test_shards.py
+          python3 -I tools/test-shards/test_workflow.py
+
   # Android lint, as the lane gate runs it (lintDebug). tools/ci/lint_gate.py compares the report
   # against the checked-in baseline in tools/ci/lint-baseline.txt and fails only when the count
   # rises above it. Runs in parallel with the gate job.
@@ -166,15 +205,45 @@ jobs:
           echo "HD_HC_KEY=$PWD/e2e/hckeys/id" >> "$GITHUB_ENV"
           echo "HD_HC_USER=dev" >> "$GITHUB_ENV"
 
-      - name: Transcript reader tests
-        run: |
-          python3 -I tools/transcript-tests/test_vibe_reader.py
-          python3 -I tools/transcript-tests/test_claude_questions.py
-          python3 -I tools/transcript-tests/test_bg_task_viewer.py
-
       - name: Hermes Telegram plugin tests
-        working-directory: herdr-plugin/hermes-telegram/tests
+        working-directory: plugins/hermes-telegram/tests
         run: python3 -I -m unittest discover -s . -p 'test_*.py'
+
+      - name: Approvals plugin tests
+        working-directory: plugins/approvals/tests
+        run: python3 -I -m unittest discover -s . -p 'test_*.py'
+
+      - name: Approval code plugin tests
+        run: python3 -I plugins/approval-code/tests/test_user_totp.py
+
+      - name: Approval queue plugin tests
+        run: python3 -I plugins/approval-queue/tests/test_user_ask_queue.py
+
+      - name: Recommendation, board, load, bridge and loop plugin tests
+        run: |
+          pids=(); bad=0
+          for f in plugins/{advice,board,cogload,herdr-bridge,loop}/tests/test_*.py; do
+            (cd "$(dirname "$f")" && timeout 300 python3 -I -m unittest discover -s . -p "$(basename "$f")") & pids+=($!)
+          done
+          for p in "${pids[@]}"; do wait "$p" || bad=1; done
+          exit $bad
+
+      - name: Changes program tests
+        run: |
+          python3 -I tools/changes/test_changes.py
+          python3 -I tools/changes/test_secret_names.py
+          python3 -I tools/changes/test_proof.py
+
+      - name: Run as me program tests
+        run: python3 -I tools/run-as-me/test_run_as_me.py
+
+      - name: Undo to here program tests
+        run: |
+          python3 -I tools/checkpoint/test_checkpoint.py
+          python3 -I tools/checkpoint/test_checkpoint_secrets.py
+
+      - name: OpenCode use reader tests
+        run: python3 -I tools/opencode-use/test_opencode_use.py
 
       # Robolectric downloads its android-all jars from Maven Central at test time; a failed download
       # fails every Robolectric test (1811 at once on 2026-12-11). Restore the version-keyed cache,

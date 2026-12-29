@@ -35,11 +35,11 @@ class JunieModes2217Test {
     }
 
     @Test fun braveOnWithWrappedGaugeKeepsTheEnabledApprovalState() {
-        val wrapped = screen("brave-on")
+        val wrapped = screen("brave-on").replace("ctrl + b", "alt + b")
         for (name in listOf("junie", "junie-cli", "jetbrains-junie", "junie_cli")) {
             val brave = checkNotNull(PaneControls.approvals(name))
-            assertEquals("auto", brave.read(wrapped))
-            assertEquals("auto", brave.read(wrapped.substringBefore('\n')))
+            assertEquals("on", brave.read(wrapped))
+            assertEquals("on", brave.read(wrapped.substringBefore('\n')))
             assertEquals("default", PaneControls.modes(name)?.read(wrapped))
             assertEquals(13.0, footerContext(name, wrapped, 42)?.percent)
             assertEquals("Junie Lite JetBrains AI", footerModel(name, wrapped))
@@ -57,15 +57,25 @@ class JunieModes2217Test {
         }
     }
 
+    /** 2.2.33: the footer names the key, and before 26.12.2 Brave had only on and off. */
+    @Test fun braveUsesTheKeyItsFooterNames() {
+        val brave = checkNotNull(PaneControls.approvals("junie"))
+        val new = screen("brave-on").replace("ctrl + b", "alt + b")
+        val old = new.replace("alt + b", "ctrl + b")
+        assertEquals("on", brave.read(new))
+        assertEquals("alt+b", brave.keyOn?.invoke(new) ?: brave.key)
+        assertEquals("auto", brave.read(old))
+        assertEquals("ctrl+b", brave.keyOn?.invoke(old))
+    }
+
     @Test fun planAndBraveUseSeparateKeysAndUnknownStateCannotToggle() {
         val plan = checkNotNull(PaneControls.modes("junie"))
         val brave = checkNotNull(PaneControls.approvals("junie"))
         val idle = screen("idle")
         assertEquals("shift+tab", plan.key)
-        assertEquals("ctrl+b", brave.key)
+        assertEquals("alt+b", brave.key)
         assertEquals("auto", brave.read(idle))
         assertEquals("default", plan.read(idle))
-        // Synthetic, not captured. Only auto and on have been observed.
         val off = idle.replace("Brave auto", "Brave off")
         assertEquals("off", brave.read(off))
         assertEquals("plan", plan.read(idle.replace("⚑ Brave auto", "⚑ Plan")))
@@ -87,11 +97,11 @@ class JunieBraveDialog2217Test {
     @Test fun enablingBraveWaitsForConfirmation() {
         val picked = mutableListOf<String>()
         val spec = checkNotNull(PaneControls.approvals("junie"))
-        rule.setContent { ModeDialog("Junie", spec, "off", idle = true, onPick = { picked += it }, onDismiss = {}) }
+        rule.setContent { ModeDialog("Junie", spec, "off", onPick = { picked += it }, onDismiss = {}) }
         rule.onNodeWithText("Brave auto (approves every tool)").performClick()
         rule.runOnIdle { assertTrue(picked.isEmpty()) }
         rule.onNodeWithText("Turn it on").performClick()
         rule.runOnIdle { assertEquals(listOf("auto"), picked) }
-        assertTrue(spec.how.contains("once"))
+        assertTrue(spec.how.contains("each time"))
     }
 }

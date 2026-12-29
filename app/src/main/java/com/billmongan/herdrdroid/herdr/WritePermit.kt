@@ -37,7 +37,7 @@ internal class WriteRevoked : Exception("Not sent: the send was cancelled before
  * unknown error is not one of these: the write may have reached the pane.
  */
 internal fun writeRefusedBeforeInput(e: Throwable): Boolean = e is CardChanged || e is CardCheckFailed ||
-    e is WriteRevoked || e is OccupantChanged ||
+    e is WriteRevoked || e is OccupantChanged || e is HerdrError && e.exit == NO_CHANNEL ||
     e is com.billmongan.herdrdroid.ssh.ConnectionChanged || e is com.billmongan.herdrdroid.ssh.UnconfirmedHostKey ||
     e is com.billmongan.herdrdroid.ssh.HostKeyChanged || e is com.billmongan.herdrdroid.ssh.AuthRejected
 
@@ -47,6 +47,16 @@ internal fun writeRefusedBeforeInput(e: Throwable): Boolean = e is CardChanged |
  */
 class BoundState internal constructor() {
     @Volatile internal var denied = false
+    /** 2.3.5: what the last look at the screen made of the text, and whether it let nothing go. */
+    @Volatile internal var text: String? = null
+    @Volatile internal var over = false
+    /** [now] is what goes over the newest screen for the row [row], which had [first] to begin with. Null: nothing goes. */
+    internal fun take(row: String, first: String, now: String?): String? {
+        val was = text ?: first
+        val out = if (now == was) row else now.takeIf { row == was }
+        if (out == null) { over = true; denied = true } else text = now
+        return out
+    }
     private val back = java.util.concurrent.atomic.AtomicBoolean()
     internal fun putBackOnce(): Boolean = back.compareAndSet(false, true)
 }

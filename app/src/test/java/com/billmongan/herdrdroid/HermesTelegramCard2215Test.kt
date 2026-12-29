@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "Make sure hermes pane questions and approvals render right both regular and telegram"):
+ * 2.2.15 (the user, 2026-12-05: "Make sure hermes pane questions and approvals render right both regular and telegram"):
  * a card on the herdr "Hermes Telegram" pane (no agent herdr knows) types exactly the pane's command for the button,
  * naming the block's own number, then Enter, once, through the screen check.
  */
@@ -29,6 +29,26 @@ class HermesTelegramCard2215Test {
         val rows = pending().lines()
         val at = rows.indexOfFirst { it == "choices: once, session, always, deny   (/approve 1 CHOICE, /deny 1)" }
         return (rows.take(at + 1) + "Lab phone chat about>").joinToString("\n")
+    }
+
+    @Test fun telegramQuestionLeavesReadingAfterTwoMatchingLiveReads() = fixture(
+        "== question #8 ==\nWhich color?\n  #1 Blue\n  #2 Green\n(/answer @8 TEXT or #K, /skip @8)\nLab>"
+    ) {
+        status(Status.UNKNOWN)
+        fun card() = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Hermes Telegram"))
+        readSelectedPane()
+        assertTrue(card().readingQuestion)
+        readSelectedPane()
+        assertEquals(listOf("Blue", "Green", "Skip"), card().choices.map { it.label })
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun telegramApprovalLeavesReadingAfterTwoMatchingLiveReads() = fixture(approval()) {
+        status(Status.UNKNOWN)
+        repeat(2) { readSelectedPane() }
+        val card = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Hermes Telegram"))
+        assertEquals(listOf("Allow once", "Deny"), card.choices.map { it.label })
+        assertTrue(sent.isEmpty())
     }
 
     @Test fun allowOnceTypesTheApproveCommandForThatNumber() = fixture(approval()) {

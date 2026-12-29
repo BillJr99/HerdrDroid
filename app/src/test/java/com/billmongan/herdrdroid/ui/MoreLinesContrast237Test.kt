@@ -1,0 +1,68 @@
+package com.billmongan.herdrdroid.ui
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 2.3.7 (the user: "the 'About N more lines' line is too quiet"): the expander now uses the link color,
+ * Palette.Blue semibold like "Show all N lines". The chat shows it on the page background for an agent's
+ * message and inside the own-message bubble, so the color has to keep WCAG AA (4.5:1) there in every
+ * palette, light and dark.
+ */
+class MoreLinesContrast237Test {
+    @After fun resetPalette() {
+        Palette.dark = false; Palette.variant = DarkPalette.STANDARD; Palette.lightVariant = LightPalette.STANDARD
+    }
+
+    private fun contrast(a: Color, b: Color): Double {
+        val la = a.luminance().toDouble(); val lb = b.luminance().toDouble()
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
+
+    private fun assertSurfaces(theme: String) {
+        listOf("the page" to Palette.Ground, "a card" to Palette.Card, "the own-message bubble" to Palette.Bubble)
+            .forEach { (where, bg) ->
+                val ratio = contrast(Palette.Blue, bg)
+                assertTrue("$theme: the more-lines text on $where is $ratio:1", ratio >= 4.5)
+            }
+    }
+
+    @Test fun moreLinesReadsOnEveryBubbleInBothThemes() {
+        for (light in LightPalette.entries) {
+            Palette.dark = false; Palette.lightVariant = light; Palette.variant = DarkPalette.STANDARD
+            assertSurfaces("light ${light.label}")
+        }
+        for (dark in DarkPalette.entries) {
+            Palette.dark = true; Palette.variant = dark; Palette.lightVariant = LightPalette.STANDARD
+            assertSurfaces("dark ${dark.label}")
+        }
+    }
+
+    @Test fun moreLinesStyleFollowsThePalette() {
+        Palette.dark = false; Palette.lightVariant = LightPalette.STANDARD; Palette.variant = DarkPalette.STANDARD
+        val light = MoreLinesStyle.color
+        assertEquals(Palette.Blue, light)
+        Palette.dark = true
+        val night = MoreLinesStyle.color
+        assertEquals(Palette.Blue, night)
+        assertNotEquals(light, night)
+        Palette.dark = false; Palette.lightVariant = LightPalette.SEPIA
+        val sepia = MoreLinesStyle.color
+        assertEquals(Palette.Blue, sepia)
+        assertNotEquals(light, sepia)
+    }
+
+    @Test fun moreLinesUsesTheLinkColorSemiBold() {
+        Palette.dark = false; Palette.lightVariant = LightPalette.STANDARD; Palette.variant = DarkPalette.STANDARD
+        assertEquals(Palette.Blue, MoreLinesStyle.color)
+        assertEquals(FontWeight.SemiBold, MoreLinesStyle.fontWeight)
+        assertEquals(12.5.sp, MoreLinesStyle.fontSize)
+    }
+}

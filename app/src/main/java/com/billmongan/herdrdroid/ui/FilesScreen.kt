@@ -56,6 +56,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.herdr.DirEntry
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.sameOccupant
 import com.billmongan.herdrdroid.transcript.ImageItem
 import com.billmongan.herdrdroid.transcript.mimeFor
 import org.json.JSONArray
@@ -135,6 +136,7 @@ fun FilesScreen(vm: AppViewModel, path: String, back: Screen) {
             }
         }
         HorizontalDivider(color = Palette.Line)
+        ScreenToast()
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.Blue)
         note?.let { n ->
             Row(
@@ -190,7 +192,7 @@ fun FilesScreen(vm: AppViewModel, path: String, back: Screen) {
             val renaming = a as? FileAsk.Rename
             var name by remember(a) { mutableStateOf(renaming?.e?.name ?: "") }
             val ok = safeName(name) != null && name.trim() != renaming?.e?.name
-            AlertDialog(
+            FieldDialog(
                 onDismissRequest = { ask = null },
                 title = { Text(if (renaming != null) "Rename" else "New folder in ${resolved.substringAfterLast('/').ifBlank { "/" }}") },
                 text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Name") }) },
@@ -224,7 +226,7 @@ fun FilesScreen(vm: AppViewModel, path: String, back: Screen) {
 private fun FileView(vm: AppViewModel, e: DirEntry) {
     val mime = mimeFor(e.name)
     val item = ImageItem("file:${e.path}", path = e.path, mime = mime, name = e.name, kb = (e.size / 1024).toInt())
-    ProvideAttachments(vm::attachmentBytes) {
+    ProvideAttachments(vm::attachmentBytes, vm.transfers::destination) {
         if (!isTextName(e.name) || e.size > 1_000_000) {
             Column(Modifier.fillMaxSize().padding(16.dp)) { AttachmentView(item) }
             return@ProvideAttachments
@@ -282,17 +284,22 @@ fun ForwardPicker(vm: AppViewModel, exclude: String?, onPick: (Pane) -> Unit, on
         title = { Text("Send this to…") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                vm.panes.filter { it.agent != null && it.id != exclude }.forEach { p ->
+                // 2.2.20: the agents that were there when this opened, each in its place; one that has gone is grey.
+                val server = vm.current?.id
+                val opened = remember { server }
+                val live = if (server == opened) vm.panes.filter { it.agent != null && it.id != exclude } else emptyList()
+                rememberSteadyRows(live, id = { it.id }, same = ::sameOccupant).forEach { (p, here) -> androidx.compose.runtime.key(p.id) {
                     Surface(
                         shape = RoundedCornerShape(12.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line),
-                        modifier = Modifier.fillMaxWidth().clickable { onPick(p) },
+                        modifier = Modifier.fillMaxWidth().clickable(enabled = here) { onPick(p) },
                     ) {
                         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             AgentTile(p.initial, p.status, size = 30)
-                            Text("  ${p.agentName} · ${p.folder}", color = Palette.Ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (here) "  ${sessionName(p)}" else "  No longer open: ${sessionName(p)}",
+                                color = if (here) Palette.Ink else Palette.Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                }
+                } }
             }
         },
         confirmButton = {},

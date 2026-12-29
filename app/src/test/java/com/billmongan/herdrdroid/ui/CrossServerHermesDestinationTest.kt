@@ -9,10 +9,14 @@ import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import com.billmongan.herdrdroid.Link
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -37,7 +41,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.1.4 (Bill: "Claude on another host doesn't think it can see hermes here via cross server
+ * 2.1.4 (the user: "Claude on another host doesn't think it can see hermes here via cross server
  * herdrdroid"). Claude is the source on one server; server1 runs Hermes with the row herdr really
  * gives it: a `local-` agent session, an idle status, and a cwd that differs from foreground_cwd.
  * 2.1.5: a frame naming Hermes resolves to it. 2.2.0: Yes on the phone's dialog (or Approve on the
@@ -147,11 +151,20 @@ class CrossServerHermesDestinationTest {
         rule.onNodeWithText("Yes, send").assertIsDisplayed()
         rule.onNodeWithText("No").assertIsDisplayed()
         assertTrue(server1.writes.isEmpty())
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        server1.beforeWrite = gate
         rule.onNodeWithText("Yes, send").performClick()
+        try {
+            rule.onNodeWithContentDescription("Approve cross-server message").assertDoesNotExist()
+            rule.onNodeWithText(exact).assertDoesNotExist()
+            assertTrue(server1.writes.isEmpty())
+        } finally {
+            gate.complete(Unit)
+        }
         rule.waitUntil(5_000) { vm.crossServerCardsFor("p1").single().state == AppViewModel.CrossServerState.SENT }
         rule.onNodeWithContentDescription("Approve cross-server message").assertDoesNotExist()
-        rule.onNodeWithText(RelayResult.SENT.feedback).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Close").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(RelayResult.SENT.feedback).assertDoesNotExist()
+        rule.onNodeWithText("Close").assertDoesNotExist()
         assertEquals(1, server1.writes.size)
         assertTrue(server1.writes.single().contains("'agent' 'prompt' 'w2:p9'"))
         assertFalse(server1.writes.single().contains(code))
@@ -170,6 +183,53 @@ class CrossServerHermesDestinationTest {
         assertTrue(server1.writes.isEmpty() && source.writes.isEmpty())
     }
 
+    @Test fun disconnectedSourceExplainsThePauseAndRecoversWithoutSending() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        val card = runBlocking { frame("Hermes on server1") }
+        val approval = checkNotNull(vm.crossServerApprovalOf(card))
+        vm.deferCrossServerDialog(card)
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        for (link in listOf(Link.OFFLINE, Link.RECONNECTING)) {
+            rule.runOnIdle {
+                state(vm, "link", link)
+                assertFalse(vm.approveCrossServer(approval))
+            }
+            rule.onNodeWithText("Approve").assertIsNotEnabled()
+            rule.onNodeWithText("Waiting for the source server to reconnect.").performScrollTo().assertIsDisplayed()
+        }
+        rule.runOnIdle { state(vm, "link", Link.CONNECTED) }
+        rule.onNodeWithText("Approve").assertIsEnabled()
+        rule.onNodeWithText("Waiting for the source server to reconnect.").assertDoesNotExist()
+        assertTrue(server1.writes.isEmpty())
+    }
+
+    @Test fun refusedDeliveryRestoresRetryWithoutOpeningTheDialogAgain() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        val original = runBlocking { frame("Hermes on server1") }
+        vm.crossServerCards = listOf(original.copy(tapped = true,
+            refusal = com.billmongan.herdrdroid.herdr.RelayRefusal.WORKING))
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        rule.onNodeWithText("Retry").performScrollTo().assertIsEnabled()
+        rule.onNodeWithContentDescription("Approve cross-server message").assertDoesNotExist()
+        assertTrue(server1.writes.isEmpty())
+    }
+
+    @Test fun offlineDestinationStillAcceptsApprovalAndHidesTheCard() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        state(field(vm, "fleet").get(vm), "states", emptyMap<String, FleetState>())
+        runBlocking { frame("Hermes on server1") }
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        rule.onNodeWithText("Approve").performScrollTo().assertIsEnabled().performClick()
+        rule.onNodeWithText(exact).assertDoesNotExist()
+        rule.onNodeWithText("Approved. Waiting for server1.").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Cancelled. Nothing was sent.").performScrollTo().assertIsDisplayed()
+        assertTrue(server1.writes.isEmpty())
+    }
+
     /** Back leaves the proposal on its card; Approve there sends it once. */
     @Test fun approveOnTheCardSendsOnceAfterTheDialogIsPutAside() {
         vm.changeAskBeforeAgentMessages(true) // 2.2.19: this covers the Yes/No path
@@ -180,6 +240,7 @@ class CrossServerHermesDestinationTest {
         rule.onNodeWithContentDescription("Approve cross-server message").assertDoesNotExist()
         rule.onNodeWithText("Cancel").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Approve").performScrollTo().performClick()
+        rule.onNodeWithText(exact).assertDoesNotExist()
         rule.waitUntil(5_000) { vm.crossServerCardsFor("p1").single().state == AppViewModel.CrossServerState.SENT }
         assertEquals(1, server1.writes.size)
         assertTrue(source.writes.isEmpty())
@@ -231,6 +292,8 @@ class CrossServerHermesDestinationTest {
         runBlocking { frame("Somebody") }
         rule.setContent { CrossServerPanel(vm, "p1") }
         rule.onNodeWithText("Choose a destination:").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Approve").assertIsNotEnabled()
+        rule.onNodeWithText("Choose a destination to approve delivery.").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Claude on server1 · 127.0.0.1:2 · w2:p5").performScrollTo().assertIsDisplayed()
         rule.onNodeWithContentDescription("Approve cross-server message").assertDoesNotExist()
         rule.onNodeWithText("Hermes on server1 · 127.0.0.1:2 · w2:p9").performScrollTo().performClick()
@@ -240,6 +303,53 @@ class CrossServerHermesDestinationTest {
         assertTrue(server1.writes.isEmpty())
     }
 
+
+    // ---- 2.2.20: what is under the finger stays there when the agent proposes or the list changes ----
+
+    private val later = "M4N5P6"
+
+    /** The agent proposes a second message, under [later], while the first one still waits. */
+    private suspend fun secondFrame(text: String = "Second message.") {
+        source.frame = "⏺ Here is the request:\n" + (fixtureMessageFrame(code, exact, "Hermes on server1") + "\n\n" +
+            fixtureMessageFrame(later, text, "Hermes on server1")).prependIndent("  ")
+        vm.readPane("p1")
+        assertEquals(2, vm.crossServerCardsFor("p1").size)
+    }
+
+    @Test fun anOpenQuestionStaysOpenWhenANewerProposalArrives() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        runBlocking { frame("Hermes on server1") }
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        rule.onNodeWithText("Proposal $code, expires", substring = true).assertExists()
+        val yes = rule.onNodeWithText("Yes, send").fetchSemanticsNode().positionOnScreen
+        rule.runOnUiThread { runBlocking { secondFrame() } }
+        rule.waitForIdle()
+        rule.onNodeWithText("Proposal $later, expires", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Proposal $code, expires", substring = true).assertExists()
+        rule.onNodeWithText("1 more proposal is waiting on its card.").assertExists()
+        assertEquals("Yes stays where it was", yes, rule.onNodeWithText("Yes, send").fetchSemanticsNode().positionOnScreen)
+    }
+
+    @Test fun aHeldApproveNeverSendsTheNextProposal() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        // As long as the first message, so that the next card's Approve lands right under the finger.
+        runBlocking { frame("Hermes on server1"); secondFrame(exact.replace("cron", "sync")) }
+        // Both questions put aside: the cards themselves are what the finger is on.
+        vm.crossServerCardsFor("p1").forEach(vm::deferCrossServerDialog)
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        val first = vm.crossServerCardsFor("p1").first()
+        val at = rule.onAllNodesWithText("Approve")[0].fetchSemanticsNode().boundsInRoot.center
+        rule.onRoot().performTouchInput { down(at) }
+        rule.runOnUiThread { vm.cancelCrossServerCard(first); vm.closeCrossServerCard(first) }
+        rule.waitForIdle()
+        assertEquals("the next Approve is under the finger", at, rule.onNodeWithText("Approve").fetchSemanticsNode().boundsInRoot.center)
+        rule.onRoot().performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(AppViewModel.CrossServerState.PENDING, vm.crossServerCardsFor("p1").single().state)
+        assertTrue(server1.writes.isEmpty())
+    }
 
     private fun unnameServer1() {
         val unnamed = server1.server.copy(name = "")
@@ -284,6 +394,7 @@ class CrossServerHermesDestinationTest {
         val ssh = HerdrSsh(server.host, server.port, server.user, Credentials(null, null), null, { null })
         val client = Herdr(ssh, server.herdrPath, Backend.TUI, null, this)
         override var connection: Any? = Any()
+        var beforeWrite: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         val writes = mutableListOf<String>()
         override suspend fun bulk(command: String): ExecResult =
             if ("'pane' 'list'" in command) ExecResult(0, """{"id":"cli:pane:list","result":{"panes":[$CLAUDE,$HERMES]}}
@@ -295,7 +406,7 @@ class CrossServerHermesDestinationTest {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult = when {
             command.endsWith("'pane' 'get' 'w2:p9'") -> ExecResult(0, """{"id":"cli:pane:get","result":{"pane":$HERMES,"type":"pane_info"}}""", "")
             "'--source' 'visible'" in command -> ExecResult(0, "❯ ", "")
-            "'agent' 'prompt'" in command -> { writes += command; ExecResult(0, "", "") }
+            "'agent' 'prompt'" in command -> { beforeWrite?.await(); writes += command; ExecResult(0, "", "") }
             else -> error("Unexpected server1 command: $command")
         }
 

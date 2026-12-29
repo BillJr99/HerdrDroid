@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.PaneReader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "Make sure hermes pane questions and approvals render right both regular and telegram").
+ * 2.2.15 (the user, 2026-12-05: "Make sure hermes pane questions and approvals render right both regular and telegram").
  * The herdr "Hermes Telegram" pane's prompt blocks as cards, from its real captures (screens/hermes-telegram:
  * captured-2.2.12-render at 134 and 60 columns, and the live idle pane of 2026-12-05).
  */
@@ -24,6 +25,23 @@ class HermesTelegramPrompt2215Test {
     }
 
     private fun card(s: String) = HermesTelegramPrompt.detect(s)
+
+    @Test fun onlyAnInputPromptCanPrecedeTheHeader() {
+        val block = "== question #6 ==\nWhich colour?\n  #1 red\n(/answer @6 TEXT or #K, /skip @6)"
+        for (prefix in listOf("user> ", "hermes> ", "  user> ", "  hermes> ")) assertNull(prefix, card(prefix + block))
+        for (prefix in listOf("", "> ", "Lab phone chat about> ")) assertTrue(prefix, card(prefix + block) != null)
+    }
+
+    @Test fun aChangedOrSettledTelegramBlockCannotConfirmThePreviousCard() {
+        val live = "== question #4 ==\nChoose a color?\n  #1 Blue\n(/answer @4 TEXT or #K, /skip @4)"
+        val prompt = checkNotNull(card(live))
+        fun read(text: String) = questionRead(text, prompt, null, null, blocked = false)
+        assertTrue(read(live).complete)
+        for (screen in listOf(live.replace("Blue", "Green"), live.replace("@4", "@5"),
+            live.substringBefore("(/answer"), live + "\nclarify answered: Blue")) {
+            assertTrue(read(screen).refused)
+        }
+    }
 
     @Test fun theNewestQuestionUnderItsPromptIsACard() {
         val c = checkNotNull(card(screen("captured-2.2.12-render/pending-134.txt")))
@@ -132,6 +150,38 @@ class HermesTelegramPrompt2215Test {
         assertTrue(screenAskable(listOf(other)).isEmpty())
     }
 
+    @Test fun aSettledTelegramPromptDoesNotKeepItsBadgeOrReturnFromScrollback() {
+        val pane = Pane("p9", "w1:t9", "w1", null, Status.UNKNOWN, "Hermes Telegram", "/fixture")
+        val text = screen("captured-2.2.12-render/pending-134.txt")
+        fun refresh(p: Pane, rows: String) = markScreenNeedsYou(listOf(p), mapOf(p.id to rows)).single()
+        val open = refresh(pane, text)
+        assertEquals(Status.NEEDS_YOU, open.status)
+        assertEquals("Hermes Telegram question #2", open.telegramHeading)
+        val approval = upTo(text, "choices: once, session, always, deny   (/approve 1 CHOICE, /deny 1)")
+        val next = refresh(open, "No pending approvals or questions.\n" + approval)
+        assertEquals("Hermes Telegram approval #1", next.telegramHeading)
+        assertEquals(Status.UNKNOWN, next.sendStatus)
+        assertNull(refresh(next, approval + "\n(a pending prompt was settled)").telegramHeading)
+        assertEquals(Status.UNKNOWN, refresh(pane.copy(scrollOffset = 1), text).status)
+        assertEquals(Status.UNKNOWN, refresh(open, text + "\n(a pending prompt was settled)").status)
+        assertEquals(Status.UNKNOWN, refresh(open, "No pending approvals or questions.").status)
+        assertEquals(open, refresh(open, text))
+        assertEquals(open, markScreenNeedsYou(listOf(open), emptyMap()).single())
+        assertEquals(Status.NEEDS_YOU, refresh(pane.copy(status = Status.NEEDS_YOU), "No pending approvals or questions.").status)
+    }
+
+    @Test fun aNewerStreamStatusClearsTheTelegramHeadingWithTheBadge() {
+        val open = Pane("p9", "w1:t9", "w1", null, Status.NEEDS_YOU, "Hermes Telegram", "/fixture",
+            terminalId = "t1", screenNeedsYouFrom = Status.UNKNOWN, telegramHeading = "Hermes Telegram approval #1")
+        val reader = PaneReader()
+        reader.noteTurn("server", PaneScreen("p9", "t1", "", "idle", "", emptyList(), emptyList(), null, at = 1000))
+        val idle = reader.newest("server", listOf(open), begun = 900).single()
+        assertEquals(Status.IDLE, idle.status)
+        assertNull(idle.screenNeedsYouFrom)
+        assertNull(idle.telegramHeading)
+        assertEquals(open, reader.newest("server", listOf(open), begun = 1100).single())
+    }
+
     // ---- Final review of 2.2.15 (codex finding 6): hard wraps at narrow panes ---------------------------------------
 
     /** [text] as the pane hard-wraps it at [cols]: each row cut every [cols] characters, each cut's trailing spaces trimmed. */
@@ -202,6 +252,7 @@ class HermesTelegramPrompt2215Test {
             val wrapped = hardWrap(logical, w)
             val c = checkNotNull(card(wrapped)) { "no card at $w:\n$wrapped" }
             cut++
+            assertTrue("keep the row boundary for comparison at $w", '\n' in c.hermesCommand.orEmpty())
             assertEquals("$w", listOf("/deny 9"), c.choices.map { it.keys })
             assertTrue("$w", c.choices.none { it.keys.startsWith("/approve") })
             assertTrue("$w", c.shownParts().details.any { "wraps at the pane's edge" in it && "/approve 9 once" in it })

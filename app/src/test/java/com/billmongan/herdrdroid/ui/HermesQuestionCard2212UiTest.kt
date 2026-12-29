@@ -1,6 +1,11 @@
 package com.billmongan.herdrdroid.ui
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
+import com.billmongan.herdrdroid.hermes.HermesNativePromptStatus
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -33,7 +38,7 @@ class HermesQuestionCard2212UiTest {
     private fun card(native: HermesNativePrompt? = null) =
         HermesPromptCard("server", GatewayPromptKey("tg-one", "p", 3), session, approval = true, since = now - 60_000, native = native)
 
-    @Test fun aSummaryNamesOnlyTheSourceAndShowQuestionLoadsIt() {
+    @Test fun aMissingPreviewRetriesWithoutAnswering() {
         var shown = 0
         var answered = 0
         rule.setContent {
@@ -45,11 +50,23 @@ class HermesQuestionCard2212UiTest {
         rule.onNodeWithText("Hermes · Telegram").assertIsDisplayed()
         rule.onNodeWithTag("hermes-question-summary").assertIsDisplayed()
         rule.onNodeWithText("tg-one", substring = true).assertDoesNotExist()
-        rule.onNodeWithTag("hermes-question-show").performClick()
+        rule.onNodeWithText("Show question").assertDoesNotExist()
+        rule.onNodeWithText("Retry loading").performClick()
         rule.runOnIdle {
             assertEquals(1, shown)
             assertEquals(0, answered)
         }
+    }
+
+    @Test fun telegramQuestionIsVisibleBeforeAttachment() {
+        val preview = com.billmongan.herdrdroid.questions.HermesPreview("Which garden?")
+        rule.setContent {
+            HermesQuestionCard(card().copy(approval = false, preview = preview), now, null, false,
+                onShow = { error("unexpected attachment") }, onOpen = {}) { _, _ -> error("unexpected answer") }
+        }
+        rule.onNodeWithText("Which garden?").assertIsDisplayed()
+        rule.onNodeWithText("Show question").assertDoesNotExist()
+        rule.onNodeWithText("Reply").assertIsDisplayed()
     }
 
     @Test fun anAttachedPromptShowsItsCommandAndAnswersThroughTheGivenPath() {
@@ -62,6 +79,29 @@ class HermesQuestionCard2212UiTest {
         rule.onNodeWithText("printf sample", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Deny").performClick()
         rule.runOnIdle { assertEquals(listOf("deny"), answers) }
+    }
+
+    @Test fun aRefusalRestoresTheDraftOnlyForThatPrompt() {
+        val target = HermesNativePromptTarget("tg-one", "p", 3, 0, Any(), Any())
+        val prompt = mutableStateOf(HermesNativePrompt(target, HermesNativePromptKind.CLARIFY,
+            "Which checks?", null, null, listOf("Links", "Style"), true))
+        val status = mutableStateOf<HermesNativePromptStatus?>(null)
+        rule.setContent {
+            HermesQuestionCard(card(prompt.value), now, status.value, true, {}, {}) { _, _ -> }
+        }
+        fun refuse() {
+            rule.runOnIdle { status.value = HermesNativePromptStatus.SENDING }
+            rule.onNodeWithTag("hermes-question-entry").assertDoesNotExist()
+            rule.runOnIdle { status.value = HermesNativePromptStatus.REFUSED }
+        }
+        rule.onNodeWithText("Links").performClick()
+        refuse()
+        rule.onNodeWithText("Links").assertIsOn()
+        rule.onNode(hasSetTextAction()).performTextInput("My reply")
+        refuse()
+        rule.onNodeWithText("My reply").assertExists()
+        rule.runOnIdle { prompt.value = prompt.value.copy(target = target.copy(promptId = "next")) }
+        rule.onNodeWithText("My reply").assertDoesNotExist()
     }
 
     @Test fun theEmptyViewListsAnswersFromThisPhone() {

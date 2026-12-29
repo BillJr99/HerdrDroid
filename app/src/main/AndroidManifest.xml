@@ -24,6 +24,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
+        android:largeHeap="true"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.HerdrDroid">
@@ -54,11 +55,21 @@
         <receiver
             android:name=".notify.ActionReceiver"
             android:exported="false" />
+        <!-- 2.3.2: the morning summary's alarm, and the clock changes that move it. Both changes reach a manifest
+             receiver with no permission. -->
+        <receiver
+            android:name=".notify.MorningReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <!-- Android's installer reports an in-app update's progress here (2.1.4). -->
         <receiver
             android:name=".update.UpdateInstallReceiver"
             android:exported="false" />
-        <!-- The home-screen widget: what the app last saw on the open server. -->
+        <!-- The home-screen widget: what the app last saw on every server. -->
         <receiver
             android:name=".notify.AgentsWidget"
             android:exported="false">

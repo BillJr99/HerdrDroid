@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.15 (Bill, 2026-12-05: "Vibe thinks there is a question but I don't see one in chat view or terminal view please
+ * 2.2.15 (the user, 2026-12-05: "Vibe thinks there is a question but I don't see one in chat view or terminal view please
  * approve if there is one and fix 2.2.15 either way"). Live: herdr reported the Vibe pane waiting while its main view
  * showed only "◷ Waiting for 1 subagent…"; the subagent's transcript held an "⏷ Asked ... How should I proceed?" that
  * Vibe had refused ("└ Error: Only the main agent can ask the user a question"), and the subagent went on.

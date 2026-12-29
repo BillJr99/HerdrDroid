@@ -10,7 +10,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 2.1.1 (Bill: "text in question cards could be formatted in a more friendly way it's kind of a
+ * 2.1.1 (the user: "text in question cards could be formatted in a more friendly way it's kind of a
  * wall of text and code right now"): the card body's layout, on every screen in the library.
  */
 class CardFormatTest {

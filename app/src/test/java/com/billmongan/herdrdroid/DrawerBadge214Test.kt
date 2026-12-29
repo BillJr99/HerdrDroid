@@ -24,7 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 2.1.4 (Bill, 2026-11-21: the drawer's yellow "waiting for you" badge lit late). Pulling the
+ * 2.1.4 (the user, 2026-11-21: the drawer's yellow "waiting for you" badge lit late). Pulling the
  * drawer out reads the open server's list at once, so a Claude question herdr still calls working
  * shows its badge there without waiting for the next poll; staying open reads nothing extra.
  */

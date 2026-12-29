@@ -1,0 +1,43 @@
+{
+  "agent": "agy",
+  "kind": "approval",
+  "blocked": true,
+  "card": "card",
+  "options": [
+    "Yes, allow creation",
+    "No, deny creation",
+    "Cancel"
+  ],
+  "question_contains": "Allow creation of this file?",
+  "status": "blocked",
+  "actions": [
+    {
+      "do": "allow",
+      "keys": [
+        "1"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "deny",
+      "keys": [
+        "esc"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    },
+    {
+      "do": "key",
+      "key": "Esc",
+      "keys": [
+        "esc"
+      ],
+      "ui": {
+        "card": "none"
+      }
+    }
+  ]
+}

@@ -53,11 +53,12 @@ data class WorkInfo(val procs: List<ProcInfo>, val subagents: List<SubagentInfo>
         val root = agentProcess(procs, agent)
         val parents = root?.let { mutableSetOf(it.pid) }
             ?: procs.filter { agent.isNullOrBlank() && it.depth == 0 }.mapTo(mutableSetOf()) { it.pid }
+        val runtime = kiroRuntime(procs, agent, root)
         return buildList {
             for (proc in procs) {
                 if (proc.pid != root?.pid && proc.ppid in parents && !HELPER.containsMatchIn(proc.cmd)) {
                     parents += proc.pid
-                    add(proc)
+                    if (proc.pid !in runtime) add(proc)
                 }
             }
         }
@@ -158,12 +159,22 @@ fun protectedPids(work: WorkInfo, agent: String?): Set<Int> {
     // The pane's shell and any launcher (agent-startup.py) are never work.
     val roots = work.procs.filter { it.depth == 0 || it.cmd.contains("agent-startup") }.map { it.pid }.toMutableSet()
     val agentProc = agentProcess(work.procs, agent)
+    roots += kiroRuntime(work.procs, agent, agentProc)
     var cur: ProcInfo? = agentProc
     while (cur != null) {
         roots += cur.pid
         cur = byPid[cur.ppid]
     }
     return roots
+}
+
+// Older servers supply the entire tree. Keep Kiro's resident processes out of the stop menu.
+private fun kiroRuntime(procs: List<ProcInfo>, agent: String?, root: ProcInfo?): Set<Int> {
+    if (root == null || ruleAgent(agent) != "kiro") return emptySet()
+    fun ProcInfo.bundled(program: String) = name == program &&
+        Regex("""(?:.*/)?kiro-cli/(?:runtime/[^/]+/)?$program""").matches(cmd.substringBefore(' '))
+    val bun = procs.filter { it.ppid == root.pid && it.bundled("bun") }.mapTo(mutableSetOf()) { it.pid }
+    return bun + procs.filter { it.ppid in bun && it.bundled("node") }.map { it.pid }
 }
 
 private fun agentProcess(procs: List<ProcInfo>, agent: String?): ProcInfo? {

@@ -3,6 +3,8 @@ package com.billmongan.herdrdroid.questions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -32,6 +34,10 @@ class QuestionsFeed(
     /** The most a single pane's read may take before it counts as failed (a slow server never holds the others). */
     private val readTimeoutMs: Long = READ_TIMEOUT_MS,
     private val onPublished: (List<QuestionEntry>, List<QuestionEntry>) -> Unit = { _, _ -> },
+    /** 2.2.22: the card kept for a pane already confirmed in this visit, drawn without reading the pane again. */
+    private val cached: (QuestionSource) -> QuestionRead? = { null },
+    /** 2.2.22: forgets the kept card for a `server|pane` key when a fresh read is explicitly asked for. */
+    private val dropCached: (String) -> Unit = {},
     clock: () -> Long = System::currentTimeMillis,
 ) {
     private val clock = clock
@@ -49,6 +55,8 @@ class QuestionsFeed(
     private val pressHolds = HashSet<String>()
     private val typingHolds = HashSet<String>()
     private var job: Job? = null
+    private val checking = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    internal fun checking(key: String) = checking[key] == true
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val reads = Semaphore(MAX_PARALLEL_READS)
 
@@ -57,6 +65,7 @@ class QuestionsFeed(
         private set
 
     fun show() {
+        if (!visible) entries.forEach { aggregator.reread(it.key) }
         visible = true
         if (job?.isActive != true) job = scope.launch {
             // A previous visit can still be unwinding a cancelled read. This loop must
@@ -71,27 +80,49 @@ class QuestionsFeed(
     }
 
     /** Stops reading and forgets the list: its entries, their targets and every hold, while preserving question identities for unchanged cards on return. */
-    fun hide() {
+    fun hide(forget: Boolean = false) {
         visible = false
         job?.cancel()
         job = null
+        checking.clear()
         pressHolds.clear()
         typingHolds.clear()
-        val saved = aggregator.snapshotForRestore()
+        val saved = if (forget) emptyMap() else aggregator.snapshotForRestore()
         aggregator = QuestionsAggregator(clock, { ++nextGeneration }, saved)
         entries = emptyList()
+    }
+
+    internal fun streamed(key: String, pane: Pane, prompt: Prompt) {
+        if (!visible) return
+        syncHolds()
+        if (aggregator.changedOnScreen(key, pane, prompt)) {
+            publish()
+            poke()
+        }
     }
 
     /** Something changed (a pane's state, an answer sent) or Refresh was tapped: a round now, through the loop's one conflated wake. */
     fun poke() { wake.trySend(Unit) }
 
     /** Marks [key] immediately due and wakes the feed (e.g. after an explicit tall-Ask scan). */
-    fun reread(key: String) { aggregator.reread(key); poke() }
+    fun reread(key: String) { dropCached(key); aggregator.reread(key); poke() }
+
+    /** A final check at the tap found the question closed. Supersede older reads without retiring its successor. */
+    internal fun answered(key: String, generation: Long) {
+        val entry = aggregator.entry(key) ?: return
+        if (entry.generation != generation || entry.state != EntryState.READY) return
+        syncHolds()
+        aggregator.applyRead(entry.source, QuestionRead(null, null))
+        publish()
+    }
 
     /** Shows why an answer from the view wasn't sent on its entry; on the feed's own thread. */
     fun note(key: String, text: String) {
         scope.launch { aggregator.note(key, text); publish() }
     }
+
+    /** Takes the note of an answer that was not sent off its entry. */
+    fun clearNote(key: String) { aggregator.clearNote(key); publish() }
 
     /** A finger is on the entry (released in a finally when the press ends or is cancelled). */
     fun holdPress(key: String) { pressHolds += key; aggregator.hold(key) }
@@ -114,6 +145,8 @@ class QuestionsFeed(
      * runs add at most one more round, and its reads are only of panes due by then.
      */
     suspend fun refreshNow() = refreshRound(waitForRound = false)
+    /** A whole round of its own: one that is running is waited for first. */
+    suspend fun refreshAfter() = refreshRound(waitForRound = true)
 
     private suspend fun refreshRound(waitForRound: Boolean) {
         if (waitForRound) round.lock()
@@ -129,16 +162,25 @@ class QuestionsFeed(
     private suspend fun oneRound() {
         syncHolds()
         aggregator.update(sources())
-        publish()
-        val due = aggregator.due(REREAD_MS)
-        if (due.isEmpty()) return
         val agg = aggregator
+        val due = agg.due(REREAD_MS)
+        // A kept card can be drawn immediately. Opening the list or regaining a link still needs a live check this round.
+        if (visible) for (s in due) {
+            if (agg.entry(s.key)?.state == EntryState.READING) cached(s)?.let { checking[s.key] = true; agg.applyRead(s, it) }
+        }
+        publish()
+        if (due.isEmpty()) return
         coroutineScope {
             for (s in due) {
                 val token = agg.beginRead(s.key)
                 launch {
                     val r = reads.withPermit {
-                        try { withTimeoutOrNull(readTimeoutMs) { read(s) } } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
+                        try {
+                            // 2.2.22: a card kept for an entry that is still new is drawn from memory; an entry
+                            // already shown is read live, so a newer question in the same pane replaces it.
+                            val kept = if (!visible && agg.entry(s.key)?.state == EntryState.READING) cached(s) else null
+                            kept ?: withTimeoutOrNull(readTimeoutMs) { read(s) }
+                        } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
                     }
                     // Each read shows as soon as it is in, so one slow server never holds the others back.
                     if (agg !== aggregator) return@launch
@@ -146,6 +188,8 @@ class QuestionsFeed(
                     // The list as it is now: a pane that stopped needing you during the read is settled, not re-filled.
                     agg.update(sources())
                     agg.applyRead(s, r, token)
+                    if (r != null) checking.remove(s.key)
+                    if (agg.entry(s.key)?.state == EntryState.ANSWERED) dropCached(s.key)
                     publish()
                 }
             }
@@ -158,12 +202,13 @@ class QuestionsFeed(
         }
     }
 
-    private fun publish() {
+    internal fun publish() {
         val next = aggregator.entries()
         val previous = entries
         if (next != previous) {
-            onPublished(previous, next)
+            // First the list, then who counts it: the tile and the notification were one step behind.
             entries = next
+            onPublished(previous, next)
         }
     }
 

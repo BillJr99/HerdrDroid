@@ -19,6 +19,17 @@ internal fun parseWake(out: String): Herdr.Wake? {
     return Herdr.Wake(line.substring(6).trim(), line.startsWith("@@scr "))
 }
 
+// GNU grep needs a whole record (-z) for multiline footers and explicit Unicode properties.
+// Probe the actual tools on this host. A Mac with BSD grep can use Perl instead.
+internal const val SCREEN_GREP = "matcher=(env LC_ALL=C grep -Pz --); prefix='(*UTF)(*UCP)'"
+internal const val SCREEN_PERL = "matcher=(perl -CSA -0777 -e 'my \$re=shift; exit(<STDIN> =~ /\$re/ ? 0 : 1)'); prefix=''"
+
+internal fun screenMatchCommand(regex: String): String =
+    "\"\${matcher[@]}\" \"\$prefix\"" + shq(regex.replace("\\d", "\\p{Nd}")) + " >/dev/null"
+
+private val probe = screenMatchCommand("""(?im)^↑\s+\d (?:ok)$""") + " <<< 'first\n↑\u00a0١ OK'"
+internal val SCREEN_MATCHER = "{ $SCREEN_GREP; $probe || { $SCREEN_PERL; $probe; }; } 2>/dev/null"
+
 /**
  * The footer a Claude or OpenCode dialog shows, for herdr's `pane wait-output` (Rust regex syntax),
  * or null for other agents (2.1.4). Loose on purpose: a match only reads the list again, where
@@ -73,7 +84,7 @@ internal fun screenAskable(list: List<Pane>): List<Pane> = list.filter {
         // 2.2.7: herdr can call Hermes done or idle through a whole turn and through an approval.
         (it.agent == "hermes" && it.status != Status.NEEDS_YOU) ||
         // 2.2.15: the Hermes Telegram pane has no agent herdr knows; its prompt blocks are read from its screen.
-        (it.agent.isNullOrBlank() && !it.isProbe && it.status != Status.NEEDS_YOU && HermesTelegramScreen.identified(it))
+        (!it.isProbe && (it.scrollOffset ?: 0) == 0 && it.sendStatus != Status.NEEDS_YOU && HermesTelegramScreen.identified(it))
 }
 
 /**
@@ -100,6 +111,16 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
             val update = (if (p.agent == "codex") codexNeedsYouReason(t) else vibeNeedsYouReason(t)) == UPDATE_PROMPT_OPEN
             return@map if (update) p.copy(updatePrompt = true) else p
         }
+        // 2.3.6: herdr can keep "blocked" after an answer given elsewhere: only what is shown changes, sends do not.
+        if (p.status == Status.NEEDS_YOU && (p.scrollOffset ?: 0) == 0 && p.agent.equals("omp", true)) {
+            tails[p.id]?.let(::ompWentOn)?.let {
+                com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: herdr says blocked, but omp's own status line says $it; sends unchanged")
+                return@map p.copy(goneOn = it)
+            }
+        }
+        if (p.status == Status.NEEDS_YOU && p.agent.equals("muse", true) && !p.isProbe && (p.scrollOffset ?: 0) == 0) {
+            return@map p.copy(goneOn = tails[p.id]?.let(::museWentOn))
+        }
         val tail = tails[p.id]?.takeIf { p.id in askable }
         if (p.agent.equals("freehand", true)) {
             val t = tail ?: return@map p
@@ -114,8 +135,7 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
         }
         if (p.agent.equals("junie", true)) {
             val t = tail ?: return@map p
-            val junieDialog = detectJuniePermission(stripAnsi(t)) != null || detectJunieTrust(stripAnsi(t)) != null ||
-                detectJunieQuestion(stripAnsi(t)) != null
+            val junieDialog = detectJunieDialog(stripAnsi(t)) != null
             val sharedWhy = if (!junieDialog) screenChoicePromptReason(t, p.agent) else null
             if (junieDialog || sharedWhy != null) {
                 // A dialog is a live read: clear the stuck-working miss count here too, not only
@@ -138,9 +158,13 @@ internal fun markScreenNeedsYou(list: List<Pane>, tails: Map<String, String>): L
         if (p.agent.isNullOrBlank() && HermesTelegramScreen.identified(p)) {
             // 2.2.18: a live block with a read-only note (Telegram only, no generation, no real terminal) is
             // still a prompt waiting on the user, so it marks the pane too, not only one with buttons.
-            val open = tail != null && HermesTelegramPrompt.detect(tail) != null
-            if (open) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "${p.id}: a Hermes Telegram prompt is open; showing it as needs you, sends unchanged")
-            return@map if (open) p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.status) else p
+            if (tail.isNullOrBlank()) return@map p
+            val prompt = HermesTelegramPrompt.detect(tail)
+            if (prompt != null) return@map p.copy(status = Status.NEEDS_YOU, screenNeedsYouFrom = p.sendStatus,
+                telegramHeading = prompt.shownParts().heading)
+            // Only undo our own promotion, never a blocked status from the server.
+            return@map if (p.screenNeedsYouFrom == null) p else
+                p.copy(status = p.sendStatus, screenNeedsYouFrom = null, telegramHeading = null)
         }
         val agentWhy = when {
             tail == null -> null

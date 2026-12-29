@@ -3,13 +3,33 @@ package com.billmongan.herdrdroid.questions
 import com.billmongan.herdrdroid.hermes.HermesGatewayPort
 import com.billmongan.herdrdroid.hermes.HermesSession
 import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
+import com.billmongan.herdrdroid.hermes.hermesClarifyLabelIsUnchanged
+import com.billmongan.herdrdroid.hermes.visibleHermesCommand
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import org.json.JSONObject
 
 internal data class GatewayPromptKey(val sessionId: String, val promptId: String, val generation: Long)
 
-internal data class GatewayPrompt(val key: GatewayPromptKey, val session: HermesSession, val approval: Boolean) {
+/** Display only. Never retain an attachment, transcript or answer token on the observer. */
+internal data class HermesPreview(val text: String) {
+    override fun toString() = "HermesPreview"
+}
+
+private fun telegramPreview(row: JSONObject, approval: Boolean): HermesPreview? {
+    if (approval) return visibleHermesCommand(row)?.let(::HermesPreview)
+    val title = (row.opt("question") as? String)?.takeIf(String::isNotBlank) ?: return null
+    val choices = row.optJSONArray("choices")
+    return HermesPreview(buildString {
+        append(title)
+        if (choices != null) for (i in 0 until choices.length()) {
+            val choice = choices.opt(i) as? String ?: continue
+            if (choice.isNotBlank() && hermesClarifyLabelIsUnchanged(choice)) append("\n• ").append(choice)
+        }
+    })
+}
+
+internal data class GatewayPrompt(val key: GatewayPromptKey, val session: HermesSession, val approval: Boolean, val preview: HermesPreview? = null) {
     val sourceLabel get() = hermesSessionSourceLabel(session.source)
 }
 
@@ -77,7 +97,8 @@ internal suspend fun readGatewayQuestions(gateway: HermesGatewayPort, session: H
                 "clarify" -> false
                 else -> return@mapNotNull null
             }
-            GatewayPrompt(GatewayPromptKey(session.id, key, generation), session, approval)
+            val preview = if (session.source == "telegram" && generation > 0) telegramPreview(row, approval) else null
+            GatewayPrompt(GatewayPromptKey(session.id, key, generation), session, approval, preview)
         }.groupBy { it.key }.values.mapNotNull { it.distinct().singleOrNull() }
     } finally {
         if (gateway.connectionIdentity === connection) {

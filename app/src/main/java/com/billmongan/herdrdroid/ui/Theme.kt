@@ -48,6 +48,7 @@ object Palette {
     val Muted get() = pick(0xFF4A5160, 0xFFA4ACBA)
     val Line get() = pick(0xFFE3E6EB, 0xFF2A2F38)
     val Field get() = pick(0xFFC9CFD8, 0xFF3A404C)
+    /** Links and the chat's "N more lines" expander: at least 4.5:1 on the ground, card and bubble of every palette, light and dark. */
     val Blue get() = pick(0xFF2457C5, 0xFF6C9BFF)
     val OnBlue get() = pick(0xFFFFFFFF, 0xFF0B1630)
     val BlueSoft get() = pick(0xFFEDF3FE, 0xFF1A2540)
@@ -62,10 +63,10 @@ object Palette {
     /** A server that can't be reached. */
     val Red get() = pick(0xFFC0392B, 0xFFF2766B)
     /**
-     * 2.2.11 (Bill: "have the stop button be some other color besides the same yellow as the
+     * 2.2.11 (the user: "have the stop button be some other color besides the same yellow as the
      * question cards, maybe a light red"): the chat Stop button's own light red, an
      * errorContainer / onErrorContainer pair. Ink on soft is 7.4:1 light, 8.2:1 dark (WCAG AA).
-     * 2.2.15 (Bill: "Could you make the red stop button more red in 2.2.15 so it doesn't look so
+     * 2.2.15 (the user: "Could you make the red stop button more red in 2.2.15 so it doesn't look so
      * much like the blocked / question card yellow? Maybe like a pink color"): now a pink red, hue
      * about 340 degrees against the question cards' orange at about 26. Ink on soft is 6.5:1 light,
      * 7.6:1 dark (WCAG AA).
@@ -95,7 +96,7 @@ object Palette {
     val PurpleSoft get() = pick(0xFFF1EBFE, 0xFF261C3D)
     val PurpleTile get() = pick(0xFFE7DDFD, 0xFF2E2249)
     /**
-     * 2.2.15 (Bill: "status color in the server list for when a message draft is in the chat pane
+     * 2.2.15 (the user: "status color in the server list for when a message draft is in the chat pane
      * maybe a neon pink"): neon pink for an unsent chat draft, distinct from orange (needs you),
      * red (unreachable), purple (remote terminal draft) and Stop pink-red.
      * Dot contrast vs every card: >= 4.1:1 light, >= 3.1:1 dark (WCAG AA non-text).
@@ -156,11 +157,11 @@ enum class DarkPalette(val label: String, private val map: Map<Long, Long>) {
     ),
     GRUVBOX(
         "Gruvbox",
-        mapOf(0xFF0F1115 to 0xFF282828, 0xFF181B21 to 0xFF32302F, 0xFFE8EBF0 to 0xFFEBDBB2, 0xFFA4ACBA to 0xFFA89984, 0xFF2A2F38 to 0xFF504945, 0xFF6C9BFF to 0xFF83A598, 0xFF1A2540 to 0xFF2F3A3A, 0xFF1F2C4D to 0xFF36433F, 0xFF262B34 to 0xFF3C3836, 0xFF1C2027 to 0xFF2E2C2B, 0xFF14171D to 0xFF1D2021, 0xFF22262E to 0xFF3C3836, 0xFF20242B to 0xFF32302F, 0xFF353B46 to 0xFF504945, 0xFF15181E to 0xFF282828, 0xFF1B1F26 to 0xFF1D2021, 0xFF5CCB8F to 0xFFB8BB26, 0xFFF0A060 to 0xFFFE8019, 0xFFC4A5FF to 0xFFD3869B, 0xFF08090C to 0xFF1D2021),
+        mapOf(0xFF0F1115 to 0xFF282828, 0xFF181B21 to 0xFF32302F, 0xFFE8EBF0 to 0xFFEBDBB2, 0xFFA4ACBA to 0xFFA89984, 0xFF2A2F38 to 0xFF504945, 0xFF6C9BFF to 0xFF8CAB9F, 0xFF1A2540 to 0xFF2F3A3A, 0xFF1F2C4D to 0xFF36433F, 0xFF262B34 to 0xFF3C3836, 0xFF1C2027 to 0xFF2E2C2B, 0xFF14171D to 0xFF1D2021, 0xFF22262E to 0xFF3C3836, 0xFF20242B to 0xFF32302F, 0xFF353B46 to 0xFF504945, 0xFF15181E to 0xFF282828, 0xFF1B1F26 to 0xFF1D2021, 0xFF5CCB8F to 0xFFB8BB26, 0xFFF0A060 to 0xFFFE8019, 0xFFC4A5FF to 0xFFD3869B, 0xFF08090C to 0xFF1D2021),
     ),
     SOLARIZED(
         "Solarized Dark",
-        mapOf(0xFF0F1115 to 0xFF002B36, 0xFF181B21 to 0xFF073642, 0xFFE8EBF0 to 0xFFEEE8D5, 0xFFA4ACBA to 0xFF93A1A1, 0xFF2A2F38 to 0xFF0F4A57, 0xFF6C9BFF to 0xFF268BD2, 0xFF1A2540 to 0xFF0B3A55, 0xFF1F2C4D to 0xFF0E4560, 0xFF262B34 to 0xFF0A3A47, 0xFF1C2027 to 0xFF04303B, 0xFF14171D to 0xFF00232D, 0xFF22262E to 0xFF0A3A47, 0xFF20242B to 0xFF073642, 0xFF353B46 to 0xFF145564, 0xFF15181E to 0xFF002B36, 0xFF1B1F26 to 0xFF00242E, 0xFF5CCB8F to 0xFF859900, 0xFFF0A060 to 0xFFCB4B16, 0xFFC4A5FF to 0xFF6C71C4, 0xFF08090C to 0xFF001F27),
+        mapOf(0xFF0F1115 to 0xFF002B36, 0xFF181B21 to 0xFF073642, 0xFFE8EBF0 to 0xFFEEE8D5, 0xFFA4ACBA to 0xFF93A1A1, 0xFF2A2F38 to 0xFF0F4A57, 0xFF6C9BFF to 0xFF58A6DC, 0xFF1A2540 to 0xFF0B3A55, 0xFF1F2C4D to 0xFF0E4560, 0xFF262B34 to 0xFF0A3A47, 0xFF1C2027 to 0xFF04303B, 0xFF14171D to 0xFF00232D, 0xFF22262E to 0xFF0A3A47, 0xFF20242B to 0xFF073642, 0xFF353B46 to 0xFF145564, 0xFF15181E to 0xFF002B36, 0xFF1B1F26 to 0xFF00242E, 0xFF5CCB8F to 0xFF859900, 0xFFF0A060 to 0xFFCB4B16, 0xFFC4A5FF to 0xFF6C71C4, 0xFF08090C to 0xFF001F27),
     ),
     ONE_DARK(
         "One Dark",
@@ -175,9 +176,9 @@ enum class DarkPalette(val label: String, private val map: Map<Long, Long>) {
 enum class LightPalette(val label: String, private val map: Map<Long, Long>) {
     STANDARD("Standard light", emptyMap()),
     SEPIA("Sepia Paper", mapOf(0xFFF5F6F8 to 0xFFF4ECD8, 0xFFFFFFFF to 0xFFFBF6EA, 0xFF15171C to 0xFF3B2F22, 0xFF4A5160 to 0xFF6B5B47, 0xFFE3E6EB to 0xFFE4D7BC, 0xFFC9CFD8 to 0xFFCDBE9F, 0xFF2457C5 to 0xFF8A4B1F, 0xFFEDF3FE to 0xFFF3E5CF, 0xFFE3ECFD to 0xFFEEDCC0, 0xFFEEF0F3 to 0xFFEFE5CF, 0xFFF7F8FA to 0xFFF7EFDD, 0xFFD5DAE2 to 0xFFD9CAA9, 0xFF3A404C to 0xFF4A3C2C, 0xFFF3F5F8 to 0xFFF1E7D2, 0xFFE9ECF1 to 0xFFEBDFC6, 0xFFF8F9FB to 0xFFF7F0E0, 0xFFECEFF3 to 0xFFEDE2CB, 0xFF1F7A4D to 0xFF4F6B2E, 0xFFE8833A to 0xFFC2671C)),
-    SOLARIZED_LIGHT("Solarized Light", mapOf(0xFFF5F6F8 to 0xFFFDF6E3, 0xFFFFFFFF to 0xFFFFFBEF, 0xFF15171C to 0xFF073642, 0xFF4A5160 to 0xFF586E75, 0xFFE3E6EB to 0xFFEEE8D5, 0xFFC9CFD8 to 0xFFD3CBB4, 0xFF2457C5 to 0xFF268BD2, 0xFFEDF3FE to 0xFFEAF1F2, 0xFFE3ECFD to 0xFFDDEBF0, 0xFFEEF0F3 to 0xFFF2ECD8, 0xFFF7F8FA to 0xFFF8F2DF, 0xFFD5DAE2 to 0xFFDCD4BD, 0xFF3A404C to 0xFF34505A, 0xFFF3F5F8 to 0xFFF4EEDB, 0xFFE9ECF1 to 0xFFEEE8D5, 0xFFF8F9FB to 0xFFFAF4E2, 0xFFECEFF3 to 0xFFEEE8D5, 0xFF1F7A4D to 0xFF859900, 0xFFE8833A to 0xFFCB4B16)),
-    GITHUB_LIGHT("GitHub Light", mapOf(0xFFF5F6F8 to 0xFFF6F8FA, 0xFFFFFFFF to 0xFFFFFFFF, 0xFF15171C to 0xFF1F2328, 0xFF4A5160 to 0xFF59636E, 0xFFE3E6EB to 0xFFD0D7DE, 0xFFC9CFD8 to 0xFFAFB8C1, 0xFF2457C5 to 0xFF0969DA, 0xFFEDF3FE to 0xFFDDF4FF, 0xFFE3ECFD to 0xFFCFE9FF, 0xFFEEF0F3 to 0xFFEFF2F5, 0xFFF7F8FA to 0xFFF6F8FA, 0xFFD5DAE2 to 0xFFD0D7DE, 0xFF3A404C to 0xFF3B434B, 0xFFF3F5F8 to 0xFFF6F8FA, 0xFFE9ECF1 to 0xFFEAEEF2, 0xFFF8F9FB to 0xFFF9FAFB, 0xFFECEFF3 to 0xFFEFF1F3, 0xFF1F7A4D to 0xFF1A7F37, 0xFFE8833A to 0xFFBC4C00)),
-    LATTE("Catppuccin Latte", mapOf(0xFFF5F6F8 to 0xFFE6E9EF, 0xFFFFFFFF to 0xFFEFF1F5, 0xFF15171C to 0xFF4C4F69, 0xFF4A5160 to 0xFF6C6F85, 0xFFE3E6EB to 0xFFCCD0DA, 0xFFC9CFD8 to 0xFFBCC0CC, 0xFF2457C5 to 0xFF1E66F5, 0xFFEDF3FE to 0xFFDCE5FB, 0xFFE3ECFD to 0xFFD0DCF9, 0xFFEEF0F3 to 0xFFE1E4EA, 0xFFF7F8FA to 0xFFEAEDF2, 0xFFD5DAE2 to 0xFFCCD0DA, 0xFF3A404C to 0xFF5C5F77, 0xFFF3F5F8 to 0xFFE6E9EF, 0xFFE9ECF1 to 0xFFDCE0E8, 0xFFF8F9FB to 0xFFEAEDF2, 0xFFECEFF3 to 0xFFDCE0E8, 0xFF1F7A4D to 0xFF40A02B, 0xFFE8833A to 0xFFFE640B)),
+    SOLARIZED_LIGHT("Solarized Light", mapOf(0xFFF5F6F8 to 0xFFFDF6E3, 0xFFFFFFFF to 0xFFFFFBEF, 0xFF15171C to 0xFF073642, 0xFF4A5160 to 0xFF586E75, 0xFFE3E6EB to 0xFFEEE8D5, 0xFFC9CFD8 to 0xFFD3CBB4, 0xFF2457C5 to 0xFF1D6BA2, 0xFFEDF3FE to 0xFFEAF1F2, 0xFFE3ECFD to 0xFFDDEBF0, 0xFFEEF0F3 to 0xFFF2ECD8, 0xFFF7F8FA to 0xFFF8F2DF, 0xFFD5DAE2 to 0xFFDCD4BD, 0xFF3A404C to 0xFF34505A, 0xFFF3F5F8 to 0xFFF4EEDB, 0xFFE9ECF1 to 0xFFEEE8D5, 0xFFF8F9FB to 0xFFFAF4E2, 0xFFECEFF3 to 0xFFEEE8D5, 0xFF1F7A4D to 0xFF859900, 0xFFE8833A to 0xFFCB4B16)),
+    GITHUB_LIGHT("GitHub Light", mapOf(0xFFF5F6F8 to 0xFFF6F8FA, 0xFFFFFFFF to 0xFFFFFFFF, 0xFF15171C to 0xFF1F2328, 0xFF4A5160 to 0xFF59636E, 0xFFE3E6EB to 0xFFD0D7DE, 0xFFC9CFD8 to 0xFFAFB8C1, 0xFF2457C5 to 0xFF0966D3, 0xFFEDF3FE to 0xFFDDF4FF, 0xFFE3ECFD to 0xFFCFE9FF, 0xFFEEF0F3 to 0xFFEFF2F5, 0xFFF7F8FA to 0xFFF6F8FA, 0xFFD5DAE2 to 0xFFD0D7DE, 0xFF3A404C to 0xFF3B434B, 0xFFF3F5F8 to 0xFFF6F8FA, 0xFFE9ECF1 to 0xFFEAEEF2, 0xFFF8F9FB to 0xFFF9FAFB, 0xFFECEFF3 to 0xFFEFF1F3, 0xFF1F7A4D to 0xFF1A7F37, 0xFFE8833A to 0xFFBC4C00)),
+    LATTE("Catppuccin Latte", mapOf(0xFFF5F6F8 to 0xFFE6E9EF, 0xFFFFFFFF to 0xFFEFF1F5, 0xFF15171C to 0xFF4C4F69, 0xFF4A5160 to 0xFF6C6F85, 0xFFE3E6EB to 0xFFCCD0DA, 0xFFC9CFD8 to 0xFFBCC0CC, 0xFF2457C5 to 0xFF1A59D5, 0xFFEDF3FE to 0xFFDCE5FB, 0xFFE3ECFD to 0xFFD0DCF9, 0xFFEEF0F3 to 0xFFE1E4EA, 0xFFF7F8FA to 0xFFEAEDF2, 0xFFD5DAE2 to 0xFFCCD0DA, 0xFF3A404C to 0xFF5C5F77, 0xFFF3F5F8 to 0xFFE6E9EF, 0xFFE9ECF1 to 0xFFDCE0E8, 0xFFF8F9FB to 0xFFEAEDF2, 0xFFECEFF3 to 0xFFDCE0E8, 0xFF1F7A4D to 0xFF40A02B, 0xFFE8833A to 0xFFFE640B)),
     ROSE_PINE_DAWN("Rosé Pine Dawn", mapOf(0xFFF5F6F8 to 0xFFFAF4ED, 0xFFFFFFFF to 0xFFFFFAF3, 0xFF15171C to 0xFF575279, 0xFF4A5160 to 0xFF6E6A86, 0xFFE3E6EB to 0xFFEBE0D6, 0xFFC9CFD8 to 0xFFDFD5CB, 0xFF2457C5 to 0xFF286983, 0xFFEDF3FE to 0xFFE3EEF0, 0xFFE3ECFD to 0xFFD6E6EA, 0xFFEEF0F3 to 0xFFF2E9E1, 0xFFF7F8FA to 0xFFF7EFE6, 0xFFD5DAE2 to 0xFFDFD5CB, 0xFF3A404C to 0xFF5F5A7E, 0xFFF3F5F8 to 0xFFF4EDE5, 0xFFE9ECF1 to 0xFFF2E9E1, 0xFFF8F9FB to 0xFFF9F2EA, 0xFFECEFF3 to 0xFFF2E9E1, 0xFF1F7A4D to 0xFF56949F, 0xFFE8833A to 0xFFD7827E)),
     ;
 
@@ -251,7 +252,7 @@ private val AppType = Typography().let { t ->
 enum class ThemeMode(val label: String) { SYSTEM("Match phone"), LIGHT("Light"), DARK("Dark") }
 
 @Composable
-fun HerdrTheme(dark: Boolean, variant: DarkPalette = DarkPalette.STANDARD, light: LightPalette = LightPalette.STANDARD, content: @Composable () -> Unit) {
+fun HerdrTheme(dark: Boolean, variant: DarkPalette = DarkPalette.STANDARD, light: LightPalette = LightPalette.STANDARD, clock24: Boolean = false, dayFirst: Boolean = false, content: @Composable () -> Unit) {
     Palette.dark = dark
     Palette.variant = variant
     Palette.lightVariant = light
@@ -273,16 +274,20 @@ fun HerdrTheme(dark: Boolean, variant: DarkPalette = DarkPalette.STANDARD, light
                 outline = Palette.Field, error = Palette.OrangeInk,
             )
         }
-        MaterialTheme(colorScheme = colors, typography = AppType, content = content)
+        androidx.compose.runtime.CompositionLocalProvider(LocalQuotaClock24 provides clock24, LocalDayFirst provides dayFirst) {
+            MaterialTheme(colorScheme = colors, typography = AppType, content = content)
+        }
     }
 }
 
 data class StatusLook(val label: String, val ink: Color, val bg: Color, val tile: Color)
 
-fun look(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false, draft: Boolean = false, chatDraft: Boolean = false, blocked: Boolean = false) = when {
+fun look(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false, draft: Boolean = false, chatDraft: Boolean = false, blocked: Boolean = false, command: Boolean = false) = when {
     blocked -> StatusLook("Unavailable", Palette.Red, Palette.Gray, Palette.Gray)
+    draft && chatDraft -> StatusLook("Draft", Palette.DraftPinkInk, Palette.DraftPinkSoft, Palette.DraftPinkTile)
+    draft -> StatusLook("Draft", Palette.Purple, Palette.PurpleSoft, Palette.PurpleTile)
+    command -> StatusLook("Needs you", Palette.OrangeInk, Palette.OrangeSoft, Palette.OrangeTile)
     showsChatDraft(status, chatDraft) -> StatusLook("Draft", Palette.DraftPinkInk, Palette.DraftPinkSoft, Palette.DraftPinkTile)
-    com.billmongan.herdrdroid.herdr.showsDraft(status, draft) -> StatusLook("Draft", Palette.Purple, Palette.PurpleSoft, Palette.PurpleTile)
     else -> lookOf(status, backgroundBusy, updatePrompt)
 }
 
@@ -295,12 +300,12 @@ private fun lookOf(status: Status, backgroundBusy: Boolean, updatePrompt: Boolea
 }
 
 @Composable
-fun StatusPill(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false, draft: Boolean = false, chatDraft: Boolean = false, blocked: Boolean = false) {
-    if (!blocked && showsChatDraft(status, chatDraft)) {
+fun StatusPill(status: Status, backgroundBusy: Boolean = false, updatePrompt: Boolean = false, draft: Boolean = false, chatDraft: Boolean = false, blocked: Boolean = false, command: Boolean = false) {
+    if (!blocked && showsChatDraft(status, chatDraft, command)) {
         ChatDraftBadge("Draft", "Unsent chat draft")
         return
     }
-    val l = look(status, backgroundBusy, updatePrompt, draft, chatDraft, blocked)
+    val l = look(status, backgroundBusy, updatePrompt, draft, chatDraft, blocked, command)
     Text(
         l.label,
         color = l.ink,
@@ -313,8 +318,8 @@ fun StatusPill(status: Status, backgroundBusy: Boolean = false, updatePrompt: Bo
 }
 
 @Composable
-fun AgentTile(initial: String, status: Status, size: Int = 44, chatDraft: Boolean = false, blocked: Boolean = false) {
-    val l = look(status, chatDraft = chatDraft, blocked = blocked)
+fun AgentTile(initial: String, status: Status, size: Int = 44, chatDraft: Boolean = false, blocked: Boolean = false, command: Boolean = false, draft: Boolean = false) {
+    val l = look(status, draft = draft, chatDraft = chatDraft, blocked = blocked, command = command)
     Box(
         Modifier
             .size(size.dp)
@@ -323,9 +328,11 @@ fun AgentTile(initial: String, status: Status, size: Int = 44, chatDraft: Boolea
     ) {
         Text(
             initial,
-            color = if (blocked || status == Status.NEEDS_YOU || status == Status.WORKING || showsChatDraft(status, chatDraft)) l.ink else Palette.Muted,
+            color = if (blocked || command || status == Status.NEEDS_YOU || status == Status.WORKING || showsChatDraft(status, chatDraft, command)) l.ink else Palette.Muted,
             fontWeight = FontWeight.Bold,
-            fontSize = (size * 0.4).sp,
+            // The tile has a fixed size, so its letter does not grow with the text.
+            fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.4).dp.toSp() },
+            lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.6).dp.toSp() },
         )
     }
 }

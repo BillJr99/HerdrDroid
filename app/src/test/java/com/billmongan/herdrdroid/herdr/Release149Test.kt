@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 1.4.9: Grok's command approval as Bill saw it (Bill: "Grok is stuck on another fake question box"). */
+/** 1.4.9: Grok's command approval as the user saw it (the user: "Grok is stuck on another fake question box"). */
 class Release149Test {
     private val screen = javaClass.getResource("/screens/grok/captured-2026-11-15b/scan-approval.txt")!!.readText()
 

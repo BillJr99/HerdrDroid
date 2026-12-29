@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Hooks need review
+options: Trust all | Review | Close
+source: Codex hooks-review table, derived from the 0.172.0 fixture, read from the screen.

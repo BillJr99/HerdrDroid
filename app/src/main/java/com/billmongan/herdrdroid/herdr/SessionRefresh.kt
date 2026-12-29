@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import com.billmongan.herdrdroid.transcript.LiveSession
 
 /**
- * 2.2.12 (Bill: "I'm seeing a warning: herdr out of date, the chat follows the terminal session. Make sure
+ * 2.2.12 (the user: "I'm seeing a warning: herdr out of date, the chat follows the terminal session. Make sure
  * it refreshes when this happens automatically"). After a fresh restart the agent's own record names the
  * new session while herdr still holds the old one (its integration reports only when the agent's session
  * start hook runs). The app never reports a session to herdr; it re-reads the pane list on a short backoff

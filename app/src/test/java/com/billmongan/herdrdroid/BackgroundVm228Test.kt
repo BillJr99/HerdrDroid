@@ -3,6 +3,7 @@ package com.billmongan.herdrdroid
 import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -74,6 +75,8 @@ class BackgroundVm228Test {
         var atClear: (() -> Unit)? = null
         /** 2.2.18: runs after each Backspace write, as the agent redraws its box. */
         var afterClear: (() -> Unit)? = null
+        /** 2.2.33: runs once text was typed into the box, as the agent redraws it. */
+        var afterType: (() -> Unit)? = null
         var terminal = "t1"
         /** The terminal the computer reports (null: [terminal]). */
         var remoteTerminal: String? = null
@@ -91,6 +94,8 @@ class BackgroundVm228Test {
         var reads = 0
         var pushReads = 0
         val prompts = mutableListOf<String>()
+        /** Runs once a message was typed, as the agent redraws its screen. */
+        var afterPrompt: (() -> Unit)? = null
         /** The computer refuses the message write (nothing is typed). */
         var promptFails = false
         /** The computer has the message write, but its answer waits for this. */
@@ -114,13 +119,16 @@ class BackgroundVm228Test {
             shadowOf(Looper.getMainLooper()).idle()
         }
 
-        fun takeParkedForSwitch(serverId: String) {
+        fun parkForSwitch() {
+            val open = vm.serverLinks.acquire(server) { ssh }
+            field("openLink").set(vm, open)
             field("ssh").set(vm, ssh)
             AppViewModel::class.java.getDeclaredMethod("park").apply { isAccessible = true }.invoke(vm)
-            val kept = AppViewModel::class.java.getDeclaredMethod("takeParked", String::class.java)
-                .apply { isAccessible = true }.invoke(vm, serverId)
-            assertEquals(null, kept)
-            assertTrue("The old SSH is permanently closed before opening the new server", ssh.isClosed)
+            vm.reloadServers()
+            val check = vm.serverLinks.acquire(server) { error("The health check must reuse the parked link") }
+            assertTrue("The old SSH remains available to its watcher", check.ssh === ssh && !ssh.isClosed)
+            check.release(park = false)
+            assertTrue(ssh.isClosed)
         }
 
         fun refreshWorkScreen() {
@@ -149,6 +157,8 @@ class BackgroundVm228Test {
             AppViewModel.PaneDraftShown(checkNotNull(vm.cardTarget("p1")), text, actionable = true, clearable = true)
 
         fun drain(ms: Long = 30, rounds: Int = 60) = repeat(rounds) {
+            // No composition runs here, so the view model's snapshotFlow hears of state changes only through this.
+            Snapshot.sendApplyNotifications()
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
             Thread.sleep(2)
         }
@@ -229,11 +239,11 @@ class BackgroundVm228Test {
                     beforeNthRead?.invoke(reads)
                     ok(frame).also { afterRead?.also { afterRead = null }?.invoke() }
                 }
-                command.contains("'agent' 'prompt' 'p1' ") -> { prompts += command; writeReply?.await(); if (promptFails) ExecResult(1, "", "refused") else ok("") }
+                command.contains("'agent' 'prompt' 'p1' ") -> { prompts += command; writeReply?.await(); if (promptFails) ExecResult(1, "", "refused") else ok("").also { afterPrompt?.invoke() } }
                 // Refused on the second route too (typed with `pane run`), before anything is typed.
                 promptFails && command.contains("'pane' 'run' 'p1' ") ->
                     ExecResult(1, "", """{"error":{"code":"pane_not_found","message":"pane p1 not found"}}""")
-                command.contains("'pane' 'send-text' 'p1' ") -> { prompts += command; ok("") }
+                command.contains("'pane' 'send-text' 'p1' ") -> { prompts += command; afterType?.invoke(); ok("") }
                 command.contains("'pane' 'send-keys' 'p1' ") -> {
                     keys += Regex("""'pane' 'send-keys' 'p1' '([^']+)'""").find(command)?.groupValues?.get(1).orEmpty()
                     if ("'backspace'" in command) afterClear?.invoke()
@@ -259,6 +269,12 @@ class BackgroundVm228Test {
         @Suppress("UNCHECKED_CAST")
         fun state(name: String, value: Any?) { (field("$name\$delegate").get(vm) as MutableState<Any?>).value = value }
 
+        /** What the waiting message's own row says (2.2.20), or "". */
+        fun said(text: String) = vm.pendingSends.single { it.text == text }.said.orEmpty()
+
+        /** The notice in p1's chat (2.2.20), or "". */
+        fun inPane() = vm.sendNoticeFor("p1").orEmpty()
+
         /** A message in the agent's own queue, as the chat shows it greyed. */
         fun pending(text: String): AppViewModel.PendingSend {
             val p = AppViewModel.PendingSend(77L, "p1", text, System.currentTimeMillis(), 0, serverId = "fixture")
@@ -267,8 +283,8 @@ class BackgroundVm228Test {
         }
     }
 
-    @Test fun switchingServersClosesUnusedParkedConnection() = fixture("claude", fg) {
-        takeParkedForSwitch("another-server")
+    @Test fun switchingServersKeepsParkedConnectionForItsWatcher() = fixture("claude", fg) {
+        parkForSwitch()
     }
 
     @Test fun blankReadClearsOldWorkScreen() = fixture("claude", fg) {
@@ -384,7 +400,7 @@ class BackgroundVm228Test {
         assertTrue(read.isCompleted)
         val shown = checkNotNull(vm.terminalFrame("p1"))
         // 2.2.17: the terminal Ctrl+B route is the raw key route, which reads no screen before
-        // the key, so the clear lands before the press, as it does when Bill leaves Terminal
+        // the key, so the clear lands before the press, as it does when the user leaves Terminal
         // (DisposableEffect) before any key can be pressed. The verified-frame gate refuses.
         vm.clearTerminalFrame()
         vm.backgroundTerminalTask("p1", shown)
@@ -566,7 +582,7 @@ class BackgroundVm228Test {
         assertEquals(emptyList<String>(), keys)
     }
 
-    // -- 2.2.13: Claude's keys, best effort and honest (Bill, 2026-11-30) ------------------------------------------
+    // -- 2.2.13: Claude's keys, best effort and honest (the user, 2026-11-30) ------------------------------------------
 
     private fun cap(n: String) = res("/screens/claude/captured-2.1.332-background/$n.txt")
     private val tickA get() = cap("foreground-tick-a")
@@ -602,13 +618,14 @@ class BackgroundVm228Test {
         assertEquals(listOf("ctrl+b"), keys)
     }
 
-    @Test fun eachTapSendsOneKeyAndSaysCheckThePane() {
+    @Test fun eachTapSendsOneKeyAndOnlyCtrlBSaysSo() {
         for (key in listOf("ctrl+b", "ctrl+enter")) fixture("claude", tickA) {
             vm.backgroundCheckMs = 10
             if (key == "ctrl+b") vm.backgroundForeground("p1") else vm.ctrlEnterForeground("p1")
             drain(ms = 30, rounds = 120)
             assertEquals(listOf(key), keys)
-            assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Sent ${if (key == "ctrl+b") "Ctrl+B" else "Ctrl+Enter"}; check the pane"))
+            if (key == "ctrl+b") assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Sent Ctrl+B; check the pane"))
+            else assertEquals("", vm.notice.orEmpty())
             assertTrue(vm.backgroundingPanes.isEmpty())
         }
     }
@@ -653,7 +670,7 @@ class BackgroundVm228Test {
         drain(ms = 30, rounds = 120)
         assertEquals(vm.notice.orEmpty(), listOf("ctrl+enter"), keys)
         assertEquals(null, vm.claudeSendNowAsk)
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("no longer shows 1 of the queued messages"))
+        assertFalse(inPane(), Regex("Sent|no longer shows|check the pane").containsMatchIn(inPane()))
     }
 
     @Test fun confirmedSendNowSendsOneCtrlEnterAndCancelSendsNone() {
@@ -687,7 +704,7 @@ class BackgroundVm228Test {
         drain()
         assertEquals(0, checks)
         assertEquals(emptyList<String>(), keys)
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("changed since you were asked"))
+        assertTrue(inPane(), inPane().contains("changed since you were asked"))
     }
 
     @Test fun aReplacedOccupantBeforeConfirmGetsNoKey() = fixture("claude", queuedWriting) {
@@ -901,9 +918,76 @@ class BackgroundVm228Test {
         val behindTask = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")
         fixture("claude", behindTask) {
             refreshWorkScreen()
-            // 2.2.18 (Bill: "Yes, send it now"): a running task no longer keeps it off.
+            // 2.2.18 (the user: "Yes, send it now"): a running task no longer keeps it off.
             assertNull(vm.sendImmediatelyBlock("p1"))
         }
+    }
+
+    // -- 2.2.33: "Claude's input box has text in it" when it has none -----------------------------------------------
+
+    /** [screen] with [text] typed in Claude's box (its last prompt row). */
+    private fun typedInBox(screen: String, text: String): String {
+        val rows = screen.split("\n").toMutableList()
+        val at = rows.indexOfLast { com.billmongan.herdrdroid.herdr.stripAnsi(it).trimStart().startsWith("\u276F") }
+        rows[at] = "\u276F\u00A0$text"
+        return rows.joinToString("\n")
+    }
+
+    // Text another tool typed and sent a moment ago: the box is empty again, and Send now must go.
+    @Test fun aBoxThatWasJustTypedInAndIsEmptyAgainDoesNotHoldSendNow() = fixture("claude", queuedWriting) {
+        vm.backgroundCheckMs = 10
+        refreshWorkScreen()
+        vm.askClaudeSendNow("p1")
+        assertEquals("p1", vm.claudeSendNowAsk?.paneId)
+        vm.noteInputLineForPaneRead("p1", queuedWriting)
+        vm.noteInputLineForPaneRead("p1", typedInBox(queuedWriting, "a line another tool typed"))
+        afterCtrlB = queuedTaken
+        vm.confirmClaudeSendNow("p1")
+        drain(ms = 30, rounds = 120)
+        assertEquals(inPane(), listOf("ctrl+enter"), keys)
+    }
+
+    @Test fun textSeenOnAnEarlierReadDoesNotGreyOutSendImmediately() =
+        fixture("claude", typedInBox(queuedWriting, "half a line")) {
+            refreshWorkScreen()
+            assertNull(vm.sendImmediatelyBlock("p1"))
+        }
+
+    // The app's own send still being typed or echoed: gone on the next read.
+    @Test fun textThatLeavesTheBoxWithinTwoSecondsDoesNotHoldSendImmediately() =
+        fixture("claude", typedInBox(queuedWriting, "the message still arriving")) {
+            afterRead = { frame = queuedWriting }
+            val p = pending("pick this up")
+            vm.sendPendingImmediately(p.text, p.at)
+            drain(ms = 30, rounds = 120)
+            assertEquals(inPane() + said(p.text), "p1", vm.claudeSendNowAsk?.paneId)
+        }
+
+    @Test fun realTypedTextIsShownWithSendAnywayAndSentAroundIt() {
+        val draft = "a note typed at the computer"
+        // No Android keystore under Robolectric: the draft is saved unsealed, as in the other draft tests.
+        val seal = DraftSeal.seal
+        val unseal = DraftSeal.open
+        DraftSeal.seal = { it }
+        DraftSeal.open = { it }
+        try { fixture("claude", typedInBox(queuedWriting, draft)) {
+            vm.backgroundCheckMs = 10
+            val p = pending("pick this up")
+            vm.sendPendingImmediately(p.text, p.at)
+            drain(ms = 30, rounds = 120)
+            val ask = checkNotNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask) { said(p.text) + inPane() }
+            assertEquals(listOf(draft), ask.readings)
+            assertEquals("Send anyway", ask.confirmLabel)
+            assertEquals(emptyList<String>(), keys)
+            afterClear = { frame = queuedWriting }
+            afterCtrlB = queuedTaken
+            afterType = { frame = typedInBox(queuedTaken, draft) }
+            com.billmongan.herdrdroid.herdr.SendAnyway.confirm(ask)
+            drain(ms = 50, rounds = 200)
+            assertEquals("${said(p.text)} | ${inPane()} | $keys", 1, keys.count { it == "ctrl+enter" })
+            assertTrue(keys.indexOf("backspace") in 0 until keys.indexOf("ctrl+enter"))
+            assertTrue("the draft is typed back", prompts.single().contains(draft))
+        } } finally { DraftSeal.seal = seal; DraftSeal.open = unseal }
     }
 
     // -- 2.2.13 review round 2 (codex): a row's Background moves only the command that row named --
@@ -946,7 +1030,7 @@ class BackgroundVm228Test {
         assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("different command"))
     }
 
-    // -- 2.2.15 (Bill, 2026-12-04: "Clicking background says not sent the pane changed ... that is a made up blocker") --
+    // -- 2.2.15 (the user, 2026-12-04: "Clicking background says not sent the pane changed ... that is a made up blocker") --
 
     @Test fun backgroundGoesWhenTheSameClaudeReportsAnotherFolderOrSession() {
         // The app's list knows the pane without herdr's foreground folder or session; the fresh read has both
@@ -1129,7 +1213,7 @@ class BackgroundVm228Test {
 
     private val readyBehindTask get() = res("/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi")
 
-    // -- 2.2.18 (hd2218-sendnow-greyed, Bill: "Yes, send it now"): these two pinned the old QueuedOnly-only rule --
+    // -- 2.2.18 (hd2218-sendnow-greyed, the user: "Yes, send it now"): these two pinned the old QueuedOnly-only rule --
 
     @Test fun readyOfferEnablesSendImmediatelyForClaude() = fixture("claude", readyBehindTask) {
         refreshWorkScreen()
@@ -1164,6 +1248,60 @@ class BackgroundVm228Test {
         vm.confirmClaudeSendNow("p1")
         drain(ms = 30, rounds = 120)
         assertEquals(vm.notice.orEmpty(), listOf("ctrl+x ctrl+s"), keys)
+    }
+
+    // 2.2.32: Claude Code 2.1.355 with helpers running. Send immediately, confirm, one key, and the queue read until it is empty.
+    private fun cap355(n: String) = res("/screens/claude/captured-2.1.355-send-now/$n.ansi")
+
+    @Test fun sendNowGoesWithAHelpersMessageInTheQueue() {
+        for (name in listOf("helpers-two-queued", "many-helpers-two-queued", "helper-message-under-queue", "helper-message-over-queue", "vim-insert", "footer-cut-45-columns"))
+            fixture("claude", cap355(name)) {
+                vm.backgroundCheckMs = 10
+                afterCtrlB = cap355("helpers-after-ctrl-enter")
+                val p = pending("reply only")
+                vm.sendPendingImmediately(p.text, p.at)
+                drain()
+                assertEquals("$name: ${inPane()}", "p1", vm.claudeSendNowAsk?.paneId)
+                vm.confirmClaudeSendNow("p1")
+                drain(ms = 30, rounds = 120)
+                assertEquals("$name: ${inPane()}", listOf("ctrl+enter"), keys)
+                assertFalse(inPane(), Regex("Sent|no longer shows|check the pane").containsMatchIn(inPane()))
+            }
+    }
+
+    /** Confirms Send now on two queued messages; the screen turns to [after] once the key went. */
+    private fun Fixture.confirmSendNow(after: String?) {
+        vm.backgroundCheckMs = 10
+        afterCtrlB = after
+        refreshWorkScreen()
+        vm.askClaudeSendNow("p1")
+        vm.confirmClaudeSendNow("p1")
+    }
+
+    @Test fun aQueueStillHeldAfterTheKeyIsSaidWithNoSecondKey() = fixture("claude", cap355("helpers-two-queued")) {
+        confirmSendNow(after = null)
+        drain(ms = 30, rounds = 120) // the note lasts five seconds
+        assertEquals(inPane(), listOf("ctrl+enter"), keys)
+        assertTrue(inPane(), inPane().contains("Claude still holds 2 queued messages"))
+    }
+
+    // A helper asks for permission right after the key: its dialog replaces the input box and hides the queue.
+    @Test fun aDialogAfterTheKeyIsNotReadAsDelivered() = fixture("claude", cap355("helpers-two-queued")) {
+        confirmSendNow(after = res("/screens/claude/captured-2.1.332-approval-with-helper/screen.ansi"))
+        drain(ms = 30, rounds = 120) // the note lasts five seconds
+        assertEquals(inPane(), listOf("ctrl+enter"), keys)
+        assertFalse(inPane(), inPane().contains("no longer shows"))
+        assertTrue(inPane(), inPane().contains("could not confirm"))
+    }
+
+    @Test fun theQueueIsReadOnAfterTheDialogCloses() = fixture("claude", cap355("helpers-two-queued")) {
+        var after = 0
+        beforeNthRead = { if (keys.isNotEmpty() && ++after == 4) frame = cap355("helpers-after-ctrl-enter") }
+        confirmSendNow(after = res("/screens/claude/captured-2.1.332-approval-with-helper/screen.ansi"))
+        drain(ms = 30, rounds = 120) // the note lasts five seconds
+        assertEquals(inPane(), listOf("ctrl+enter"), keys)
+        assertTrue("read $after times: ${inPane()}", after >= 4)
+        assertFalse(inPane(), Regex("Sent|no longer shows|check the pane").containsMatchIn(inPane()))
     }
 
     @Test fun anUnknownSendNowKeyHidesTheItem() = fixture("claude", queued346.replace("ctrl+x ctrl+s to send now", "ctrl+q to send now")) {
@@ -1318,7 +1456,7 @@ class BackgroundVm228Test {
         assertEquals(emptyList<String>(), keys)
     }
 
-    // -- 2.2.19 (Bill, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19") --
+    // -- 2.2.19 (the user, 2026-12-17: "Force send immediately is still greyed out please fix in 2.2.19") --
     // A greyed message (queued by a script on the computer or by the app into Claude's own queue) is judged by a read made at the
     // tap, never by an old or missing screen or a stale blocked status.
 
@@ -1363,7 +1501,7 @@ class BackgroundVm228Test {
         drain()
         assertTrue(keys.isEmpty())
         assertNull(vm.claudeSendNowAsk)
-        assertNotNull(vm.notice)
+        assertTrue(said("pick this up"), said("pick this up").startsWith("Not sent"))
     }
 
     @Test fun sendImmediatelyWhileDisconnectedSaysWhy() = fixture("claude", queuedWriting) {
@@ -1373,10 +1511,10 @@ class BackgroundVm228Test {
         drain()
         assertTrue(keys.isEmpty())
         assertNull(vm.claudeSendNowAsk)
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("Not connected"))
+        assertTrue(said("pick this up"), said("pick this up").contains("Not connected"))
     }
 
-    // -- 2.2.19 (Bill, 2026-12-17: "Claude shows no queued message but it won't send my queued message when I do send
+    // -- 2.2.19 (the user, 2026-12-17: "Claude shows no queued message but it won't send my queued message when I do send
     // immediately fix in 2.2.19"): a greyed message that Claude's screen shows neither queued nor delivered is sent again.
 
     private val idleClaude get() = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/ordinary-after-cancel.txt")).readText().trimEnd()
@@ -1389,7 +1527,8 @@ class BackgroundVm228Test {
         drain()
         assertTrue(keys.isEmpty())
         assertEquals(vm.notice.orEmpty(), 1, prompts.count { "pick this up" in it })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("being sent again"))
+        assertEquals("", inPane())
+        assertNull(vm.notice)
         val row = vm.pendingSends.single { it.text == "pick this up" }
         assertTrue("the resend has its own row, delivered and not held", row.id != p.id && !row.waiting && !row.undelivered)
     }
@@ -1401,7 +1540,8 @@ class BackgroundVm228Test {
         drain()
         assertTrue(keys.isEmpty())
         assertEquals(vm.notice.orEmpty(), 1, prompts.count { "pick this up" in it })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("being sent again"))
+        assertEquals("", inPane())
+        assertNull(vm.notice)
         val row = vm.pendingSends.single { it.text == "pick this up" }
         assertTrue("the resend has its own row, delivered and not held", row.id != p.id && !row.waiting && !row.undelivered)
     }
@@ -1418,7 +1558,7 @@ class BackgroundVm228Test {
         assertTrue(prompts.isEmpty())
         val held = vm.pendingSends.single { it.text == "pick this up" }
         assertTrue("held: ${held.held}", held.waiting)
-        assertFalse(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was sent again"))
+        assertFalse(inPane(), inPane().contains("was sent again"))
         frame = idleClaude
         drain(ms = 100)
         assertEquals(1, prompts.count { "pick this up" in it })
@@ -1442,7 +1582,7 @@ class BackgroundVm228Test {
         drain()
         assertTrue(prompts.isEmpty())
         assertEquals(listOf(p.id), rows("pick this up").map { it.id })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("stays here"))
+        assertTrue(said("pick this up"), said("pick this up").contains("stays here"))
     }
 
     /** M3: the copy on the screen may be an older "continue" or this one (the older scrolled off): kept, not sent, not dropped. */
@@ -1454,7 +1594,7 @@ class BackgroundVm228Test {
         drain()
         assertTrue(prompts.isEmpty())
         assertEquals(listOf(p.id), rows("continue").map { it.id })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("stays here"))
+        assertTrue(said("continue"), said("continue").contains("stays here"))
     }
 
     /** M3: a log that was read and a screen without the text: Claude does not have it, so it goes. */
@@ -1474,10 +1614,12 @@ class BackgroundVm228Test {
         logReads = false
         val p = pending("pick this up")
         vm.sendPendingImmediately(p.text, p.at)
-        drain()
+        // 2.2.32: it reads for two minutes before it says so.
+        var tries = 0
+        while (said("pick this up").isEmpty() && tries++ < 100) drain(ms = 2_000, rounds = 1)
         assertTrue(prompts.isEmpty())
         assertEquals(listOf(p.id), rows("pick this up").map { it.id })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("log couldn't be read"))
+        assertTrue(said("pick this up"), said("pick this up").contains("log couldn't be read"))
     }
 
     /** M3: a screen whose only prompt row is the message (no input row drawn under it) still counts as showing it. */
@@ -1525,7 +1667,7 @@ class BackgroundVm228Test {
         vm.sendPendingImmediately(row.text, row.at)
         drain()
         assertEquals(1, prompts.count { "pick this up" in it })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        assertTrue(said("pick this up"), said("pick this up").contains("was just sent"))
         assertNotNull(vm.resendUnderWay(row.text, row.at))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
         assertNull(vm.resendUnderWay(row.text, row.at))
@@ -1585,7 +1727,7 @@ class BackgroundVm228Test {
         drain(ms = 50)
         assertTrue(prompts.isEmpty())
         assertEquals(listOf(p.id), rows("pick this up").map { it.id })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("another agent"))
+        assertTrue(said("pick this up"), said("pick this up").contains("another agent"))
     }
 
     /** M2: the computer reports another agent that the app's list does not show yet. */
@@ -1603,12 +1745,11 @@ class BackgroundVm228Test {
     private fun Fixture.keptByTheLock(text: String) {
         assertTrue(prompts.toString(), prompts.isEmpty())
         val row = rows(text).single()
-        assertTrue("kept, not sent, with the reason: $row", row.undelivered && !row.waiting && row.held.orEmpty().contains("locked"))
-        // After unlocking, the same row can go.
+        assertTrue("kept, not sent, with the reason: $row", row.waiting && !row.undelivered && row.held.orEmpty().contains("locked"))
+        // 2.2.32: after unlocking it goes by itself, once.
         beforeNthRead = null
         state("locked", false)
-        vm.forceSendPending(row.id)
-        drain()
+        drain(ms = 1_000)
         assertEquals(1, prompts.count { text in it })
     }
 
@@ -1678,7 +1819,7 @@ class BackgroundVm228Test {
         vm.confirmResend()
         drain()
         assertEquals(1, prompts.count { "pick this up" in it })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        assertTrue(said("pick this up"), said("pick this up").contains("was just sent"))
         vm.forceSendPending(row.id)
         drain()
         assertEquals(1, prompts.count { "pick this up" in it })
@@ -1706,7 +1847,7 @@ class BackgroundVm228Test {
         drain()
         assertEquals(1, prompts.count { "pick this up" in it })
         assertEquals(listOf(row.id), rows("pick this up").map { it.id })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        assertTrue(said("pick this up"), said("pick this up").contains("was just sent"))
 
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
         vm.askPendingResend(row.id)
@@ -1729,7 +1870,7 @@ class BackgroundVm228Test {
         drain()
         assertEquals("no second copy", 1, copies(text))
         assertEquals(listOf(row.id), rows(text).map { it.id })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        assertTrue(said(text), said(text).contains("was just sent"))
         assertNotNull(vm.resendUnderWay(row.text, row.at))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
         assertNull(vm.resendUnderWay(row.text, row.at))
@@ -1849,15 +1990,16 @@ class BackgroundVm228Test {
     // A write that starts later (a held message's retry, a replay after a reconnect) counts from its start.
 
     /** A message held by an open question, whose retry is now writing it: the computer has it, the answer is still out. */
-    private fun Fixture.heldWriteOut(text: String): AppViewModel.PendingSend {
+    private fun Fixture.heldWriteOut(text: String, idle: String = idleClaude,
+                                     question: String = res("/captures/claude-2214-composer/question.txt").trimEnd()): AppViewModel.PendingSend {
         status(Status.IDLE)
-        frame = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/question.txt")).readText().trimEnd()
+        frame = question
         vm.sendMessage(vm.panes.single(), text)
         drain(rounds = 20)
         val row = rows(text).single()
         assertTrue("held: $row", row.waiting)
         writeReply = kotlinx.coroutines.CompletableDeferred()
-        frame = idleClaude
+        frame = idle
         drain(ms = 100)
         assertEquals("the held copy is being written", 1, copies(text))
         return row
@@ -1875,7 +2017,7 @@ class BackgroundVm228Test {
         writeReply = kotlinx.coroutines.CompletableDeferred()
         state("link", Link.CONNECTED)
         vm.viewModelScope.launch { vm.flushQueue() }
-        drain()
+        drain(ms = 100)     // it goes as a held message does: first check after two seconds
         assertEquals("the replay is being written", 1, copies(text))
         return rows(text).single()
     }
@@ -1890,17 +2032,107 @@ class BackgroundVm228Test {
         val row = heldWriteOut("pick this up")
         vm.forceSendPending(row.id)
         drain(rounds = 20)
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        val said = rows("pick this up").single().said.orEmpty()
+        assertTrue(said, said.contains("already on its way"))
         answerTheWrite()
         assertEquals(1, copies("pick this up"))
         assertEquals(listOf(row.id), rows("pick this up").map { it.id })
+    }
+
+    /** The same for an agent other than Claude, and for Remove: the row stays and says why. */
+    @Test fun tapsWhileAHeldMessageIsBeingWrittenToCodexSendNoSecondCopyAndRemoveNothing() = fixture("codex", idleCodex) {
+        val row = heldWriteOut("pick this up", idleCodex, res("/screens/codex/captured-2214-cross-harness/question.ansi"))
+        vm.forceSendPending(row.id)
+        drain(rounds = 20)
+        assertTrue(rows("pick this up").single().said.orEmpty().contains("already on its way"))
+        assertFalse(vm.removeHeld(row.id))
+        assertEquals(listOf(row.id), rows("pick this up").map { it.id })
+        answerTheWrite()
+        assertEquals(1, copies("pick this up"))
+        assertEquals(listOf(row.id), rows("pick this up").map { it.id })
+    }
+
+    @Test fun removeWhileAHeldMessageIsBeingWrittenKeepsItsRow() = fixture("claude", idleClaude) {
+        val row = heldWriteOut("pick this up")
+        assertFalse(vm.removeHeld(row.id))
+        assertTrue(rows("pick this up").single().said.orEmpty().contains("already on its way"))
+        answerTheWrite()
+        assertEquals(1, copies("pick this up"))
+    }
+
+    private val idleCodex get() = res("/screens/codex/captured-2214-cross-harness/ordinary.ansi")
+
+    // -- 2.3.10 (hd2310-immediate): Send immediately on a working Codex with its verified composer ----------
+
+    private val codexBusyEmpty get() = res("/screens/codex/live-2026-11-26-busy/empty.ansi")
+    private val codexBusyDraft get() = res("/screens/codex/live-2026-11-26-busy/draft.ansi")
+
+    /** The verified working composer takes the tap at once, the way the native queue's Send now does. */
+    @Test fun aForceSendOnAWorkingCodexWithItsLiveComposerSendsItAtTheTap() = fixture("codex", codexBusyEmpty) {
+        status(Status.WORKING)
+        vm.forceSendPending(heldRow("steer this").id)
+        drain(rounds = 40)
+        assertEquals(1, copies("steer this"))
+        assertTrue(rows("steer this").none { it.waiting })
+    }
+
+    /** A draft in the composer is not a proven steering box: the row waits with the reason and no copy goes. */
+    @Test fun aForceSendOnAWorkingCodexWithADraftWaitsWithTheReason() = fixture("codex", codexBusyDraft) {
+        status(Status.WORKING)
+        vm.forceSendPending(heldRow("steer this").id)
+        drain(rounds = 30)
+        assertEquals(0, copies("steer this"))
+        val row = rows("steer this").single()
+        assertTrue("kept, not sent: $row", row.waiting && !row.undelivered)
+        assertTrue(said("steer this"), said("steer this").contains("can't take a message while it works"))
+    }
+
+    /**
+     * Pi delta F1 (hd2310-immediate): a held Codex message that steering would refuse or misread (a `$` skill,
+     * a slash or shell command, a long attachment) is never typed into the running turn; it waits until Codex is idle.
+     */
+    @Test fun aForceSendOnAWorkingCodexRefusesANonSteerableMessageUntilItIsIdle() = fixture("codex", codexBusyEmpty) {
+        status(Status.WORKING)
+        vm.forceSendPending(heldRow("\$review this").id)
+        drain(rounds = 30)
+        assertEquals(0, copies("\$review this"))
+        val row = rows("\$review this").single()
+        assertTrue("kept, not sent: $row", row.waiting && !row.undelivered)
+        assertTrue(said("\$review this"), said("\$review this").contains("idle"))
+    }
+
+    /**
+     * Pi delta F2 (hd2310-immediate): the composer was verified empty at the tap, but a draft is typed before the
+     * write's own read. Nothing goes over the draft and the held row keeps its text.
+     */
+    @Test fun aDraftAppearingByTheWriteKeepsTheHeldTextAndTypesNothing() = fixture("codex", codexBusyEmpty) {
+        status(Status.WORKING)
+        val id = heldRow("steer this").id
+        beforeNthRead = { n -> if (n >= 2) frame = codexBusyDraft }
+        vm.forceSendPending(id)
+        // Short drain: the held retry re-arms after about two seconds and would send once the draft is gone.
+        drain(rounds = 15)
+        assertEquals(0, copies("steer this"))
+        val row = rows("steer this").single()
+        assertTrue("kept, not sent, with its text: $row", row.waiting && !row.undelivered && row.text == "steer this")
+    }
+
+    /** No other agent gains a forced mid-turn send: each keeps its own reason and waits. */
+    @Test fun aForceSendOnAnotherWorkingAgentStillSaysWhy() {
+        for (agent in listOf("grok", "pi", "omp")) fixture(agent, fg) {
+            status(Status.WORKING)
+            vm.forceSendPending(heldRow("steer this").id)
+            drain(rounds = 10)
+            assertEquals(0, copies("steer this"))
+            assertTrue(said("steer this"), said("steer this").contains("takes no input while it works"))
+        }
     }
 
     /** With a draft set aside, the row stays held after the write until the draft is back. */
     @Test fun aForceSendBeforeAHeldMessageIsMarkedSentSendsNoSecondCopy() = fixture("claude", idleClaude) {
         status(Status.IDLE)
         val row = heldRow("pick this up")
-        val write = vm.viewModelScope.launch { vm.deliverHeld(row) }
+        val write = vm.viewModelScope.launch { vm.deliverHeld(row, clearBashMode = false) }
         drain()
         assertTrue(write.isCompleted)
         assertEquals(1, copies("pick this up"))
@@ -1912,11 +2144,12 @@ class BackgroundVm228Test {
 
     @Test fun aTapWhileTheReplayIsBeingWrittenSendsNoSecondCopy() = fixture("claude", idleClaude) {
         log("something else")
+        // 2.2.32: a message sent offline goes as a held one does, so its row stays held until the write is answered.
         val row = replayOut("pick this up")
-        assertFalse("greyed: $row", row.removable)
-        vm.sendPendingImmediately(row.text, row.at)
+        vm.forceSendPending(row.id)     // Send now, as a held row shows it
         drain(rounds = 20)
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("was just sent"))
+        val said = said("pick this up")
+        assertTrue(said, said.contains("already on its way") || said.contains("was just sent"))
         answerTheWrite()
         assertEquals(1, copies("pick this up"))
         assertEquals(listOf(row.id), rows("pick this up").map { it.id })
@@ -1968,7 +2201,8 @@ class BackgroundVm228Test {
         drain()
         assertEquals(vm.notice.orEmpty(), 0, copies("pick this up"))
         assertEquals(listOf(p.id), rows("pick this up").map { it.id })
-        assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains("chat was closed"))
+        assertTrue(said("pick this up"), said("pick this up").contains("chat was closed"))
+        saysNothingElsewhere()
     }
 
     @Test fun openingAnotherPaneDuringTheTapsScreenReadSendsNothing() = tapInterrupted { afterRead = { vm.openPane("p2") } }
@@ -1978,4 +2212,255 @@ class BackgroundVm228Test {
 
     @Test fun losingTheLogDuringTheTapSendsNothing() =
         tapInterrupted { afterRead = { state("transcriptState", TranscriptMode.OFF) } }
+
+    // -- 2.2.20: a refusal stays with the pane that holds the message, whichever pane is open when it arrives.
+
+    /** Neither the banner of every pane nor p2 (its notice and its raw-key panel) got p1's refusal. */
+    private fun Fixture.saysNothingElsewhere() {
+        assertNull(vm.notice)
+        assertNull(vm.sendNoticeFor("p2"))
+        assertNull("p2's keys are not offered for p1's refusal", vm.rawAnswerArmed["fixture|p2"])
+    }
+
+    private val questionScreen get() = checkNotNull(javaClass.getResource("/captures/claude-2214-composer/question.txt")).readText().trimEnd()
+
+    /** Lets [seconds] pass with the state changes heard, in steps. */
+    private fun Fixture.pass(seconds: Int) = drain(ms = 100, rounds = seconds * 10)
+
+    /** Send now (interrupt) with nothing queued: a refusal with no message row, so a passing notice of p1. */
+    private fun Fixture.refuseWithoutARow() {
+        vm.askClaudeSendNow("p1")
+        assertTrue(inPane(), inPane().startsWith("Not sent"))
+    }
+
+    @Test fun aForceSendRefusedAfterAnotherPaneOpenedSaysSoOnItsOwnRow() = fixture("claude", questionScreen) {
+        status(Status.NEEDS_YOU)
+        val p = heldRow("held one")
+        afterRead = { vm.openPane("p2") }
+        vm.forceSendPending(p.id)
+        drain()
+        assertEquals(Screen.Agent("p2"), vm.screen)
+        assertTrue(prompts.isEmpty())
+        assertTrue(said("held one"), said("held one").contains("answer it first"))
+        assertEquals("p1's keys are offered for it", said("held one"), vm.rawAnswerArmed["fixture|p1"])
+        saysNothingElsewhere()
+    }
+
+    @Test fun aForceSendLockedInItsOwnReadSaysSoOnItsOwnRow() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        val p = heldRow("held one")
+        beforeNthRead = { vm.openPane("p2"); state("locked", true) }
+        vm.forceSendPending(p.id)
+        drain()
+        assertTrue(prompts.isEmpty())
+        assertTrue(rows("held one").single().let { it.waiting && it.held.orEmpty().contains("locked") })
+        saysNothingElsewhere()
+    }
+
+    @Test fun aBoundMessageForAnEarlierOccupantSaysSoInItsOwnPane() = fixture("claude", idleClaude) {
+        status(Status.IDLE)
+        val was = vm.panes.single().copy(terminalId = "earlier")
+        vm.openPane("p2")
+        vm.refuseBound(AppViewModel.BoundSend(was, "for the earlier one"), "fixture")
+        assertEquals(QUEUED_OCCUPANT_CHANGED, inPane())
+        assertEquals("for the earlier one", vm.composerDraft("p1"))
+        saysNothingElsewhere()
+    }
+
+    @Test fun grokNotTakingTheMessageSaysSoOnItsOwnRow() = fixture("grok", grokHintless) {
+        vm.pushLimits = Backgrounder.Limits(pollMs = 1)
+        afterRead = { vm.openPane("p2") }
+        startPending()
+        drain()
+        assertTrue(keys.isEmpty())
+        assertTrue(said("finish the sample"), said("finish the sample").contains("still in its queue"))
+        saysNothingElsewhere()
+    }
+
+    @Test fun aConfirmedSendNowRefusedAfterAnotherPaneOpenedSaysSoInItsOwnPane() = fixture("claude", queuedWriting) {
+        refreshWorkScreen()
+        vm.askClaudeSendNow("p1")
+        frame = frame.replace(queuedRow, "queued: something else entirely")
+        afterFirstGet = { vm.openPane("p2") }
+        vm.confirmClaudeSendNow("p1")
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals(Screen.Agent("p2"), vm.screen)
+        assertTrue(inPane(), inPane().contains("changed since you were asked"))
+        saysNothingElsewhere()
+    }
+
+    @Test fun aConfirmedSendNowWhoseAgentLeftSaysSoInItsOwnPane() = fixture("claude", queuedWriting) {
+        refreshWorkScreen()
+        vm.askClaudeSendNow("p1")
+        remoteAgent = "codex"
+        vm.confirmClaudeSendNow("p1")
+        vm.openPane("p2")
+        drain()
+        assertTrue(keys.isEmpty())
+        assertEquals(com.billmongan.herdrdroid.herdr.KEY_OTHER_AGENT, inPane())
+        saysNothingElsewhere()
+        com.billmongan.herdrdroid.herdr.SendAnyway.dismiss()
+    }
+
+    /** The server changed while the tap's read was out: the tap used to end without a word. */
+    @Test fun aTapWhoseServerChangedSaysItWasNotSent() = fixture("claude", queuedWriting) {
+        val p = pending("pick this up")
+        afterRead = { replaceServer() }
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertTrue(keys.isEmpty())
+        assertTrue(said("pick this up"), said("pick this up").startsWith("Not connected"))
+        assertNull(vm.notice)
+        assertTrue("the other server's p1 is not armed", vm.rawAnswerArmed.isEmpty())
+    }
+
+    @Test fun aNewTapClearsWhatTheLastOneSaid() = fixture("claude", queuedWriting) {
+        state("link", Link.OFFLINE)
+        val p = pending("pick this up")
+        vm.sendPendingImmediately(p.text, p.at)
+        assertTrue(said("pick this up"), said("pick this up").startsWith("Not connected"))
+        state("link", Link.CONNECTED)
+        vm.sendPendingImmediately(p.text, p.at)
+        drain()
+        assertEquals("p1", vm.claudeSendNowAsk?.paneId)
+        assertEquals("", said("pick this up"))
+    }
+
+    private val lasting = "Not confirmed: the start of your message is in the input box. Clear it in Terminal."
+
+    @Test fun aPassingRefusalGivesTheLastingWarningBack() = fixture("claude", idleClaude) {
+        vm.noteSendProblem("fixture", "p1", lasting)
+        refuseWithoutARow()
+        assertTrue(inPane() != lasting)
+        pass(6)
+        assertEquals(lasting, inPane())
+    }
+
+    @Test fun closingAPassingRefusalLeavesTheLastingWarning() = fixture("claude", idleClaude) {
+        vm.noteSendProblem("fixture", "p1", lasting)
+        refuseWithoutARow()
+        vm.closeSendNotice("p1")
+        assertEquals(lasting, inPane())
+        vm.closeSendNotice("p1")
+        assertEquals("", inPane())
+    }
+
+    @Test fun aRefusedKeyUnderAPassingRefusalDoesNotTakeTheWarningsPlace() = fixture("claude", idleClaude) {
+        vm.noteSendProblem("fixture", "p1", lasting)
+        refuseWithoutARow()
+        vm.noteInputRefusal("fixture", "p1", TERMINAL_INPUT_REFUSAL)
+        pass(6)
+        assertEquals(lasting, inPane())
+    }
+
+    @Test fun aKeyThatGoesThroughClearsItsRefusalUnderAPassingOne() = fixture("claude", idleClaude) {
+        vm.noteInputRefusal("fixture", "p1", TERMINAL_INPUT_REFUSAL)
+        refuseWithoutARow()
+        vm.clearInputRefusal("p1")
+        pass(6)
+        assertEquals("", inPane())
+    }
+
+    @Test fun aRefusalWaitsUntilItsPaneIsShown() = fixture("claude", idleClaude) {
+        vm.openPane("p2")
+        refuseWithoutARow()
+        pass(8)
+        assertTrue("still unseen", inPane().startsWith("Not sent"))
+        vm.openPane("p1")
+        pass(3)
+        assertTrue("shown for its five seconds", inPane().startsWith("Not sent"))
+        pass(4)
+        assertEquals("", inPane())
+    }
+
+    @Test fun anUnseenRefusalGoesWhenAnotherAgentTakesThePane() = fixture("claude", idleClaude) {
+        vm.openPane("p2")
+        refuseWithoutARow()
+        drain(rounds = 5)
+        state("panes", vm.panes.map { it.copy(agent = "codex") })
+        drain(rounds = 5)
+        assertEquals("", inPane())
+    }
+
+    @Test fun theSameRefusalTappedAgainKeepsItsOwnFiveSeconds() = fixture("claude", idleClaude) {
+        refuseWithoutARow()
+        pass(4)
+        refuseWithoutARow()
+        pass(3)
+        assertTrue("the first one's timer does not take it down", inPane().startsWith("Not sent"))
+        pass(3)
+        assertEquals("", inPane())
+    }
+
+    // -- 2.2.32: a message sent into the running turn (the blue button's steer) -----------------------------------
+
+    private val steerQueued = cap355("helpers-two-queued")
+    /** The same screen before the two messages were typed. */
+    private val steerBefore = steerQueued.lines().let { rows ->
+        val first = rows.indexOfFirst { "second test, one" in it }
+        val last = rows.indexOfFirst { "Queued" in it && "to send now" in it }
+        (rows.take(first) + rows.drop(last + 1)).joinToString("\n")
+    }
+    private val steerText = "second test, one: reply only BETA"
+
+    private fun Fixture.steer(text: String = steerText) {
+        vm.backgroundCheckMs = 10
+        assertEquals(AppViewModel.ComposerRoute.SENT,
+            vm.sendComposerText(checkNotNull(vm.pane("p1")), text, null, null, terminalView = false, steer = true))
+        drain(ms = 30, rounds = 120)
+    }
+
+    @Test fun steeringClaudePressesItsSendNowKeyOnceWithNoQuestion() = fixture("claude", steerBefore) {
+        afterPrompt = { frame = steerQueued }
+        afterCtrlB = cap355("helpers-after-ctrl-enter")
+        steer()
+        assertEquals(1, prompts.size)
+        assertEquals(inPane(), listOf("ctrl+enter"), keys)
+        assertNull(vm.claudeSendNowAsk)
+        assertEquals("no note when it worked", "", inPane())
+    }
+
+    @Test fun steeringClaudeWithNothingQueuedPressesNoKey() = fixture("claude", steerBefore) {
+        steer()
+        assertEquals(1, prompts.size)
+        assertEquals(emptyList<String>(), keys)
+        assertEquals("", inPane())
+    }
+
+    @Test fun steeringClaudeNeverPressesTheKeyForSomeoneElsesQueue() = fixture("claude", steerBefore) {
+        afterPrompt = { frame = steerQueued }
+        steer("a message Claude already took")
+        assertEquals(1, prompts.size)
+        assertEquals(emptyList<String>(), keys)
+    }
+
+    @Test fun steeringClaudePressesNoKeyWhenTheScreenChangesAndSaysWhereTheMessageIs() = fixture("claude", steerBefore) {
+        afterPrompt = { frame = steerQueued }
+        atCheck = { frame = steerQueued.replace("second test, one", "another message") }
+        steer()
+        assertEquals(1, prompts.size)
+        assertEquals(emptyList<String>(), keys)
+        assertTrue(vm.pendingSends.toString(), said(steerText).contains("Claude's own queue"))
+    }
+
+    /** Nobody asked for this key, so a pane that can't be checked raises no dialog about it. */
+    @Test fun steeringClaudeWithAnUncheckedPaneAsksNothing() = fixture("claude", steerBefore) {
+        afterPrompt = { frame = steerQueued; failedGets = 100 }
+        steer()
+        assertEquals(emptyList<String>(), keys)
+        assertNull(com.billmongan.herdrdroid.herdr.SendAnyway.ask)
+        assertTrue(vm.pendingSends.toString(), said(steerText).contains("Claude's own queue"))
+    }
+
+    @Test fun aSecondSteerPressesNoSecondKeyWhileTheFirstMessageIsStillHeld() = fixture("claude", steerBefore) {
+        afterPrompt = { frame = steerQueued }
+        steer()
+        assertEquals(listOf("ctrl+enter"), keys)
+        state("link", Link.CONNECTED)
+        steer("second test, two: this is a much longer queued message that has to wrap over more than one row of the pane " +
+            "because the owner writes long sentences on a phone, reply only GAMMA")
+        assertEquals("the first key may still land: $keys", listOf("ctrl+enter"), keys)
+        assertEquals(2, prompts.size)
+    }
 }

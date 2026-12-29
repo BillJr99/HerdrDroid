@@ -1,0 +1,5 @@
+card: options
+blocked: true
+heading: Pick a size?
+options: Small (Recommended) | Large | Other | Skip
+source: Codex queued probe question, read from the screen.

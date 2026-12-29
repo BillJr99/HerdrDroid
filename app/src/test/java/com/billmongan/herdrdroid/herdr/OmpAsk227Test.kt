@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.herdr
 import org.junit.Assert.*
 import org.junit.Test
 
-/** 2.2.7 (Bill: "show the whole question"): Oh My Pi's boxed multi-question Ask dialog on the card. */
+/** 2.2.7 (the user: "show the whole question"): Oh My Pi's boxed multi-question Ask dialog on the card. */
 class OmpAsk227Test {
     private fun screen(name: String) = checkNotNull(javaClass.getResource("/screens/omp/live-2026-11-24-ask/$name")) { name }.readText()
 

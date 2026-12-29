@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.billmongan.herdrdroid.hermes.encodeHermesClarification
+import com.billmongan.herdrdroid.questions.recommendedOf
 
 private val approvalLabels = linkedMapOf(
     "once" to "Allow once",
@@ -59,7 +60,7 @@ internal fun ExternalHermesApproval(
                 color = Palette.OrangeInk,
             )
         } else {
-            CodeBlock(completeCommand, "sh", 13f)
+            CodeBlock(completeCommand, "sh", 13f, offersRun = false)
         }
         if (!actionsAvailable) {
             Text("Approvals need the herdr-bridge plugin. Install or update it, or answer in the original conversation.", color = Palette.Muted)
@@ -76,7 +77,7 @@ internal fun ExternalHermesApproval(
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(label) }
         }
-        status?.let { Text(it, color = Palette.Muted) }
+        status?.let { Text(it, color = Palette.Muted); ReportButton(it) }
     }
     confirm?.let { choice ->
         AlertDialog(
@@ -100,6 +101,11 @@ internal fun ExternalHermesApproval(
     }
 }
 
+internal class ClarifyDraft(choices: List<String>) {
+    val selected = mutableStateOf(setOfNotNull(recommendedOf(choices.distinct())))
+    val typed = mutableStateOf("")
+}
+
 @Composable
 internal fun ExternalHermesClarify(
     title: String,
@@ -109,10 +115,11 @@ internal fun ExternalHermesClarify(
     enabled: Boolean,
     status: String?,
     actionsAvailable: Boolean = true,
+    draft: ClarifyDraft = remember(choices, title, multiSelect) { ClarifyDraft(choices) },
     answer: (String) -> Unit,
 ) {
-    var selected by remember(choices, multiSelect) { mutableStateOf(emptySet<String>()) }
-    var typed by remember(choices, title) { mutableStateOf("") }
+    var selected by draft.selected
+    var typed by draft.typed
     ExternalHermesPromptSurface {
         Text(title.ifBlank { "Hermes is asking" }, fontWeight = FontWeight.SemiBold, color = Palette.Ink)
         description?.takeIf { it.isNotBlank() && it != title }?.let { Text(it, color = Palette.Ink) }
@@ -157,7 +164,7 @@ internal fun ExternalHermesClarify(
             },
         ) { Text("Answer") }
         TextButton(enabled = enabled, onClick = { answer("") }) { Text("Skip") }
-        status?.let { Text(it, color = Palette.Muted) }
+        status?.let { Text(it, color = Palette.Muted); ReportButton(it) }
     }
 }
 

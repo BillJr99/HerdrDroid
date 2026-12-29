@@ -1,10 +1,14 @@
 package com.billmongan.herdrdroid.questions
 
+import com.billmongan.herdrdroid.herdr.sameOmpBox
+import com.billmongan.herdrdroid.herdr.keepOmpCommand
+
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
 
 /*
- * 2.2.8 (Bill, 2026-11-24: "in the left menu that lists the agents in chat mode, another menu item
+ * 2.2.8 (the user, 2026-11-24: "in the left menu that lists the agents in chat mode, another menu item
  * at the bottom called Questions ... it shows me all the open question cards in a compact view from
  * all the agents it can see, with the appropriate buttons, so I can resolve all the permissions and
  * see what's being asked and what the choices are"; and "have the Questions view auto-refresh so as
@@ -166,8 +170,26 @@ class QuestionsAggregator internal constructor(
     /** Shows [text] on the entry (why an answer wasn't sent); a new question in it clears it. */
     fun note(key: String, text: String) { byKey[key]?.let { byKey[key] = it.copy(note = text) } }
 
+    fun clearNote(key: String) { byKey[key]?.let { byKey[key] = it.copy(note = null) } }
+
     /** Marks [key] due for an immediate re-read on the next round without dropping its wait time. */
-    fun reread(key: String) { byKey[key]?.let { byKey[key] = it.copy(readAt = 0L) } }
+    fun reread(key: String) {
+        val entry = byKey[key] ?: return
+        // A picker can open before the read of its collapsed indicator returns.
+        // That older result must not clear this request for a fresh viewport.
+        applied[key] = issued[key] ?: 0L
+        byKey[key] = entry.copy(readAt = 0L)
+    }
+
+    /** The stream can retire obsolete buttons, but never authorize new ones. */
+    internal fun changedOnScreen(key: String, pane: Pane, prompt: Prompt): Boolean {
+        val old = byKey[key] ?: return false
+        if (key in held || old.state != EntryState.READY || !sameOccupant(old.source.pane, pane) ||
+            sameQuestion(old.prompt, prompt)) return false
+        reread(key)
+        byKey[key] = old.copy(state = EntryState.READING, readAt = 0L, prompt = null, target = null, note = null)
+        return true
+    }
 
     /** Test seam: backdate [key]'s wait, so a timed-default test can make it due. */
     fun backdateForTest(key: String, since: Long) { byKey[key]?.let { byKey[key] = it.copy(since = since) } }
@@ -198,12 +220,24 @@ class QuestionsAggregator internal constructor(
                 // Its dialog closed while herdr still says it needs you: "Answered" shows its full
                 // time; once it has gone, a pane still needing you is read again as a new entry.
                 old.state == EntryState.ANSWERED -> old
+                // The link dropped on a confirmed question: its answers stay for when it is back, with the
+                // offline promise, instead of degrading to unread and hiding the wait. A reconnect still
+                // reads it afresh, and another occupant still starts it again.
+                old.state == EntryState.READY && old.prompt != null && old.source.connection != null && src.connection == null ->
+                    // The target was bound to the dead connection: without clearing it the offline promise never shows.
+                    old.copy(source = src, target = null)
                 old.source.connection !== src.connection || old.source.current != src.current ||
                     (old.source.candidate && !src.candidate && old.state == EntryState.UNREAD) -> {
                     if (old.state == EntryState.READY && old.prompt != null) lastPrompt[key] = old.prompt
                     QuestionEntry(src, EntryState.READING, since = old.since, generation = old.generation)
                 }
-                else -> old.copy(source = src)
+                // A working agent can still have a question. Verify the change without hiding the buttons.
+                old.source.candidate != src.candidate || old.source.pane.status != src.pane.status ->
+                    old.copy(source = src, readAt = 0L)
+                // A target bound to a dead connection sends nothing: forget it with the link, a fresh read binds again.
+                // Only on a genuine death (it had one): without a link on either side the target stays, so an
+                // unchanged refresh still publishes nothing.
+                else -> old.copy(source = src, target = if (old.source.connection != null && src.connection == null) null else old.target)
             }
         }
         val gone = byKey.keys.filter { it !in listed && it !in held }
@@ -237,8 +271,15 @@ class QuestionsAggregator internal constructor(
             read.unreadable != null -> old.copy(state = EntryState.UNREAD, readAt = now, target = null, prompt = null, note = read.unreadable)
             // The dialog never read the same twice: not a sign it's gone. A question shown stays; one never
             // shown says it kept changing, with Open pane; either is read again after the usual wait.
-            read.timedOut -> if (old.state == EntryState.READY) old.copy(readAt = now)
-                else old.copy(state = EntryState.UNREAD, readAt = now, target = null, prompt = null, note = KEPT_CHANGING_NOTE)
+            // 2.3.6: a pane that stopped blocking cannot still be asking; a screen that keeps
+            // changing is no reason to hold its old question. A candidate (an omp/pi/agy dialog while it works)
+            // still waits for its second read.
+            read.timedOut -> when {
+                old.state == EntryState.READY && source.pane.status != Status.NEEDS_YOU && !source.candidate ->
+                    old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
+                old.state == EntryState.READY -> old.copy(readAt = now)
+                else -> old.copy(state = EntryState.UNREAD, readAt = now, target = null, prompt = null, note = KEPT_CHANGING_NOTE)
+            }
             read.prompt == null -> {
                 val hadRestored = restored.remove(key) != null
                 val hadLast = lastPrompt.remove(key) != null
@@ -246,6 +287,9 @@ class QuestionsAggregator internal constructor(
                 if (old.state == EntryState.READY) {
                     retiredAfterEmpty.remove(key)
                     old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
+                } else if (old.state == EntryState.READING && !old.source.candidate && !hadConfirmed && now - old.since < SETTLE_MS) {
+                    // 2.2.33: an agent can say it waits for a moment and then work on. Only a wait that lasts is called unreadable.
+                    old.copy(readAt = now)
                 } else if (hadConfirmed) {
                     retiredAfterEmpty += key
                     old.copy(state = EntryState.UNREAD, since = now, readAt = now, target = null, generation = nextGen())
@@ -256,21 +300,22 @@ class QuestionsAggregator internal constructor(
             else -> {
                 val saved = restored.remove(key)
                 val wasRetired = retiredAfterEmpty.remove(key)
-                if (!wasRetired && saved != null && sameOccupant(saved.pane, old.source.pane) && sameQuestion(saved.prompt, read.prompt)) {
-                    lastPrompt[key] = read.prompt
+                val previous = if (old.state == EntryState.READY) old.prompt else lastPrompt[key]
+                val prompt = read.prompt.keepOmpCommand(previous ?: saved?.takeIf { sameOccupant(it.pane, old.source.pane) }?.prompt)
+                if (!wasRetired && saved != null && sameOccupant(saved.pane, old.source.pane) && sameQuestion(saved.prompt, prompt)) {
+                    lastPrompt[key] = prompt
                     old.copy(
-                        state = EntryState.READY, since = saved.since, prompt = read.prompt, target = read.target,
+                        state = EntryState.READY, since = saved.since, prompt = prompt, target = read.target,
                         readAt = now, generation = saved.generation,
                         note = old.note.takeUnless { old.state == EntryState.UNREAD },
                     )
                 } else {
-                    val previousPrompt = if (old.state == EntryState.READY) old.prompt else lastPrompt[key]
-                    lastPrompt[key] = read.prompt
-                    if (wasRetired || (previousPrompt != null && !sameQuestion(previousPrompt, read.prompt))) {
-                        QuestionEntry(old.source, EntryState.READY, since = now, prompt = read.prompt, target = read.target, readAt = now, generation = nextGen())
+                    lastPrompt[key] = prompt
+                    if (wasRetired || (previous != null && !sameQuestion(previous, prompt))) {
+                        QuestionEntry(old.source, EntryState.READY, since = now, prompt = prompt, target = read.target, readAt = now, generation = nextGen())
                     } else {
                         old.copy(
-                            state = EntryState.READY, prompt = read.prompt, target = read.target, readAt = now,
+                            state = EntryState.READY, prompt = prompt, target = read.target, readAt = now,
                             note = old.note.takeUnless { old.state == EntryState.UNREAD },
                         )
                     }
@@ -282,8 +327,10 @@ class QuestionsAggregator internal constructor(
     /** The entries due a read: not held, not answered, and not read in the last [rereadMs]. */
     fun due(rereadMs: Long): List<QuestionSource> {
         val now = clock()
-        return byKey.values.sortedWith(compareBy({ !it.source.current }, { it.since })).filter { it.key !in held && it.state != EntryState.ANSWERED &&
-            (it.readAt == 0L || now - it.readAt >= rereadMs) }.map { it.source }
+        return byKey.values.filter { it.key !in held && it.state != EntryState.ANSWERED &&
+            (it.readAt == 0L || now - it.readAt >= rereadMs) }
+            .sortedWith(compareBy({ it.source.candidate }, { it.readAt != 0L }, { !it.source.current }, { it.since }))
+            .map { it.source }
     }
 
     /** Removes "Answered" entries shown long enough; true when any went. */
@@ -312,6 +359,8 @@ class QuestionsAggregator internal constructor(
 
         /** How long an answered entry stays, saying so, before it goes. */
         const val ANSWERED_SHOW_MS = 1_500L
+        /** How long a new wait with no question on its screen may still be one that ends by itself. */
+        const val SETTLE_MS = 5_000L
         /** What an entry says once another agent or session took its pane. */
         const val OCCUPANT_NOTE = "Another agent or session is in this pane now; this is what it shows."
         /** What an entry says when its dialog never read the same twice before it was ever shown. */
@@ -324,7 +373,8 @@ class QuestionsAggregator internal constructor(
             a.terminalId == b.terminalId && a.tabId == b.tabId && a.workspaceId == b.workspaceId && a.cwd == b.cwd
 
         /** The same question: its words and its answers (the highlight may move). */
-        fun sameQuestion(a: Prompt?, b: Prompt?): Boolean = a != null && b != null &&
+        fun sameQuestion(a: Prompt?, b: Prompt?): Boolean = a != null && b != null && a.codexQueuePosition == b.codexQueuePosition &&
+            if (a.ompApproval || b.ompApproval) sameOmpBox(a, b) else a.approvalIdentity == b.approvalIdentity && a.parts?.command == b.parts?.command &&
             a.question.filterNot(Char::isWhitespace) == b.question.filterNot(Char::isWhitespace) &&
             a.choices.map { it.label to it.keys } == b.choices.map { it.label to it.keys }
     }

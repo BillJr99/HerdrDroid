@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.19 (Bill, 2026-12-17): "ClAude says it can't read the pane screen and isn't rendering the question please fix
+ * 2.2.19 (the user, 2026-12-17): "ClAude says it can't read the pane screen and isn't rendering the question please fix
  * in 2.2.19", and "Claude submit question on multi question doesn't render". Card hd2219-claude-screen-read.
  *
  * Every screen here was captured from Claude Code 2.1.352 in a real pane (herdr 0.9.5, `--source visible --format

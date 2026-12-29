@@ -7,7 +7,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
- * 2.1.4 (Bill: "Herdrdroid should tell the panes about the instructions and other panes and
+ * 2.1.4 (the user: "Herdrdroid should tell the panes about the instructions and other panes and
  * servers when the cross server feature is enabled"). One short, informational notice per agent:
  * how to propose a message, which agents on other servers the phone can reach (by name and
  * server label only), and that the phone user approves every delivery. 2.1.5: the agent proposes
@@ -56,11 +56,15 @@ Agents on other servers: """
 
     /** Whether the known usage of an agent is at or above [threshold] percent. 100 never skips; unknown never skips. */
     fun quotaSkips(reading: QuotaReading?, threshold: Int): Boolean {
-        if (threshold >= 100 || reading == null || reading.items.isEmpty()) return false
-        return reading.items.maxOf { it.usedPercent } >= threshold
+        if (threshold >= 100 || reading == null || !reading.own || reading.items.isEmpty()) return false
+        val real = reading.real()
+        return (pickPlan(real.items, { it.group }, { it.usedPercent })?.usedPercent ?: return false) >= threshold
     }
 
     const val DEFAULT_QUOTA_THRESHOLD = 95
+
+    /** 2.2.33: how often a notice may be repeated in one session, in hours; 0: once. */
+    val HOURS = listOf(0, 2, 8, 24)
 
     /** The setting's allowed values: 50 to 100 in steps of 5. */
     fun clampThreshold(v: Int): Int = (((v.coerceIn(50, 100) + 2) / 5) * 5).coerceIn(50, 100)
@@ -177,8 +181,12 @@ internal class CrossServerNotifier(
     private val retryGapMs: Long = 120_000,
     private val hourMs: Long = 3_600_000,
 ) {
-    data class Candidate(val server: String, val pane: Pane, val text: String, val hold: Boolean) {
-        val key get() = "$server|${pane.id}"
+    data class Candidate(val server: String, val pane: Pane, val text: String, val hold: Boolean,
+        /** Which notice it is: "" for cross-server messaging. */
+        val kind: String = "",
+        /** After this long the same text may go to the same session again; 0: never. */
+        val repeatMs: Long = 0) {
+        val key get() = "$kind$server|${pane.id}"
         val session get() = pane.sessionId ?: pane.terminalId.orEmpty()
         val fingerprint get() = fingerprint(text)
     }
@@ -188,11 +196,18 @@ internal class CrossServerNotifier(
     private data class Tries(val session: String, val fingerprint: String, val count: Int, val last: Long)
     private val tries = mutableMapOf<String, Tries>()
     private val gaveUp = mutableMapOf<String, Pair<String, String>>()
+    /** When each pane was last seen working: one that did nothing since its notice needs no reminder. */
+    private val worked = mutableMapOf<String, Long>()
 
     fun decide(c: Candidate, forced: Boolean): Decision {
         val now = clock()
         val rec = ledger.get(c.key)
-        if (rec != null && rec.session == c.session && rec.fingerprint == c.fingerprint) return Decision.ALREADY_SENT
+        if (c.pane.status == Status.WORKING) worked[c.key] = now
+        if (rec != null && rec.session == c.session && rec.fingerprint == c.fingerprint) {
+            // The turn that only answers the notice is no work.
+            val busySince = (worked[c.key] ?: 0L) > rec.at + ANSWER_MS
+            if (c.repeatMs == 0L || now - rec.at < c.repeatMs || !busySince) return Decision.ALREADY_SENT
+        }
         if (!forced && gaveUp[c.key] == (c.session to c.fingerprint)) return Decision.GAVE_UP
         if (c.hold) return Decision.HOLD
         if (!forced && rec != null && now - rec.at < hourMs) return Decision.HOURLY
@@ -222,6 +237,8 @@ internal class CrossServerNotifier(
     }
 
     companion object {
+        private const val ANSWER_MS = 120_000L
+
         fun fingerprint(text: String): String =
             java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).take(12)
                 .joinToString("") { "%02x".format(it) }

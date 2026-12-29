@@ -9,10 +9,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.2.19 (Bill, 2026-12-17: "That question printed in chat view but not in a question card"): Claude Code
+ * 2.2.19 (the user, 2026-12-17: "That question printed in chat view but not in a question card"): Claude Code
  * 2.1.352's single-select Ask with a question that wraps onto two or three rows, a "(Recommended)" label and
  * option descriptions of three lines each, captured live from the lane's claude tmp tab ("Flash fix" and
- * "CS101 grade", the shapes Bill saw). Each must parse to a card whose top and footer are proven, so two reads
+ * "CS101 grade", the shapes the user saw). Each must parse to a card whose top and footer are proven, so two reads
  * confirm it; whatever happens, Chat shows the card or the raw-key panel.
  */
 class ClaudeLongAsk2219Test {
