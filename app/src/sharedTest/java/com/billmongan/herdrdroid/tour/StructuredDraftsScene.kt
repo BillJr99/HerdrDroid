@@ -76,13 +76,21 @@ internal val structuredDraftsScene = Scene("structured-drafts", mapOf(HARBOR to 
     part("a refused send keeps the words") {
         goTag("send-step-draft-1"); settle(2_000)
         arrived("the drafted choice at the agent, twice", times = 2, test = answers)
-        see("Draft saved: Option 2.1"); picture("kept for retry")
+        // The live row shows the Send button in place of the saved-choice label.
+        see("Send drafted answer")
+        onScreen {
+            check(vm.structuredStepDraftRows(HARBOR, "w1:p1", null).single { it.identity.step == 1 }.draft?.choice?.label == "Option 2.1")
+        }
+        picture("kept for retry")
     }
     part("retry sends it") {
         goTag("send-step-draft-1"); settle(2_000)
         arrived("the drafted choice at the agent, three times", times = 3, test = answers)
         see("Question 3")
-        untilShown("confirmed draft cleared") { check(!shows("Draft saved: Option 2.1")) }
+        untilShown("confirmed draft cleared") {
+            onScreen { check(vm.structuredStepDraftRows(HARBOR, "w1:p1", null).single { it.identity.step == 1 }.draft == null) }
+            check(!shows("Draft saved: Option 2.1"))
+        }
         picture("sent")
     }
 }
