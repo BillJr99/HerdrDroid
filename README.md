@@ -1707,6 +1707,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.10
+
+- **Coming back keeps the screen.** Scroll, filters and drafts stay where you left them when you open Settings or a detail page and return. Each server's panes keep their own.
+
 ### 2.3.9
 
 - **Cards close immediately** when you answer in Chat or **Waiting on you**. They return if delivery fails or remains unconfirmed.
