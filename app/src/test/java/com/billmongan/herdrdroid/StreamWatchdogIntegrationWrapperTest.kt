@@ -95,7 +95,7 @@ class StreamWatchdogIntegrationWrapperTest {
 
         @Suppress("UNCHECKED_CAST")
         private fun state(name: String, value: Any?) {
-            (AppViewModel::class.java.getDeclaredField("$name\$delegate").get(vm) as MutableState<Any?>).value = value
+            (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Any?>).value = value
         }
     }
 
