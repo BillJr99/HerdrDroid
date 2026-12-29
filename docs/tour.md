@@ -54,7 +54,8 @@ screens with a code out of screenshots, so only the Robolectric pictures show th
 
 ## Draft answers and split jobs
 
-`structured-drafts` uses the four captured sample questions. It saves an answer for
+`structured-drafts` opens the writer pane and waits for the transcript to identify all four sample steps.
+It then opens Waiting on you and saves an answer for
 step two, visits step three and returns to step one. After answering step one, it
 tries to send the draft. The fixture keeps the same screen on the first attempt.
 The tour checks that the draft survives and that a successful retry clears it.

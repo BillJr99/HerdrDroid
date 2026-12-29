@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.tour
 
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.structuredStepDraftRows
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -43,8 +44,12 @@ internal val structuredDraftsScene = Scene("structured-drafts", mapOf(HARBOR to 
     val answers = key("w1:p1", "enter")
     part("sign in") { signIn() }
     part("a four-step question") {
-        // The later-step draft controls live under the question card on the
-        // Waiting-on-you list, not on the pane's own screen.
+        // Opening the pane loads the call ID from its transcript. The question card
+        // can show the same labels from the terminal alone, but cannot draft from them.
+        openPane("w1:p1")
+        untilShown("four verified draft steps in the writer transcript") {
+            onScreen { check(vm.structuredStepDraftRows(HARBOR, "w1:p1", null).size == 4) }
+        }
         at(Screen.Questions); settle(3_000)
         see("Question 1", "Sample 1"); picture("question")
     }
