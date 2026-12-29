@@ -75,7 +75,8 @@ sealed interface Screen {
  */
 internal fun Screen.navigationKey(server: String?): String {
     fun enc(s: String?) = "${s?.length ?: 0}:${s.orEmpty()}"
-    return when (this) {
+    val self = this
+    return when (self) {
         Servers -> "servers"
         is EditServer -> "edit|${enc(this.server?.id)}|${enc(prefillHost)}|${enc(prefillName)}"
         Tabs -> "tabs|${enc(server)}"
@@ -101,6 +102,7 @@ internal fun Screen.navigationKey(server: String?): String {
         is ParserSelfCheck -> "parser|${back.navigationKey(server)}"
         is Bench -> "bench|${back.navigationKey(server)}"
         WhatsNew -> "whatsnew"
+        else -> "screen|${self.javaClass.simpleName}"
     }
 }
 
