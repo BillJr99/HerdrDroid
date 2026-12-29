@@ -317,6 +317,11 @@ class MainActivity : FragmentActivity() {
 @androidx.compose.runtime.Composable
 internal fun AppScreens(vm: AppViewModel) {
     TransferDialog(vm.transfers)
+    // 2.3.10 (hd2310-navigation): one holder above the screen switch, so a screen's own saveable state
+    // (an agent's find filter, terminal draft and card state) is kept while another screen shows and
+    // restored on return. Each screen keys its provider by server, screen and pane, so a server switch
+    // or another pane never sees it.
+    val screenState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Palette.Ground).onPreviewKeyEvent { event ->
             if (event.type == KeyEventType.KeyDown) com.billmongan.herdrdroid.cogload.TypingHold.pulse()
@@ -343,7 +348,9 @@ internal fun AppScreens(vm: AppViewModel) {
                 com.billmongan.herdrdroid.ui.SessionDrawer(vm)
                 VerticalDivider(color = Palette.Line)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    if (s0 is Screen.Agent) androidx.compose.runtime.key(vm.chatServerId, s0.paneId) { com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, s0.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s0.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s0.paneId) } } } }
+                    if (s0 is Screen.Agent) screenState.SaveableStateProvider("agent-${vm.current?.id.orEmpty()}-${s0.paneId}") {
+                        androidx.compose.runtime.key(vm.chatServerId, s0.paneId) { com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, s0.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s0.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s0.paneId) } } } }
+                    }
                     else if (s0 == Screen.Board) com.billmongan.herdrdroid.ui.ConnectedBoardScreen(vm)
                     else if (s0 == Screen.Questions) com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, null) { com.billmongan.herdrdroid.ui.QuestionsScreen(vm) }
                     else com.billmongan.herdrdroid.ui.HomeScreen(vm)
@@ -356,7 +363,9 @@ internal fun AppScreens(vm: AppViewModel) {
                 VerticalDivider(color = Palette.Line)
                 Box(Modifier.weight(0.58f).fillMaxHeight()) {
                     if (s0 is Screen.Agent) {
-                        androidx.compose.runtime.key(vm.chatServerId, s0.paneId) { com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, s0.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s0.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s0.paneId) } } } }
+                        screenState.SaveableStateProvider("agent-${vm.current?.id.orEmpty()}-${s0.paneId}") {
+                            androidx.compose.runtime.key(vm.chatServerId, s0.paneId) { com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, s0.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s0.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s0.paneId) } } } }
+                        }
                     } else {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             androidx.compose.foundation.layout.Box(Modifier.align(Alignment.TopEnd).systemBarsPadding()) { com.billmongan.herdrdroid.ui.HomeChatTools(vm) }
@@ -387,7 +396,7 @@ internal fun AppScreens(vm: AppViewModel) {
                 TabsScreen(vm)
             }
             is Screen.Agent, Screen.Home, Screen.Questions, Screen.Board, Screen.Cogload ->
-                SessionDrawerScreen(vm, s)
+                SessionDrawerScreen(vm, s, screenState)
             Screen.ReleaseDashboard -> {
                 BackHandler { vm.leavePage() }
                 com.billmongan.herdrdroid.ui.ConnectedDashboard(vm)
@@ -468,7 +477,7 @@ internal fun AppScreens(vm: AppViewModel) {
 
 /** Coordinator keeps its full width until the user opens the menu, even on a tablet. */
 @androidx.compose.runtime.Composable
-private fun SessionDrawerScreen(vm: AppViewModel, s: Screen) {
+private fun SessionDrawerScreen(vm: AppViewModel, s: Screen, screenState: androidx.compose.runtime.saveable.SaveableStateHolder) {
     val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
     LaunchedEffect(vm.drawerOpen) { if (vm.drawerOpen) drawer.open() else drawer.close() }
     LaunchedEffect(drawer) {
@@ -492,7 +501,9 @@ private fun SessionDrawerScreen(vm: AppViewModel, s: Screen) {
     ) {
         // Keyed by server (2.1.1): the same pane id on another server is another chat, so
         // its composer text (saved per pane id) never carries over.
-        if (s is Screen.Agent) androidx.compose.runtime.key(vm.chatServerId) { com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, s.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s.paneId) } } } }
+        if (s is Screen.Agent) screenState.SaveableStateProvider("agent-${vm.current?.id.orEmpty()}-${s.paneId}") {
+            androidx.compose.runtime.key(vm.chatServerId) { com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, s.paneId) { com.billmongan.herdrdroid.ui.WithRunOffer(vm, s.paneId) { com.billmongan.herdrdroid.ui.WithSavedMessages(vm) { AgentScreen(vm, s.paneId) } } } }
+        }
         // 2.2.8: the Questions view, the drawer still there.
         else if (s == Screen.Board) com.billmongan.herdrdroid.ui.ConnectedBoardScreen(vm)
         else if (s == Screen.Questions) com.billmongan.herdrdroid.ui.ReportScope(vm, vm.current?.id, null) { com.billmongan.herdrdroid.ui.QuestionsScreen(vm) }
