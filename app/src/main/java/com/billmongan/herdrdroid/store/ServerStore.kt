@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.billmongan.herdrdroid.herdr.QuotaItem
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.refill
 import com.billmongan.herdrdroid.herdr.UseSettings
 import com.billmongan.herdrdroid.ssh.SmallPackets
 import net.schmizz.sshj.common.KeyType
@@ -650,8 +651,26 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("darkPalette", "STANDARD") ?: "STANDARD"
         set(v) = prefs.edit().putString("darkPalette", v).apply()
 
+    // Pre-2.3.13 charts stored real percentages by server, provider and label, without a reset marker.
+    private fun lastRefill(points: JSONArray?, label: String, at: Long): Long? {
+        if (points == null) return null
+        var later: Double? = null
+        var time = 0L
+        for (i in points.length() - 1 downTo 0) {
+            val point = points.optJSONObject(i) ?: continue
+            val stamp = point.optLong("at")
+            if (stamp !in 1L..at || (time > 0 && stamp >= time)) continue
+            val used = point.optJSONObject("used")?.optDouble(label)?.takeIf { it in 0.0..100.0 } ?: continue
+            if (later != null && refill(used, later)) return time
+            later = used
+            time = stamp
+        }
+        return null
+    }
+
     fun quotas(serverId: String): Map<String, QuotaReading> {
         val raw = optionalString("quota_$serverId") ?: return emptyMap()
+        val history by lazy { runCatching { JSONObject(quotaHistory) }.getOrNull() }
         return runCatching {
             val o = JSONObject(raw)
             o.keys().asSequence().associateWith { agent ->
@@ -666,7 +685,10 @@ class AppPrefs(context: Context) {
                             estimated = it.optBoolean("estimated"),
                             realPercent = (it.opt("real") as? Number)?.toDouble(),
                             manual = it.optBoolean("manual"),
-                            durationSeconds = it.optLong("duration").takeIf { seconds -> seconds > 0 })
+                            durationSeconds = it.optLong("duration").takeIf { seconds -> seconds > 0 },
+                            observedReset = if (it.has("observedReset")) {
+                                it.optLong("observedReset").takeIf { time -> time in 1L..r.getLong("at") }
+                            } else lastRefill(history?.optJSONArray("$serverId|$agent"), it.getString("label"), r.getLong("at")))
                     },
                 )
             }
@@ -680,7 +702,7 @@ class AppPrefs(context: Context) {
             r.items.forEach {
                 items.put(JSONObject().put("label", it.label).put("used", it.usedPercent).put("reset", it.resets ?: "").put("group", it.group ?: "")
                     .put("estimated", it.estimated).put("real", it.realPercent).put("manual", it.manual)
-                    .put("duration", it.durationSeconds))
+                    .put("duration", it.durationSeconds).put("observedReset", it.observedReset ?: 0L))
             }
             o.put(agent, JSONObject().put("at", r.at).put("estimated", r.estimated).put("items", items))
         }

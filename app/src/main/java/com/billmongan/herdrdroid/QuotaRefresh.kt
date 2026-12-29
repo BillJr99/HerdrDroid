@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneQuotaHold
 import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.QuotaReading
+import com.billmongan.herdrdroid.herdr.afterResets
 import com.billmongan.herdrdroid.herdr.current
 import com.billmongan.herdrdroid.herdr.resetsInZone
 import com.billmongan.herdrdroid.herdr.sameResetTime
@@ -56,8 +57,9 @@ internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: L
         val report = h.readQuotaReport(request).readings.mapValues { (_, r) -> r.resetsInZone(hostTzs[s.id]) }
         for ((key, reading) in report) {
             if (!reading.supersedes(stored[key], now)) continue
-            stored[key] = reading
-            recordQuota(s.id, key, reading)
+            val updated = reading.afterResets(stored[key])
+            stored[key] = updated
+            recordQuota(s.id, key, updated)
         }
     }
     val byAgent = fresh.mapNotNull { p -> QuotaProfiles.key(p.agent)?.let { it to p } }.groupBy({ it.first }, { it.second })
@@ -74,8 +76,9 @@ internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: L
         }
         if (r != null) {
             if (stored.withNewest(mapOf(agentKey to r), now)[agentKey] != r) continue
-            stored[agentKey] = r
-            recordQuota(s.id, agentKey, r)
+            val updated = r.afterResets(stored[agentKey])
+            stored[agentKey] = updated
+            recordQuota(s.id, agentKey, updated)
         }
     }
     // The open server's own round may have saved newer readings meanwhile.

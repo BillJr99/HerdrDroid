@@ -10,7 +10,9 @@ data class QuotaItem(val label: String, val usedPercent: Double, val resets: Str
     /** 2.3.1: a percent of a limit the user set ([ManualLimit]); [realPercent] is 0 unless that limit may hold a pane. */
     val manual: Boolean = false,
     /** 2.3.5 (hd235-usage): the window's length in seconds, when the reading or the label says it. Needed for pace. */
-    val durationSeconds: Long? = null)
+    val durationSeconds: Long? = null,
+    /** Latest observed reset of this allowance, in epoch milliseconds. Only used for display. */
+    val observedReset: Long? = null)
 
 /** The model and reasoning effort read from an agent's own screen; either may be unknown. */
 data class PaneInfo(val model: String?, val effort: String?)

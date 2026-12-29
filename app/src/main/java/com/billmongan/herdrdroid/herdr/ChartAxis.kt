@@ -39,6 +39,33 @@ internal fun windowLengthMs(label: String, reset: Long, zone: ZoneId): Long? {
  * Older saved readings may have only the label.
  */
 internal fun usageWindowStart(item: QuotaItem, reset: Long, zone: ZoneId): Long? {
+    val nominal = nominalStart(item, reset, zone) ?: return null
+    return item.observedReset?.takeIf { it in nominal until reset } ?: nominal
+}
+
+/** A refill can happen before the provider's scheduled reset, even if its next deadline stays fixed. */
+internal fun QuotaReading.afterResets(previous: QuotaReading?): QuotaReading {
+    if (previous == null || previous.at >= at || previous.estimated || estimated) return this
+    return copy(items = items.map { item ->
+        if (item.estimated || item.manual || item.resets == null) return@map item
+        val old = previous.items.singleOrNull {
+            it.label == item.label && it.group == item.group && !it.estimated && !it.manual &&
+                it.durationSeconds == item.durationSeconds
+        } ?: return@map item
+        val deadline = old.resets?.let { resetMillis(it, previous.at) }
+        val start = when {
+            deadline != null && deadline in (previous.at + 1)..at -> deadline
+            refill(old.usedPercent, item.usedPercent) -> at
+            else -> old.observedReset
+        }
+        item.copy(observedReset = start)
+    })
+}
+
+internal fun refill(before: Double, after: Double): Boolean =
+    (before > 0 && after == 0.0) || usageChange(before, after) == UsageChange.Reset
+
+private fun nominalStart(item: QuotaItem, reset: Long, zone: ZoneId): Long? {
     val seconds = item.durationSeconds
     if (seconds != null) return seconds.takeIf { it > 0 && it <= reset / 1000 }?.let { reset - it * 1000 }
     return windowStart(item.label, reset, zone)

@@ -25,6 +25,12 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.13",
+        listOf(
+            WhatsNewItem("Usage and the agent menu restart each quota’s pace line after an early refill.", WhatsNewTarget.USAGE),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.12",
         listOf(
             WhatsNewItem("Muse shows five-hour and weekly pace from each allowance’s next reset.", WhatsNewTarget.USAGE),
@@ -41,23 +47,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("The Board chart shows unfinished work. Find the release dashboard in the left menu."),
             WhatsNewItem("Send a secret shows the saved path and delivery status in the destination chat, including Hermes (Telegram)."),
             WhatsNewItem("Send keeps its label and the options arrow sits on the right."),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.10",
-        listOf(
-            WhatsNewItem("Review three assignments before starting a split task with one board card per agent."),
-            WhatsNewItem("See changed cards in Summary and check builds by repository in the release dashboard."),
-            WhatsNewItem("Waiting on you refreshes faster and prioritizes questions that block several agents.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Draft later answers and send each one when its step goes live.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Read Hermes Telegram questions inline and use Other for text-only Codex answers.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Muse clears stale badges and OMP’s own checks no longer appear as questions."),
-            WhatsNewItem("Check the destination before sending and use delivery history to review offline messages and retries."),
-            WhatsNewItem("Update Coordinator recommendations to 1.5.0 for handoffs and Loop to 1.1.0 for worker recovery.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("Automatic preferences and one-time command approvals are separate choices, both off by default.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("Change plugin settings or remove a plugin on one server at a time.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("Compare quota use with elapsed time and choose your currency and date order.", WhatsNewTarget.SETTINGS),
-            WhatsNewItem("Compatible updates can download a smaller patch."),
         ),
     ),
 )

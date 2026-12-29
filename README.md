@@ -1650,11 +1650,15 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.13
+
+Usage and the agent menu start each pace line at the later of the normal window start and the last observed reset. For an early refill, the first reading after the drop approximates the reset time.
+
 ### 2.3.12
 
-Muse’s five-hour pace starts five hours before the reported reset in both Usage and the agent menu. Weekly pace follows its own reset.
+Muse shows five-hour and weekly pace in Usage and the agent menu.
 
-The agent menu reads Agy’s model separately from its approval mode. It shows that model’s quota windows and leaves the space blank if the group is unknown. Holds stay visible.
+Agy shows the active model’s quota independently of approval mode. Unknown groups stay blank. Holds remain visible.
 
 ### 2.3.11
 

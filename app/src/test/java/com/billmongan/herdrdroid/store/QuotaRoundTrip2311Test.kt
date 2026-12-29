@@ -41,7 +41,7 @@ class QuotaRoundTrip2311Test {
         assertEquals(35.0, estimated.items.single().usedPercent, 1e-6)
         assertEquals(604_800L, estimated.items.single().durationSeconds)
 
-        val gemini = QuotaItem("Gemini weekly", 15.0, reset, group = "gemini-shared", durationSeconds = 604_800L)
+        val gemini = QuotaItem("Gemini weekly", 15.0, reset, group = "gemini-shared", durationSeconds = 604_800L, observedReset = 500_000L)
         val both = estimated.copy(items = estimated.items + gemini)
         AppPrefs(app).saveQuotas(serverId, mapOf("agy" to both))
         val restored = AppPrefs(app).quotas(serverId)["agy"]!!

@@ -10787,8 +10787,8 @@ class AppViewModel internal constructor(
 
     /** Keeps each of [new] that was read later than the one shown now. */
     private fun takeQuotas(serverId: String, read: Map<String, QuotaReading>) {
-        val new = read.mapValues { (_, r) -> r.resetsInZone(hostTzs[serverId]) }
         val before = quotas
+        val new = read.mapValues { (key, r) -> r.resetsInZone(hostTzs[serverId]).afterResets(before[key]) }
         // 2.3.0: the previous reading is what an estimate extrapolates from, kept through close repeats.
         for ((key, r) in new) rememberQuotaPrevious(serverId, key, before[key], r)
         val next = before.withNewest(new, System.currentTimeMillis())
