@@ -484,7 +484,7 @@ private fun SaveableScreen(
     places: androidx.compose.runtime.saveable.SaveableStateHolder,
     vm: AppViewModel,
     screen: Screen,
-    content: @Composable () -> Unit,
+    content: @androidx.compose.runtime.Composable () -> Unit,
 ) {
     places.SaveableStateProvider(screen.navigationKey(vm.current?.id)) { content() }
 }
