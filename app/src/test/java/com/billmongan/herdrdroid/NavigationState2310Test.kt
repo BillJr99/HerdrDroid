@@ -29,6 +29,17 @@ class NavigationState2310Test {
     private val rig = AskRig()
     private val vm get() = rig.vm
 
+    @org.junit.Before fun wireTmpStatus() {
+        // Opening the agent overflow menu reads the temporary-pane registry; the fake answers it.
+        rig.a.plugins.real = { command, _ ->
+            when {
+                " - status" in command -> com.billmongan.herdrdroid.ssh.ExecResult(0, """{"ok":true,"tmp":[]}""", "")
+                " - probe" in command -> com.billmongan.herdrdroid.ssh.ExecResult(0, """{"ok":true,"launcher":true,"workspace":"w1","agents":[],"tmp":[]}""", "")
+                else -> null
+            }
+        }
+    }
+
     @After fun close() = rig.close()
 
     private fun openAgent() {
