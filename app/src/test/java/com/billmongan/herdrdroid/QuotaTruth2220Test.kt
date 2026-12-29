@@ -227,8 +227,8 @@ class QuotaTruth2220Test {
         state("panes", panes.filter { it.agent in setOf("codex", "agy", "pi") })
         rule.setContent { SessionDrawer(vm) }
         // 2.3.11: the pace row replaces the old quota line; codex's true week figure is still here.
-        rule.onNodeWithTag("agent-pace-row-week").assertExists()
-        rule.onNodeWithContentDescription("87% used", substring = true).assertExists()
+        rule.onNodeWithTag("agent-pace-row-week", useUnmergedTree = true).assertExists()
+        rule.onNodeWithContentDescription("87% used", substring = true, useUnmergedTree = true).assertExists()
         rule.onNodeWithText("Quota 79", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Quota 30", substring = true).assertDoesNotExist()
     }

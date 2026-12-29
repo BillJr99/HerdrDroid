@@ -260,7 +260,7 @@ fun ChatComposer(
                 ) {
                     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
-                            Modifier.fillMaxHeight().semantics { if (!showSplit) contentDescription = label }
+                            Modifier.fillMaxHeight().semantics { contentDescription = label }
                                 .clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button,
                                 onClickLabel = announced, onClick = onSend).padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,

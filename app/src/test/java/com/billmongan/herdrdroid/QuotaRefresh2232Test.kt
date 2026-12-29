@@ -338,8 +338,8 @@ class QuotaRefresh2232Test {
         settle(61_000)
         assertTrue("${fake.sent}", "report" in fake.sent)
         // 2.3.11: the pace row replaces the old quota line; it still names the week and this figure.
-        rule.onNodeWithTag("agent-pace-row-week").assertExists()
-        rule.onNodeWithContentDescription("58% used", substring = true).assertExists()
+        rule.onNodeWithTag("agent-pace-row-week", useUnmergedTree = true).assertExists()
+        rule.onNodeWithContentDescription("58% used", substring = true, useUnmergedTree = true).assertExists()
     }
 
     // ---- What can't be read again stays, with its age --------------------------------------------
