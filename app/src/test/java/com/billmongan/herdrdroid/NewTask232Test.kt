@@ -28,6 +28,12 @@ class NewTask232Test {
 
     private fun NewTaskRig.states() = vm.newTask.steps.map { it.state }
 
+    private fun NewTaskRig.awaitSplitFinished() {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while ((vm.newTask.checking || vm.newTask.running) && System.nanoTime() < deadline) idle()
+        assertTrue("Split still active: ${states()}", !vm.newTask.checking && !vm.newTask.running)
+    }
+
     private fun NewTaskRig.reviewThree(): List<NewTaskPlan> {
         fill()
         splitServer = true
@@ -52,7 +58,7 @@ class NewTask232Test {
         val plans = reviewThree()
         val token = requireNotNull(vm.newTask.split).token
         vm.startSplit(plans)
-        repeat(15) { idle() }
+        awaitSplitFinished()
         assertEquals(vm.newTask.problem, List(12) { StepState.DONE }, states())
         assertEquals(List(3) { listOf("copy", "folder", "tab", "agent", "card") }.flatten(), writes)
         assertEquals(List(3) { token }, cards.map { org.json.JSONObject(it).getJSONObject("extra").getString("job") })
@@ -63,7 +69,7 @@ class NewTask232Test {
 
     @Test fun splitQueueSurvivesClosedPanesWithoutBecomingAnUnboundDraft() = rig {
         vm.startSplit(reviewThree())
-        repeat(15) { idle() }
+        awaitSplitFinished()
         val rows = vm.queued
         assertEquals(3, rows.size)
         val prefs = vm.getApplication<android.app.Application>().getSharedPreferences("test-split-queue", 0)
@@ -90,7 +96,7 @@ class NewTask232Test {
 
     @Test fun splitDeliveryRequiresFreshQuotaAndTheSameOccupant() = rig {
         vm.startSplit(reviewThree())
-        repeat(15) { idle() }
+        awaitSplitFinished()
         val row = vm.queued.first()
         val pane = requireNotNull(row.occupant)
         state("panes", listOf(pane))
@@ -137,7 +143,7 @@ class NewTask232Test {
         val plans = reviewThree()
         privateAfterStart = true
         vm.startSplit(plans)
-        repeat(8) { idle() }
+        awaitSplitFinished()
         assertEquals(listOf("copy", "folder", "tab", "agent"), writes)
         assertTrue(cards.isEmpty() && vm.queued.isEmpty())
         assertTrue(states().drop(2).all { it == StepState.WAITING })
@@ -148,8 +154,7 @@ class NewTask232Test {
         fail["copy"] = { ExecResult(3, "", "existing folder") }
         vm.startSplit(plans)
         vm.startSplit(plans)
-        val deadline = System.nanoTime() + 5_000_000_000L
-        while (states().firstOrNull() != StepState.FAILED && System.nanoTime() < deadline) idle()
+        awaitSplitFinished()
         assertEquals(vm.newTask.problem, listOf("copy"), writes)
         assertEquals(StepState.FAILED, states().first())
         assertTrue(states().drop(1).all { it == StepState.WAITING })
