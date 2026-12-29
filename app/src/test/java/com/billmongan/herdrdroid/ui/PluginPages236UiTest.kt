@@ -21,6 +21,7 @@ import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -148,6 +149,18 @@ class PluginPages236UiTest {
     }
 
     /** The Plugins screen is the short list: name, one line, state. It holds no settings. */
+    @Test fun listActionsUseTheSelectedServerAndWaitForConfirmation() = rig {
+        val p = AppPlugin.APPROVALS
+        a.plugins.herdr[p.id] = approvals
+        rule.showPluginPages(this); settled(); settled(b.server.id)
+        rule.onNodeWithTag("plugin-remove-${p.key}-${a.server.id}").performScrollTo().performClick()
+        rule.onNodeWithText("Cancel").performClick()
+        assertTrue(p.id in a.plugins.herdr)
+        rule.onNodeWithTag("plugin-button-${p.key}-${b.server.id}").performScrollTo().performClick()
+        rule.onNodeWithText("Cancel").performClick()
+        assertTrue(p.id !in b.plugins.herdr)
+    }
+
     @Test fun thePluginsScreenIsTheShortList() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
         rule.showPluginPages(this); settled()

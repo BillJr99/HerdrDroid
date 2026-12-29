@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -394,6 +395,7 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
     Box {
         Row(
             Modifier.fillMaxWidth().background(if (open) Palette.BlueSoft else Palette.Ground)
+                .semantics { selected = open }
                 .combinedClickable(onClick = onOpen, onLongClick = { menu = true })
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -418,8 +420,6 @@ private fun SessionRow(vm: AppViewModel, s: AppViewModel.Session, marked: Boolea
                         )
                     }
                     warningCount?.let { PaneWarningBadge(it) }
-                    // The session on screen now (the user asked what the old blue check meant: it read as "done").
-                    if (open) Text("open", color = Palette.Blue, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
                 Text(
                     listOfNotNull(s.server.label, s.pane.folder).filter { it.isNotBlank() }.joinToString(" · "),

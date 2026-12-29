@@ -1,12 +1,18 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -27,6 +33,7 @@ import com.billmongan.herdrdroid.herdr.PaneQuotaReading
 import com.billmongan.herdrdroid.herdr.real
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.itemsForModel
+import com.billmongan.herdrdroid.herdr.planForModel
 import com.billmongan.herdrdroid.herdr.quotaGroupNote
 import com.billmongan.herdrdroid.herdr.quotaHeldLabel
 import com.billmongan.herdrdroid.quota.QUOTA_HOLD_PERCENT
@@ -52,13 +59,15 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
             }
         }
     }
-    figure?.let { PaneQuotaText(it, withServer) }
     val held = liveHold(reading, model, hold)
-    val pace = reading?.let { paceStatus(it.itemsForModel(model), now.toEpochMilli(), it.estimated, it.at) }
+    if (held == null && figure == null && QuotaProfiles.noPlan(agent)) return
+    val pace = reading?.takeIf { it.planForModel(model) != null }?.let { paceStatus(it.itemsForModel(model), now.toEpochMilli(), it.estimated, it.at) }
     val label = drawerPace(pace, figure != null && quotaAge(figure, now) != null)
-    if (held == null && figure != null) {
-        if (pace == null || quotaAge(figure, now) != null) Text(label, color = Palette.Muted, fontSize = 12.sp)
-        else PaceBar(pace, label)
+    if (figure != null && (pace == null || held != null || quotaAge(figure, now) != null)) PaneQuotaText(figure, withServer)
+    if (held == null && figure != null && reading?.planForModel(model) != null) {
+        val stale = quotaAge(figure, now) != null
+        if (pace == null || stale) Text(label, color = Palette.Muted, fontSize = 12.sp)
+        else AgentPaceRows(reading, model, now.toEpochMilli())
     }
     if (held == null) {
         val status = quotaStatus(figure, reading, held, now, agent, hold, model)
@@ -79,32 +88,75 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
             Text(held, color = ink, fontSize = 12.sp)
         }
     }
-    quotaGroupNote(reading, model)?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
+}
+
+/**
+ * 2.3.11 (hd2311-pace): one line per real window of the active model group, each with its own
+ * percent, a bar whose contrasting tick marks how much of the window has passed, and the direction
+ * in words. A window with no reset or length is skipped, so an unknown or no-plan reading draws
+ * nothing rather than an empty bar.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun AgentPaceRows(reading: QuotaReading?, model: String?, nowMs: Long) {
+    if (reading?.planForModel(model) == null) return
+    val rows = reading.itemsForModel(model)
+        .mapNotNull { item -> paceOf(item, nowMs, reading.estimated, reading.at)?.let { item to it } }
+        .distinctBy { it.first.label + "|" + (it.first.group ?: "") + "|" + (it.first.resets ?: "") }
+    if (rows.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        rows.forEach { (item, pace) ->
+            val window = paceWindow(item.label)
+            val ink = paceInk(pace.word)
+            val direction = paceWord(pace) + if (pace.estimated) " (estimated)" else ""
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().testTag("agent-pace-row-$window").semantics {
+                    contentDescription = "$direction ($window), ${quotaPercent(pace.usedPercent)} used, ${quotaPercent(pace.elapsedPercent)} elapsed"
+                },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(window, color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
+                Text(quotaPercent(item.usedPercent), color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
+                PaceCanvas(pace, ink, window)
+                Text(direction, color = ink, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("agent-pace-direction-$window"))
+            }
+        }
+    }
 }
 
 /** The fill is usage. A contrasting tick marks elapsed time even inside the fill. */
 @Composable
-private fun PaceBar(pace: PaceStatus, label: String) {
-    val ink = Palette.Muted
+private fun PaceCanvas(pace: PaceStatus, ink: Color, window: String) {
     val track = Palette.Line
     val gap = Palette.Card
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics {
-        contentDescription = "$label, ${quotaPercent(pace.usedPercent)} used, ${quotaPercent(pace.elapsedPercent)} elapsed"
-    }) {
-        Canvas(Modifier.size(68.dp, 14.dp)) {
-            val width = size.width - 8.dp.toPx()
-            val start = Offset(2.dp.toPx(), center.y)
-            val tick = start.x + width * (pace.elapsedPercent / 100).toFloat().coerceIn(0f, 1f)
-            val used = width * (pace.usedPercent / 100).toFloat().coerceIn(0f, 1f)
-            drawLine(track, start, start.copy(x = start.x + width), 4.dp.toPx())
-            drawLine(ink, start, start.copy(x = start.x + used), 4.dp.toPx())
-            val top = Offset(tick, 1.dp.toPx())
-            val bottom = Offset(tick, size.height - 1.dp.toPx())
-            drawLine(gap, top, bottom, 4.dp.toPx())
-            drawLine(ink, top, bottom, 2.dp.toPx())
-        }
-        Text(paceWindow(pace.window), color = ink, fontSize = 12.sp)
+    val fill = Palette.Muted
+    Canvas(Modifier.size(68.dp, 14.dp).testTag("agent-pace-bar-$window")) {
+        val width = size.width - 8.dp.toPx()
+        val start = Offset(2.dp.toPx(), center.y)
+        val tick = start.x + width * (pace.elapsedPercent / 100).toFloat().coerceIn(0f, 1f)
+        val used = width * (pace.usedPercent / 100).toFloat().coerceIn(0f, 1f)
+        drawLine(track, start, start.copy(x = start.x + width), 4.dp.toPx())
+        drawLine(fill, start, start.copy(x = start.x + used), 4.dp.toPx())
+        val top = Offset(tick, 1.dp.toPx())
+        val bottom = Offset(tick, size.height - 1.dp.toPx())
+        drawLine(gap, top, bottom, 4.dp.toPx())
+        drawLine(ink, top, bottom, 2.dp.toPx())
     }
+}
+
+/** The direction word for a row: the same "Ahead of pace" form the drawer uses, not the status's "Above pace". */
+private fun paceWord(pace: PaceStatus): String = when (pace.word) {
+    "At limit" -> "At limit"
+    "Above pace" -> paceDirection(pace.usedPercent, pace.elapsedPercent)
+    else -> pace.word
+}
+
+/** Subtle theme ink for a direction: orange for ahead or at limit, green for behind, muted for on pace. */
+private fun paceInk(word: String): Color = when (word) {
+    "At limit", "Above pace" -> Palette.OrangeInk
+    "Behind pace" -> Palette.Green
+    else -> Palette.Muted
 }
 
 /** The worst window's pace against the part of it that has passed (2.3.5, the user plans by pace). */
@@ -130,25 +182,30 @@ internal fun paceStatus(items: List<QuotaItem>, nowMs: Long, estimated: Boolean 
                         zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): PaceStatus? {
     var worst: PaceStatus? = null
     for (item in items) {
-        val reset = item.resets?.let { com.billmongan.herdrdroid.herdr.resetMillis(it, observedAt) } ?: continue
-        // The item's own duration when it has one, else the same rule the chart uses, so a restored
-        // reading (which loses durationSeconds) and a multi-day or calendar-month label stay right.
-        val lengthMs = item.durationSeconds?.times(1000L) ?: windowLengthMs(item.label, reset, zone)
-            ?: com.billmongan.herdrdroid.herdr.durationOf(item.label)?.times(1000L) ?: continue
-        if (lengthMs <= 0L || reset <= nowMs) continue
-        val elapsed = 1.0 - (reset - nowMs).toDouble() / lengthMs
-        if (elapsed < 0.0) continue
-        val direction = paceDirection(item.usedPercent, elapsed * 100.0)
-        val word = when {
-            item.usedPercent >= QUOTA_HOLD_PERCENT -> "At limit"
-            direction == "Ahead of pace" -> "Above pace"
-            else -> direction
-        }
-        if (worst == null || paceRank(word) > paceRank(worst.word)) {
-            worst = PaceStatus(word, item.label, item.usedPercent, elapsed * 100.0, estimated || item.estimated)
-        }
+        val pace = paceOf(item, nowMs, estimated, observedAt, zone) ?: continue
+        if (worst == null || paceRank(pace.word) > paceRank(worst.word)) worst = pace
     }
     return worst
+}
+
+/** One window's pace against the part of it that has passed, or null when it has no reset or length to compare. */
+private fun paceOf(item: QuotaItem, nowMs: Long, estimated: Boolean = false, observedAt: Long = nowMs,
+                    zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): PaceStatus? {
+    val reset = item.resets?.let { com.billmongan.herdrdroid.herdr.resetMillis(it, observedAt) } ?: return null
+    // The item's own duration when it has one, else the same rule the chart uses, so a restored
+    // reading (which loses durationSeconds) and a multi-day or calendar-month label stay right.
+    val lengthMs = item.durationSeconds?.times(1000L) ?: windowLengthMs(item.label, reset, zone)
+        ?: com.billmongan.herdrdroid.herdr.durationOf(item.label)?.times(1000L) ?: return null
+    if (lengthMs <= 0L || reset <= nowMs) return null
+    val elapsed = 1.0 - (reset - nowMs).toDouble() / lengthMs
+    if (elapsed < 0.0) return null
+    val direction = paceDirection(item.usedPercent, elapsed * 100.0)
+    val word = when {
+        item.usedPercent >= QUOTA_HOLD_PERCENT -> "At limit"
+        direction == "Ahead of pace" -> "Above pace"
+        else -> direction
+    }
+    return PaceStatus(word, item.label, item.usedPercent, elapsed * 100.0, estimated || item.estimated)
 }
 
 private fun paceRank(word: String): Int = when (word) {

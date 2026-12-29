@@ -221,7 +221,7 @@ $holds""").panes.single()
         val agent = claude.copy(agent = "pi-tmp2", quotaReading = PaneQuotaReading(55.0, Instant.now()))
         val held = androidx.compose.runtime.mutableStateOf<com.billmongan.herdrdroid.herdr.PaneQuotaHold?>(null)
         rule.setContent { PaneCard(agent.copy(quotaHold = held.value), "", null, null, false, paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(null, agent)) {} }
-        rule.onNodeWithText("No plan quota").assertIsDisplayed()
+        rule.onNodeWithText("No plan quota").assertDoesNotExist()
         rule.onNodeWithText("Quota 55%", substring = true).assertDoesNotExist()
         rule.runOnIdle { held.value = com.billmongan.herdrdroid.herdr.PaneQuotaHold(null, Instant.now()) }
         rule.onNodeWithText("Held").assertIsDisplayed()
