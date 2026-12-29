@@ -216,6 +216,7 @@ internal val SCENES: List<Scene> = listOf(
         part("run a command") { at(Screen.Questions); goTag("bang-run"); picture("running"); arrived("the command", test = { "ls -l notes.txt" in it.optString("text") }); settle(2_000); picture("after") }
         part("in the chat") { openPane("w1:p1"); picture("garden"); openPane("w1:p2"); picture("kitchen") }
     },
+    structuredDraftsScene,
     Scene("start-work", mapOf(HARBOR to scene(*AGENTS, run = REPO))) {
         part("sign in") { signIn() }
         part("new session") {
@@ -271,7 +272,11 @@ internal val SCENES: List<Scene> = listOf(
         }
         part("one approval list") {
             fromDrawer("Waiting on you"); settle(4_000)
+            untilShown("three pending requests") {
+                onScreen { check(vm.openQuestionCount() == 3) }
+            }
             for (season in seasons) reveal("Check the $season planting dates.")
+            reveal("Check the ${seasons.first()} planting dates.")
             pages("three requests", 5)
         }
         part("one result per assignment") {

@@ -15,6 +15,7 @@ internal object TourTimes {
         "cards-others" to 51, "chat" to 52, "copy-a-code" to 65, "drawer-hold" to 56, "first-start" to 63,
         "hard-use" to 94, "pages" to 152, "plugins" to 175, "recommendations" to 87, "recommendations-while-busy" to 85,
         "requests" to 42, "requests-with-a-code" to 64, "run-as-me" to 68, "settings" to 427, "start-work" to 43,
+        "structured-drafts" to 90,
         "trouble" to 46, "waiting" to 72,
     )
 

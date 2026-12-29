@@ -51,6 +51,26 @@ Both tests check that the server received the new name.
 The tour does not test the phone's lock. Where the app asks for it, the scene takes the next step itself. The app keeps
 screens with a code out of screenshots, so only the Robolectric pictures show those.
 
+## Draft answers and split jobs
+
+`structured-drafts` uses the four captured sample questions. It saves an answer for
+step two, visits step three and returns to step one. After answering step one, it
+tries to send the draft. The fixture keeps the same screen on the first attempt.
+The tour checks that the draft survives and that a successful retry clears it.
+The scene sends Enter for the selected first option. It does not test typed
+answers, multiple selections or the review page.
+
+`split-job` uses a preinstalled board and three simulated agents. It checks the
+total number of pending requests, looks for a different summary for each part
+and checks each pane for its own result. It does not install the board or run
+real agents.
+
+## Rebuilding the tour image
+
+Rebuild the image after changing the fixture, captures or packaged plugins.
+The Dockerfile in `tools/tour/host` copies them into the image. Reset clears
+the fixture accounts. Run it only inside the marked tour container.
+
 ## Adding a scene
 
 Give `Scene` a name, what each computer holds at the start, and the steps. Put each thing to try in a `part`, so that a

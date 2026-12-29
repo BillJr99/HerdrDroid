@@ -108,7 +108,17 @@ def idle(last, shell=False):
 
 def screen_of(p):
     text = p.get("screen", "")
-    if text == "claude/idle.ansi":
+    draft = re.fullmatch(r"draft-(tab|answer)-([123])", text)
+    if draft:
+        mode, step = draft.groups()
+        with open(SCREENS + f"claude/captured-2.1.332-four-questions/q{step}.txt", encoding="utf-8") as f:
+            text = f.read()
+        if mode == "tab":
+            text = text.replace("☒ Sample", "☐ Sample")
+        # Match the selected-tab style used by ClaudeRecoveredAsk2212Test.
+        label = f" ☐ Sample {step} "
+        text = text.replace(label, "\033[0m\033[38;2;0;0;0m\033[48;2;177;185;249m" + label + "\033[0m", 1)
+    elif text == "claude/idle.ansi":
         text = idle(p.get("last", []), p.get("shell", False))
     elif text.endswith((".ansi", ".txt")) and "\n" not in text:
         with open(SCREENS + text, encoding="utf-8") as f:
@@ -176,6 +186,11 @@ def say(p, items, at=None):
                 put("user", item[1])
             elif item[0] == "text":
                 put("assistant", [{"type": "text", "text": item[1]}], stop_reason="end_turn")
+            elif item[0] == "ask":
+                # An open call the scene stages: the tool_use without its tool_result, so the app
+                # reads it as still running (hd2310 structured-drafts).
+                ref = "tool-%d-%d" % (int(at), i)
+                put("assistant", [{"type": "tool_use", "id": ref, "name": item[1], "input": item[2]}])
             else:
                 ref = "tool-%d-%d" % (int(at), i)
                 put("assistant", [{"type": "tool_use", "id": ref, "name": item[1], "input": item[2]}])
