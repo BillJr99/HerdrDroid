@@ -659,6 +659,7 @@ class AppPrefs(context: Context) {
                 val items = r.getJSONArray("items")
                 QuotaReading(
                     at = r.getLong("at"),
+                    estimated = r.optBoolean("estimated"),
                     items = (0 until items.length()).map { i ->
                         val it = items.getJSONObject(i)
                         QuotaItem(it.getString("label"), it.getDouble("used"), it.optString("reset").ifBlank { null }, it.optString("group").ifBlank { null },
@@ -681,7 +682,7 @@ class AppPrefs(context: Context) {
                     .put("estimated", it.estimated).put("real", it.realPercent).put("manual", it.manual)
                     .put("duration", it.durationSeconds))
             }
-            o.put(agent, JSONObject().put("at", r.at).put("items", items))
+            o.put(agent, JSONObject().put("at", r.at).put("estimated", r.estimated).put("items", items))
         }
         prefs.edit().putString("quota_$serverId", o.toString()).apply()
     }
