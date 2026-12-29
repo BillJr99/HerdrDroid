@@ -635,7 +635,7 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
             shown = null
             // Twice: a stream that applied a newer entry meanwhile fails the first read, and the second sees it.
             suspend fun anew() = vm.readScreenAnew(readScreen) || vm.readScreenAnew(readScreen)
-            vm.replyToTextQuestion(pane, q, text, log = fromLog, pick = pick, refresh = {
+            vm.replyToTextQuestion(pane, q, text, log = fromLog, pick = pick, questionItem = item, refresh = {
                 if (fromLog) (vm.hasTranscriptReader(paneId) && (vm.readTranscript(paneId) || vm.readTranscript(paneId)))
                     // The log may be behind the screen. Where the screen can't be read, the log decides alone.
                     .also { if (it && pick != null) vm.readScreenAnew(readScreen) }
@@ -683,7 +683,8 @@ private fun AppViewModel.replyOnItsWay(paneId: String, items: List<Item>?): Bool
  * When it lets nothing go, the message box gets nothing either: the card shows what is asked now, and one short line says so.
  * [done] is then told twice: true when the send began, and false once nothing went.
  */
-internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text: String, log: Boolean, pick: TextQuestion.Choice? = null, refresh: suspend () -> Boolean, done: (Boolean) -> Unit) {
+internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text: String, log: Boolean, pick: TextQuestion.Choice? = null,
+    questionItem: String? = null, refresh: suspend () -> Boolean, done: (Boolean) -> Unit) {
     val server = current?.id
     val agent = canonicalAgent(pane.agent.orEmpty())
     fun here(): Boolean = !locked && current?.id == server && (screen as? Screen.Agent)?.paneId == pane.id &&
@@ -721,7 +722,8 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
     }
     val visit = answerVisit
     val chat = paneVisit
-    val item = if (log) transcriptItems.lastOrNull { it is TextItem }?.key else null
+    // A progress message can arrive between composing the card and tapping Send.
+    val item = if (log) questionItem ?: transcriptItems.lastOrNull { it is TextItem }?.key else null
     fun present() = here() && visit == answerVisit && chat == paneVisit &&
         liveSession(pane.id)?.herdrStale != true && pane(pane.id)?.sameCardOccupant(pane) == true
     val canRetry = !pane.sessionId.isNullOrBlank() && !agent.isNullOrBlank() && AnswerLog.plainAnswer(q.message, text)

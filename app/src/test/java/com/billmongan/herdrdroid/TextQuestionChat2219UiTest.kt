@@ -411,7 +411,11 @@ class TextQuestionChat2219UiTest {
             assertEquals(setOf("fixture|p1"), f.vm.composerDrafts.keys.toSet())
         }
 
-    @Test fun aWorkingPaneCanStillAskTheSameQuestionUnderNewOutput() {
+    @Test fun aWorkingPaneCanStillAskTheSameQuestionUnderNewOutput() = replyUnderProgress(false)
+
+    @Test fun progressBetweenRenderingAndTappingDoesNotReplaceTheQuestion() = replyUnderProgress(true)
+
+    private fun replyUnderProgress(beforeTap: Boolean) {
         val original = TextItem("question", ask, ends = true)
         chat("● $ask\n\n$box", Status.WORKING, listOf(original)) { f ->
             f.recordPrompts = true
@@ -419,8 +423,9 @@ class TextQuestionChat2219UiTest {
             val took = mutableListOf<Boolean>()
             rule.runOnUiThread {
                 f.status(Status.WORKING, sessionId = "same-session")
+                if (beforeTap) f.vm.set("transcriptItems", listOf(original, TextItem("progress", "Checking the build.")))
                 f.vm.replyToTextQuestion(checkNotNull(f.vm.pane("p1")), checkNotNull(TextQuestion.of(ask)),
-                    "after the review", log = true, refresh = {
+                    "after the review", log = true, questionItem = original.key, refresh = {
                         reads++
                         f.vm.set("transcriptItems", listOf(original, TextItem("progress", "Checking the build.")))
                         true

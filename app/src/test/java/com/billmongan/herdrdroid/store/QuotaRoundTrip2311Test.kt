@@ -10,6 +10,9 @@ import com.billmongan.herdrdroid.herdr.quotaGroupName
 import com.billmongan.herdrdroid.herdr.real
 import com.billmongan.herdrdroid.quota.estimateQuota
 import org.junit.After
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import org.junit.Rule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,6 +25,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class QuotaRoundTrip2311Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val serverId = "agy"
 
