@@ -71,13 +71,19 @@ internal fun AppViewModel.sendStructuredStepDraft(
         feedback("That question step is not on screen now.")
         return false
     }
-    val dest = target ?: cardTarget(paneId)?.takeIf { it.server == server }
-    if (dest == null) {
-        feedback("Open this pane to send the drafted answer.")
+    val dest = target ?: cardTarget(paneId)
+    if (dest == null || dest.server != server || dest.pane.id != paneId) {
+        feedback("That draft belongs to another pane or server.")
         return false
     }
+    // The draft stays until the existing answer lifecycle confirms delivery. A refusal, hold or
+    // replacement keeps it, so the user can retry; a newer edit of the same step survives.
     giveAnswer(HeldAnswer(server, dest.pane, live, AnswerAct.Pick(draft.choice), draft.choice.label,
-        fromQuestions = true, feedback = feedback))
-    structuredStepDrafts.remove(identity)
+        fromQuestions = true, feedback = feedback, delivered = { completeStructuredStepDraft(identity, draft) }))
     return true
+}
+
+/** Drops the draft only when it is still the one this send used. */
+internal fun AppViewModel.completeStructuredStepDraft(identity: StructuredStepIdentity, draft: StructuredStepDraft) {
+    if (structuredStepDrafts[identity] == draft) structuredStepDrafts.remove(identity)
 }
