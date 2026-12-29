@@ -143,7 +143,8 @@ class NewTask232Test {
         fail["copy"] = { ExecResult(3, "", "existing folder") }
         vm.startSplit(plans)
         vm.startSplit(plans)
-        repeat(5) { idle() }
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (states().firstOrNull() != StepState.FAILED && System.nanoTime() < deadline) idle()
         assertEquals(vm.newTask.problem, listOf("copy"), writes)
         assertEquals(StepState.FAILED, states().first())
         assertTrue(states().drop(1).all { it == StepState.WAITING })
