@@ -46,10 +46,10 @@ class TourTimesTest {
     }
 
     @Test fun theMeasuredTimesAreTheOnesOfTheRun() {
-        // The numbers come from run 51766783158; a changed number must be a decision, not an accident.
-        assertEquals(22, TourTimes.emulator.size)
-        assertEquals(75, TourTimes.sizes.size)
-        assertEquals(427, TourTimes.emulator["settings"])
-        assertEquals(421, TourTimes.sizes["settings|411dp|2.0"])
+        // The numbers come from run 52508994842; a changed number must be a decision, not an accident.
+        assertEquals(30, TourTimes.emulator.size)
+        assertEquals(112, TourTimes.sizes.size)
+        assertEquals(434, TourTimes.emulator["settings"])
+        assertEquals(433, TourTimes.sizes["settings|411dp|2.0"])
     }
 }

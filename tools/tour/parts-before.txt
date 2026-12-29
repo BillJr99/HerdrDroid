@@ -1,6 +1,7 @@
-# The checks of the tour of run 51766783158, one per line: scene|part|size|dark|letters.
+# The checks of the tour of run 52508994842, one per line: scene|part|size|dark|letters.
 # check_parts.py compares every new run against this list: none missing, none double.
 advice-setting|always, while it works|411dp|False|1
+advice-setting|never while a write waits|411dp|False|1
 advice-setting|never|411dp|False|1
 advice-setting|only when it isn't busy, and it is free|411dp|False|1
 advice-setting|only when it isn't busy, and it is|411dp|False|1
@@ -138,6 +139,12 @@ ask-two|the page|411dp|False|1.2999999523162842
 ask-two|the page|411dp|False|2
 ask-two|the page|412dp|True|1
 ask-two|the page|wide|False|1
+cards-claude|a message waits behind a question|320dp|False|1
+cards-claude|a message waits behind a question|411dp|False|1
+cards-claude|a message waits behind a question|411dp|False|1.2999999523162842
+cards-claude|a message waits behind a question|411dp|False|2
+cards-claude|a message waits behind a question|412dp|True|1
+cards-claude|a message waits behind a question|wide|False|1
 cards-claude|bash-approval|320dp|False|1
 cards-claude|bash-approval|411dp|False|1
 cards-claude|bash-approval|411dp|False|1.2999999523162842
@@ -346,6 +353,36 @@ copy-a-code|sign in|320dp|False|1
 copy-a-code|sign in|411dp|False|1
 copy-a-code|start|320dp|False|1
 copy-a-code|start|411dp|False|1
+crash-offer|report|320dp|False|1
+crash-offer|report|411dp|False|1
+crash-offer|report|411dp|False|1.2999999523162842
+crash-offer|report|411dp|False|2
+crash-offer|report|412dp|True|1
+crash-offer|report|wide|False|1
+crash-offer|start|320dp|False|1
+crash-offer|start|411dp|False|1
+crash-offer|start|411dp|False|1.2999999523162842
+crash-offer|start|411dp|False|2
+crash-offer|start|412dp|True|1
+crash-offer|start|wide|False|1
+display-formats|appearance|320dp|False|1
+display-formats|appearance|411dp|False|1
+display-formats|appearance|411dp|False|1.2999999523162842
+display-formats|appearance|411dp|False|2
+display-formats|appearance|412dp|True|1
+display-formats|appearance|wide|False|1
+display-formats|sign in|320dp|False|1
+display-formats|sign in|411dp|False|1
+display-formats|sign in|411dp|False|1.2999999523162842
+display-formats|sign in|411dp|False|2
+display-formats|sign in|412dp|True|1
+display-formats|sign in|wide|False|1
+display-formats|start|320dp|False|1
+display-formats|start|411dp|False|1
+display-formats|start|411dp|False|1.2999999523162842
+display-formats|start|411dp|False|2
+display-formats|start|412dp|True|1
+display-formats|start|wide|False|1
 drawer-hold|an agent on the other server|320dp|False|1
 drawer-hold|an agent on the other server|411dp|False|1
 drawer-hold|an agent on the other server|411dp|False|1.2999999523162842
@@ -452,6 +489,30 @@ hard-use|the phone is turned|411dp|False|1.2999999523162842
 hard-use|the phone is turned|411dp|False|2
 hard-use|the phone is turned|412dp|True|1
 hard-use|the phone is turned|wide|False|1
+loop|loop page|320dp|False|1
+loop|loop page|411dp|False|1
+loop|loop page|411dp|False|1.2999999523162842
+loop|loop page|411dp|False|2
+loop|loop page|412dp|True|1
+loop|loop page|wide|False|1
+loop|plugins|320dp|False|1
+loop|plugins|411dp|False|1
+loop|plugins|411dp|False|1.2999999523162842
+loop|plugins|411dp|False|2
+loop|plugins|412dp|True|1
+loop|plugins|wide|False|1
+loop|sign in|320dp|False|1
+loop|sign in|411dp|False|1
+loop|sign in|411dp|False|1.2999999523162842
+loop|sign in|411dp|False|2
+loop|sign in|412dp|True|1
+loop|sign in|wide|False|1
+loop|start|320dp|False|1
+loop|start|411dp|False|1
+loop|start|411dp|False|1.2999999523162842
+loop|start|411dp|False|2
+loop|start|412dp|True|1
+loop|start|wide|False|1
 pages|Coordinator|320dp|False|1
 pages|Coordinator|411dp|False|1
 pages|Coordinator|411dp|False|1.2999999523162842
@@ -524,6 +585,72 @@ pages|summary|411dp|False|1.2999999523162842
 pages|summary|411dp|False|2
 pages|summary|412dp|True|1
 pages|summary|wide|False|1
+plugin-destinations|advice|320dp|False|1
+plugin-destinations|advice|411dp|False|1
+plugin-destinations|advice|411dp|False|1.2999999523162842
+plugin-destinations|advice|411dp|False|2
+plugin-destinations|advice|412dp|True|1
+plugin-destinations|advice|wide|False|1
+plugin-destinations|approval-code|320dp|False|1
+plugin-destinations|approval-code|411dp|False|1
+plugin-destinations|approval-code|411dp|False|1.2999999523162842
+plugin-destinations|approval-code|411dp|False|2
+plugin-destinations|approval-code|412dp|True|1
+plugin-destinations|approval-code|wide|False|1
+plugin-destinations|approval-queue|320dp|False|1
+plugin-destinations|approval-queue|411dp|False|1
+plugin-destinations|approval-queue|411dp|False|1.2999999523162842
+plugin-destinations|approval-queue|411dp|False|2
+plugin-destinations|approval-queue|412dp|True|1
+plugin-destinations|approval-queue|wide|False|1
+plugin-destinations|approvals|320dp|False|1
+plugin-destinations|approvals|411dp|False|1
+plugin-destinations|approvals|411dp|False|1.2999999523162842
+plugin-destinations|approvals|411dp|False|2
+plugin-destinations|approvals|412dp|True|1
+plugin-destinations|approvals|wide|False|1
+plugin-destinations|board|320dp|False|1
+plugin-destinations|board|411dp|False|1
+plugin-destinations|board|411dp|False|1.2999999523162842
+plugin-destinations|board|411dp|False|2
+plugin-destinations|board|412dp|True|1
+plugin-destinations|board|wide|False|1
+plugin-destinations|cogload|320dp|False|1
+plugin-destinations|cogload|411dp|False|1
+plugin-destinations|cogload|411dp|False|1.2999999523162842
+plugin-destinations|cogload|411dp|False|2
+plugin-destinations|cogload|412dp|True|1
+plugin-destinations|cogload|wide|False|1
+plugin-destinations|herdr-bridge|320dp|False|1
+plugin-destinations|herdr-bridge|411dp|False|1
+plugin-destinations|herdr-bridge|411dp|False|1.2999999523162842
+plugin-destinations|herdr-bridge|411dp|False|2
+plugin-destinations|herdr-bridge|412dp|True|1
+plugin-destinations|herdr-bridge|wide|False|1
+plugin-destinations|hermes-telegram|320dp|False|1
+plugin-destinations|hermes-telegram|411dp|False|1
+plugin-destinations|hermes-telegram|411dp|False|1.2999999523162842
+plugin-destinations|hermes-telegram|411dp|False|2
+plugin-destinations|hermes-telegram|412dp|True|1
+plugin-destinations|hermes-telegram|wide|False|1
+plugin-destinations|loop|320dp|False|1
+plugin-destinations|loop|411dp|False|1
+plugin-destinations|loop|411dp|False|1.2999999523162842
+plugin-destinations|loop|411dp|False|2
+plugin-destinations|loop|412dp|True|1
+plugin-destinations|loop|wide|False|1
+plugin-destinations|sign in|320dp|False|1
+plugin-destinations|sign in|411dp|False|1
+plugin-destinations|sign in|411dp|False|1.2999999523162842
+plugin-destinations|sign in|411dp|False|2
+plugin-destinations|sign in|412dp|True|1
+plugin-destinations|sign in|wide|False|1
+plugin-destinations|start|320dp|False|1
+plugin-destinations|start|411dp|False|1
+plugin-destinations|start|411dp|False|1.2999999523162842
+plugin-destinations|start|411dp|False|2
+plugin-destinations|start|412dp|True|1
+plugin-destinations|start|wide|False|1
 plugins|all of one|320dp|False|1
 plugins|all of one|411dp|False|1
 plugins|all of one|411dp|False|1.2999999523162842
@@ -644,6 +771,18 @@ recommendations|the coordinator is asked|411dp|False|1.2999999523162842
 recommendations|the coordinator is asked|411dp|False|2
 recommendations|the coordinator is asked|412dp|True|1
 recommendations|the coordinator is asked|wide|False|1
+release|start|320dp|False|1
+release|start|411dp|False|1
+release|start|411dp|False|1.2999999523162842
+release|start|411dp|False|2
+release|start|412dp|True|1
+release|start|wide|False|1
+release|the board|320dp|False|1
+release|the board|411dp|False|1
+release|the board|411dp|False|1.2999999523162842
+release|the board|411dp|False|2
+release|the board|412dp|True|1
+release|the board|wide|False|1
 requests-with-a-code|a wrong code|320dp|False|1
 requests-with-a-code|a wrong code|411dp|False|1
 requests-with-a-code|approve asks for the code|320dp|False|1
@@ -720,18 +859,216 @@ run-as-me|the right code|320dp|False|1
 run-as-me|the right code|411dp|False|1
 run-as-me|turn it on|320dp|False|1
 run-as-me|turn it on|411dp|False|1
+screen-inventory|APPEARANCE|320dp|False|1
+screen-inventory|APPEARANCE|411dp|False|1
+screen-inventory|APPEARANCE|411dp|False|1.2999999523162842
+screen-inventory|APPEARANCE|411dp|False|2
+screen-inventory|APPEARANCE|412dp|True|1
+screen-inventory|APPEARANCE|wide|False|1
+screen-inventory|Agent|320dp|False|1
+screen-inventory|Agent|411dp|False|1
+screen-inventory|Agent|411dp|False|1.2999999523162842
+screen-inventory|Agent|411dp|False|2
+screen-inventory|Agent|412dp|True|1
+screen-inventory|Agent|wide|False|1
+screen-inventory|AskTwo|320dp|False|1
+screen-inventory|AskTwo|411dp|False|1
+screen-inventory|AskTwo|411dp|False|1.2999999523162842
+screen-inventory|AskTwo|411dp|False|2
+screen-inventory|AskTwo|412dp|True|1
+screen-inventory|AskTwo|wide|False|1
+screen-inventory|Away|320dp|False|1
+screen-inventory|Away|411dp|False|1
+screen-inventory|Away|411dp|False|1.2999999523162842
+screen-inventory|Away|411dp|False|2
+screen-inventory|Away|412dp|True|1
+screen-inventory|Away|wide|False|1
+screen-inventory|Bench|320dp|False|1
+screen-inventory|Bench|411dp|False|1
+screen-inventory|Bench|411dp|False|1.2999999523162842
+screen-inventory|Bench|411dp|False|2
+screen-inventory|Bench|412dp|True|1
+screen-inventory|Bench|wide|False|1
+screen-inventory|Board|320dp|False|1
+screen-inventory|Board|411dp|False|1
+screen-inventory|Board|411dp|False|1.2999999523162842
+screen-inventory|Board|411dp|False|2
+screen-inventory|Board|412dp|True|1
+screen-inventory|Board|wide|False|1
+screen-inventory|CHATS|320dp|False|1
+screen-inventory|CHATS|411dp|False|1
+screen-inventory|CHATS|411dp|False|1.2999999523162842
+screen-inventory|CHATS|411dp|False|2
+screen-inventory|CHATS|412dp|True|1
+screen-inventory|CHATS|wide|False|1
+screen-inventory|Challenge|320dp|False|1
+screen-inventory|Challenge|411dp|False|1
+screen-inventory|Challenge|411dp|False|1.2999999523162842
+screen-inventory|Challenge|411dp|False|2
+screen-inventory|Challenge|412dp|True|1
+screen-inventory|Challenge|wide|False|1
+screen-inventory|Changes|320dp|False|1
+screen-inventory|Changes|411dp|False|1
+screen-inventory|Changes|411dp|False|1.2999999523162842
+screen-inventory|Changes|411dp|False|2
+screen-inventory|Changes|412dp|True|1
+screen-inventory|Changes|wide|False|1
+screen-inventory|Cogload|320dp|False|1
+screen-inventory|Cogload|411dp|False|1
+screen-inventory|Cogload|411dp|False|1.2999999523162842
+screen-inventory|Cogload|411dp|False|2
+screen-inventory|Cogload|412dp|True|1
+screen-inventory|Cogload|wide|False|1
+screen-inventory|DIAGNOSTICS|320dp|False|1
+screen-inventory|DIAGNOSTICS|411dp|False|1
+screen-inventory|DIAGNOSTICS|411dp|False|1.2999999523162842
+screen-inventory|DIAGNOSTICS|411dp|False|2
+screen-inventory|DIAGNOSTICS|412dp|True|1
+screen-inventory|DIAGNOSTICS|wide|False|1
+screen-inventory|EditServer|320dp|False|1
+screen-inventory|EditServer|411dp|False|1
+screen-inventory|EditServer|411dp|False|1.2999999523162842
+screen-inventory|EditServer|411dp|False|2
+screen-inventory|EditServer|412dp|True|1
+screen-inventory|EditServer|wide|False|1
+screen-inventory|Files|320dp|False|1
+screen-inventory|Files|411dp|False|1
+screen-inventory|Files|411dp|False|1.2999999523162842
+screen-inventory|Files|411dp|False|2
+screen-inventory|Files|412dp|True|1
+screen-inventory|Files|wide|False|1
+screen-inventory|History|320dp|False|1
+screen-inventory|History|411dp|False|1
+screen-inventory|History|411dp|False|1.2999999523162842
+screen-inventory|History|411dp|False|2
+screen-inventory|History|412dp|True|1
+screen-inventory|History|wide|False|1
+screen-inventory|Home|320dp|False|1
+screen-inventory|Home|411dp|False|1
+screen-inventory|Home|411dp|False|1.2999999523162842
+screen-inventory|Home|411dp|False|2
+screen-inventory|Home|412dp|True|1
+screen-inventory|Home|wide|False|1
+screen-inventory|LOCK|320dp|False|1
+screen-inventory|LOCK|411dp|False|1
+screen-inventory|LOCK|411dp|False|1.2999999523162842
+screen-inventory|LOCK|411dp|False|2
+screen-inventory|LOCK|412dp|True|1
+screen-inventory|LOCK|wide|False|1
+screen-inventory|NOTIFICATIONS|320dp|False|1
+screen-inventory|NOTIFICATIONS|411dp|False|1
+screen-inventory|NOTIFICATIONS|411dp|False|1.2999999523162842
+screen-inventory|NOTIFICATIONS|411dp|False|2
+screen-inventory|NOTIFICATIONS|412dp|True|1
+screen-inventory|NOTIFICATIONS|wide|False|1
+screen-inventory|ParserSelfCheck|320dp|False|1
+screen-inventory|ParserSelfCheck|411dp|False|1
+screen-inventory|ParserSelfCheck|411dp|False|1.2999999523162842
+screen-inventory|ParserSelfCheck|411dp|False|2
+screen-inventory|ParserSelfCheck|412dp|True|1
+screen-inventory|ParserSelfCheck|wide|False|1
+screen-inventory|Plugins|320dp|False|1
+screen-inventory|Plugins|411dp|False|1
+screen-inventory|Plugins|411dp|False|1.2999999523162842
+screen-inventory|Plugins|411dp|False|2
+screen-inventory|Plugins|412dp|True|1
+screen-inventory|Plugins|wide|False|1
+screen-inventory|Questions|320dp|False|1
+screen-inventory|Questions|411dp|False|1
+screen-inventory|Questions|411dp|False|1.2999999523162842
+screen-inventory|Questions|411dp|False|2
+screen-inventory|Questions|412dp|True|1
+screen-inventory|Questions|wide|False|1
+screen-inventory|ReleaseDashboard|320dp|False|1
+screen-inventory|ReleaseDashboard|411dp|False|1
+screen-inventory|ReleaseDashboard|411dp|False|1.2999999523162842
+screen-inventory|ReleaseDashboard|411dp|False|2
+screen-inventory|ReleaseDashboard|412dp|True|1
+screen-inventory|ReleaseDashboard|wide|False|1
+screen-inventory|SearchAll|320dp|False|1
+screen-inventory|SearchAll|411dp|False|1
+screen-inventory|SearchAll|411dp|False|1.2999999523162842
+screen-inventory|SearchAll|411dp|False|2
+screen-inventory|SearchAll|412dp|True|1
+screen-inventory|SearchAll|wide|False|1
+screen-inventory|Search|320dp|False|1
+screen-inventory|Search|411dp|False|1
+screen-inventory|Search|411dp|False|1.2999999523162842
+screen-inventory|Search|411dp|False|2
+screen-inventory|Search|412dp|True|1
+screen-inventory|Search|wide|False|1
+screen-inventory|Servers|320dp|False|1
+screen-inventory|Servers|411dp|False|1
+screen-inventory|Servers|411dp|False|1.2999999523162842
+screen-inventory|Servers|411dp|False|2
+screen-inventory|Servers|412dp|True|1
+screen-inventory|Servers|wide|False|1
+screen-inventory|Settings|320dp|False|1
+screen-inventory|Settings|411dp|False|1
+screen-inventory|Settings|411dp|False|1.2999999523162842
+screen-inventory|Settings|411dp|False|2
+screen-inventory|Settings|412dp|True|1
+screen-inventory|Settings|wide|False|1
+screen-inventory|TIMED|320dp|False|1
+screen-inventory|TIMED|411dp|False|1
+screen-inventory|TIMED|411dp|False|1.2999999523162842
+screen-inventory|TIMED|411dp|False|2
+screen-inventory|TIMED|412dp|True|1
+screen-inventory|TIMED|wide|False|1
+screen-inventory|Tabs|320dp|False|1
+screen-inventory|Tabs|411dp|False|1
+screen-inventory|Tabs|411dp|False|1.2999999523162842
+screen-inventory|Tabs|411dp|False|2
+screen-inventory|Tabs|412dp|True|1
+screen-inventory|Tabs|wide|False|1
+screen-inventory|UPDATES|320dp|False|1
+screen-inventory|UPDATES|411dp|False|1
+screen-inventory|UPDATES|411dp|False|1.2999999523162842
+screen-inventory|UPDATES|411dp|False|2
+screen-inventory|UPDATES|412dp|True|1
+screen-inventory|UPDATES|wide|False|1
+screen-inventory|Usage|320dp|False|1
+screen-inventory|Usage|411dp|False|1
+screen-inventory|Usage|411dp|False|1.2999999523162842
+screen-inventory|Usage|411dp|False|2
+screen-inventory|Usage|412dp|True|1
+screen-inventory|Usage|wide|False|1
+screen-inventory|VOICE|320dp|False|1
+screen-inventory|VOICE|411dp|False|1
+screen-inventory|VOICE|411dp|False|1.2999999523162842
+screen-inventory|VOICE|411dp|False|2
+screen-inventory|VOICE|412dp|True|1
+screen-inventory|VOICE|wide|False|1
+screen-inventory|WhatsNew|320dp|False|1
+screen-inventory|WhatsNew|411dp|False|1
+screen-inventory|WhatsNew|411dp|False|1.2999999523162842
+screen-inventory|WhatsNew|411dp|False|2
+screen-inventory|WhatsNew|412dp|True|1
+screen-inventory|WhatsNew|wide|False|1
+screen-inventory|Work|320dp|False|1
+screen-inventory|Work|411dp|False|1
+screen-inventory|Work|411dp|False|1.2999999523162842
+screen-inventory|Work|411dp|False|2
+screen-inventory|Work|412dp|True|1
+screen-inventory|Work|wide|False|1
+screen-inventory|sign in|320dp|False|1
+screen-inventory|sign in|411dp|False|1
+screen-inventory|sign in|411dp|False|1.2999999523162842
+screen-inventory|sign in|411dp|False|2
+screen-inventory|sign in|412dp|True|1
+screen-inventory|sign in|wide|False|1
+screen-inventory|start|320dp|False|1
+screen-inventory|start|411dp|False|1
+screen-inventory|start|411dp|False|1.2999999523162842
+screen-inventory|start|411dp|False|2
+screen-inventory|start|412dp|True|1
+screen-inventory|start|wide|False|1
 settings|bench mode|320dp|False|1
 settings|bench mode|411dp|False|1
 settings|bench mode|411dp|False|1.2999999523162842
 settings|bench mode|411dp|False|2
 settings|bench mode|412dp|True|1
 settings|bench mode|wide|False|1
-settings|reports|320dp|False|1
-settings|reports|411dp|False|1
-settings|reports|411dp|False|1.2999999523162842
-settings|reports|411dp|False|2
-settings|reports|412dp|True|1
-settings|reports|wide|False|1
 settings|dark|320dp|False|1
 settings|dark|411dp|False|1
 settings|dark|411dp|False|1.2999999523162842
@@ -756,6 +1093,12 @@ settings|more tools|411dp|False|1.2999999523162842
 settings|more tools|411dp|False|2
 settings|more tools|412dp|True|1
 settings|more tools|wide|False|1
+settings|reports|320dp|False|1
+settings|reports|411dp|False|1
+settings|reports|411dp|False|1.2999999523162842
+settings|reports|411dp|False|2
+settings|reports|412dp|True|1
+settings|reports|wide|False|1
 settings|sign in|320dp|False|1
 settings|sign in|411dp|False|1
 settings|sign in|411dp|False|1.2999999523162842
@@ -780,6 +1123,27 @@ settings|what's new|411dp|False|1.2999999523162842
 settings|what's new|411dp|False|2
 settings|what's new|412dp|True|1
 settings|what's new|wide|False|1
+split-job|one approval list|320dp|False|1
+split-job|one approval list|411dp|False|1
+split-job|one approval list|wide|False|1
+split-job|one result per assignment|320dp|False|1
+split-job|one result per assignment|411dp|False|1
+split-job|one result per assignment|wide|False|1
+split-job|propose three assignments|320dp|False|1
+split-job|propose three assignments|411dp|False|1
+split-job|propose three assignments|wide|False|1
+split-job|review assignments|320dp|False|1
+split-job|review assignments|411dp|False|1
+split-job|review assignments|wide|False|1
+split-job|sign in|320dp|False|1
+split-job|sign in|411dp|False|1
+split-job|sign in|wide|False|1
+split-job|start three agents|320dp|False|1
+split-job|start three agents|411dp|False|1
+split-job|start three agents|wide|False|1
+split-job|start|320dp|False|1
+split-job|start|411dp|False|1
+split-job|start|wide|False|1
 start-work|check the task|320dp|False|1
 start-work|check the task|411dp|False|1
 start-work|new session|320dp|False|1
@@ -792,6 +1156,54 @@ start-work|start the task|320dp|False|1
 start-work|start the task|411dp|False|1
 start-work|start|320dp|False|1
 start-work|start|411dp|False|1
+structured-drafts|a four-step question|320dp|False|1
+structured-drafts|a four-step question|411dp|False|1
+structured-drafts|a four-step question|411dp|False|1.2999999523162842
+structured-drafts|a four-step question|411dp|False|2
+structured-drafts|a four-step question|412dp|True|1
+structured-drafts|a four-step question|wide|False|1
+structured-drafts|a refused send keeps the words|320dp|False|1
+structured-drafts|a refused send keeps the words|411dp|False|1
+structured-drafts|a refused send keeps the words|411dp|False|1.2999999523162842
+structured-drafts|a refused send keeps the words|411dp|False|2
+structured-drafts|a refused send keeps the words|412dp|True|1
+structured-drafts|a refused send keeps the words|wide|False|1
+structured-drafts|answer step one, the draft goes live|320dp|False|1
+structured-drafts|answer step one, the draft goes live|411dp|False|1
+structured-drafts|answer step one, the draft goes live|411dp|False|1.2999999523162842
+structured-drafts|answer step one, the draft goes live|411dp|False|2
+structured-drafts|answer step one, the draft goes live|412dp|True|1
+structured-drafts|answer step one, the draft goes live|wide|False|1
+structured-drafts|retry sends it|320dp|False|1
+structured-drafts|retry sends it|411dp|False|1
+structured-drafts|retry sends it|411dp|False|1.2999999523162842
+structured-drafts|retry sends it|411dp|False|2
+structured-drafts|retry sends it|412dp|True|1
+structured-drafts|retry sends it|wide|False|1
+structured-drafts|save a draft for a later step|320dp|False|1
+structured-drafts|save a draft for a later step|411dp|False|1
+structured-drafts|save a draft for a later step|411dp|False|1.2999999523162842
+structured-drafts|save a draft for a later step|411dp|False|2
+structured-drafts|save a draft for a later step|412dp|True|1
+structured-drafts|save a draft for a later step|wide|False|1
+structured-drafts|sign in|320dp|False|1
+structured-drafts|sign in|411dp|False|1
+structured-drafts|sign in|411dp|False|1.2999999523162842
+structured-drafts|sign in|411dp|False|2
+structured-drafts|sign in|412dp|True|1
+structured-drafts|sign in|wide|False|1
+structured-drafts|start|320dp|False|1
+structured-drafts|start|411dp|False|1
+structured-drafts|start|411dp|False|1.2999999523162842
+structured-drafts|start|411dp|False|2
+structured-drafts|start|412dp|True|1
+structured-drafts|start|wide|False|1
+structured-drafts|the draft stays when rows change|320dp|False|1
+structured-drafts|the draft stays when rows change|411dp|False|1
+structured-drafts|the draft stays when rows change|411dp|False|1.2999999523162842
+structured-drafts|the draft stays when rows change|411dp|False|2
+structured-drafts|the draft stays when rows change|412dp|True|1
+structured-drafts|the draft stays when rows change|wide|False|1
 trouble|a question it can't read|411dp|False|1
 trouble|a server without agents|411dp|False|1
 trouble|sign in|411dp|False|1
@@ -815,6 +1227,12 @@ waiting|in the chat|411dp|False|1.2999999523162842
 waiting|in the chat|411dp|False|2
 waiting|in the chat|412dp|True|1
 waiting|in the chat|wide|False|1
+waiting|one tap on the remaining question|320dp|False|1
+waiting|one tap on the remaining question|411dp|False|1
+waiting|one tap on the remaining question|411dp|False|1.2999999523162842
+waiting|one tap on the remaining question|411dp|False|2
+waiting|one tap on the remaining question|412dp|True|1
+waiting|one tap on the remaining question|wide|False|1
 waiting|remind me later|320dp|False|1
 waiting|remind me later|411dp|False|1
 waiting|remind me later|411dp|False|1.2999999523162842
