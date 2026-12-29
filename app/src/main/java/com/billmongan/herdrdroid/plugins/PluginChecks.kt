@@ -15,6 +15,7 @@ import com.billmongan.herdrdroid.discoverBoard
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.updateNoticeLoop
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +27,9 @@ import org.json.JSONObject
 
 /** How often a long install says how long it has run. */
 private const val CLOCK_MS = 30_000L
+
+/** How long a server's answer is reused before a revisit looks at it again. */
+private const val REUSE_MS = 30_000L
 
 private val allChecks = java.util.WeakHashMap<AppViewModel, PluginChecks>()
 
@@ -40,13 +44,17 @@ internal data class PluginWork(val text: String, val running: Boolean = false, v
     val act: PluginAct = PluginAct.INSTALL)
 
 /** 2.2.33: which of the app's plugins each server has, from a look at that server, and the changes a person confirmed. */
-internal class PluginChecks(private val vm: AppViewModel) {
+internal class PluginChecks(private val vm: AppViewModel, private val reuseMs: Long = REUSE_MS) {
     val recommendations = ServerAdvice(vm)
     /** By server, so that an answer from one server is never shown for another. */
     private val states = mutableStateMapOf<String, Map<AppPlugin, PluginState>>()
     private val work = mutableStateMapOf<Pair<String, AppPlugin>, PluginWork>()
     /** Counts the looks at each server: only the newest one's answer counts. */
     private val looks = HashMap<String, Int>()
+    /** When each server last answered, by server id. A revisit inside [reuseMs] reuses it. */
+    private val answeredAt = HashMap<String, Long>()
+    /** Servers the user changed: their next visit looks again instead of reusing the last answer. */
+    private val stale = HashSet<String>()
     private var copies: Map<AppPlugin, PluginCopy>? = null
 
     val updates = PluginUpdates(vm, this)
@@ -163,7 +171,7 @@ internal class PluginChecks(private val vm: AppViewModel) {
             PluginSetting.AUTO_ANSWER_QUESTIONS, PluginSetting.AUTO_ANSWER_APPROVALS,
             PluginSetting.COORDINATOR_ADVICE, PluginSetting.MESSAGE_PAUSE -> Unit
         }
-    }.map { it.label }
+    }.map { it.label }.also { if (it.isNotEmpty()) stale.add(server) }
 
     private val connections = HashMap<String, java.lang.ref.WeakReference<Any>>()
     private val pending = HashMap<String, Deferred<Map<AppPlugin, PluginState>>>()
@@ -173,16 +181,24 @@ internal class PluginChecks(private val vm: AppViewModel) {
     fun previous(server: String, plugin: AppPlugin) = labels[server]?.get(plugin)
 
     fun onOpen(server: String): Deferred<Map<AppPlugin, PluginState>> {
-        val connection = vm.clientFor(server)?.connectionIdentity
-        if (connection != null && vm.serverLive(server) && connections[server]?.get() === connection) {
+        val client = vm.clientFor(server)
+        val connection = client?.connectionIdentity?.takeIf { vm.serverLive(server) }
+        if (connection != null && connections[server]?.get() === connection) {
             pending[server]?.takeIf { it.isActive }?.let { return it }
-            return check(server, retainLabels = true)
+            // A revisit keeps the last answer on screen. Inside the reuse window it is enough; after it,
+            // look again behind it, so the page opens at once instead of showing the wait.
+            if (server !in stale && !states[server].isNullOrEmpty() &&
+                System.currentTimeMillis() - (answeredAt[server] ?: 0L) < reuseMs) {
+                return CompletableDeferred(states[server].orEmpty())
+            }
+            return check(server, background = true)
         }
+        // No answer yet, or the server's identity changed: look now, in front.
         return check(server)
     }
 
-    /** An explicit check always supersedes a visit, including after an install or removal. */
-    fun check(server: String, retainLabels: Boolean = false): Deferred<Map<AppPlugin, PluginState>> {
+    /** An explicit check always supersedes a visit, including after an install or removal. [background] keeps the last answer on screen while it runs. */
+    fun check(server: String, retainLabels: Boolean = false, background: Boolean = false): Deferred<Map<AppPlugin, PluginState>> {
         val look = (looks[server] ?: 0) + 1
         looks[server] = look
         fun show(all: Map<AppPlugin, PluginState>) = all.also { if (looks[server] == look) states[server] = it }
@@ -192,7 +208,8 @@ internal class PluginChecks(private val vm: AppViewModel) {
         pending.remove(server)
         if (connection == null) connections.remove(server) else connections[server] = java.lang.ref.WeakReference(connection)
         if (retainLabels) labels[server] = states[server].orEmpty() else labels.remove(server)
-        show(if (connection == null) unknown(OFFLINE) else emptyMap())
+        // A background look keeps the last answer on screen; a visit or an action shows the wait.
+        if (!background || connection == null) show(if (connection == null) unknown(OFFLINE) else emptyMap())
         val job = vm.viewModelScope.async {
             if (client == null || connection == null) return@async unknown(OFFLINE)
             val got = try { client.readPlugins(connection, copies()) } catch (e: CancellationException) { throw e }
@@ -203,6 +220,8 @@ internal class PluginChecks(private val vm: AppViewModel) {
                 labels.remove(server)
                 if (still) {
                     keep(server, got)
+                    answeredAt[server] = System.currentTimeMillis()
+                    stale.remove(server)
                     if (got[AppPlugin.ADVICE] is PluginState.Installed && work(server, AppPlugin.ADVICE)?.running != true)
                         recommendations.refresh(server, true)
                 }

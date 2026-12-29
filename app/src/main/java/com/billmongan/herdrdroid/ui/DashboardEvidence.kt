@@ -36,6 +36,10 @@ internal fun dashboardCards(
             }.distinctBy { it.lowercase() }
             val matches = when {
                 repos.size == 1 -> repos
+                // Explicit project links can share a card. Mixed issue or PR references remain ambiguous.
+                repos.size > 1 && fields.isEmpty() && card.data.strings("links").all { link ->
+                    repos.any { link.trimEnd('/').equals("https://github.com/$it", true) }
+                } -> repos
                 names.isNotEmpty() || card.data.strings("links").isNotEmpty() -> continue
                 appCard.matches(card.id) -> listOf(APP_REPO)
                 else -> {

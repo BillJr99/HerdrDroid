@@ -41,11 +41,11 @@ class ReleaseDashboard2310UiTest {
         val a = "https://github.com/one/tool/pull/1"
         val b = "https://github.com/two/tool"
         val cards = listOf(card("a", a), card("b", b), card("both", a, b),
-            card("unknown"), card("lookalike", "https://github.com.example/one/tool"), card("hd2310-dashboard"))
+            card("shared", "https://github.com/one/tool", b), card("unknown"), card("lookalike", "https://github.com.example/one/tool"), card("hd2310-dashboard"))
         val board = BoardServer("store", loaded = true, cards = cards.associateBy { it.id })
         val repos = dashboardCards(mapOf("desk" to board, "old" to board.copy(replaced = true)))
-        assertEquals(listOf("a"), repos.getValue("one/tool").map { it.card.id })
-        assertEquals(listOf("b"), repos.getValue("two/tool").map { it.card.id })
+        assertEquals(listOf("a", "shared"), repos.getValue("one/tool").map { it.card.id })
+        assertEquals(listOf("b", "shared"), repos.getValue("two/tool").map { it.card.id })
         assertEquals(listOf("hd2310-dashboard"), repos.getValue("BillJr99/HerdrDroid").map { it.card.id })
         assertEquals(3, repos.size)
         assertTrue(dashboardCards(mapOf("gone" to board.copy(available = false))).isEmpty())
