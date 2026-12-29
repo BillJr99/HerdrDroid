@@ -400,12 +400,12 @@ class SecretSendBinding2217Test {
             relink(vm)
             assertTrue(vm.sendSecret(target, "fixture", fakeSecret.copyOf()))
             drainUntil { !vm.secretBusy }
-            assertTrue(vm.notice.orEmpty().contains("Waiting to send"))
+            assertTrue(vm.paneReceipts(claude).single().message.contains("Waiting to send"))
 
             pc.failWrites = true
             pc.screenText = emptyScreen
             drainUntil(timeoutMs = 5_000L) { vm.pendingSends.singleOrNull()?.undelivered == true }
-            val text = vm.notice.orEmpty()
+            val text = vm.paneReceipts(claude).single().message
             assertFalse("uncertain held retry must not say sent: $text", text.contains("and sent to"))
             assertFalse("uncertain held retry must not claim nothing sent: $text", text.contains("Nothing went into any message"))
             assertFalse("uncertain held retry must not say was not sent: $text", text.contains("was not sent"))
@@ -468,16 +468,16 @@ class SecretSendBinding2217Test {
             assertTrue(vm.sendSecret(target, "fixture", fakeSecret.copyOf()))
             drainUntil { !vm.secretBusy }
             assertTrue(pc.promptWrites.isEmpty())
-            val waiting = vm.notice.orEmpty()
+            val waiting = vm.paneReceipts(claude).single().message
             assertTrue(waiting, waiting.startsWith("Saved on Fixture as /home/fixture/.herdrdroid/secrets/"))
             assertFalse("waiting notice must not claim already sent: $waiting", waiting.contains("and sent to"))
 
             pc.screenText = emptyScreen
-            drainUntil(timeoutMs = 5_000L) { pc.promptWrites.size == 1 && vm.notice.orEmpty().contains(" and sent to ") }
+            drainUntil(timeoutMs = 5_000L) { pc.promptWrites.size == 1 && vm.paneReceipts(claude).single().message.contains(" and sent to ") }
             assertTrue("bound occupant check ran on retry", pc.occupantChecks >= 1)
             assertEquals(1, pc.promptWrites.size)
             assertEquals("", vm.composerDraft("p1"))
-            val delivered = vm.notice.orEmpty()
+            val delivered = vm.paneReceipts(claude).single().message
             assertTrue(delivered, delivered.contains(" and sent to ") && delivered.endsWith("Only the path went in the message."))
         } finally {
             vm.clearForTest()

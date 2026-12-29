@@ -1361,9 +1361,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
         }
         val lastQueuedId = listOfNotNull(idleQueue.lastOrNull()?.id, connecting.lastOrNull()?.id).maxOrNull()
-        val chatQueue: (@Composable () -> Unit)? = if (inChat && lastQueuedId != null) ({
+        val receipts = if (inChat && pane != null) vm.paneReceipts(pane) else emptyList()
+        val chatQueue: (@Composable () -> Unit)? = if (inChat && (lastQueuedId != null || receipts.isNotEmpty())) ({
             Column(Modifier.fillMaxWidth().testTag("chat-queue"), horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                receipts.forEach { SecretReceiptRow(it) }
                 connecting.forEach { pendingRow(it) }
                 queuedMessages()
             }

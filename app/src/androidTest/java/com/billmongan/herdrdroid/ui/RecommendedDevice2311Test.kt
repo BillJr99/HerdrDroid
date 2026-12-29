@@ -11,9 +11,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -78,7 +76,7 @@ class RecommendedDevice2311Test {
         // The marker is not the raw words any more.
         rule.onAllNodesWithText("(Recommended)", substring = true, ignoreCase = true).assertCountEquals(0)
         // A recommendation semantics node exists on the card.
-        val marked = rule.onNode(hasText("Rotate the Ferrite cache", substring = true) and hasClickAction())
+        val marked = rule.onNode(hasContentDescription("Codex recommends Rotate the Ferrite cache", substring = true))
         marked.assertIsDisplayed()
         assertTrue(
             "no recommendation content description on the marked choice",

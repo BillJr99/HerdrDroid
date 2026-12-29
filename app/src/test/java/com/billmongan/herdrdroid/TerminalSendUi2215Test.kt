@@ -119,7 +119,7 @@ class TerminalSendUi2215Test {
         rule.onNodeWithContentDescription("More").performClick()
         rule.onNodeWithText("Terminal view").performClick()
         rule.onNode(hasSetTextAction()).performTextInput("hello")
-        rule.onNodeWithContentDescription("Send").performClick()
+        rule.onNodeWithText("Send").performClick()
         // Before the fix the Terminal view pasted the text with no Enter (one bare send-text, no pending send).
         // Now the tap goes the Chat view's way: one send with Enter (or herdr's agent prompt), through a
         // tracked send that reads the pane first.

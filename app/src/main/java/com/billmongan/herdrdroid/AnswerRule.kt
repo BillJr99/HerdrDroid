@@ -109,12 +109,7 @@ internal class TypedProseCheck(private val w: ProseWait, private val text: Strin
     private val agent = canonicalAgent(w.pane.agent.orEmpty())
     private var retried = false
 
-    private var verifiedScreen: String? = null
-
     fun still(screen: String): Boolean {
-        if (!present()) return false
-        // The log already confirmed this exact progress screen during the current check.
-        if (screen == verifiedScreen) return true
         val shown = sanitizeLivePaneText(screen)
         return detectPrompt(shown, blocked = false, agent = w.pane.agent) == null &&
             TextQuestion.onScreen(shown, agent)?.let(w.question::sameAsk) == true
@@ -139,12 +134,10 @@ internal class TypedProseCheck(private val w: ProseWait, private val text: Strin
                 TextQuestion.inLog(items, agent)?.let { it.waits && !w.question.sameAsk(it) } == true)
                 return null to ProseQuestions.CHANGED
         }
-        verifiedScreen = screen
         return (if (retried || here && pane.atPrompt) text else TextQuestion.named(w.question, text)) to ""
     }
 
     suspend fun over(pane: Pane, screen: String): Pair<String?, String> {
-        verifiedScreen = null
         val result = check(pane, screen)
         if (result.second != ProseQuestions.CHANGED || retried || !present() || !pane.sameCardOccupant(w.pane) ||
             pane.sessionId.isNullOrBlank() || agent.isNullOrBlank() || !AnswerLog.plainAnswer(w.question.message, text)) return result

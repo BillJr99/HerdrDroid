@@ -586,20 +586,6 @@ class ProseQuestions2233Test {
         }
     }
 
-    @Test fun identicalProgressDoesNotOvertakeALogConfirmedReply() = runBlocking {
-        val p = pane(status = Status.WORKING).copy(sessionId = "first")
-        val ask = checkNotNull(TextQuestion.of(question))
-        val w = ProseWait(server.id, server.label, p, ask, ProseQuestions.markOf(ask, "one"), 0)
-        val items = listOf(TextItem("one", question, ends = true), TextItem("later", "Checking the weather."))
-        val progress = screen("claude", "Checking the weather.", 80)
-        val check = TypedProseCheck(w, "After lunch", { true }, { progress }, { items })
-        assertTrue(check.over(p, progress).first != null)
-        assertTrue(check.still(progress))
-        assertFalse(check.still(screen("claude", "Should I water the peas?", 80)))
-        assertNull(check.over(p.copy(sessionId = "next"), progress).first)
-        assertFalse(check.still(progress))
-    }
-
     @Test fun theListChecksAgainOnlyOnceAndOnlyBeforeWriting() = runBlocking {
         val p = pane(status = Status.WORKING).copy(sessionId = "first")
         val ask = checkNotNull(TextQuestion.of(question))

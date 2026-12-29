@@ -1652,6 +1652,8 @@ To keep a new test class safe:
 
 ### 2.3.11
 
+- **Send a secret.** See the saved path, recipient and delivery status in the destination chat, including Hermes (Telegram). The phone keeps up to 32 receipts in memory and clears them on lock. Only the path goes to the recipient.
+
 - **Agent quotas.** Compare usage with elapsed time for each window of the active model. The bar and percentage stay together. The menu omits agents’ empty quota labels.
 - **Waiting on you.** Read queued options during the live check. A highlighted Codex pick with a matching recommendation gets a green mark. Use **Send recommended** on a card or **Send all recommended** for eligible agent picks.
 - **Plugins.** Install, update or uninstall beside the server status. Review missing requirements and use **Satisfy requirements** when available. Settings group controls by server and reuse recent checks. Find built-in **Agent messaging** in Settings.

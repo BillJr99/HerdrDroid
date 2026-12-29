@@ -6,7 +6,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -199,7 +198,7 @@ class ClaudeBangComposer2217UiTest {
         rule.setContent { AgentScreen(v, "p1", readScreen = {}) }
         rule.onNode(hasSetTextAction()).performTextInput("hello")
         rule.runOnIdle { state(v, "link", Link.CONNECTED) }
-        rule.onNodeWithContentDescription("Send").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Send").assertIsDisplayed().performClick()
 
         val deadline = System.currentTimeMillis() + 10_000
         while (System.currentTimeMillis() < deadline && seam.writes.none { it.contains("'agent' 'prompt' 'p1' 'hello'") }) {

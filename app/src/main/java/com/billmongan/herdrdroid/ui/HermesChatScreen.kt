@@ -220,6 +220,9 @@ private fun HermesConversation(vm: AppViewModel, chat: HermesChat, modifier: Mod
             state = state,
             mark = vm.readMark("hermes|${vm.current?.id}|${chat.openId}", null, settled = rows.isNotEmpty(),
                 cardUp = if (external == null) chat.asks.isNotEmpty() else chat.externalPrompts.isNotEmpty()),
+            chatQueue = vm.hermesReceipts(chat.openId).takeIf { it.isNotEmpty() }?.let { receipts ->
+                @Composable { Column { receipts.forEach { SecretReceiptRow(it) } } }
+            },
             footer = {
                 if (external == null) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -419,4 +422,10 @@ private fun ClarifyCard(c: Ask.Clarify, onSubmit: (Map<String, String?>) -> Unit
             }
         }
     }
+}
+
+@Composable
+internal fun SecretReceiptRow(receipt: AppViewModel.SecretReceipt) {
+    Text(receipt.message, color = Palette.Ink, fontSize = 13.sp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp))
 }
