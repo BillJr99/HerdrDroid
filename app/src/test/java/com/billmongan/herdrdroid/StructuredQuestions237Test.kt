@@ -872,7 +872,7 @@ class StructuredQuestions237Test {
             vm.saveStructuredStepDraft(id1, Choice("A", "1", pressEnter = false))
             assertFalse("a future step cannot be sent while step 0 is live",
                 vm.sendStructuredStepDraft("fixture", "p1", id1, livePrompt(0), null) {})
-            assertEquals(id1, vm.structuredStepDrafts[id1])
+            assertEquals(id1, vm.structuredStepDrafts[id1]?.identity)
             loadLiveLog(toolJson("k2", "call-2", "AskUserQuestion", identicalStepsJson(), "run"))
             val rows = vm.structuredStepDraftRows("fixture", "p1", livePrompt(1))
             assertEquals(2, rows.size)
