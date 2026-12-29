@@ -65,6 +65,19 @@ class AgentPaceWindows2311UiTest {
         rule.onNodeWithText("Pace unavailable").assertDoesNotExist()
     }
 
+    @Test fun unusedClaudeFiveHourShowsPreviewBesideRealWeeklyPace() {
+        val now = Instant.now()
+        val reading = paceReading(now,
+            geminiFiveHour = 85.0 to now.plusSeconds(3600).epochSecond,
+            geminiWeek = 30.0 to now.plusSeconds(423360).epochSecond,
+            claudeFiveHour = 0.0 to 0L,
+            claudeWeek = 10.0 to now.plusSeconds(302400).epochSecond)
+        show(reading, "GPT-6")
+        rule.onNodeWithContentDescription("If started now (5h), 0% used").assertExists()
+        rule.onNodeWithContentDescription("Behind pace (week), 10% used, 50% elapsed").assertExists()
+        rule.onNodeWithText("85%").assertDoesNotExist()
+    }
+
     @Test fun missingClaudeResetsKeepBothBarsWithoutBorrowingGeminiPace() {
         val now = Instant.now()
         val reading = paceReading(now,

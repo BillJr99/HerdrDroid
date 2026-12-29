@@ -1650,15 +1650,17 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.14
+
+When Agy reports 0% and no five-hour reset, Usage and the agent menu preview pace as if starting now. Actual resets replace the preview. Holds stay unchanged.
+
 ### 2.3.13
 
-Usage and the agent menu start each pace line at the later of the normal window start and the last observed reset. The first reading after an early refill approximates its time. Agy uses the model named after Orchestrator.
+Pace follows the latest reset or observed refill. Agy uses the model named after Orchestrator.
 
 ### 2.3.12
 
-Muse shows five-hour and weekly pace in Usage and the agent menu.
-
-Agy shows the active model’s quota independently of approval mode. Unknown groups stay blank. Holds remain visible.
+Muse shows five-hour and weekly pace. Agy shows the active model’s quota independently of approval mode.
 
 ### 2.3.11
 

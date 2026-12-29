@@ -150,7 +150,9 @@ fun UsageScreen(vm: AppViewModel) {
                                     val reset = i.resets?.takeUnless { r.past }?.let { resetMillis(it, r.at) }
                                     val start = reset?.let { usageWindowStart(i, it, java.time.ZoneId.systemDefault()) }
                                     val now = maxOf(chartNow, r.at)
-                                    if (points.size >= 2 || (start != null && reset != null && now >= start && now < reset)) {
+                                    if (!r.past && !r.offline && i.previewFiveHours()) {
+                                        UseChart(listOf(PlotPoint(now, 0.0)), start = now, now = now, preview = true)
+                                    } else if (points.size >= 2 || (start != null && reset != null && now >= start && now < reset)) {
                                         val plot = points.ifEmpty { listOf(PlotPoint(r.at, i.usedPercent, estimated = i.estimated)) }
                                         UseChart(plot, reset = reset, start = start, now = now)
                                     } else Text("Not enough readings for a chart yet.", color = Palette.Muted, fontSize = 12.sp)

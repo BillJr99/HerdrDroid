@@ -108,7 +108,9 @@ private fun AgentPaceRows(reading: QuotaReading?, model: String?, nowMs: Long, f
         rows.forEach { (item, pace) ->
             val window = paceWindow(item.label)
             val ink = pace?.let { paceInk(it.word) } ?: Palette.Muted
+            val preview = item.previewFiveHours()
             val direction = when {
+                preview -> "If started now"
                 pace != null -> paceWord(pace) + if (pace.estimated) " (estimated)" else ""
                 item.resets == null -> "Reset unknown"
                 else -> "Pace unavailable"
@@ -124,12 +126,17 @@ private fun AgentPaceRows(reading: QuotaReading?, model: String?, nowMs: Long, f
             ) {
                 Text(window, color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
                 Text(quotaPercent(item.usedPercent), color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
-                PaceCanvas(item.usedPercent, pace?.elapsedPercent, ink, window)
+                PaceCanvas(item.usedPercent, if (preview) 0.0 else pace?.elapsedPercent, ink, window)
                 Text(direction, color = ink, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("agent-pace-direction-$window"))
             }
         }
     }
 }
+
+/** Agy can report an unused five-hour allowance without a deadline. Preview only, never a hold. */
+internal fun QuotaItem.previewFiveHours(): Boolean =
+    (group == "claude-gpt-shared" || group == "gemini-shared") &&
+        durationSeconds == 18_000L && resets == null && usedPercent == 0.0 && !estimated && !manual
 
 /** The fill is usage. A contrasting tick marks elapsed time even inside the fill. */
 @Composable

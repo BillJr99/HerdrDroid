@@ -25,6 +25,12 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.14",
+        listOf(
+            WhatsNewItem("Preview Agy’s five-hour pace when Claude and GPT have no usage or reset time yet.", WhatsNewTarget.USAGE),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.13",
         listOf(
             WhatsNewItem("Usage and the agent menu restart each quota’s pace line after an early refill.", WhatsNewTarget.USAGE),
@@ -35,18 +41,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
         listOf(
             WhatsNewItem("Muse shows five-hour and weekly pace from each allowance’s next reset.", WhatsNewTarget.USAGE),
             WhatsNewItem("The agent menu shows Agy quota for the active model even when the footer includes an approval mode.", WhatsNewTarget.USAGE),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.11",
-        listOf(
-            WhatsNewItem("Check each quota window for the active model. Its pace follows the next reset.", WhatsNewTarget.USAGE),
-            WhatsNewItem("Read queued choices while the app checks the question. A green mark identifies a verified recommendation.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Manage plugins beside each server’s status and find settings by server.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("Agent messaging now has its own page in Settings.", WhatsNewTarget.SETTINGS),
-            WhatsNewItem("The Board chart shows unfinished work. Find the release dashboard in the left menu."),
-            WhatsNewItem("Send a secret shows the saved path and delivery status in the destination chat, including Hermes (Telegram)."),
-            WhatsNewItem("Send keeps its label and the options arrow sits on the right."),
         ),
     ),
 )
