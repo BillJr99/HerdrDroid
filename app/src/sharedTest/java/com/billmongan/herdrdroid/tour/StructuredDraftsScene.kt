@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.tour
 
+import com.billmongan.herdrdroid.Screen
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -42,7 +43,9 @@ internal val structuredDraftsScene = Scene("structured-drafts", mapOf(HARBOR to 
     val answers = key("w1:p1", "enter")
     part("sign in") { signIn() }
     part("a four-step question") {
-        openPane("w1:p1"); settle(3_000)
+        // The later-step draft controls live under the question card on the
+        // Waiting-on-you list, not on the pane's own screen.
+        at(Screen.Questions); settle(3_000)
         see("Question 1", "Sample 1"); picture("question")
     }
     part("save a draft for a later step") {
