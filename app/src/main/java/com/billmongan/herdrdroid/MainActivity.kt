@@ -13,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.billmongan.herdrdroid.voice.HandsFreeService
@@ -314,6 +315,14 @@ class MainActivity : FragmentActivity() {
 
 @androidx.compose.runtime.Composable
 internal fun AppScreens(vm: AppViewModel) {
+    // 2.3.10 (hd2310-navigation): keep each screen's saved scroll, filter and draft while a detail
+    // page or another server is up, under a key that names the screen, server and pane.
+    val places = rememberSaveableStateHolder()
+    places.SaveableStateProvider(vm.screen.navigationKey(vm.current?.id)) { AppScreenBody(vm) }
+}
+
+@androidx.compose.runtime.Composable
+private fun AppScreenBody(vm: AppViewModel) {
     TransferDialog(vm.transfers)
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Palette.Ground).onPreviewKeyEvent { event ->

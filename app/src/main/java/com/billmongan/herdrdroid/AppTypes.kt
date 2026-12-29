@@ -67,6 +67,43 @@ sealed interface Screen {
     data object WhatsNew : Screen
 }
 
+/**
+ * 2.3.10 (hd2310-navigation): the key a screen's saved state is kept under while another screen is
+ * up. It names the screen, the open server and the pane it belongs to, so coming back from a
+ * detail page restores what was left there, and a switch of server or pane never shows another
+ * one's scroll, filter or draft. Lengths keep the parts apart even when an id itself has a "|".
+ */
+internal fun Screen.navigationKey(server: String?): String {
+    fun enc(s: String?) = "${s?.length ?: 0}:${s.orEmpty()}"
+    return when (this) {
+        Servers -> "servers"
+        is EditServer -> "edit|${enc(this.server?.id)}|${enc(prefillHost)}|${enc(prefillName)}"
+        Tabs -> "tabs|${enc(server)}"
+        Home -> "home|${enc(server)}"
+        is Agent -> "agent|${enc(server)}|${enc(paneId)}"
+        is Settings -> "settings|${back.navigationKey(server)}"
+        is Part -> "part|${part.name}|${back.navigationKey(server)}"
+        is Plugins -> "plugins|${back.navigationKey(server)}"
+        is Plugin -> "plugin|$plugin|${enc(this.server)}|${back.navigationKey(server)}"
+        is Files -> "files|${enc(path)}|${back.navigationKey(server)}"
+        Away -> "away|${back.navigationKey(server)}"
+        is Work -> "work|${enc(server)}|${enc(paneId)}|${enc(kind)}|${enc(file)}"
+        is Changes -> "changes|${enc(server)}|${enc(paneId)}|${enc(file?.key)}"
+        Challenge -> "challenge|${enc(server)}|${enc(paneId)}|$ask|${enc(workId)}"
+        AskTwo -> "asktwo|${enc(server)}"
+        Search -> "search|${enc(server)}"
+        SearchAll -> "searchall|${enc(server)}"
+        Usage -> "usage|${enc(server)}"
+        is History -> "history|${enc(server)}|${enc(paneId)}|${enc(session?.ref)}"
+        Questions -> "questions"
+        Board -> "board|${enc(server)}"
+        Cogload -> "cogload|${enc(server)}"
+        is ParserSelfCheck -> "parser|${back.navigationKey(server)}"
+        is Bench -> "bench|${back.navigationKey(server)}"
+        WhatsNew -> "whatsnew"
+    }
+}
+
 /** Whether the open pane's conversation comes from the agent's own log (ON) or its screen (OFF). */
 enum class TranscriptMode { UNKNOWN, ON, OFF }
 
