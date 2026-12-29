@@ -3015,7 +3015,8 @@ internal fun PromptCard(
                     // Claude's exit dialog opens focused on "Exit and stop tasks": Stay is the safe, prominent one.
                     val carriedHere = carried != null && p.choices.count { it.label == carried } == 1
                     // 2.2.15: never a standing permission, even when the agent highlights it ([cardPrimaryChoice]).
-                    val first = if (going != null) onItsWay else if (carriedHere) c.label == carried else c == primary
+                    val first = if (going != null) onItsWay else !advice.marks(c.label) &&
+                        (if (carriedHere) c.label == carried else c == primary)
                     val displayLabel = p.displayChoiceLabel(c)
                     val displayRows = if (p.logDisplay == null) allRows else allRows.map { row -> row.copy(label = p.displayChoiceLabel(row)) }
                     val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(
@@ -3040,7 +3041,7 @@ internal fun PromptCard(
                     }
                     val body: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth()) {
-                            AdviceLabeled(advice.marks(c.label), option != shownLabel, first) {
+                            AdviceLabeled(advice.marks(c.label), option != shownLabel, first, advice?.fromPicker == true) {
                                 val leadingControl: (@Composable () -> Unit)? = if (selectedBox != null || wanted != null || pending) {
                                     {
                                         if (selectedBox != null) {

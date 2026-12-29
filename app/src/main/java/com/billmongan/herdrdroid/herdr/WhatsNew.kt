@@ -27,6 +27,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.14",
         listOf(
+            WhatsNewItem("See recommendations in green before opening a queued Codex question. Muse tips no longer count as questions.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Preview pace for unused quota windows before the provider gives a reset time.", WhatsNewTarget.USAGE),
         ),
     ),

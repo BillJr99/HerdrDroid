@@ -59,9 +59,9 @@ import com.billmongan.herdrdroid.questions.recommendedOf
 
 /** A waiting list can show several servers. Read advice only for the pane that owns this card. */
 private fun pickerAdvice(p: Prompt): QuestionAdvice? {
-    if (!p.codexQueued || !p.codexPickerOpen || p.selectedAssumed) return null
+    if (!p.codexQueued) return null
     val choice = com.billmongan.herdrdroid.questions.batchChoice(p, null) ?: return null
-    return QuestionAdvice(listOf(choice.label), "Codex highlighted the marked option.", fromPicker = true)
+    return QuestionAdvice(listOf(choice.label), "Codex marked this option in the question.", fromPicker = true)
 }
 
 internal class QuestionAdviceSource(
@@ -133,14 +133,14 @@ internal fun String.withoutRecommendation(): String {
  * height is kept while there is none, half above and half under [content], so a label that comes later moves no button.
  */
 @Composable
-internal fun AdviceLabeled(marked: Boolean, agent: Boolean, focused: Boolean = false, content: @Composable () -> Unit) {
+internal fun AdviceLabeled(marked: Boolean, agent: Boolean, focused: Boolean = false, fromPicker: Boolean = false, content: @Composable () -> Unit) {
     if (LocalQuestionAdvice.current == null) return content()
     if (!marked && !agent) {
         val half = Modifier.height(with(LocalDensity.current) { (LABEL_LINE / 2).sp.toDp() })
         Spacer(half); content(); Spacer(half)
         return
     }
-    val label = if (marked) "Coordinator recommends" else "(Recommended)"
+    val label = if (!marked) "(Recommended)" else if (fromPicker) "Codex recommends" else "Coordinator recommends"
     val ink = if (focused) Palette.OnBlue else if (marked) Palette.Green else Palette.Muted
     Text(label, color = ink, fontSize = 13.sp, lineHeight = LABEL_LINE.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
         fontWeight = if (marked) FontWeight.Bold else FontWeight.Normal)

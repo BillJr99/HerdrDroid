@@ -28,7 +28,8 @@ private val MUSE_REVIEW_ROW = Regex("""^ {1,4}(⟩ | {2})(\S.*)$""")
 /** The rows Muse adds to every question: their labels are never longer than this. */
 private val MUSE_OWN_ROW = Regex("""^(?:\[[ x]\] )?(?:None of the above|Tell Muse what to do instead)$""")
 internal const val MUSE_REVIEW = "Review answers before submit"
-private fun emptyMuseInput(row: String) = row == "❯" || row == "⟩"
+private fun emptyMuseInput(row: String) = row == "❯" || row == "⟩" ||
+    (row.startsWith("❯ ") && isPlaceholderPhrase("muse", row.drop(2)))
 private val MUSE_BOX_RULE = Regex("""^\s*─{8,}\s*$""")
 
 private val MUSE_EXPAND_RULE = Regex("""^── ctrl[+]o to expand ─{8,}$""")

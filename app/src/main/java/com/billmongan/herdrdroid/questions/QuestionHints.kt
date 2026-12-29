@@ -66,7 +66,8 @@ internal fun nextAdvisor(lead: Pane, file: CoordinatorFile, panes: List<Pane>, e
 
 internal fun ownRecommendation(prompt: Prompt): QuestionAdvice? {
     if (asksPermission(prompt) || prompt.hermesClarify || prompt.hermesTelegram || prompt.hermesTypedClarify) return null
-    val choice = recommendedChoice(prompt) ?: return null
+    val choice = if (prompt.codexQueued) batchChoice(prompt, null) ?: return null
+        else recommendedChoice(prompt) ?: return null
     return QuestionAdvice(listOf(choice.label), "The coordinator marked this choice in its question.")
 }
 

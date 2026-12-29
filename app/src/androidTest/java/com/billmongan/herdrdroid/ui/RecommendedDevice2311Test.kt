@@ -98,6 +98,25 @@ class RecommendedDevice2311Test {
         assertTrue("the trusted recommendation mark is not green", green)
     }
 
+    @Test fun queuedCoordinatorChoiceIsReadyBeforeOpeningThePicker() {
+        val prompt = checkNotNull(com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.detect("""
+            |? Which cache?
+            |  • Rotate (Recommended)
+            |  • Keep
+            |
+            |• Queued follow-up inputs
+            |  ? 1 question · 8s
+            |    shift+← to answer
+        """.trimMargin()))
+        val sent = mutableListOf<String>()
+        card(prompt, checkNotNull(com.billmongan.herdrdroid.questions.ownRecommendation(prompt)), sent)
+        rule.onNode(hasContentDescription("Coordinator recommends Rotate")).assertIsDisplayed()
+        assertTrue(sent.isEmpty())
+        rule.onNodeWithTag("send-recommended").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("Rotate (Recommended)"), sent)
+    }
+
     @Test fun oneRecommendedQuestionSendsExactlyThatAnswer() {
         val sent = mutableListOf<String>()
         val prompt = Prompt("Which cache should the build use?", listOf(Choice("Rotate", "1", false), Choice("Keep", "2", false)), selected = "1")

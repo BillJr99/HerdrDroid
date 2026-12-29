@@ -99,7 +99,15 @@ internal fun batchChoice(p: Prompt, advice: QuestionAdvice?, why: (OwnWhy) -> Un
     fun own(w: OwnWhy): Choice? { why(w); return null }
     if (p.terminalReview || p.clipped || p.topOffScreen || p.recoveredClippedApproval || p.unreadQuestion) return own(OwnWhy.VIEW)
     if (addsUp(p)) return own(OwnWhy.TICKS)
-    val c = if (advice == null) recommendedChoice(p) ?: return own(OwnWhy.NONE) else {
+    val c = if (advice == null) {
+        // A queued preview has no cursor. Only a deliberate in-app tap can use its marker.
+        // CodexQueuedQuestion checks the live question and options again before sending.
+        recommendedChoice(p) ?: (if (p.codexQueued && p.codexQuestion && !p.codexPickerOpen && p.selectedAssumed &&
+            p.approvalIdentity == null && !p.openCodePermission && !asksPermission(p)) {
+            p.choices.singleOrNull { it.label.contains("(Recommended)", ignoreCase = true) }
+                ?.takeIf { it.label.endsWith("(Recommended)", ignoreCase = true) && it.keys.toIntOrNull() != null }
+        } else null) ?: return own(OwnWhy.NONE)
+    } else {
         // 2.3.4: the coordinator names the option itself, so where the highlight is says nothing about it.
         val label = advice.answers.singleOrNull() ?: return own(OwnWhy.TICKS)
         p.choices.singleOrNull { it.label == label } ?: return own(OwnWhy.NONE)

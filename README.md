@@ -1652,7 +1652,7 @@ To keep a new test class safe:
 
 ### 2.3.14
 
-At 0% use with no reset time, Usage and the agent menu preview pace for any known window length, including Agy Claude/GPT five-hour quotas. Real deadlines take precedence. Holds stay unchanged.
+At 0% without a reset, Usage and the menu preview known windows, including Agy Claude/GPT 5h. Holds stay unchanged. Queued Codex picks and coordinator advice show in green. Muse tips no longer count as questions.
 
 ### 2.3.13
 
