@@ -82,7 +82,7 @@ In **Settings**, type `quiet` in **Find a setting**. Tap **Quiet hours** to open
 
 ### Checking work before you start another agent
 
-A board card can show why it is waiting, what would let it move and when to check again. Look for **Reason**, **Release criteria** and **Review due** on cards that supply these fields.
+A board card can show why it is waiting, what would let it move and when to check again. Look for **Reason**, **Release criteria** and **Review due** on cards that supply these fields. **Done when** shows the check that confirms the work is complete.
 
 When you create a temporary pane, you can ask for a backup if the selected agent is on hold. The phone checks the available agents and their shared quota groups. **Use** selects the suggested backup. **Create** checks it again before opening the pane.
 

@@ -420,10 +420,13 @@ private fun BoardCardDetail(
                 for (field in listOf("owner", "requested", "created", "updated", "goal", "next", "state", "resume_notes")) {
                     card.data.string(field)?.takeIf(String::isNotBlank)?.let { BoardText("${fieldLabel(field)}: $it") }
                 }
-                card.data.string("done_test")?.takeIf(String::isNotBlank)?.let { BoardText("Done when: $it") }
+                val done = card.data.string("done_test")?.takeIf(String::isNotBlank)
+                    ?: card.data.optJSONObject("extra")?.string("done_test")?.takeIf(String::isNotBlank)
+                done?.let { BoardText("Done when: $it") }
                 card.data.optJSONObject("extra")?.let { extra ->
                     val remaining = JSONObject()
                     for (key in extra.keys()) {
+                        if (key == "done_test") continue
                         val label = when (key) {
                             "reason" -> "Reason"
                             "release_criteria" -> "Release criteria"

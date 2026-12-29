@@ -53,10 +53,13 @@ class BoardDispatchFields2310Test {
     @Test fun aDispatchCardWithoutReviewDueHidesTheLine() {
         val card = BoardCard(JSONObject()
             .put("id", "partial-1").put("title", "A partial dispatch card").put("status", "doing").put("owner", "pi")
-            .put("extra", JSONObject().put("reason", "only a reason")))
+            .put("extra", JSONObject().put("reason", "only a reason").put("done_test", "tests pass")
+                .put("review_due", "  ").put("custom", "keep this")))
         rule.setContent { Board(listOf(card)) }
         rule.onNodeWithText(card.title).performClick()
         rule.onNodeWithText("Reason: only a reason").assertExists()
+        rule.onNodeWithText("Done when: tests pass").assertExists()
+        rule.onNodeWithText("Additional fields: " + JSONObject().put("custom", "keep this")).assertExists()
         rule.onNodeWithText("Review due:", substring = true).assertDoesNotExist()
     }
 
