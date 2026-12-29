@@ -1652,7 +1652,7 @@ To keep a new test class safe:
 
 ### 2.3.13
 
-Usage and the agent menu start each pace line at the later of the normal window start and the last observed reset. For an early refill, the first reading after the drop approximates the reset time.
+Usage and the agent menu start each pace line at the later of the normal window start and the last observed reset. The first reading after an early refill approximates its time. Agy uses the model named after Orchestrator.
 
 ### 2.3.12
 

@@ -237,11 +237,16 @@ internal fun quotaGroupName(group: String): String = when (group) {
     else -> group.removeSuffix("-shared").replace('-', ' ').replaceFirstChar { it.uppercase() }
 }
 
+private val ORCHESTRATOR_PREFIX = Regex("""^orchestrator\s+·\s+""", RegexOption.IGNORE_CASE)
+
 /** The group the model named on an agent's screen belongs to ("Gemini 4 Neon", "Claude Sonnet 5.5", "GPT-6"), or null. */
-internal fun quotaGroupOfModel(model: String?): String? = when (model?.trim()?.lowercase()?.takeWhile { it.isLetter() }) {
-    "gemini", "orchestrator" -> "gemini-shared"
-    "claude", "gpt" -> "claude-gpt-shared"
-    else -> null
+internal fun quotaGroupOfModel(model: String?): String? {
+    val name = model?.trim()?.replaceFirst(ORCHESTRATOR_PREFIX, "") ?: return null
+    return when (name.lowercase().takeWhile { it.isLetter() }) {
+        "gemini", "orchestrator" -> "gemini-shared"
+        "claude", "gpt" -> "claude-gpt-shared"
+        else -> null
+    }
 }
 
 /**
