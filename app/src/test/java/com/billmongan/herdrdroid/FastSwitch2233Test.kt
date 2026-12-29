@@ -277,8 +277,11 @@ class FastSwitch2233Test {
         until("the slow stream", step = 50) { vm.paneReader.behind && vm.paneReader.live(android.os.SystemClock.elapsedRealtime()) }
         far.commands.clear()
         far.drop()
-        until("signed in again and streaming", step = 100) { far.commands.any { "__panes__ 1800 30 " in it } }
-        assertTrue("it names the screens it holds", "\"w1:p10\":\"" in far.commands.last { "__panes__" in it })
+        // A slow handshake can triple the background pace. Check the resumed stream itself.
+        until("signed in again and streaming", step = 100) { far.commands.any { "__panes__ " in it } }
+        val resumed = far.commands.first { "__panes__ " in it }
+        assertTrue(resumed, "__panes__ 1800 30 " in resumed || "__panes__ 1800 90 " in resumed)
+        assertTrue("it names the screens it holds", "\"w1:p10\":\"" in resumed)
     }
 
     @Test fun removingTheServerOrClearingTheCacheLeavesNoCopy() {

@@ -331,6 +331,19 @@ class CrossServerHermesDestinationTest {
         assertTrue(server1.writes.isEmpty())
     }
 
+    @Test fun aSingleMatchAwaitingResolutionCannotSend() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        // Stage the interval before the resolver selects the single matching agent.
+        val pending = runBlocking { frame("Hermes on server1") }.copy(choice = null)
+        vm.crossServerCards = listOf(pending)
+        assertEquals(1, vm.crossServerMatches(pending).size)
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        rule.onNodeWithText("Approve").assertIsNotEnabled()
+        rule.onNodeWithText("Checking the destination.").performScrollTo().assertIsDisplayed()
+        assertTrue(server1.writes.isEmpty())
+    }
+
     /** No reachable agent carries the requested name; the card asks the sender for the server name. */
     @Test fun noMatchingAgentAsksTheSenderForTheServerName() {
         vm.changeAskBeforeAgentMessages(true)
