@@ -1,8 +1,15 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -133,13 +140,33 @@ class NavigationContext2310Test {
             }
         }
         show(Screen.Agent("w1:p1"))
-        rule.onNode(hasSetTextAction()).performTextInput("half a thought")
+        rule.onNode(hasSetTextAction() and hasText("Send when Claude is ready")).performTextInput("half a thought")
         rule.runOnIdle { assertEquals("half a thought", vm.composerDraft("w1:p1")) }
 
         show(Screen.Settings(Screen.Agent("w1:p1")))
         show(Screen.Agent("w1:p1"))
         rule.onNodeWithText("half a thought").assertExists()
         rule.runOnIdle { assertEquals("half a thought", vm.composerDraft("w1:p1")) }
+    }
+
+    @Test fun saveableStateHolderRestoresAValueAcrossKeys() {
+        var key by mutableStateOf("one")
+        rule.setContent {
+            val places = rememberSaveableStateHolder()
+            places.SaveableStateProvider(key) {
+                var n by rememberSaveable { mutableStateOf(0) }
+                Text("value=$n")
+                Button(onClick = { n++ }) { Text("inc") }
+            }
+        }
+        rule.onNodeWithText("inc").performClick()
+        rule.onNodeWithText("value=1").assertExists()
+        rule.runOnUiThread { key = "two" }
+        rule.waitForIdle()
+        rule.onNodeWithText("value=0").assertExists()
+        rule.runOnUiThread { key = "one" }
+        rule.waitForIdle()
+        rule.onNodeWithText("value=1").assertExists()
     }
 
     @Test fun navigationKeysNameTheScreenServerAndPane() {
