@@ -117,6 +117,41 @@ class DeliveryReceipts2310Test {
         } finally { f.tearDown() }
     }
 
+    @Test fun aRetryThatLeavesTheQueueIsShownWithItsFailureReason() {
+        val f = Fixture()
+        try {
+            val row = f.queue("one")
+            f.vm.markSending(row.id)
+            f.vm.markFailed(row.id, "no shell mode")
+            f.vm.markSending(row.id)
+            f.vm.markSending(row.id)
+            val r = f.history().single()
+            assertEquals(DeliveryState.RETRIED, r.state)
+            assertEquals(3, r.attempts)
+            assertEquals("Retry 3", r.label)
+            assertEquals("the earlier failure is not forgotten", "no shell mode", r.note)
+            assertTrue("a live retry is the queue row, not history", f.vm.deliveryHistoryShown(server.id, "p1").isEmpty())
+            f.vm.leaveQueue(row.id)
+            val shown = f.vm.deliveryHistoryShown(server.id, "p1")
+            assertEquals(listOf("Retry 3"), shown.map { it.label })
+            assertEquals("no shell mode", shown.single().note)
+        } finally { f.tearDown() }
+    }
+
+    @Test fun acknowledgementByRowIdDoesNotAcknowledgeAnIdenticalCopy() {
+        val f = Fixture()
+        try {
+            val one = f.queue("ok")
+            val two = f.queue("ok")
+            listOf(one, two).forEach { f.vm.markSending(it.id); f.vm.markDelivered(it.id) }
+            f.vm.markAcknowledged(one.id)
+            assertEquals(DeliveryState.ACKNOWLEDGED, f.history().first { it.id == one.id }.state)
+            assertEquals("the identical newer copy keeps its delivered state", DeliveryState.DELIVERED, f.history().first { it.id == two.id }.state)
+            f.vm.markAcknowledged(two.id)
+            assertEquals(DeliveryState.ACKNOWLEDGED, f.history().first { it.id == two.id }.state)
+        } finally { f.tearDown() }
+    }
+
     @Test fun onlyMatchingLogEvidenceAcknowledgesADeliveredReceipt() {
         val f = Fixture()
         try {
