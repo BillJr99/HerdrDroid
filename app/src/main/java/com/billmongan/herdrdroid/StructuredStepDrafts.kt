@@ -39,11 +39,11 @@ fun AppViewModel.structuredStepDraftRows(serverId: String?, paneId: String, prom
     structuredStepDrafts.keys
         .filter { it.server == server && it.pane == pane.id && it !in valid }
         .forEach(structuredStepDrafts::remove)
-    val live = prompt?.let { structuredStepIdentity(server, paneId, it) }
-    return valid.sortedBy { it.step }.map { id ->
-        val step = state.question.steps[id.step]
-        StructuredStepDraftRow(id, step.question,
-            step.options.mapIndexed { i, o -> Choice(o.label, (i + 1).toString(), pressEnter = false, description = o.note) },
+    val live = prompt?.let { p -> structuredStepIdentity(server, paneId, p) }
+    return valid.sortedBy { id -> id.step }.map { id ->
+        val st = state.question.steps[id.step]
+        StructuredStepDraftRow(id, st.question,
+            st.options.mapIndexed { i, o -> Choice(o.label, (i + 1).toString(), pressEnter = false, description = o.note) },
             structuredStepDrafts[id], id == live)
     }
 }
@@ -58,7 +58,7 @@ internal fun AppViewModel.sendStructuredStepDraft(
     paneId: String,
     identity: StructuredStepIdentity,
     live: Prompt?,
-    target: CardTarget?,
+    target: AppViewModel.CardTarget?,
     feedback: (String) -> Unit,
 ): Boolean {
     val server = serverId ?: return false

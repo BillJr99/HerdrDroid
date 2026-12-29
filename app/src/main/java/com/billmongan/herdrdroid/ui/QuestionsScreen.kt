@@ -238,6 +238,8 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     }
     val boards by vm.boardStore.state.collectAsState()
     Box(Modifier.weight(1f)) { QuestionsList(
+        vm = vm,
+        onStepNote = { e, msg -> feed.note(e.key, msg) },
         boards = boards,
         top = if (recommended.shows || vm.recommendedRun.line != null) { -> RecommendedBar(vm, recommended, place, leftOut) } else null,
         entries = vm.visibleInboxQuestions().filterNot { vm.submittingCard(it.source.serverId, it.source.pane, it.prompt) }, now = now,
@@ -449,6 +451,8 @@ internal fun TypedAnswerDialog(t: TypedAnswer, submitted: Boolean, sending: Bool
 /** The list itself, grouped by server; stateless, for the tests. */
 @Composable
 internal fun QuestionsList(
+    vm: AppViewModel? = null,
+    onStepNote: (QuestionEntry, String) -> Unit = { _, _ -> },
     entries: List<QuestionEntry>,
     now: Long,
     sending: (QuestionEntry) -> Boolean,
@@ -623,7 +627,7 @@ internal fun QuestionsList(
                         onKeepWaiting = { onKeepWaiting(e) },
                         onStep = onStep?.let { step -> { i, t -> step(e, i, t) } },
                         onBack = onBack?.let { back -> { back(e) } },
-                        onStepNote = { feed.note(e.key, it) }, held = held(e), canWait = { canWait(e, it) })
+                        vm = vm, onStepNote = { msg -> onStepNote(e, msg) }, held = held(e), canWait = { canWait(e, it) })
                 } } }
                     if (alsoChat(w.entry.source.serverId, w.entry.source.pane.id, ""))
                         Text("Also in this chat", color = Palette.Muted, fontSize = 12.sp)
@@ -839,6 +843,7 @@ internal fun ReplyDestination(tab: String, server: String, replying: Boolean = t
 @Composable
 private fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
+    vm: AppViewModel? = null,
     carried: String?,
     carriedChange: String? = null,
     policyProposer: (String) -> PolicyProposer? = { null },
@@ -932,7 +937,7 @@ private fun QuestionEntryCard(
                         // The terminal is the pane's own: open it there.
                         onShowTerminal = onOpen,
                     )
-                    StructuredStepDrafts(vm, e.source.serverId, pane.id, p, e.target as? AppViewModel.CardTarget, onStepNote)
+                    if (vm != null) StructuredStepDrafts(vm, e.source.serverId, pane.id, p, e.target as? AppViewModel.CardTarget, onStepNote)
                     if (why != null) {
                         Text(if (!offline) why else if (!canWait(p)) "${e.source.serverLabel} isn't connected right now. The app will check the question when it reconnects. You may need to tap again."
                             else "${e.source.serverLabel} isn't connected right now. An answer you give waits here and goes when it is.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
