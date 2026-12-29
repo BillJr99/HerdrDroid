@@ -97,12 +97,18 @@ class TourSizesTest(private val name: String, private val look: Look?) {
         /** These wait minutes for the same screens that another scene shows. */
         private val ONCE = setOf("advice-setting", "recommendations-while-busy", "trouble")
 
-        /** They type in dialogs. Without an emulator such a dialog never comes to rest on a phone of 411 dp, so they run at 320 dp only. */
-        private val SMALL = setOf("copy-a-code", "first-start", "requests-with-a-code", "run-as-me", "split-job", "start-work")
+        /** Robolectric cannot settle these typing dialogs on the tall phone layouts. */
+        private val SMALL = setOf("copy-a-code", "first-start", "requests-with-a-code", "run-as-me", "start-work")
+
+        internal fun looksFor(name: String): List<Look> = when (name) {
+            "split-job" -> LOOKS.filter { it.size == "320dp" || it.size == "wide" }
+            in SMALL -> LOOKS.filter { it.size == "320dp" }
+            else -> LOOKS
+        }
 
         @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}") fun walks(): List<Array<Any?>> {
             val (at, of) = System.getenv("TOUR")?.split("/")?.map(String::toInt) ?: return listOf(arrayOf("not asked for", null))
-            val walks = ALL_SCENES.filter { it.name !in ONCE }.flatMap { s -> LOOKS.filter { s.name !in SMALL || it.size == "320dp" }.map { s.name to it } }
+            val walks = ALL_SCENES.filter { it.name !in ONCE }.flatMap { s -> looksFor(s.name).map { s.name to it } }
             return spreadByTime(walks, at, of, scene = { (name, _) -> name }) { (name, look) -> TourTimes.sizes["$name|${look.size}|${look.font}"] ?: TourTimes.DEFAULT_SECONDS }.map { arrayOf<Any?>(it.first, it.second) }
         }
     }
