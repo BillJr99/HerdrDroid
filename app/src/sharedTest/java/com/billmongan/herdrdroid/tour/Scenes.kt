@@ -103,13 +103,17 @@ internal val SCENES: List<Scene> = listOf(
                     BoardCard(JSONObject().put("id", "r3").put("title", "[2.3.7] Waiting on Bill")
                         .put("status", "waiting-on-user").put("owner", "w1:p1")),
                 )
+                // Exercise the cached board. The fixture server has no installed plugin.
+                vm.boardConnections.remove(HARBOR)
                 vm.boardStore.connected(HARBOR, "tour-board")
                 vm.boardStore.snapshot(HARBOR, BoardSnapshot(null, cards), System.currentTimeMillis())
                 vm.screen = Screen.Board
             }
             settle(1_200); picture("board")
             goTag("board-chart"); settle(800)
-            see("board-graph-node-r2", "board-graph-node-r3"); picture("chart")
+            see("board-graph-node-r2", "board-graph-node-r3")
+            check(on(hasTestTag("board-graph-node-r1")).isEmpty())
+            picture("chart")
             goTag("board-graph-node-r3"); settle(1_200); see("Needs User"); picture("opened card")
         }
     },

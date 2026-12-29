@@ -92,7 +92,9 @@ class AgyFiveHourQuota238UiTest {
                 AgentQuota(figure, reading, model = "Claude Opus 5.5 · medium", hold = null, agent = "agy")
             }
         }
-        rule.onNodeWithText("Quota Claude/GPT week 50%").assertExists()
+        rule.onNodeWithText("week").assertExists()
+        rule.onNodeWithText("50%").assertExists()
+        rule.onNodeWithText("100%").assertDoesNotExist()
         rule.onNodeWithText("At limit", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Held", substring = true).assertDoesNotExist()
     }

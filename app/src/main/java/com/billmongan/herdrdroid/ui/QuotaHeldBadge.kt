@@ -67,7 +67,7 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
     if (held == null && figure != null && reading?.planForModel(model) != null) {
         val stale = quotaAge(figure, now) != null
         if (stale) Text(label, color = Palette.Muted, fontSize = 12.sp)
-        else AgentPaceRows(reading, model, now.toEpochMilli())
+        else AgentPaceRows(reading, model, now.toEpochMilli(), figure.from)
     }
     if (held == null) {
         val status = quotaStatus(figure, reading, held, now, agent, hold, model)
@@ -97,7 +97,7 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun AgentPaceRows(reading: QuotaReading?, model: String?, nowMs: Long) {
+private fun AgentPaceRows(reading: QuotaReading?, model: String?, nowMs: Long, from: String?) {
     if (reading?.planForModel(model) == null) return
     val rows = reading.itemsForModel(model)
         .map { item -> item to paceOf(item, nowMs, reading.estimated, reading.at) }
@@ -115,7 +115,8 @@ private fun AgentPaceRows(reading: QuotaReading?, model: String?, nowMs: Long) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth().testTag("agent-pace-row-$window").semantics {
                     contentDescription = "$direction ($window), ${quotaPercent(item.usedPercent)} used" +
-                        (pace?.let { ", ${quotaPercent(it.elapsedPercent)} elapsed" } ?: "")
+                        (pace?.let { ", ${quotaPercent(it.elapsedPercent)} elapsed" } ?: "") +
+                        from?.let { " from $it" }.orEmpty()
                 },
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
