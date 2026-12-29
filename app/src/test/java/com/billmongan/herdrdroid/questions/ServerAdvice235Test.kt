@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.questions
 
+import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.plugins.AppPlugin
@@ -21,10 +22,24 @@ class ServerAdvice235Test {
     private val digest = "a".repeat(64)
     private val id = "P-" + digest.take(16)
     private fun read(answer: Any = "Red", question: String = " Which  \ncolor? ", source: String = "p",
-                     author: String = "lead", hash: String = digest, file: String = id) = readQuestionHints(
+                     author: String = "lead", expected: String = "lead", hash: String = digest, file: String = id) = readQuestionHints(
         "coordinator/$file " + JSONObject().put("v", 2).put("id", id).put("digest", hash).put("pane", source)
             .put("question", question).put("answer", answer).put("reason", "It stands out.").put("by", author),
-        listOf(q), "lead")
+        listOf(q), expected)
+
+    @Test fun idleBackupReplyCountsOnlyForItsRecordedRoute() {
+        val file = CoordinatorFile(name = "lead", order = listOf("lead", "backup", "public"), publicOnly = listOf("public"))
+        for (mode in listOf(AdviceMode.IDLE, AdviceMode.ALWAYS)) {
+            val author = "backup"
+            assertTrue(mode.acceptsRoutedReply(file, author, asked = true))
+            assertEquals("Red", read(author = author, expected = author)[q]?.answer)
+            assertTrue(read(author = "worker", expected = author).isEmpty())
+            assertTrue(!mode.acceptsRoutedReply(file, author, asked = false))
+            assertTrue(!mode.acceptsRoutedReply(file, "public", asked = true))
+            assertTrue(!mode.acceptsRoutedReply(file, "other", asked = true))
+        }
+        assertTrue(!AdviceMode.NEVER.acceptsRoutedReply(file, "backup", asked = true))
+    }
 
     @Test fun bundled() = assertTrue(AppPlugin.entries.any { it.key == "advice" && it.id == "herdrdroid.advice" })
     @Test fun serverIdDiffersFromLocalId() {

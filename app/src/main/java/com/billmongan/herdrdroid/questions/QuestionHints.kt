@@ -440,7 +440,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
                             val rows = questions.filter { q ->
                                 q !in found && !(q.dialogOfLead() && author == lead.coordinatorTab) &&
                                     (author == lead.coordinatorTab || author == alternate?.coordinatorTab && q.dialogOfLead() ||
-                                    priority && service.asked(server, q.sourceKey, author))
+                                    vm.coordinatorAdvice(server).acceptsRoutedReply(order, author, service.asked(server, q.sourceKey, author)))
                             }
                             if (rows.isEmpty()) continue
                             for ((q, reply) in readQuestionHints(r.out, rows, author, coordinator = order, observed = { q, digest -> service.observed(server, q.pane, digest) }, failed = ::failed)) {

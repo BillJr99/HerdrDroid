@@ -1652,7 +1652,7 @@ To keep a new test class safe:
 
 ### 2.3.14
 
-At 0% without a reset, Usage and the menu preview known windows, including Agy Claude/GPT 5h. Holds stay unchanged. Queued Codex picks and coordinator advice show in green. Muse tips no longer count as questions.
+At 0% without a reset, pace previews include Agy Claude/GPT 5h. Holds stay unchanged. Queued Codex picks and routed backup advice show in green, even in idle mode. Muse tips no longer count as questions.
 
 ### 2.3.13
 
