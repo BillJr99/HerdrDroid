@@ -130,6 +130,20 @@ class RecommendedDevice2311Test {
         assertEquals(listOf("Rotate"), sent)
     }
 
+    @Test fun museManualPermissionShowsAdviceWithoutABatchButton() {
+        rule.runOnUiThread { vm = AppViewModel(app) }
+        val once = "Allow this stage once (y)"
+        val manual = com.billmongan.herdrdroid.questions.LeftOut(
+            "Muse on Desk", com.billmongan.herdrdroid.questions.OwnWhy.PERMISSION,
+            QuestionAdvice(listOf(once), "Read the status once."),
+        )
+        val drawn = Recommendations(emptyList(), listOf(manual), total = 1)
+        rule.setContent { HerdrTheme(dark = false) { Surface { RecommendedBar(vm!!, drawn, "list") } } }
+        rule.onNodeWithTag("manual-recommendation").assertIsDisplayed().assertTextContains(once, substring = true)
+        rule.onAllNodesWithTag("answer-coordinator").assertCountEquals(0)
+        rule.onAllNodesWithTag("answer-recommended").assertCountEquals(0)
+    }
+
     @Test fun severalRecommendationsShowOneAnswerAllButton() {
         rule.runOnUiThread { vm = AppViewModel(app) }
         val picks = listOf(

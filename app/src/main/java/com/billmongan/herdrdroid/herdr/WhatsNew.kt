@@ -25,6 +25,12 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.15",
+        listOf(
+            WhatsNewItem("See the coordinator’s recommendation on Muse permissions that need your own tap.", WhatsNewTarget.QUESTIONS),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.14",
         listOf(
             WhatsNewItem("See recommendations in green before opening a queued Codex question. Muse tips no longer count as questions.", WhatsNewTarget.QUESTIONS),
@@ -35,13 +41,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
         "2.3.13",
         listOf(
             WhatsNewItem("Usage and the agent menu restart each quota’s pace line after an early refill.", WhatsNewTarget.USAGE),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.12",
-        listOf(
-            WhatsNewItem("Muse shows five-hour and weekly pace from each allowance’s next reset.", WhatsNewTarget.USAGE),
-            WhatsNewItem("The agent menu shows Agy quota for the active model even when the footer includes an approval mode.", WhatsNewTarget.USAGE),
         ),
     ),
 )

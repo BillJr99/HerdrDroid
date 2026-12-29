@@ -56,7 +56,7 @@ internal enum class OwnWhy(val said: String) {
 }
 
 /** A waiting one that needs its own answer: which it is, in the words of its card, and why. */
-internal class LeftOut(val name: String, val why: OwnWhy)
+internal class LeftOut(val name: String, val why: OwnWhy, val advice: QuestionAdvice? = null)
 
 /** [left]: those that need their own answer. [note]: why the coordinator gives no advice (yet). [total]: all that wait where recommendations are on. */
 internal class Recommendations(val picks: List<Recommended>, val left: List<LeftOut>, val note: String? = null, val total: Int = 0) {
@@ -75,7 +75,9 @@ internal fun AppViewModel.recommendations(leftOut: ((String, String, String?) ->
     val questions = visibleInboxQuestions().filter { it.state == EntryState.READY && it.prompt != null && leftOut?.invoke(it.source.serverId, it.source.pane.id, null) != true }
     val asks = waiting.open().filter { leftOut?.invoke(it.serverId, "", it.noteKey) != true }
     val left = mutableListOf<LeftOut>()
-    val picks = questions.mapNotNull { e -> recommendedQuestion(e) { left += LeftOut(brief(e.source.pane.tabName, e.source.serverLabel, checkNotNull(e.prompt).question), it) } } +
+    val picks = questions.mapNotNull { e -> recommendedQuestion(e) { why, advice ->
+        left += LeftOut(brief(e.source.pane.tabName, e.source.serverLabel, checkNotNull(e.prompt).question), why, advice)
+    } } +
         asks.mapNotNull { r -> recommendedRequest(r) { left += LeftOut(brief(waiting.chat.nameOf(r), r.serverLabel, r.item.summary), it) } }
     val prose = prose.open().filter { !it.moved && leftOut?.invoke(it.serverId, it.pane.id, null) != true }
     val worded = prose.mapNotNull { w -> recommendedWords(w) { left += LeftOut(brief(w.pane.tabName, w.serverLabel, w.question.words), it) } }
@@ -124,14 +126,17 @@ internal fun batchChoice(p: Prompt, advice: QuestionAdvice?, why: (OwnWhy) -> Un
     return c
 }
 
-private fun AppViewModel.recommendedQuestion(e: QuestionEntry, why: (OwnWhy) -> Unit): Recommended? {
-    fun own(w: OwnWhy): Recommended? { why(w); return null }
+private fun AppViewModel.recommendedQuestion(e: QuestionEntry, why: (OwnWhy, QuestionAdvice?) -> Unit): Recommended? {
+    fun own(w: OwnWhy, advice: QuestionAdvice? = null): Recommended? { why(w, advice); return null }
     val p = e.prompt ?: return own(OwnWhy.VIEW)
     if (e.target == null) return own(OwnWhy.VIEW)
     val pane = e.source.pane
     val server = e.source.serverId
     val advice = questionAdvice(server, pane.id, p)
-    val c = batchChoice(p, advice, why) ?: return null
+    // A permission can have valid advice and still require an individual decision.
+    val c = batchChoice(p, advice) { reason ->
+        own(reason, advice?.takeIf { asksPermission(p) && reason in listOf(OwnWhy.PERMISSION, OwnWhy.LASTING) })
+    } ?: return null
     if (answerInFlight(server, pane.id) || heldAnswer(server, pane.id).let { it != null && it.phase != AnswerPhase.DROPPED }) return own(OwnWhy.BUSY)
     val about = listOfNotNull(p.question, p.parts?.command?.takeIf { it !in p.question }).filter { it.isNotBlank() }.joinToString("\n")
     val effect = listOfNotNull(c.description, advice?.reason).filter { it.isNotBlank() }.joinToString("\n").ifBlank { null }

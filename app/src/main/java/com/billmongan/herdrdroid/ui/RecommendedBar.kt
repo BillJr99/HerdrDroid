@@ -45,8 +45,10 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String,
             @Composable
             fun others() {
                 if (r.others == 0) return
-                val left = r.left.sortedBy { it.why }.map { "${it.name} (${it.why.said})" }
-                Text("${r.others} left for you:" + if (left.size == 1) " ${left[0]}" else left.joinToString("") { "\n$it" },
+                val remaining = r.left.filter { it.advice == null }
+                if (remaining.isEmpty()) return
+                val left = remaining.sortedBy { it.why }.map { "${it.name} (${it.why.said})" }
+                Text("${left.size} left for you:" + if (left.size == 1) " ${left[0]}" else left.joinToString("") { "\n$it" },
                     color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("recommended-others"))
             }
             @Composable
@@ -56,13 +58,14 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String,
                 r.note?.let { AdviceNote({ vm.recommendations(leftOut).note }, "recommended-advice") { vm.openAdviceSettings() } }
             }
             // Keep the button steady while advice is pending. Without a coordinator only the explanation is needed.
+            val batchTotal = r.total - r.left.count { it.advice != null }
             if (coordinator.isEmpty() && r.note == NONE_SET) advice()
             // With no advice and none on its way there is nothing to send.
-            else if (coordinator.isNotEmpty() || r.total > 0 && r.note != null) {
+            else if (coordinator.isNotEmpty() || batchTotal > 0 && r.note != null) {
                 Button(onClick = { vm.answerRecommended(coordinator, place) }, enabled = coordinator.isNotEmpty(), shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Palette.Blue, contentColor = Palette.OnBlue, disabledContainerColor = Palette.Line, disabledContentColor = Palette.Muted),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("answer-coordinator")) {
-                    Text("Answer all with the coordinator's recommendations (${coordinator.size} of ${r.total}${if (coordinator.isEmpty()) " ready" else if (coordinator.size < r.total) ", ${r.total - coordinator.size} left for you" else ""})",
+                    Text("Answer all with the coordinator's recommendations (${coordinator.size} of ${batchTotal}${if (coordinator.isEmpty()) " ready" else if (coordinator.size < batchTotal) ", ${batchTotal - coordinator.size} left for you" else ""})",
                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold, minLines = 2)
                 }
                 Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
@@ -70,6 +73,12 @@ internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String,
                         modifier = Modifier.polite().testTag("recommended-count"))
                     else advice()
                 }
+            }
+            for (row in r.left) {
+                val manual = row.advice ?: continue
+                Text("${row.name}\nCoordinator recommends ${inertLine(manual.answer)}. Review this permission on its card.",
+                    color = Palette.Green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.polite().testTag("manual-recommendation"))
             }
             coordinator.forEach { PickRow(it) }
             // A name in a suggestion is only what its file says.

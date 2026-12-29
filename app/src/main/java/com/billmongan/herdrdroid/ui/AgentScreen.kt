@@ -2796,6 +2796,12 @@ internal fun PromptCard(
                 }
                 return@Column
             }
+            val advice = LocalQuestionAdvice.current?.menu(p)
+            if (advice != null && com.billmongan.herdrdroid.asksPermission(p)) {
+                Text("Coordinator recommends " + com.billmongan.herdrdroid.questions.inertLine(advice.answer),
+                    color = Palette.Green, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                    modifier = Modifier.testTag("permission-recommendation"))
+            }
             // 2.2.20: a card without answers (below) still says what became of the one he gave.
             if (p.terminalReview || p.clipped || p.claudeBackground) held?.let { HeldAnswerLine(it) }
             // 2.2.13 (the user: no dead ends): the question changed under a tap; its answer is ready on this card for one tap.
@@ -2887,7 +2893,6 @@ internal fun PromptCard(
                 }
                 return@Column
             }
-            val advice = LocalQuestionAdvice.current?.menu(p)
             val hasAdviceSource = LocalQuestionAdvice.current != null
             val awaitingOpenCodeAnswers = p.openCodeForm && p.choices.isEmpty() && !p.terminalReview
             Column(Modifier.fillMaxWidth().optionsPlace(guard), verticalArrangement = Arrangement.spacedBy(10.dp)) {

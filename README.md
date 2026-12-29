@@ -1650,13 +1650,17 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.15
+
+Waiting shows Muse permission advice in green above the choices and separately from batch answers.
+
 ### 2.3.14
 
-At 0% without a reset, pace previews include Agy Claude/GPT 5h. Holds stay unchanged. Queued Codex picks and routed backup advice show in green, even in idle mode. Muse tips no longer count as questions.
+Zero-use pace previews, green queued Codex picks and backup advice. Muse tips no longer count as questions.
 
 ### 2.3.13
 
-Pace follows the latest reset or observed refill. Agy uses the model named after Orchestrator.
+Pace follows resets and refills. Agy reads the model after Orchestrator.
 
 ### 2.3.12
 
