@@ -36,14 +36,14 @@ internal fun ReleaseDashboard(
     checkRepo: (String) -> DashboardEvidence,
     discover: (String) -> List<String> = { emptyList() },
 ) {
-    val groups = remember(boards) { dashboardCards(boards) }
     var recent by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var owner by rememberSaveable { mutableStateOf(APP_REPO.substringBefore('/')) }
     var finding by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val searchScope = rememberCoroutineScope()
-    val choices = (listOf(APP_REPO) + groups.keys + recent).distinctBy { it.lowercase() }
+    val groups = remember(boards, recent) { dashboardCards(boards, recent) }
+    val choices = (listOf(APP_REPO) + groups.keys).distinctBy { it.lowercase() }
     var selected by rememberSaveable { mutableStateOf(APP_REPO) }
     val repo = selected.takeIf { it in choices } ?: APP_REPO
     Column(Modifier.fillMaxSize().background(Palette.Ground).padding(12.dp).testTag("release-dashboard")) {
@@ -53,7 +53,7 @@ internal fun ReleaseDashboard(
         }
         ChoiceMenu(repo, "Repository", "dashboard-repo", choices.map { it to it }) { selected = it }
         TextButton(onClick = { finding = true }, modifier = Modifier.testTag("dashboard-find")) {
-            Text("Find active repositories")
+            Text("Match repositories to cards")
         }
         if (finding) AlertDialog(
             onDismissRequest = { if (!searching) finding = false },
@@ -74,10 +74,12 @@ internal fun ReleaseDashboard(
                         searchScope.launch {
                             try {
                                 val found = withContext(Dispatchers.IO) { discover(owner) }
-                                if (found.isEmpty()) problem = "No active public repositories found."
+                                val matched = dashboardCards(boards, found)
+                                val first = found.firstOrNull { it in matched }
+                                if (first == null) problem = "No public repositories matched the saved cards."
                                 else {
                                     recent = ArrayList(found)
-                                    selected = (listOf(APP_REPO) + groups.keys + recent).first { it.equals(found.first(), true) }
+                                    selected = matched.keys.first { it.equals(first, true) }
                                     finding = false
                                 }
                             } catch (e: kotlinx.coroutines.CancellationException) {

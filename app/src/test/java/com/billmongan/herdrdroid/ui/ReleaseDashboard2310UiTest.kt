@@ -51,6 +51,22 @@ class ReleaseDashboard2310UiTest {
         assertTrue(dashboardCards(mapOf("gone" to board.copy(available = false))).isEmpty())
     }
 
+    @Test fun titlesAndProjectIdsIncludeCompletedCardsButNotUnrelatedRepositories() {
+        fun card(id: String, title: String, status: String) = BoardCard(JSONObject()
+            .put("id", id).put("title", title).put("status", status))
+        val cards = listOf(card("lode-web", "Channel list", "done"),
+            card("galena-editor", "Editor", "backlog"),
+            card("fix", "Port changes between llmproxy and pi-openai-compat.", "done"),
+            card("other", "Ignore llmproxy-tools", "doing")).associateBy { it.id }
+        val repos = dashboardCards(mapOf("desk" to BoardServer("demo", loaded = true, cards = cards)),
+            listOf("demo/Lodestone", "demo/Galena", "demo/llmproxy", "demo/pi-openai-compat", "demo/unused"))
+        assertEquals("done", repos.getValue("demo/Lodestone").single().card.status)
+        assertEquals("backlog", repos.getValue("demo/Galena").single().card.status)
+        assertEquals("fix", repos.getValue("demo/llmproxy").single().card.id)
+        assertEquals("fix", repos.getValue("demo/pi-openai-compat").single().card.id)
+        assertFalse("demo/unused" in repos)
+    }
+
     @Test fun independentMissingRepositoryFieldsAndFixedHost() {
         val calls = mutableListOf<String>()
         val result = readDashboard("one/tool") {

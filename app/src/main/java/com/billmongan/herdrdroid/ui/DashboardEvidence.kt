@@ -13,7 +13,15 @@ private fun validRepo(name: String) = slug.matches(name) && name.substringAfter(
 
 internal data class DashboardCard(val server: String, val card: BoardCard)
 
-internal fun dashboardCards(boards: Map<String, BoardServer>): Map<String, List<DashboardCard>> {
+private val projectWord = Regex("[A-Za-z0-9_.-]+")
+private val projectPrefixes = mapOf("lode" to "lodestone", "bwu" to "betterwebui")
+
+internal fun dashboardCards(
+    boards: Map<String, BoardServer>,
+    catalog: List<String> = emptyList(),
+): Map<String, List<DashboardCard>> {
+    val projects = (catalog + APP_REPO).distinctBy { it.lowercase() }
+        .groupBy { it.substringAfter('/').lowercase() }.mapValues { it.value.singleOrNull() }
     val result = sortedMapOf<String, MutableList<DashboardCard>>(String.CASE_INSENSITIVE_ORDER)
     for ((server, board) in boards) {
         if (!board.loaded || !board.available || board.replaced) continue
@@ -26,12 +34,20 @@ internal fun dashboardCards(boards: Map<String, BoardServer>): Map<String, List<
             val repos = names.mapNotNull { name ->
                 (github.matchEntire(name)?.groupValues?.get(1) ?: name).removeSuffix(".git").takeIf(::validRepo)
             }.distinctBy { it.lowercase() }
-            val repo = when {
-                repos.size == 1 -> repos.single()
-                names.isEmpty() && card.data.strings("links").isEmpty() && appCard.matches(card.id) -> APP_REPO
-                else -> continue
+            val matches = when {
+                repos.size == 1 -> repos
+                names.isNotEmpty() || card.data.strings("links").isNotEmpty() -> continue
+                appCard.matches(card.id) -> listOf(APP_REPO)
+                else -> {
+                    val prefix = card.id.substringBefore('-').lowercase()
+                    val byId = projects[projectPrefixes[prefix] ?: prefix]
+                    if (byId != null) listOf(byId)
+                    else projectWord.findAll(card.title).mapNotNull {
+                        projects[it.value.trimEnd('.').lowercase()]
+                    }.distinct().toList()
+                }
             }
-            result.getOrPut(repo) { mutableListOf() }.add(DashboardCard(server, card))
+            for (repo in matches) result.getOrPut(repo) { mutableListOf() }.add(DashboardCard(server, card))
         }
     }
     return result

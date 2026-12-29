@@ -680,7 +680,7 @@ are not imported.
   sideways to later columns, and up and down when a column is tall. Tap a box to open the card. A cycle is
   a dashed arrow.
 
-- **Release dashboard.** In the left menu, choose **Release dashboard**. Pick a repository from the saved boards or use **Find active repositories**. Enter a GitHub user or organization to load up to 100 public repositories ordered by most recent push, excluding archived and disabled projects. Select a repository and tap **Check GitHub** for its latest release and workflow run. Missing results show **Unknown**. Saved cards show progress, reviews, builds and blockers. The dashboard never changes a card or starts a build.
+- **Release dashboard.** In the left menu, choose **Release dashboard**. Pick a repository from the saved boards or use **Match repositories to cards**. Enter a GitHub user or organization to load up to 100 public repositories ordered by most recent push, excluding archived and disabled projects. Only projects matched to saved cards appear alongside HerdrDroid. Matches include completed cards and use GitHub links, repository fields, project prefixes and whole names in titles. Select a repository and tap **Check GitHub** for its latest release and workflow run. Missing results show **Unknown**. Saved cards show progress, reviews, builds and blockers. The dashboard never changes a card or starts a build.
 - **Board chart.** Tap **Chart** to see dependencies between unfinished cards. The title names the selected server or shows **All servers**. Tap a card to open it.
 - **Find a card.** **All** shows every available board, grouped by server. Choose a server
   to see its board alone. Filter by state to find open work or review completed cards.
