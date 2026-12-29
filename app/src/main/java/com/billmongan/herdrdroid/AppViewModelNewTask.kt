@@ -211,14 +211,18 @@ internal fun AppViewModel.startNewTask() {
     val p = t.plan ?: return
     // A second tap finds the steps already there.
     if (t.steps.isNotEmpty()) return
+    val launchId = taskLaunchId(p)
+    if (!t.reserveLaunch(launchId)) {
+        t.problem = "This task may already have started. Check the server before trying again."
+        return
+    }
     val now = newTaskLink(p.server.id)
     if (now == null || now.first !== p.client || now.second !== p.connection) {
+        t.releaseLaunch(launchId)
         t.plan = null
         t.problem = "The connection to ${p.server.label} changed, so nothing was started. Review again."
         return
     }
-    val launchId = taskLaunchId(p)
-    if (!t.reserveLaunch(launchId)) return
     t.steps = listOfNotNull(
         TaskStep("Make the working copy").takeIf { p.copy != null }, TaskStep("Start ${p.kind}"),
         TaskStep("Make the card").takeIf { p.board != null }, TaskStep("Send the first message"),

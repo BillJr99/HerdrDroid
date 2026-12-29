@@ -59,6 +59,7 @@ class DispatchReservation1229Test {
     private val singleTask = "task:fixture:fix-the-login"
 
     @Test fun differentStableIdsReserveIndependently() = rig {
+        assertFalse(vm.newTask.reserveLaunch(""))
         assertTrue(vm.newTask.reserveLaunch("job:a"))
         assertTrue(vm.newTask.reserveLaunch("job:b"))
         assertFalse(vm.newTask.reserveLaunch("job:a"))
@@ -85,9 +86,14 @@ class DispatchReservation1229Test {
 
         // The transient steps are gone, but the stable ID is still held: this starts nothing.
         vm.newTask.steps = emptyList()
+        val original = connection
+        connection = Any()
         vm.startNewTask()
         idle()
         assertEquals(listOf("copy"), writes)
+        assertTrue(vm.newTask.problem.orEmpty().contains("may already have started"))
+        assertTrue(vm.newTask.launchReserved(singleTask))
+        connection = original
 
         // Back is the explicit leave; afterwards the same reviewed task may start again.
         vm.backNewTask()
@@ -97,6 +103,15 @@ class DispatchReservation1229Test {
         vm.startNewTask()
         idle()
         assertEquals(listOf("copy", "copy", "folder", "tab", "agent", "card"), writes)
+    }
+
+    @Test fun connectionChangeBeforeAnyWriteReleasesTheReservation() = rig {
+        reviewSingle()
+        connection = Any()
+        start()
+        assertTrue(writes.isEmpty())
+        assertFalse(vm.newTask.launchReserved(singleTask))
+        assertTrue(vm.newTask.plan == null)
     }
 
     @Test fun aDefiniteFailureReleasesTheTaskReservation() = rig {
