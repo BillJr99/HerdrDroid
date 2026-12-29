@@ -14,6 +14,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.StructuredOption
 import com.billmongan.herdrdroid.herdr.StructuredQuestions
+import com.billmongan.herdrdroid.herdr.stepIdentity
 import com.billmongan.herdrdroid.herdr.activePiQuestion
 import com.billmongan.herdrdroid.herdr.cardAnswerStillFits
 import com.billmongan.herdrdroid.herdr.detectPrompt
