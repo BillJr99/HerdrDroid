@@ -929,7 +929,6 @@ private fun QuestionEntryCard(
                         onSendNote = onSendNote,
                         onStep = stepHandler,
                         onBack = if (pane.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(p)) onBack else null,
-                        onStepNote = onStepNote,
                         // The terminal is the pane's own: open it there.
                         onShowTerminal = onOpen,
                     )
