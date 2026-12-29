@@ -22,10 +22,6 @@ internal fun AppViewModel.saveStructuredStepDraft(identity: StructuredStepIdenti
     structuredStepDrafts[identity] = StructuredStepDraft(identity, choice)
 }
 
-internal fun AppViewModel.dropStructuredStepDraft(identity: StructuredStepIdentity) {
-    structuredStepDrafts.remove(identity)
-}
-
 /**
  * The steps of this pane's open call, oldest first, with any local draft and whether the live dialog
  * is on that step now. Drafts belonging to an older call or session on this pane are dropped here,

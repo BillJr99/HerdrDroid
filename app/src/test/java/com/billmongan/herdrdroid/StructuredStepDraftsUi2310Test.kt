@@ -1,8 +1,9 @@
 package com.billmongan.herdrdroid
 
-import androidx.compose.ui.test.assertDoesNotExist
+
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -40,7 +41,7 @@ class StructuredStepDraftsUi2310Test {
         assertEquals(future, saved?.first)
         assertEquals("A", saved?.second?.label)
         assertNull("a future step has no send action", sent)
-        rule.onNodeWithTag("send-step-draft-1").assertDoesNotExist()
+        assertEquals(0, rule.onAllNodesWithTag("send-step-draft-1").fetchSemanticsNodes().size)
     }
 
     @Test fun liveDraftedStepOffersTheExplicitSend() {
@@ -52,6 +53,6 @@ class StructuredStepDraftsUi2310Test {
         rule.onNodeWithText("This step is on screen now.").assertIsDisplayed()
         rule.onNodeWithTag("send-step-draft-0").performClick()
         assertEquals(live, sent)
-        rule.onNodeWithTag("draft-step-0-A").assertDoesNotExist()
+        assertEquals(0, rule.onAllNodesWithTag("draft-step-0-A").fetchSemanticsNodes().size)
     }
 }
