@@ -25,7 +25,7 @@ private val WITH_QUEUE = plugin(QUEUE, "user-ask-queue")
 internal val WITH_CODE = plugin(CODE, "user-totp")
 
 private fun request(command: String, reason: String, summary: String, undo: String) =
-    "user-ask-queue request --reason '$reason' --summary '$summary' --undo $undo --agent website <<'END'\n$command\nEND"
+    "HERDR_PANE_ID=w1:p1 user-ask-queue request --reason '$reason' --summary '$summary' --undo $undo --agent claude <<'END'\n$command\nEND"
 
 private val PUBLISH = request("make publish", "Publishing needs your yes.", "Publishes release 1.2 of the garden site.", "no")
 private val TIDY = request("make tidy", "Tidying needs your yes.", "Tidies the old logs.", "yes")
