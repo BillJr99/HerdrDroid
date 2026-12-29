@@ -905,7 +905,7 @@ fun footerModel(agent: String?, screen: String): String? {
     // 2.2.15: Vibe's model is on the rule above its input box, which a long draft pushes up past the last 12 rows.
     val agy = footerAgent(agent) in setOf("agy", "antigravity")
     val lines = screen.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(if (ruleAgent(agent) == "vibe") 48 else 12)
-        .let { rows -> if (agy) rows.map { it.replace(AGY_FOOTER_CHIPS, "") } else rows }
+        .let { rows -> if (agy) rows.map { tidyHeaderModel(agent, it) } else rows }
     fun lastMatch(r: Regex) = lines.asReversed().firstNotNullOfOrNull { r.find(it)?.groupValues?.get(1)?.trim() }
     val found = when (if (isPiFooterAgent(agent)) "pi" else footerAgent(agent)) {
         // Explicit Claude model status or the completed switch acknowledgement, never the picker's highlight.

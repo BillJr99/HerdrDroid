@@ -60,7 +60,8 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
         }
     }
     val held = liveHold(reading, model, hold)
-    if (held == null && figure == null && QuotaProfiles.noPlan(agent)) return
+    val missingModel = figure == null && reading?.plan != null
+    if (held == null && figure == null && (missingModel || QuotaProfiles.noPlan(agent))) return
     val pace = reading?.takeIf { it.planForModel(model) != null }?.let { paceStatus(it.itemsForModel(model), now.toEpochMilli(), it.estimated, it.at) }
     val label = drawerPace(pace, figure != null && quotaAge(figure, now) != null)
     if (figure != null && (reading?.planForModel(model) == null || held != null || quotaAge(figure, now) != null)) PaneQuotaText(figure, withServer)
@@ -77,7 +78,7 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
             Text(status, color = Palette.Muted, fontSize = 12.sp)
         }
     } else {
-        if (figure == null && !QuotaProfiles.noPlan(agent)) Text(quotaMissing(reading, agent), color = Palette.Muted, fontSize = 12.sp)
+        if (figure == null && !missingModel && !QuotaProfiles.noPlan(agent)) Text(quotaMissing(reading, agent), color = Palette.Muted, fontSize = 12.sp)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics {
             contentDescription = if (pace == null || figure == null) held else "$held, $label"
         }) {

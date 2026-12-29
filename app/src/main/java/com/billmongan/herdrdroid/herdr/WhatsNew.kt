@@ -25,6 +25,12 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.12",
+        listOf(
+            WhatsNewItem("The agent menu shows Agy quota for the active model even when the footer includes an approval mode.", WhatsNewTarget.USAGE),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.11",
         listOf(
             WhatsNewItem("Check each quota window for the active model. Its pace follows the next reset.", WhatsNewTarget.USAGE),
@@ -51,21 +57,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Change plugin settings or remove a plugin on one server at a time.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("Compare quota use with elapsed time and choose your currency and date order.", WhatsNewTarget.SETTINGS),
             WhatsNewItem("Compatible updates can download a smaller patch."),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.9",
-        listOf(
-            WhatsNewItem("Cards close as soon as you answer and return if delivery fails or needs checking.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Hermes approvals stay visible with long session titles.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("The agent menu clears the Muse question badge when the input box is empty and no dialog is open."),
-            WhatsNewItem("If Agy redraws an edit before your tap goes through, the app checks the edit again.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Open Waiting on you to answer or skip queued Codex questions one at a time.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Tap Send once if the same Codex question opens while you type.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Tap Approve or Deny when the approval terminal asks for your decision.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("The Agents list and left menu show quota pace even during a hold.", WhatsNewTarget.USAGE),
-            WhatsNewItem("Agy model names omit task counts and OpenCode no longer labels llmproxy routes as local."),
-            WhatsNewItem("The server checks visible panes together for new questions every two seconds."),
         ),
     ),
 )

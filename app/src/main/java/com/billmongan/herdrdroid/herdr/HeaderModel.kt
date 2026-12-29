@@ -109,6 +109,8 @@ internal fun withAnsweredModel(server: String, pane: Pane?, model: String?): Str
 }
 
 internal val AGY_FOOTER_CHIPS = Regex("""\s+·\s+(?:\d+\s+task(?:\(s\)|s?)\s+·\s+/tasks|⚑\s+\d+\s+needs? you\s+·\s+alt\+\[ agents)(?:\s+·.*)?$""")
+// Agy puts its approval mode before the model, including on cached footer rows.
+private val AGY_MODE_PREFIX = Regex("""^((?:\? for shortcuts|esc to cancel)\s{2,})?(?:accept-edits|auto|plan|default)\s+·\s+""", RegexOption.IGNORE_CASE)
 private val PROXY_NAME = Regex("""(?i)\bllmproxy\b""")
 
 /**
@@ -118,7 +120,7 @@ private val PROXY_NAME = Regex("""(?i)\bllmproxy\b""")
 fun tidyHeaderModel(agent: String?, model: String): String {
     val m = model.trim()
     return when (footerAgent(agent)) {
-        "agy", "antigravity" -> m.replace(AGY_FOOTER_CHIPS, "")
+        "agy", "antigravity" -> m.replace(AGY_MODE_PREFIX, "$1").replace(AGY_FOOTER_CHIPS, "")
         "opencode" -> if (PROXY_NAME.containsMatchIn(m)) m.removeSuffix(" (local)") else m
         "grok" -> m.replace(Regex("""\s+·\s+(?!(?:none|minimal|low|medium|high|xhigh|max)$)[A-Za-z][\w -]*$""", RegexOption.IGNORE_CASE), "").trim()
         else -> m

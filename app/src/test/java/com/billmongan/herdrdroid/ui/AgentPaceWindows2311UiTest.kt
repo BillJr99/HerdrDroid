@@ -13,6 +13,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneQuotaHold
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.footerModel
 import com.billmongan.herdrdroid.herdr.shownPaneQuota
 import com.billmongan.herdrdroid.quota.parseQuotaReport
 import java.time.Instant
@@ -123,7 +124,7 @@ class AgentPaceWindows2311UiTest {
             claudeFiveHour = 20.0 to now.plusSeconds(3600).epochSecond,
             claudeWeek = 10.0 to now.plusSeconds(423360).epochSecond)
         show(reading, null)
-        rule.onNodeWithText("Quota depends on the model", substring = true).assertExists()
+        rule.onNodeWithText("Quota depends on the model", substring = true).assertDoesNotExist()
         rule.onNodeWithText("5h", substring = false).assertDoesNotExist()
         rule.onNodeWithText("week", substring = false).assertDoesNotExist()
         rule.onNodeWithText("Above pace", substring = true).assertDoesNotExist()
@@ -138,13 +139,13 @@ class AgentPaceWindows2311UiTest {
             geminiWeek = 30.0 to now.plusSeconds(423360).epochSecond,
             claudeFiveHour = 30.0 to now.plusSeconds(1800).epochSecond,
             claudeWeek = 85.0 to now.plusSeconds(544320).epochSecond)
-        val model = mutableStateOf("Gemini Neon · high")
+        val model = mutableStateOf(footerModel("agy", "? for shortcuts       accept-edits · Gemini Neon · medium"))
         val figure = { shownPaneQuota(reading, pane, model.value) }
         rule.setContent { AgentQuota(figure(), reading, model = model.value, hold = null, agent = "agy") }
         rule.onNodeWithContentDescription("Ahead of pace (5h)", substring = true).assertExists()
         rule.onNodeWithContentDescription("85% used", substring = true).assertExists()
         rule.onNodeWithContentDescription("80% elapsed", substring = true).assertExists()
-        rule.runOnIdle { model.value = "Claude Opus 5.5 · medium" }
+        rule.runOnIdle { model.value = footerModel("agy", "esc to cancel       plan · Claude Opus 5.5 · medium") }
         rule.onNodeWithContentDescription("Ahead of pace (week)", substring = true).assertExists()
         rule.onNodeWithContentDescription("10% elapsed", substring = true).assertExists()
         rule.onNodeWithContentDescription("Ahead of pace (5h)", substring = true).assertDoesNotExist()

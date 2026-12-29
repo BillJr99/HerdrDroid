@@ -952,7 +952,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 } else heldShort,
                 statusInk = look(status).ink,
                 quota = pane?.let { com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(it), it, vm.modelLine(it.id), vm.quotaOffline(vm.current?.id.orEmpty())) },
-                quotaNote = pane?.takeIf { vm.showQuotas && identity.known && it.agent != null }?.let { quotaMissing(vm.quotaFor(it), it.agent) },
+                quotaNote = pane?.takeIf { vm.showQuotas && identity.known && it.agent != null }?.let { p ->
+                    val reading = vm.quotaFor(p)
+                    if (reading?.plan == null) quotaMissing(reading, p.agent) else null
+                 },
                 onName = { if (isHermes) { hermesMenu = true; vm.hermesChat()?.refreshSessions() } else vm.drawerOpen = true },
                 onModel = if (!live && pane?.agent != null) ({ choosingModel = true }) else null,
                 nameAnchor = {

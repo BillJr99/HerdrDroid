@@ -601,7 +601,7 @@ If the same agent asks again while your answer waits, the app checks the live ca
 - **Quota and hold info that keeps up (2.2.32).** The figure and the hold on the chat header, the agent list and the drawer refresh by themselves, with no tap.
   - **How soon.** The app checks limits on the schedule above for the open server and the servers it watches. A hold set or lifted at the computer shows with the next read of the agent list.
   - **When a read fails.** The last figure and hold stay, with their age, also while the app reconnects. A figure whose window has reset, or that is over two days old, shows as the last known one (`Quota week 97% · 3h ago`, **Was at limit**). It doesn't mark the pane **Held** or skip a cross-server notice. After two weeks it goes. While a server can't be reached, all its figures show their age, however new they are, and so does a hold not read for two minutes. If the server answers but its hold file can't be read, the last hold stays for five minutes, then the pane says **Hold unknown**, because the hold may have been lifted.
-  - **What unknown means.** **Quota unknown** now shows only when the app has no reading from the last two weeks for that agent on any saved server. An Antigravity pane whose model the app can't tell says **Quota depends on the model**.
+  - **What unknown means.** **Quota unknown** now shows only when the app has no reading from the last two weeks for that agent on any saved server. The agent menu leaves grouped quota blank until it identifies the active model.
   - **A hold that was missed.** A hold whose reset time was saved with a fraction (`1798779600.0`) was left out. It now shows like any other.
   - **Every server.** Every agent pane shows its quota and hold on every saved server, also a temporary or numbered one (`claude-tmp2`, `claude2`); the app goes by the kind of agent, not by the tab's name. A pane's own server comes first, then the server it is set to share accounts with (**Same accounts as**): both show a plain number, because the account is known to be the same or is the one that server reports. If neither has a figure, the pane shows the newest one from another saved server with that server's name (`Quota week 97% from Studio`), since the app can't tell which account the pane is signed in to. On one server, panes of the same kind count as one account.
   - **Held or at its limit.** **Held** comes only from the pane's own server: its hold list, or its own or shared figure at 95% or more. Another server's account at 95% reads **At limit on Studio** and holds nothing. A pane its server lists without a hold and without a figure of its own says **No hold**; **Hold unknown** means that server gave no hold list.
@@ -1649,6 +1649,10 @@ To keep a new test class safe:
 - **The APK won't install over the old app.** It was signed with a different key. See [Installing](#installing).
 
 ## Version history
+
+### 2.3.12
+
+The agent menu reads Agy’s model separately from its approval mode. It shows that model’s quota windows and leaves the space blank if the group is unknown. Holds stay visible.
 
 ### 2.3.11
 
