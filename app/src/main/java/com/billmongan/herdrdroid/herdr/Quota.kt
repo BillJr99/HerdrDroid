@@ -10,7 +10,9 @@ data class QuotaItem(val label: String, val usedPercent: Double, val resets: Str
     /** 2.3.1: a percent of a limit the user set ([ManualLimit]); [realPercent] is 0 unless that limit may hold a pane. */
     val manual: Boolean = false,
     /** 2.3.5 (hd235-usage): the window's length in seconds, when the reading or the label says it. Needed for pace. */
-    val durationSeconds: Long? = null)
+    val durationSeconds: Long? = null,
+    /** Latest observed reset of this allowance, in epoch milliseconds. Only used for display. */
+    val observedReset: Long? = null)
 
 /** The model and reasoning effort read from an agent's own screen; either may be unknown. */
 data class PaneInfo(val model: String?, val effort: String?)
@@ -152,7 +154,7 @@ internal fun quotaWindowName(label: String): String? {
     val days = Regex("\\b(\\d+)[ -]?days?\\b", RegexOption.IGNORE_CASE).find(label)?.groupValues?.get(1)
     val length = when {
         has("week|\\b7[ -]?day") -> "week"
-        has("\\b5[ -]?h|five[ -]hour") || isFiveHourLabel(label) -> "5h"
+        has("\\b5[ -]?h|five[ -]hour") || isFiveHourLabel(label) || WINDOW_FIVE_HOUR.matches(label) -> "5h"
         has("month") -> "month"
         days != null && days != "1" -> "$days days"
         days == "1" || has("\\b(day|daily)\\b") -> "day"
@@ -235,11 +237,16 @@ internal fun quotaGroupName(group: String): String = when (group) {
     else -> group.removeSuffix("-shared").replace('-', ' ').replaceFirstChar { it.uppercase() }
 }
 
+private val ORCHESTRATOR_PREFIX = Regex("""^orchestrator\s+·\s+""", RegexOption.IGNORE_CASE)
+
 /** The group the model named on an agent's screen belongs to ("Gemini 4 Neon", "Claude Sonnet 5.5", "GPT-6"), or null. */
-internal fun quotaGroupOfModel(model: String?): String? = when (model?.trim()?.lowercase()?.takeWhile { it.isLetter() }) {
-    "gemini", "orchestrator" -> "gemini-shared"
-    "claude", "gpt" -> "claude-gpt-shared"
-    else -> null
+internal fun quotaGroupOfModel(model: String?): String? {
+    val name = model?.trim()?.replaceFirst(ORCHESTRATOR_PREFIX, "") ?: return null
+    return when (name.lowercase().takeWhile { it.isLetter() }) {
+        "gemini", "orchestrator" -> "gemini-shared"
+        "claude", "gpt" -> "claude-gpt-shared"
+        else -> null
+    }
 }
 
 /**
@@ -352,7 +359,9 @@ internal fun QuotaReading.withVibeReset(saved: QuotaReading?): QuotaReading {
     val reset = window.resets ?: return this
     val until = runCatching { java.time.Instant.parse(reset) }.getOrNull() ?: return this
     if (!until.isAfter(java.time.Instant.ofEpochMilli(at))) return this
-    return copy(items = listOf(gauge.copy(resets = reset)))
+    val duration = window.durationSeconds ?: windowLengthMs(window.label, until.toEpochMilli(),
+        java.time.ZoneId.systemDefault())?.div(1000)
+    return copy(items = listOf(gauge.copy(resets = reset, durationSeconds = duration)))
 }
 
 /**
@@ -387,8 +396,8 @@ fun museUsage(json: String): List<QuotaItem> {
         val used = w.optDouble("usedPercent")
         if (used.isNaN()) continue
         val resets = w.optLong("resetsAtMs", 0L).takeIf { it > 0 }?.let { java.time.Instant.ofEpochMilli(it).toString() }
-        // The weekly allowance is a week; the other window's length is not in the JSON, so it carries none (2.3.5).
-        out += QuotaItem(label, used.coerceIn(0.0, 100.0), resets, durationSeconds = if (key == "weekly") 604_800L else null)
+        // Keep the stable labels shared with saved history and the native quota report.
+        out += QuotaItem(label, used.coerceIn(0.0, 100.0), resets, durationSeconds = parsedDurationSeconds(label))
     }
     return out
 }
@@ -705,7 +714,7 @@ private val BAR = Regex("[█░▓▒■□▤▦▩▏▎▍▌▋▊▉━]")
 private val PERCENT = Regex("""(\d{1,3}(?:\.\d+)?)\s*%""")
 private val RESET_INLINE = Regex("""resets?:?\s+(?:in\s+)?([^)·•│┃]+)""", RegexOption.IGNORE_CASE)
 
-internal val WINDOW_FIVE_HOUR = Regex("(?i)five[ -]?hour|5[ -]?hour|5h")
+internal val WINDOW_FIVE_HOUR = Regex("(?i)five[ -]?hour|5[ -]?hour|5h|^Muse (?:native )?window$")
 internal val WINDOW_WEEK = Regex("(?i)week")
 internal val WINDOW_MONTH = Regex("(?i)month")
 internal val WINDOW_DAY = Regex("(?i)day|24[ -]?hour|daily")
@@ -903,7 +912,7 @@ fun footerModel(agent: String?, screen: String): String? {
     // 2.2.15: Vibe's model is on the rule above its input box, which a long draft pushes up past the last 12 rows.
     val agy = footerAgent(agent) in setOf("agy", "antigravity")
     val lines = screen.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.takeLast(if (ruleAgent(agent) == "vibe") 48 else 12)
-        .let { rows -> if (agy) rows.map { it.replace(AGY_FOOTER_CHIPS, "") } else rows }
+        .let { rows -> if (agy) rows.map { tidyHeaderModel(agent, it) } else rows }
     fun lastMatch(r: Regex) = lines.asReversed().firstNotNullOfOrNull { r.find(it)?.groupValues?.get(1)?.trim() }
     val found = when (if (isPiFooterAgent(agent)) "pi" else footerAgent(agent)) {
         // Explicit Claude model status or the completed switch acknowledgement, never the picker's highlight.
@@ -914,7 +923,7 @@ fun footerModel(agent: String?, screen: String): String? {
             ?.replace(Regex("""\s+(default|minimal|low|medium|high|xhigh)$"""), " · $1")
         // "? for shortcuts            Gemini 4 Argon · medium"
         // The text on its left changes, and is blank while a dialog covers the screen.
-        "agy", "antigravity" -> lastMatch(Regex("""^(?:.*\S\s{3,}|\s*)([^\s│][^│·]*·\s*(?:minimal|low|medium|high|xhigh|max))\s*$"""))
+        "agy", "antigravity" -> lastMatch(Regex("""^(?:.*\S\s{3,}|\s*)((?:Orchestrator\s+·\s+)?[^\s│][^│·]*·\s*(?:minimal|low|medium|high|xhigh|max))\s*$"""))
             // A footer with the model alone: "? for shortcuts            Gemini 4 Argon"
             ?: lastMatch(Regex("""for shortcuts\s{3,}(\S.*?)\s*$"""))
         // "╰────── Grok 4.7 (high) ─╯"

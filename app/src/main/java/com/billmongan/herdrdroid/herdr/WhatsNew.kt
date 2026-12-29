@@ -25,44 +25,22 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
-        "2.3.10",
+        "2.3.15",
         listOf(
-            WhatsNewItem("Update Coordinator recommendations to 1.5.0 to skip the previous coordinator after a handoff.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("Each server can answer simple preferences or approve a command once after a wait. Both switches start off and need separate confirmation.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("The agent menu shows the number of a pending Hermes Telegram approval or question.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("The agent menu clears the Muse question badge when either empty prompt marker appears and no dialog is open."),
+            WhatsNewItem("See the coordinator’s recommendation on Muse permissions that need your own tap.", WhatsNewTarget.QUESTIONS),
         ),
     ),
     WhatsNewVersion(
-        "2.3.9",
+        "2.3.14",
         listOf(
-            WhatsNewItem("Cards close as soon as you answer and return if delivery fails or needs checking.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Hermes approvals stay visible with long session titles.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("The agent menu clears the Muse question badge when the input box is empty and no dialog is open."),
-            WhatsNewItem("If Agy redraws an edit before your tap goes through, the app checks the edit again.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Open Waiting on you to answer or skip queued Codex questions one at a time.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Tap Send once if the same Codex question opens while you type.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Tap Approve or Deny when the approval terminal asks for your decision.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("The Agents list and left menu show quota pace even during a hold.", WhatsNewTarget.USAGE),
-            WhatsNewItem("Agy model names omit task counts and OpenCode no longer labels llmproxy routes as local."),
-            WhatsNewItem("The server checks visible panes together for new questions every two seconds."),
+            WhatsNewItem("See recommendations in green before opening a queued Codex question. Muse tips no longer count as questions.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Preview pace for unused quota windows before the provider gives a reset time.", WhatsNewTarget.USAGE),
         ),
     ),
     WhatsNewVersion(
-        "2.3.8",
+        "2.3.13",
         listOf(
-            WhatsNewItem("Waiting on you shows known questions right away and checks every server for open approvals.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("When Codex queues several questions, each card shows its number, answers and Skip button.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("A long question opens at its answers. Scroll up to read it from the first line.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("A typed answer goes out once, also when the question seems to change on the way.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Add a note to the option you pick on Claude, Codex and Muse questions.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("An approval that shows in Hermes and in Hermes Telegram makes one card.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Attach, upload and download files over 50 MB."),
-            WhatsNewItem("The coordinator can recommend an answer in more places, once its plugin is updated.", WhatsNewTarget.ADVICE),
-            WhatsNewItem("Search chats also finds messages in earlier sessions."),
-            WhatsNewItem("Tap an agent's token count to see what fills its memory. Usage shows estimates between two checks.", WhatsNewTarget.USAGE),
-            WhatsNewItem("Send a report to the coordinator, or save it on the phone."),
-            WhatsNewItem("Long-press a message to copy, share, quote or hear it."),
+            WhatsNewItem("Usage and the agent menu restart each quota’s pace line after an early refill.", WhatsNewTarget.USAGE),
         ),
     ),
 )

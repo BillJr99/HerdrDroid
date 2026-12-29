@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class QuestionAdvice(val answers: List<String>, val reason: String) {
+internal data class QuestionAdvice(val answers: List<String>, val reason: String, val fromPicker: Boolean = false) {
     val answer get() = answers.joinToString(", ")
 }
 
@@ -66,7 +66,8 @@ internal fun nextAdvisor(lead: Pane, file: CoordinatorFile, panes: List<Pane>, e
 
 internal fun ownRecommendation(prompt: Prompt): QuestionAdvice? {
     if (asksPermission(prompt) || prompt.hermesClarify || prompt.hermesTelegram || prompt.hermesTypedClarify) return null
-    val choice = recommendedChoice(prompt) ?: return null
+    val choice = if (prompt.codexQueued) batchChoice(prompt, null) ?: return null
+        else recommendedChoice(prompt) ?: return null
     return QuestionAdvice(listOf(choice.label), "The coordinator marked this choice in its question.")
 }
 
@@ -439,7 +440,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
                             val rows = questions.filter { q ->
                                 q !in found && !(q.dialogOfLead() && author == lead.coordinatorTab) &&
                                     (author == lead.coordinatorTab || author == alternate?.coordinatorTab && q.dialogOfLead() ||
-                                    priority && service.asked(server, q.sourceKey, author))
+                                    vm.coordinatorAdvice(server).acceptsRoutedReply(order, author, service.asked(server, q.sourceKey, author)))
                             }
                             if (rows.isEmpty()) continue
                             for ((q, reply) in readQuestionHints(r.out, rows, author, coordinator = order, observed = { q, digest -> service.observed(server, q.pane, digest) }, failed = ::failed)) {

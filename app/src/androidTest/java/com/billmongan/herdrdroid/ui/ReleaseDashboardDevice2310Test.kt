@@ -32,4 +32,24 @@ class ReleaseDashboardDevice2310Test {
         rule.onNodeWithText("Latest release: Unknown").assertExists()
         rule.onNodeWithText("Feature beta").assertDoesNotExist()
     }
+
+    @Test fun discoverFromNamesIncludingDoneCardsAndCheckAnotherRepository() {
+        val cards = listOf("alpha", "beta").associateWith { name ->
+            BoardCard(JSONObject().put("id", "task-$name").put("title", "Ship $name").put("status", "done"))
+        }
+        val boards = mapOf("desk" to BoardServer("demo", loaded = true, cards = cards))
+        rule.setContent {
+            ReleaseDashboard(boards, mapOf("desk" to "Desk"), {}, { DashboardEvidence(release = it) },
+                { listOf("demo/alpha", "demo/beta", "demo/unused") })
+        }
+        rule.onNodeWithTag("dashboard-find").performClick()
+        rule.onNodeWithTag("dashboard-load").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("demo/alpha").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("dashboard-repo").performClick()
+        rule.onNodeWithTag("dashboard-repo-demo/unused").assertDoesNotExist()
+        rule.onNodeWithTag("dashboard-repo-demo/beta").performClick()
+        rule.onNodeWithText("Saved boards · 1 of 1 done").assertExists()
+        rule.onNodeWithTag("dashboard-check").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Latest release: demo/beta").fetchSemanticsNodes().isNotEmpty() }
+    }
 }

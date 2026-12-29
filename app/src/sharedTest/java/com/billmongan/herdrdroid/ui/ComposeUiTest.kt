@@ -230,8 +230,7 @@ class ComposeUiTest {
         prefs.edit().remove("agentMessagingEnabled").commit()
         val vm = rule.runOnUiThread { AppViewModel(app) }
         try {
-            rule.setContent { PluginsScreen(vm, Screen.Servers) }
-            rule.onNodeWithTag("plugin-fold-messaging").performScrollTo().performClick()
+            rule.setContent { SettingsPartScreen(vm, Screen.Part(SettingsPart.MESSAGING, Screen.Servers)) }
             val toggle = rule.onNodeWithText("Agent cross-server messaging")
             toggle.performScrollTo().assertIsDisplayed().assertIsOff()
             toggle.performClick().assertIsOn()

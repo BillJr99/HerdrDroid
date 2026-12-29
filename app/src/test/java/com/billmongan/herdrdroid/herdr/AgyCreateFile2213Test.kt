@@ -34,6 +34,19 @@ class AgyCreateFile2213Test {
         }
     }
 
+    @Test fun orchestratorFooterWithOrWithoutSubagentsNamesTheModel() {
+        assertEquals("Orchestrator · Gemini 4 Neon · high",
+            footerModel("agy", "esc to cancel   Orchestrator · Gemini 4 Neon · high"))
+        assertEquals("Orchestrator · Gemini 4 Neon · high",
+            footerModel("agy", "? for shortcuts   Orchestrator · Gemini 4 Neon · high · 1 subagent(s)"))
+    }
+
+    @Test fun anUnknownOrchestratorShapeIsNotReadAsAModel() {
+        assertNull(footerModel("agy", "esc to cancel   Orchestrator · mystery"))
+        assertNull(footerModel("agy", "esc to cancel   Orchestrator · a · b · c · d"))
+        assertNull(footerModel("agy", "esc to cancel   Orchestrator · Gemini 4 Neon · high · extra"))
+    }
+
     @Test fun createFileDialogHasThreeOptionsAndKeys() {
         val prompt = checkNotNull(detectPrompt(create, true, "agy"))
         assertEquals("Allow creation of this file?", prompt.question)

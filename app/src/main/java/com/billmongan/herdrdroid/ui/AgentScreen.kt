@@ -952,7 +952,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 } else heldShort,
                 statusInk = look(status).ink,
                 quota = pane?.let { com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(it), it, vm.modelLine(it.id), vm.quotaOffline(vm.current?.id.orEmpty())) },
-                quotaNote = pane?.takeIf { vm.showQuotas && identity.known && it.agent != null }?.let { quotaMissing(vm.quotaFor(it), it.agent) },
+                quotaNote = pane?.takeIf { vm.showQuotas && identity.known && it.agent != null }?.let { p ->
+                    val reading = vm.quotaFor(p)
+                    if (reading?.plan == null) quotaMissing(reading, p.agent) else null
+                 },
                 onName = { if (isHermes) { hermesMenu = true; vm.hermesChat()?.refreshSessions() } else vm.drawerOpen = true },
                 onModel = if (!live && pane?.agent != null) ({ choosingModel = true }) else null,
                 nameAnchor = {
@@ -1361,9 +1364,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
         }
         val lastQueuedId = listOfNotNull(idleQueue.lastOrNull()?.id, connecting.lastOrNull()?.id).maxOrNull()
-        val chatQueue: (@Composable () -> Unit)? = if (inChat && lastQueuedId != null) ({
+        val receipts = if (inChat && pane != null) vm.paneReceipts(pane) else emptyList()
+        val chatQueue: (@Composable () -> Unit)? = if (inChat && (lastQueuedId != null || receipts.isNotEmpty())) ({
             Column(Modifier.fillMaxWidth().testTag("chat-queue"), horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                receipts.forEach { SecretReceiptRow(it) }
                 connecting.forEach { pendingRow(it) }
                 queuedMessages()
             }
@@ -2791,6 +2796,12 @@ internal fun PromptCard(
                 }
                 return@Column
             }
+            val advice = LocalQuestionAdvice.current?.menu(p)
+            if (advice != null && com.billmongan.herdrdroid.asksPermission(p)) {
+                Text("Coordinator recommends " + com.billmongan.herdrdroid.questions.inertLine(advice.answer),
+                    color = Palette.Green, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                    modifier = Modifier.testTag("permission-recommendation"))
+            }
             // 2.2.20: a card without answers (below) still says what became of the one he gave.
             if (p.terminalReview || p.clipped || p.claudeBackground) held?.let { HeldAnswerLine(it) }
             // 2.2.13 (the user: no dead ends): the question changed under a tap; its answer is ready on this card for one tap.
@@ -2882,7 +2893,6 @@ internal fun PromptCard(
                 }
                 return@Column
             }
-            val advice = LocalQuestionAdvice.current?.menu(p)
             val hasAdviceSource = LocalQuestionAdvice.current != null
             val awaitingOpenCodeAnswers = p.openCodeForm && p.choices.isEmpty() && !p.terminalReview
             Column(Modifier.fillMaxWidth().optionsPlace(guard), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -3010,7 +3020,8 @@ internal fun PromptCard(
                     // Claude's exit dialog opens focused on "Exit and stop tasks": Stay is the safe, prominent one.
                     val carriedHere = carried != null && p.choices.count { it.label == carried } == 1
                     // 2.2.15: never a standing permission, even when the agent highlights it ([cardPrimaryChoice]).
-                    val first = if (going != null) onItsWay else if (carriedHere) c.label == carried else c == primary
+                    val focused = if (going != null) onItsWay else if (carriedHere) c.label == carried else c == primary
+                    val first = focused && (onItsWay || !advice.marks(c.label))
                     val displayLabel = p.displayChoiceLabel(c)
                     val displayRows = if (p.logDisplay == null) allRows else allRows.map { row -> row.copy(label = p.displayChoiceLabel(row)) }
                     val shownLabel = com.billmongan.herdrdroid.herdr.shownChoiceLabel(
@@ -3035,7 +3046,7 @@ internal fun PromptCard(
                     }
                     val body: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth()) {
-                            AdviceLabeled(advice.marks(c.label), option != shownLabel, first) {
+                            AdviceLabeled(advice.marks(c.label), option != shownLabel, first, advice?.fromPicker == true) {
                                 val leadingControl: (@Composable () -> Unit)? = if (selectedBox != null || wanted != null || pending) {
                                     {
                                         if (selectedBox != null) {
@@ -3055,7 +3066,7 @@ internal fun PromptCard(
                                     label = optionLabel(label, if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted, c.keys),
                                     labelColor = if (first) Palette.OnBlue else Palette.Ink,
                                     statusColor = if (first) Palette.OnBlue.copy(alpha = 0.8f) else Palette.Muted,
-                                    labelTag = if (first) "choice-label-focused" else "choice-label",
+                                    labelTag = if (focused) "choice-label-focused" else "choice-label",
                                     inlineStatus = inlineStatus,
                                     leading = leadingControl,
                                 )

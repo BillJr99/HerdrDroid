@@ -144,12 +144,6 @@ internal fun BoardScreen(
     onTab: (String?) -> Unit = {},
     /** A card to open at once, e.g. the duplicate found by a bench filing. */
     initialCard: Pair<String, String>? = null,
-    /** hd237-release-page: the releases named in card titles, the chosen one and its plan. */
-    releaseNames: List<String> = emptyList(),
-    releaseSelected: String = "",
-    onReleaseSelect: (String) -> Unit = {},
-    releasePlan: com.billmongan.herdrdroid.board.ReleasePlan? = null,
-    releaseAge: String? = null,
     pluginSettings: (@Composable () -> Unit)? = null,
 ) {
     var showColumns by remember(columns) { mutableStateOf(columns) }
@@ -163,7 +157,6 @@ internal fun BoardScreen(
         mutableStateOf(initialCard?.let { listOf(BoardSelection(it.first, it.second)) } ?: emptyList())
     }
     var chartVisible by remember { mutableStateOf(false) }
-    var showRelease by rememberSaveable { mutableStateOf(false) }
     var editor by remember { mutableStateOf<BoardEditor?>(null) }
     val active = navigation.lastOrNull()
     val sources = servers.filter { tab == null || it.id == tab }.ifEmpty { servers }
@@ -188,7 +181,6 @@ internal fun BoardScreen(
     fun back() {
         when {
             navigation.isNotEmpty() -> navigation = navigation.dropLast(1)
-            showRelease -> showRelease = false
             else -> onBack()
         }
     }
@@ -199,7 +191,7 @@ internal fun BoardScreen(
             IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, "Open menu", tint = Palette.Muted) }
             Text("Board", color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = titleModifier)
             if (active != null) TextButton(onClick = ::back) {
-                Text(if (navigation.size > 1) "Back to card" else if (showRelease) "Back to release" else "Back to boards")
+                Text(if (navigation.size > 1) "Back to card" else "Back to boards")
             }
             else {
                 if (destinations.isNotEmpty()) {
@@ -225,8 +217,6 @@ internal fun BoardScreen(
                 }
                 TextButton(onClick = { chartVisible = true }, enabled = sources.any { state[it.id]?.loaded == true },
                     modifier = Modifier.testTag("board-chart")) { Text("Chart") }
-                TextButton(onClick = { showRelease = true }, enabled = releaseNames.isNotEmpty(),
-                    modifier = Modifier.testTag("board-release")) { Text("Release") }
             }
         }
 
@@ -237,19 +227,8 @@ internal fun BoardScreen(
             Row(bar, verticalAlignment = Alignment.CenterVertically) { toolbar(Modifier.weight(1f)) }
         }
         ScreenToast()
-        if (active == null && !showRelease) pluginSettings?.invoke()
-        if (showRelease && active == null) {
-            ReleaseScreen(
-                releases = releaseNames,
-                selected = releaseSelected,
-                onSelect = onReleaseSelect,
-                plan = releasePlan,
-                age = releaseAge,
-                onRefresh = { if (refreshIds.isNotEmpty()) onRefresh(refreshIds) },
-                onOpen = { server, id -> navigation = listOf(BoardSelection(server, id)) },
-                onBack = { showRelease = false },
-            )
-        } else if (active != null) {
+        if (active == null) pluginSettings?.invoke()
+        if (active != null) {
             BoardCardDetail(
                 card = card, detail = detail, board = selectedBoard, online = online, id = active.id,
                 onOpen = { id ->
@@ -320,6 +299,9 @@ internal fun BoardScreen(
                                         if (row.id in issues)
                                             Text("Review pending edit", color = Palette.OrangeInk)
                                     }
+                                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                        BoardProgress(row)
+                                    }
                                     HorizontalDivider()
                                 }
                             }
@@ -358,7 +340,7 @@ internal fun BoardScreen(
         val loaded = sources.mapNotNull { source ->
             state[source.id]?.takeIf { it.loaded }?.let { source to it }
         }
-        BoardDependencyChart(loaded, onOpen = { server, id ->
+        BoardDependencyChart(loaded, scopeLabel = servers.firstOrNull { it.id == tab }?.label ?: "All servers", onOpen = { server, id ->
             chartVisible = false
             navigation = listOf(BoardSelection(server, id))
         }, onDismiss = { chartVisible = false })
@@ -417,26 +399,14 @@ private fun BoardCardDetail(
                 BoardText(statusLabel(card.status))
                 if (replaced) BoardText("This board was replaced. Pending changes belong to the original board.")
                 else if (!online) BoardText("Offline. Changes will be saved to this board when it reconnects.")
-                for (field in listOf("owner", "requested", "created", "updated", "goal", "next", "state", "resume_notes")) {
+                for (field in listOf("owner", "requested", "created", "updated", "state", "resume_notes")) {
                     card.data.string(field)?.takeIf(String::isNotBlank)?.let { BoardText("${fieldLabel(field)}: $it") }
                 }
-                val done = card.data.string("done_test")?.takeIf(String::isNotBlank)
-                    ?: card.data.optJSONObject("extra")?.string("done_test")?.takeIf(String::isNotBlank)
-                done?.let { BoardText("Done when: $it") }
+                BoardProgress(card, full = true)
                 card.data.optJSONObject("extra")?.let { extra ->
-                    val remaining = JSONObject()
-                    for (key in extra.keys()) {
-                        if (key == "done_test") continue
-                        val label = when (key) {
-                            "reason" -> "Reason"
-                            "release_criteria" -> "Release criteria"
-                            "review_due" -> "Review due"
-                            else -> null
-                        }
-                        if (label == null) remaining.put(key, extra.get(key))
-                        else extra.string(key)?.takeIf(String::isNotBlank)?.let { BoardText("$label: $it") }
-                    }
-                    if (remaining.length() > 0) BoardText("Additional fields: $remaining")
+                    val rest = JSONObject()
+                    for (key in extra.keys()) if (key !in progressLabels) rest.put(key, extra.get(key))
+                    if (rest.length() > 0) BoardText("Additional fields: $rest")
                 }
                 val links = card.data.strings("links")
                 links.forEach { BoardText(it) }
@@ -675,6 +645,42 @@ private fun BoardText(value: String, bold: Boolean = false, color: androidx.comp
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp))
 }
 
+private val progressLabels = linkedMapOf(
+    "goal" to "Goal", "next" to "Next", "coordinator" to "Card coordinator",
+    "reason" to "Reason", "release_criteria" to "Release criteria",
+    "review_due" to "Review due", "done_test" to "Done when", "evidence" to "Evidence",
+)
+
+@Composable
+private fun BoardProgress(card: BoardCard, full: Boolean = false) {
+    val extra = card.data.optJSONObject("extra")
+    val open = card.status != "done"
+    val lines = buildList {
+        if (open && card.owner.isBlank()) add("Owner: Unassigned")
+        for ((key, label) in progressLabels) {
+            val raw = (card.data.string(key)?.takeIf(String::isNotBlank) ?: extra?.string(key))?.trim().orEmpty()
+            if (raw.isEmpty()) {
+                if (open && (key == "goal" || key == "next")) add("$label: Not set")
+                continue
+            }
+            val due = if (key == "review_due") runCatching { java.time.Instant.parse(raw) }.getOrNull() else null
+            if (due != null) {
+                val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(java.util.Date.from(due))
+                add(if (open && due.isBefore(java.time.Instant.now())) "Review overdue: $time" else "$label: $time")
+            } else add("$label: $raw")
+        }
+        val note = card.data.optJSONObject("last_note") ?: card.notes.lastOrNull()
+        note?.string("text")?.takeIf(String::isNotBlank)?.let { add("Latest note: $it") }
+        if (!full) card.data.strings("links").forEach { add(it.removePrefix("https://github.com/")) }
+    }
+    for (text in lines) {
+        val color = if (text.startsWith("Review overdue:") || text == "Owner: Unassigned" ||
+            text == "Goal: Not set" || text == "Next: Not set") Palette.OrangeInk else Palette.Muted
+        if (full) BoardText(text, color = color)
+        else Text(text, color = color, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /** One card as the column view needs it: where it lives, an optional server label, and its pending-edit flag. */
 internal data class BoardColumnEntry(val server: String, val serverLabel: String?, val card: BoardCard, val reviewPending: Boolean)
 
@@ -725,7 +731,6 @@ internal fun BoardColumns(entries: List<BoardColumnEntry>, modifier: Modifier = 
 @Composable
 private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> Unit, cardsById: Map<String, BoardCard>) {
     val card = entry.card
-    val next = card.data.string("next").orEmpty()
     val updated = card.data.string("updated").orEmpty().replace('T', ' ').take(16)
     var expanded by remember(card.id) { mutableStateOf(false) }
     val waitingChip = if (card.status.startsWith("waiting") || card.waitingOn.isNotEmpty()) waitingChipText(card, cardsById) else null
@@ -742,7 +747,7 @@ private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> U
                 if (card.owner.isNotBlank()) BoardChip(card.owner, Palette.Blue)
                 entry.serverLabel?.let { BoardChip(it, Palette.Muted) }
             }
-            if (next.isNotBlank()) Text(next, color = Palette.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            BoardProgress(card)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (card.status == "blocked") BoardChip("Blocked", Palette.Red)
                 else if (waitingChip != null) BoardChip(waitingChip, Palette.OrangeInk)
@@ -791,6 +796,7 @@ private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> U
 @Composable
 internal fun BoardDependencyChart(
     loaded: List<Pair<BoardSource, BoardServer>>,
+    scopeLabel: String = "All servers",
     onOpen: (String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -800,14 +806,15 @@ internal fun BoardDependencyChart(
     ) {
         Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().padding(12.dp).testTag("board-graph")) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Dependency chart", color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Dependency chart · $scopeLabel", color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 TextButton(onClick = onDismiss) { Text("Close") }
             }
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).testTag("board-graph-scroll"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 loaded.forEach { (source, board) ->
                     if (loaded.size > 1) BoardText(source.label, bold = true)
-                    if (board.cards.isEmpty()) BoardText("No cards.", color = Palette.Muted)
-                    else BoardGraphCanvas(source, board.cards.values.toList(), onOpen)
+                    val open = board.cards.values.filterNot { it.status == "done" }
+                    if (open.isEmpty()) BoardText("No open cards.", color = Palette.Muted)
+                    else BoardGraphCanvas(source, open, onOpen)
                 }
             }
         }

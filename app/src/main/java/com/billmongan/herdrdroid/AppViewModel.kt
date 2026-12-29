@@ -4940,9 +4940,33 @@ class AppViewModel internal constructor(
         }
     })
 
-    private fun finishSecret(o: SecretOutcome) {
-        val text = com.billmongan.herdrdroid.herdr.secretNotice(o)
-        notice = text
+    // Keep only local display data. Never retain the SSH connection or gateway with a receipt.
+    internal data class SecretReceipt(val server: String, val occupant: com.billmongan.herdrdroid.herdr.Occupant?,
+        val conversation: String?, val path: String, val message: String)
+    internal val secretReceipts = androidx.compose.runtime.mutableStateListOf<SecretReceipt>()
+
+    internal fun paneReceipts(p: Pane) = secretReceipts.filter {
+        it.server == current?.id && it.conversation == null && it.occupant == com.billmongan.herdrdroid.herdr.Occupant.of(p)
+    }
+
+    internal fun hermesReceipts(id: String?) = secretReceipts.filter {
+        id != null && it.server == current?.id && it.conversation == id
+    }
+
+    internal fun finishSecret(o: SecretOutcome) {
+        val (target, path) = when (o) {
+            is SecretOutcome.Refused -> { notice = o.why; return }
+            is SecretOutcome.Saved -> o.target to o.path
+            is SecretOutcome.Delivered -> o.target to o.path
+        }
+        if (locked) return
+        val receipt = SecretReceipt(target.serverId, target.pane?.let { com.billmongan.herdrdroid.herdr.Occupant.of(it) },
+            target.hermesId, path, com.billmongan.herdrdroid.herdr.secretNotice(o))
+        val index = secretReceipts.indexOfFirst { it.server == receipt.server && it.path == path }
+        if (index >= 0) secretReceipts[index] = receipt else {
+            if (secretReceipts.size >= 32) secretReceipts.removeAt(0)
+            secretReceipts.add(receipt)
+        }
     }
 
     /**
@@ -10764,8 +10788,8 @@ class AppViewModel internal constructor(
 
     /** Keeps each of [new] that was read later than the one shown now. */
     private fun takeQuotas(serverId: String, read: Map<String, QuotaReading>) {
-        val new = read.mapValues { (_, r) -> r.resetsInZone(hostTzs[serverId]) }
         val before = quotas
+        val new = read.mapValues { (key, r) -> r.resetsInZone(hostTzs[serverId]).afterResets(before[key]) }
         // 2.3.0: the previous reading is what an estimate extrapolates from, kept through close repeats.
         for ((key, r) in new) rememberQuotaPrevious(serverId, key, before[key], r)
         val next = before.withNewest(new, System.currentTimeMillis())

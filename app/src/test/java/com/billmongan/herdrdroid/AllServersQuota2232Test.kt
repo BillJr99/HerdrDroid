@@ -102,9 +102,10 @@ class AllServersQuota2232Test {
         assertEquals(true, rows["alpha"])
         assertFalse(rows["beta"] == true)
         rule.setContent { SessionDrawer(vm) }
-        // Both rows show the figure alone; what a screen reader says still names the server it was read on.
-        assertEquals(2, rule.onAllNodesWithText("Quota week 40%").fetchSemanticsNodes().size)
-        rule.onNodeWithContentDescription("Quota week 40% from Alpha").assertExists()
+        // The held pane keeps its compact label. The other pane has a pace row with the source.
+        assertEquals(1, rule.onAllNodesWithText("Quota week 40%").fetchSemanticsNodes().size)
+        rule.onNodeWithText("40%").assertExists()
+        rule.onNodeWithContentDescription("from Alpha", substring = true).assertExists()
         rule.onNodeWithText("Held").assertExists()
     }
 

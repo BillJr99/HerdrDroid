@@ -24,8 +24,9 @@ Both tests check that the server received the new name.
 - `TourTest` in `app/src/androidTest` runs the scenes on the emulator. The usual emulator tests skip it.
 - `TourSizesTest` in `app/src/test` runs them under Robolectric in the dark theme, with larger letters, on a small phone
   and on a wide screen. The usual unit tests skip it.
-  Robolectric never finishes laying out a dialog with a text field on a wide phone, so the scenes that type in dialogs
-  (including the split-job form in `SMALL`) run at 320 dp only. On other sizes the emulator is the only check for them.
+  Robolectric can time out while typing in a dialog on the tall phone layouts. The scenes in `SMALL` run at 320 dp.
+  The split-job form runs at 320 dp and on the wide screen. The emulator checks it at 411 dp with the default font.
+  These checks leave the larger phone fonts and the 412 dp dark theme untested for that form.
 
 - `SpeedTest` in `app/src/androidTest` takes the time from a tap until its screen shows, for the chat, a question, the left
   menu, **Waiting on you**, **Settings**, **Plugins** and **Usage**. The job `speed` runs it for this
@@ -53,7 +54,8 @@ screens with a code out of screenshots, so only the Robolectric pictures show th
 
 ## Draft answers and split jobs
 
-`structured-drafts` uses the four captured sample questions. It saves an answer for
+`structured-drafts` opens the writer pane and waits for the transcript to identify all four sample steps.
+It then opens Waiting on you and saves an answer for
 step two, visits step three and returns to step one. After answering step one, it
 tries to send the draft. The fixture keeps the same screen on the first attempt.
 The tour checks that the draft survives and that a successful retry clears it.

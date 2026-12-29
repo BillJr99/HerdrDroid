@@ -248,8 +248,7 @@ fun ChatComposer(
         val showSplit = working && value.isNotBlank() &&
             (onStop != null || onSteer != null || onQueue != null)
         Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
-        // Keep the same right-hand click target under a finger across status changes.
-        // Options appear on its left, so a press cannot land on the menu instead.
+        // The label stays text with the options arrow after it, at every width and letter size.
         if (showSplit || (value.isNotBlank() && sendLabel == null)) {
             // The menu closes with its button, and does not open again by itself at the next turn.
             if (showSplit) androidx.compose.runtime.DisposableEffect(Unit) { onDispose { sendOptions = false } }
@@ -260,7 +259,16 @@ fun ChatComposer(
                     contentColor = if (canSend) Palette.OnBlue else Palette.Muted,
                 ) {
                     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.fillMaxHeight().semantics { contentDescription = label }
+                                .clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button,
+                                onClickLabel = announced, onClick = onSend).padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                        }
                         if (showSplit) {
+                            Box(Modifier.width(1.dp).height(24.dp).background(Palette.OnBlue.copy(alpha = 0.35f)))
                             Box(
                                 // Stop must stay reachable even when Send itself cannot go right now.
                                 Modifier.size(48.dp).clickable(enabled = canSend || onStop != null, role = androidx.compose.ui.semantics.Role.Button,
@@ -269,15 +277,6 @@ fun ChatComposer(
                             ) {
                                 Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Send options", modifier = Modifier.size(20.dp))
                             }
-                            Box(Modifier.width(1.dp).height(24.dp).background(Palette.OnBlue.copy(alpha = 0.35f)))
-                        }
-                        Box(
-                            Modifier.fillMaxHeight().clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button,
-                                onClickLabel = announced, onClick = onSend).padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (showSplit) Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                            else Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Send")
                         }
                     }
                 }

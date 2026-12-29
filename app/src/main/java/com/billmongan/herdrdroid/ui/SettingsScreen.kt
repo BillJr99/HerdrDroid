@@ -142,6 +142,7 @@ internal fun SettingsPartScreen(vm: AppViewModel, page: Screen.Part) {
                     Section("Finished turns") { TurnProofSetting(vm) }
                     Section("Undo to here") { UndoSetting(vm.undoHere.on, vm.undoHere::change) }
                 }
+                SettingsPart.MESSAGING -> Section(null) { AgentMessagingSettings(vm) }
                 SettingsPart.UPDATES -> UpdatesSettings(vm, page)
                 SettingsPart.VOICE -> LocalVoiceUi.current?.let { VoiceSettings(it, HandsFreeService.active, vm.appLock) } ?: SettingNote("Voice Control is not available on this phone.")
                 SettingsPart.NOTIFICATIONS -> NotificationSettings(vm)

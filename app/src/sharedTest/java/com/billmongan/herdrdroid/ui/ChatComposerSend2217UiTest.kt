@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -43,7 +42,7 @@ class ChatComposerSend2217UiTest {
     @Test fun theSendButtonSendsWhenCanSend() {
         var sent = 0
         composer(canSend = true) { sent++ }
-        rule.onNodeWithContentDescription("Send").performClick()
+        rule.onNodeWithText("Send").performClick()
         rule.waitForIdle()
         assertEquals("the send button called onSend once", 1, sent)
     }
@@ -51,7 +50,7 @@ class ChatComposerSend2217UiTest {
     @Test fun theSendButtonDoesNotFireWhenCanSendIsFalse() {
         var sent = 0
         composer(canSend = false) { sent++ }
-        rule.onNodeWithContentDescription("Send").performClick()
+        rule.onNodeWithText("Send").performClick()
         rule.waitForIdle()
         assertEquals("a disabled composer sends nothing", 0, sent)
     }
@@ -72,7 +71,7 @@ class ChatComposerSend2217UiTest {
             )
         }
         rule.onNodeWithText("Message").performTextInput("after question")
-        rule.onNodeWithContentDescription("Send").performClick()
+        rule.onNodeWithText("Send").performClick()
         rule.waitForIdle()
         assertEquals(listOf("after question"), sent)
     }

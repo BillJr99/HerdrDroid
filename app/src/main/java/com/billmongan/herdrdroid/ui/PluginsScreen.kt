@@ -53,6 +53,7 @@ import com.billmongan.herdrdroid.herdr.CrossServerNotice
 import com.billmongan.herdrdroid.plugins.AUTO_APPROVALS
 import com.billmongan.herdrdroid.plugins.AUTO_MINUTES
 import com.billmongan.herdrdroid.plugins.AUTO_QUESTIONS
+import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.OLDER_STAYS
 import com.billmongan.herdrdroid.plugins.PluginHost
 import com.billmongan.herdrdroid.plugins.PluginSetting
@@ -63,10 +64,7 @@ import com.billmongan.herdrdroid.plugins.updateLine
 import com.billmongan.herdrdroid.questions.AdviceMode
 import com.billmongan.herdrdroid.store.Server
 
-/**
- * 2.2.33: the plugins of each server. 2.3.6: one check for updates at the top, then each plugin links to its page with its name, one
- * sentence and how it stands. Agent messaging is part of the app and needs no plugin, so it is always here.
- */
+/** Installed and available plugins. Built-in controls live in Settings. */
 @Composable
 fun PluginsScreen(vm: AppViewModel, back: Screen) {
     val scroll = rememberPlace(vm, "plugins")
@@ -86,56 +84,12 @@ fun PluginsScreen(vm: AppViewModel, back: Screen) {
             }
             SectionHead("On your servers")
             PluginsSettings(vm)
-            SectionHead("Built in")
-            FoldCard("Agent messaging", "Lets an agent send a message to an agent on another server.",
-                if (vm.agentMessagingEnabled) "On" else "Off", "messaging", scroll, open = MESSAGING in vm.pluginChecks.unfolded || vm.seek == SEEK_MESSAGING,
-                seek = vm.seek == SEEK_MESSAGING, onSought = { vm.seek = null; vm.pluginChecks.unfolded += MESSAGING },
-                onFold = { vm.pluginChecks.unfolded = if (it) vm.pluginChecks.unfolded + MESSAGING else vm.pluginChecks.unfolded - MESSAGING }) { AgentMessagingSettings(vm) }
         }
     }
 }
-
-internal const val MESSAGING = "agent-messaging"
 
 @Composable
 internal fun SectionHead(text: String) = Text(text, color = Palette.Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-
-/** A card that shows its name, one sentence and how it stands. A tap unfolds it in place and brings its head to the top. */
-@Composable
-internal fun FoldCard(
-    name: String, does: String, stands: String, tag: String, scroll: androidx.compose.foundation.ScrollState, open: Boolean, alert: Boolean = false,
-    /** Something else opened this one: it goes to the top as after a tap. */
-    seek: Boolean = false, onSought: () -> Unit = {}, onFold: (Boolean) -> Unit, content: @Composable () -> Unit,
-) {
-    var toTop by remember { mutableStateOf(false) }
-    val top = remember { floatArrayOf(0f) }
-    LaunchedEffect(toTop, seek) {
-        if (!toTop && !seek) return@LaunchedEffect
-        // The card grows first; only then can the page scroll that far.
-        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
-        scroll.animateScrollTo(top[0].toInt().coerceAtLeast(0))
-        toTop = false
-        if (seek) onSought()
-    }
-    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), color = Palette.Card, border = BorderStroke(1.dp, Palette.Line),
-        // In the page's own column, so this is how far the page scrolls to have it at the top.
-        modifier = Modifier.fillMaxWidth().onGloballyPositioned { top[0] = it.positionInParent().y }.testTag("plugin-$tag")) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("plugin-fold-$tag")
-                .clickable(onClickLabel = if (open) "Fold" else "Unfold", role = Role.Button) { if (!open) toTop = true; onFold(!open) }
-                .semantics { stateDescription = if (open) "Unfolded" else "Folded" },
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(name, color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-                    Text(does, color = Palette.Muted, fontSize = 13.sp)
-                    Text(stands, color = if (alert) Palette.OrangeInk else Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("plugin-stands-$tag"))
-                }
-                Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = Palette.Muted)
-            }
-            if (open) content()
-        }
-    }
-}
 
 /** What the check found: nothing to do, or each update with its button. It is the same on Plugins and in Settings, Updates. */
 @Composable
@@ -179,7 +133,7 @@ internal fun updateNotes(vm: AppViewModel, all: List<PluginUpdate>): List<String
 )
 
 @Composable
-private fun AgentMessagingSettings(vm: AppViewModel) {
+internal fun AgentMessagingSettings(vm: AppViewModel) {
     SettingSwitch("Agent cross-server messaging", vm.agentMessagingEnabled, "It needs no plugin on a server",
         "Ask an agent in its chat to send a message to an agent on another server. While the app is open and unlocked on that chat, the message is checked and delivered, and its card stays in the chat as a record. A message waits for Deliver on its card when it looks like it holds a secret, when it may be quoted text, or when the agent has already proposed 5 in 10 minutes.",
         onChange = vm::changeAgentMessaging)
@@ -255,7 +209,9 @@ private fun NoticeSummaryLines(vm: AppViewModel, all: Map<String, AppViewModel.N
 internal fun ApprovalNoticeSettings(vm: AppViewModel, servers: List<Server> = vm.servers) {
     Text("Tell agents how you answer", color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     servers.forEach { s -> key(s.id) {
-        SettingSwitch("On ${s.label}", s.id in vm.approvalNoticeServers, tag = "approval-notice-${s.id}") { vm.changeApprovalNotice(s.id, it) }
+        Section(s.label) {
+            SettingSwitch("Send notices", s.id in vm.approvalNoticeServers, tag = "approval-notice-${s.id}") { vm.changeApprovalNotice(s.id, it) }
+        }
     } }
     SettingNote("Each agent there gets a short notice when it is idle.")
     SettingMore("The cards work without it, but with it off an agent may put several questions in one message, stop working while an approval waits, or not say which request it means. On a server without an approval queue, agents get only the part about questions.", "the notice to agents")
@@ -266,8 +222,8 @@ internal fun ApprovalNoticeSettings(vm: AppViewModel, servers: List<Server> = vm
 internal fun CoordinatorAdviceSettings(vm: AppViewModel, servers: List<Server>) {
     val setting = PluginSetting.COORDINATOR_ADVICE
     Text(setting.label, color = Palette.Ink, fontSize = 16.sp)
-    if (servers.isEmpty()) SettingNote("Add a server first.")
-    if (servers.isNotEmpty()) {
+    if (vm.servers.isEmpty()) SettingNote("Add a server first.")
+    if (vm.servers.isNotEmpty()) {
         TextButton(onClick = {
             val enabled = vm.servers.map { it.id }.toSet() + vm.pluginChecks.recommendations.autoAnswerQuestions + vm.pluginChecks.recommendations.autoAnswerApprovals
             enabled.forEach { id ->
@@ -278,19 +234,23 @@ internal fun CoordinatorAdviceSettings(vm: AppViewModel, servers: List<Server>) 
         SettingNote("Offline servers can still answer until they reconnect.")
     }
     servers.forEach { s -> key(s.id) {
-        if (servers.size > 1) Text(s.label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Column(Modifier.selectableGroup().testTag("${setting.key}-${s.id}")) { AdviceMode.entries.forEach { m -> key(m) {
-            SettingChoice(m.label, vm.coordinatorAdvice(s.id) == m, tag = "${setting.key}-${m.key}-${s.id}") { vm.changeCoordinatorAdvice(s.id, m) }
-        } } }
-        val service = vm.pluginChecks.recommendations
-        LaunchedEffect(s.id) { service.refresh(s.id) }
-        SettingNote(when {
-            !vm.coordinatorAdviceEnabled(s.id) -> "Choose Always or Only when the coordinator isn’t busy to get recommendations."
-            service.active(s.id) -> "Recommendations are made on this server, also when the phone is off."
-            else -> "To get recommendations while the phone is off, install and start Coordinator recommendations in Plugins."
-        })
-        if (s.id !in vm.coordinatorSync.files) SettingNote("No coordinator is known there yet.", "coordinator-advice-none-${s.id}")
-        AutoAnswerSettings(vm, s.id)
+        Section(s.label) {
+            Column(Modifier.selectableGroup().testTag("${setting.key}-${s.id}")) { AdviceMode.entries.forEach { m -> key(m) {
+                SettingChoice(m.label, vm.coordinatorAdvice(s.id) == m, tag = "${setting.key}-${m.key}-${s.id}") { vm.changeCoordinatorAdvice(s.id, m) }
+            } } }
+            val service = vm.pluginChecks.recommendations
+            LaunchedEffect(s.id) { service.refresh(s.id) }
+            SettingNote(when {
+                !vm.coordinatorAdviceEnabled(s.id) -> "Choose Always or Only when the coordinator isn’t busy to get recommendations."
+                service.active(s.id) -> "Recommendations are made on this server, also when the phone is off."
+                else -> "To get recommendations while the phone is off, install and start Coordinator recommendations in Plugins."
+            })
+            if (s.id !in vm.coordinatorSync.files) SettingNote("No coordinator is known there yet.", "coordinator-advice-none-${s.id}")
+            if (vm.pluginChecks.shows(s.id, AppPlugin.ADVICE)) {
+                AutoAnswerSettings(vm, s.id)
+                PrivatePanesSettings(vm, s)
+            }
+        }
     } }
     SettingNote(setting.does)
 }

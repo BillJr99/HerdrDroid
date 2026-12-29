@@ -53,6 +53,17 @@ class MuseBadge239Test {
         assertNull(marked(expanded("screens/muse/sim/idle.ansi", "Approve this?")).goneOn)
     }
 
+    @Test fun aRotatingTipIsNotAQuestionOrADraft() {
+        val tip = "❯ /tasks shows workflows, subagents and terminals in one place"
+        val idle = expanded("screens/muse/sim/idle.ansi").replace("❯", tip)
+        assertEquals(Status.IDLE, marked(idle).goneOn)
+        assertNull(unreadWaitingCard("Muse", "muse", idle))
+        assertNull(marked(idle.replace(tip, "$tip now")).goneOn)
+        val dialog = expanded("captures/hd2232-render/muse/two-q1.ansi").replace("❯", tip)
+        assertNull(marked(dialog).goneOn)
+        assertEquals(true, detectPrompt(dialog, blocked = true, agent = "muse")?.museAsk)
+    }
+
     @Test fun expandShortcutDoesNotHideARealQuestion() {
         val text = expanded("captures/hd2232-render/muse/two-q1.ansi")
         assertNull(marked(text).goneOn)

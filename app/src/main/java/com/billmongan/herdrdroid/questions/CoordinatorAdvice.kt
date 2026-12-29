@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.cogload.CoordinatorFile
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.cogload.CogloadPrefs
 import com.billmongan.herdrdroid.cogload.TypingHold
@@ -36,6 +37,10 @@ enum class AdviceMode(val key: String, val label: String) {
     IDLE("idle", "Only when the coordinator isn't busy"),
     NEVER("never", "Never"),
 }
+
+/** Idle mode limits when the plugin asks. Its recorded route still identifies the chosen backup. */
+internal fun AdviceMode.acceptsRoutedReply(file: CoordinatorFile?, author: String, asked: Boolean): Boolean =
+    this != AdviceMode.NEVER && asked && file != null && author in file.order && author !in file.publicOnly
 
 /** In a turn, or with work in the background. */
 internal val Pane.adviceBusy: Boolean get() = status == Status.WORKING || backgroundBusy

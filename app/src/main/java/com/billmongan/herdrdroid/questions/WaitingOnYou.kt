@@ -258,8 +258,8 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val lead = vm.coordinatorSync.files[row.serverId]?.target(panes) ?: return false
         val file = vm.coordinatorSync.files[row.serverId] ?: return false
         if (hint.by == file.authorAt(hint.writtenMs)) return true
-        return vm.coordinatorAdvice(row.serverId) == AdviceMode.ALWAYS && hint.by in file.order && hint.by !in file.publicOnly &&
-            vm.pluginChecks.recommendations.asked(row.serverId, row.sourceKey, hint.by)
+        return vm.coordinatorAdvice(row.serverId).acceptsRoutedReply(file, hint.by,
+            vm.pluginChecks.recommendations.asked(row.serverId, row.sourceKey, hint.by))
     }
     /** Requests with a decision on its way, by [AskRow.noteKey]. */
     private val deciding = mutableStateMapOf<String, Boolean>()

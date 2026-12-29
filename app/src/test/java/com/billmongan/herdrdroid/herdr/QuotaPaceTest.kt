@@ -97,11 +97,26 @@ class QuotaPaceTest {
         assertEquals("Above pace (week) (estimated)", quotaStatus(figure, reading, held = null, now = now))
     }
 
+    @Test fun savedMuseWindowPaceAndUsageFollowTheNextReset() {
+        val reset = now.plusSeconds(7200)
+        val saved = QuotaItem("Muse window", 80.0, reset.toString())
+        val start = usageWindowStart(saved, reset.toEpochMilli(), java.time.ZoneOffset.UTC)
+        assertEquals(now.minusSeconds(10800).toEpochMilli(), start)
+        val pace = paceStatus(listOf(saved), now.toEpochMilli())!!
+        assertEquals(60.0, pace.elapsedPercent, 0.001)
+        assertEquals("Above pace", pace.word)
+        assertEquals("5h", quotaWindowName(saved.label))
+        val moved = saved.copy(resets = now.plusSeconds(3600).toString())
+        assertEquals(80.0, paceStatus(listOf(moved), now.toEpochMilli())!!.elapsedPercent, 0.001)
+        assertNull(paceStatus(listOf(saved.copy(resets = null)), now.toEpochMilli()))
+    }
+
     @Test fun museWeeklyAndTheUsersOwnLimitCarryTheirLength() {
         val json = """{"allowance":{"window":{"resetsAtMs":1735000000,"usedPercent":5},"weekly":{"resetsAtMs":1735000000,"usedPercent":9}}}"""
         val items = museUsage(json)
         assertEquals(604_800L, items.first { it.label == "Muse weekly" }.durationSeconds)
-        assertNull(items.first { it.label == "Muse window" }.durationSeconds)
+        assertEquals(18_000L, items.first { it.label == "Muse window" }.durationSeconds)
+        assertNull(parsedDurationSeconds("Other window"))
         val limit = ManualLimit("id", LimitTarget(), 100.0, LimitUnit.REQUESTS, every = 2, period = LimitPeriod.WEEKS)
         assertEquals(1_209_600L, limit.durationSeconds())
     }

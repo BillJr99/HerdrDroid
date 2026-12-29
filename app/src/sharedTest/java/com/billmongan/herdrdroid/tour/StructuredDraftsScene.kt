@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.tour
 
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.structuredStepDraftRows
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -43,8 +44,12 @@ internal val structuredDraftsScene = Scene("structured-drafts", mapOf(HARBOR to 
     val answers = key("w1:p1", "enter")
     part("sign in") { signIn() }
     part("a four-step question") {
-        // The later-step draft controls live under the question card on the
-        // Waiting-on-you list, not on the pane's own screen.
+        // Opening the pane loads the call ID from its transcript. The question card
+        // can show the same labels from the terminal alone, but cannot draft from them.
+        openPane("w1:p1")
+        untilShown("four verified draft steps in the writer transcript") {
+            onScreen { check(vm.structuredStepDraftRows(HARBOR, "w1:p1", null).size == 4) }
+        }
         at(Screen.Questions); settle(3_000)
         see("Question 1", "Sample 1"); picture("question")
     }
@@ -71,13 +76,21 @@ internal val structuredDraftsScene = Scene("structured-drafts", mapOf(HARBOR to 
     part("a refused send keeps the words") {
         goTag("send-step-draft-1"); settle(2_000)
         arrived("the drafted choice at the agent, twice", times = 2, test = answers)
-        see("Draft saved: Option 2.1"); picture("kept for retry")
+        // The live row shows the Send button in place of the saved-choice label.
+        see("Send drafted answer")
+        onScreen {
+            check(vm.structuredStepDraftRows(HARBOR, "w1:p1", null).single { it.identity.step == 1 }.draft?.choice?.label == "Option 2.1")
+        }
+        picture("kept for retry")
     }
     part("retry sends it") {
         goTag("send-step-draft-1"); settle(2_000)
         arrived("the drafted choice at the agent, three times", times = 3, test = answers)
         see("Question 3")
-        untilShown("confirmed draft cleared") { check(!shows("Draft saved: Option 2.1")) }
+        untilShown("confirmed draft cleared") {
+            onScreen { check(vm.structuredStepDraftRows(HARBOR, "w1:p1", null).single { it.identity.step == 1 }.draft == null) }
+            check(!shows("Draft saved: Option 2.1"))
+        }
         picture("sent")
     }
 }

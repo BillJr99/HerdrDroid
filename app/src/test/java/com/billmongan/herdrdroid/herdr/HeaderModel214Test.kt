@@ -98,6 +98,9 @@ class HeaderModel214Test {
     @Test fun agyKeepsTheModelAndEffortWithoutTaskOrAttentionChips() {
         val model = "Gemini Neon · high"
         val busy = "$model · 1 task(s) · /tasks"
+        assertEquals(model, footerModel("agy", "? for shortcuts       accept-edits · $busy"))
+        assertEquals("GPT-6", footerModel("agy", "? for shortcuts       auto · GPT-6"))
+        assertEquals("Claude Opus · medium", tidyHeaderModel("agy", "plan · Claude Opus · medium"))
         assertEquals(model, footerModel("agy", "? for shortcuts       $busy"))
         assertEquals(model, footerModel("agy", "esc to cancel       $busy · ⚑ 1 needs you · alt+[ agents"))
         assertEquals(model, headerModel("agy", "$model · 2 tasks · /tasks"))

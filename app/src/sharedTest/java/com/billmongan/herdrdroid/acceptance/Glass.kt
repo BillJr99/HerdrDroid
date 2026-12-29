@@ -146,7 +146,10 @@ internal abstract class Glass(protected val rule: ComposeTestRule, private val p
         var stuck = 0
         repeat(60) {
             val target = find().fetchSemanticsNode()
-            val list = generateSequence(target.parent) { it.parent }.firstOrNull { SemanticsActions.ScrollBy in it.config } ?: return
+            // A choice can sit inside a horizontal row below the visible part of a vertical card.
+            val list = generateSequence(target.parent) { it.parent }.firstOrNull {
+                SemanticsActions.ScrollBy in it.config && SemanticsProperties.VerticalScrollAxisRange in it.config
+            } ?: return
             // A menu that fits has nowhere to go: a drag of a few pixels on it would be a tap.
             if (list.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue?.invoke() == 0f) return
             val view = list.boundsInRoot

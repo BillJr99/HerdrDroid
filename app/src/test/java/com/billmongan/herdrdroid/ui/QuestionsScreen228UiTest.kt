@@ -73,6 +73,19 @@ class QuestionsScreen228UiTest {
         rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()
     }
 
+    @Test fun queuedQuestionShowsOptionsWhileCheckingWithoutSendControls() {
+        val prompt = approval.copy(question = "Which build?", choices = listOf(
+            com.billmongan.herdrdroid.herdr.Choice("Local", "1", false),
+            com.billmongan.herdrdroid.herdr.Choice("Hosted", "2", false)),
+            codexQueued = true, codexQuestion = true, selectedAssumed = true)
+        val preview = entry("laptop", "codex-1", current = true, state = EntryState.READING, target = null).copy(prompt = prompt)
+        rule.setContent { list(listOf(preview)) }
+        rule.onNodeWithText("Local").assertIsDisplayed()
+        rule.onNodeWithText("Hosted").assertIsDisplayed()
+        rule.onNodeWithText("Checking this question…").assertIsDisplayed()
+        rule.runOnIdle { assertTrue(events.isEmpty()) }
+    }
+
     @Test fun aSavedQuestionHasNoAnswerControlsAndDisappearsWhenClosedElsewhere() {
         val preview = entry("laptop", "claude-1", current = true, state = EntryState.READING).copy(prompt = approval)
         var rows by mutableStateOf(listOf(preview))
@@ -197,6 +210,21 @@ class QuestionsScreen228UiTest {
         assertTrue(impact(server.copy(lastSync = now - 600_000)).isEmpty())
         assertTrue(impact(server.copy(cards = server.cards - "one")).isEmpty())
         assertTrue(impact(server.copy(cards = server.cards + ("other" to card("other", "garden", false)))).isEmpty())
+        fun nicknamed(id: String, tab: String, nickname: String): QuestionEntry {
+            val item = entry("laptop", id, true)
+            val pane = item.source.pane.copy(tabLabel = nickname, serverTabLabel = tab)
+            return item.copy(source = item.source.copy(pane = pane))
+        }
+        fun ranked(vararg entries: QuestionEntry) = questionImpact(entries.toList(), mapOf("laptop" to server), now)
+        val owner = nicknamed("p1", "garden", "review")
+        val unrelated = nicknamed("p2", "other", "garden")
+        val expected = mapOf(owner.key to ("design" to 2))
+        assertEquals(expected, ranked(owner))
+        assertEquals(expected, ranked(unrelated, owner))
+        assertTrue(ranked(unrelated).isEmpty())
+        assertTrue(ranked(owner, nicknamed("p3", "garden", "build")).isEmpty())
+        assertTrue(ranked(unrelated, nicknamed("p4", "third", "garden")).isEmpty())
+
         rule.setContent { list(both, boards = mapOf("laptop" to server)) }
         rule.onNodeWithText("2 agents waiting on design").assertIsDisplayed()
         val first = rule.onNodeWithText("Reply to garden on Laptop").getBoundsInRoot().top

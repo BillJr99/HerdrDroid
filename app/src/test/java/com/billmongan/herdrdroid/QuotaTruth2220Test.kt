@@ -6,6 +6,8 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -224,7 +226,9 @@ class QuotaTruth2220Test {
         round()
         state("panes", panes.filter { it.agent in setOf("codex", "agy", "pi") })
         rule.setContent { SessionDrawer(vm) }
-        rule.onNodeWithText("Quota week 87%").assertExists()
+        // 2.3.11: the pace row replaces the old quota line; codex's true week figure is still here.
+        rule.onNodeWithTag("agent-pace-row-week", useUnmergedTree = true).assertExists()
+        rule.onNodeWithContentDescription("87% used", substring = true, useUnmergedTree = true).assertExists()
         rule.onNodeWithText("Quota 79", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Quota 30", substring = true).assertDoesNotExist()
     }

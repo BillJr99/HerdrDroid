@@ -106,7 +106,9 @@ class ChatSend2217Test {
         }
         compose.onNodeWithText(placeholder).performTextInput(text)
         // 2.2.18: the keyboard's Enter is a line break, so only the Send button sends.
-        compose.onNodeWithContentDescription("Send").performClick()
+        // hd2311-send: the split surface shows the label as text now (Steer while steering,
+        // Send otherwise), never the old arrow-up icon.
+        compose.onNodeWithText(if (working && questionCard == null) "Steer" else "Send").performClick()
         compose.waitForIdle()
         // Unmount ChatComposer before drainWithTime advances the Robolectric clock so no Compose
         // cursor-blink or frame-clock coroutine runs across clock jumps or outlives the test.

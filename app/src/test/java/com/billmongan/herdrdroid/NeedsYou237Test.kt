@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.os.Looper
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -273,6 +274,42 @@ class NeedsYou237Test {
             rig.read()
             rule.waitForIdle()
             assertFalse("Request answered elsewhere must leave the list", hasTextShown("Create beta marker."))
+        } finally {
+            rig.close()
+        }
+    }
+
+    @Test fun olderRequestOpensSecondTab() = checkTwoTabs("builder", "p2")
+
+    @Test fun newerRequestOpensFirstTab() = checkTwoTabs("worker", "p1")
+
+    private fun checkTwoTabs(label: String, paneId: String) {
+        val rig = AskRig(AskSide("Server-Alpha"))
+        try {
+            val other = Pane("p2", "tab2", "w1", "codex", Status.IDLE, "", "/work",
+                tabLabel = "builder", terminalId = "t-a2")
+            rig.state("panes", listOf(rig.a.pane(), other))
+            // Older request on the second tab, newer on the first: both must list, oldest first.
+            rig.a.ask("Q-new", tab = "tab", summary = "Deploy staging.", age = 60)
+            rig.a.ask("Q-old", tab = "tab2", summary = "Clear cache.", age = 300, agent = "codex")
+            rig.read()
+            rule.setContent { QuestionsScreen(rig.vm) }
+            rule.waitForIdle()
+
+            assertTrue("older second-tab request shown", hasTextShown("Clear cache."))
+            assertTrue("newer first-tab request shown", hasTextShown("Deploy staging."))
+            val oldTop = rule.onNode(hasText("Clear cache.", substring = true), useUnmergedTree = true)
+                .getUnclippedBoundsInRoot().top
+            val newTop = rule.onNode(hasText("Deploy staging.", substring = true), useUnmergedTree = true)
+                .getUnclippedBoundsInRoot().top
+            assertTrue("oldest request lists first", oldTop < newTop)
+
+            rule.onNode(
+                hasContentDescription("Open $label on Server-Alpha") and hasClickAction(),
+                useUnmergedTree = true,
+            ).performClick()
+            rule.waitForIdle()
+            assertEquals(Screen.Agent(paneId), rig.vm.screen)
         } finally {
             rig.close()
         }

@@ -174,7 +174,7 @@ internal fun PluginChecks.shows(id: String, p: AppPlugin): Boolean = known(id, p
 
 /**
  * 2.3.6: the short row of the Plugins screen: the name, one sentence, how it stands and each server's state. A tap
- * opens the plugin's own page ([Screen.Plugin]); no settings are here.
+ * opens the plugin's own page ([Screen.Plugin]). Server actions use the same confirmations on both screens.
  */
 @Composable
 private fun PluginRow(vm: AppViewModel, plugin: AppPlugin) {
@@ -187,20 +187,19 @@ private fun PluginRow(vm: AppViewModel, plugin: AppPlugin) {
     }
     val alert = vm.servers.any { checks.needsYou(it.id, plugin) } || adviceDown
     Surface(color = Palette.Card, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Palette.Line),
-        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.openPlugin(plugin) }.testTag("plugin-row-${plugin.key}")) {
+        modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(plugin.label, color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-            Text(plugin.does, color = Palette.Muted, fontSize = 13.sp)
-            Text(pluginStands(vm.servers.map { it.label to pluginStatus(checks.state(it.id, plugin), !vm.serverLive(it.id), checks.work(it.id, plugin)) }) +
-                if (adviceDown) " · On, but not running" else "",
-                color = if (alert) Palette.OrangeInk else Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.testTag("plugin-stands-${plugin.key}"))
+            Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.openPlugin(plugin) }
+                .testTag("plugin-row-${plugin.key}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(plugin.label, color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+                Text(plugin.does, color = Palette.Muted, fontSize = 13.sp)
+                Text(pluginStands(vm.servers.map { it.label to pluginStatus(checks.state(it.id, plugin), !vm.serverLive(it.id), checks.work(it.id, plugin)) }) +
+                    if (adviceDown) " · On, but not running" else "",
+                    color = if (alert) Palette.OrangeInk else Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("plugin-stands-${plugin.key}"))
+            }
             vm.servers.forEach { s -> key(s.id) {
-                Column(Modifier.fillMaxWidth().testTag("plugin-status-${plugin.key}-${s.id}")) {
-                    Text(s.label, color = Palette.Ink, fontSize = 15.sp)
-                    Text(pluginStatus(checks.state(s.id, plugin), !vm.serverLive(s.id), checks.work(s.id, plugin)),
-                        color = if (!vm.serverLive(s.id) || checks.needsYou(s.id, plugin)) Palette.OrangeInk else Palette.Ink, fontSize = 14.sp)
-                }
+                ServerPlugin(vm, s, plugin, compact = true)
             } }
             PluginSettingsButton(vm, plugin, "Settings")
         }
@@ -212,15 +211,9 @@ private fun PluginRow(vm: AppViewModel, plugin: AppPlugin) {
  * file is the source; the switches below call the plugin's private-set and the page reads private-get.
  */
 @Composable
-internal fun PrivatePanesSettings(vm: AppViewModel, servers: List<Server>) {
+internal fun PrivatePanesSettings(vm: AppViewModel, server: Server) {
     Text("Private panes", color = Palette.Ink, fontSize = 16.sp)
-    if (servers.isEmpty()) { SettingNote("Add a server first."); return }
-    servers.forEach { s -> key(s.id) {
-        // The server's own file is the source, so a visit reads it; a failure keeps the last list and says so.
-        if (vm.pluginChecks.off(s.id, AppPlugin.ADVICE))
-            SettingNote("Turn on Coordinator recommendations for ${s.label} to edit private panes.")
-        else PrivatePanesServer(vm, s)
-    } }
+    PrivatePanesServer(vm, server)
     SettingNote("Questions from private panes are never sent to the coordinator. With none marked, all panes are public.")
 }
 
@@ -248,7 +241,6 @@ private fun PrivatePanesServer(vm: AppViewModel, server: Server) {
             busy = false
         }
     }
-    if (server.label.isNotBlank()) Text(server.label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     if (!live) SettingNote("Not connected, so the server's list cannot be read.")
     if (live && (busy || marks.unreadable)) SettingNote("Checking which panes are private.")
     error?.let {
@@ -325,19 +317,19 @@ internal fun removalReason(plugin: AppPlugin, state: PluginState, connected: Boo
 
 /** Taking [plugin] off [server], where the app may do that. */
 @Composable
-private fun RemovePlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
+private fun RemovePlugin(vm: AppViewModel, server: Server, plugin: AppPlugin, compact: Boolean = false) {
     val checks = vm.pluginChecks
     val state = checks.state(server.id, plugin)
     if (state is PluginState.Absent || state !is PluginState.Installed && checks.known(server.id, plugin) != true) return
     val reason = removalReason(plugin, state, vm.serverLive(server.id), checks.work(server.id, plugin)?.running == true)
     if (reason != null) {
-        Text(server.label + " · " + reason, color = Palette.Muted, fontSize = 13.sp,
+        Text(if (compact) reason else server.label + " · " + reason, color = Palette.Muted, fontSize = 13.sp,
             modifier = Modifier.testTag("plugin-kept-" + plugin.key + "-" + server.id))
         return
     }
     var asking by remember(server, plugin, state) { mutableStateOf(false) }
     TextButton(onClick = { asking = true }, modifier = Modifier.testTag("plugin-remove-${plugin.key}-${server.id}")
-            .semantics { contentDescription = "Remove: ${plugin.label} on ${server.label}" }) { Text("Remove from ${server.label}") }
+            .semantics { contentDescription = "Remove: ${plugin.label} on ${server.label}" }) { Text(if (compact) "Uninstall" else "Remove from ${server.label}") }
     if (asking) PluginConfirm(checks.turns, "${PluginAct.REMOVE.label}: ${plugin.label}", PluginAct.REMOVE.label, pluginConfirmation(plugin, PluginAct.REMOVE, state, server.label, server.user, checks.bundled(plugin)),
         onConfirm = { asking = false; checks.run(server.id, plugin, PluginAct.REMOVE) }, onDismiss = { asking = false })
 }
@@ -345,7 +337,7 @@ private fun RemovePlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
 /** What [server] has of [plugin], with the buttons that change it there. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
+internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin, compact: Boolean = false) {
     val checks = vm.pluginChecks
     val row = "${plugin.key}-${server.id}"
     val state = checks.state(server.id, plugin)
@@ -356,7 +348,7 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
     val signIn = away && !vm.canSignInSilently(server)
     val button = if (signIn) PluginButton("Sign in", true) else if (away) PluginButton("Retry", true) else pluginButton(plugin, state, work)
     val setup = if (plugin == AppPlugin.BOARD && button.enabled && (button.act == PluginAct.INSTALL || button.act == PluginAct.ENABLE)) vm.boardSetupRow(server) else null
-    var asking by remember { mutableStateOf<PluginAct?>(null) }
+    var asking by remember(server, plugin, state, away) { mutableStateOf<PluginAct?>(null) }
     var askingLeftovers by remember { mutableStateOf(false) }
     var wasRunning by remember { mutableStateOf(false) }
     LaunchedEffect(status?.running) { if (status?.running == true) wasRunning = true else if (wasRunning) { wasRunning = false; checks.check(server.id) } }
@@ -366,12 +358,12 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
         !work.text.startsWith("Removed leftovers")
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag("plugin-row-$row")) {
         Column(Modifier.fillMaxWidth()) {
-            Text(server.label, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.semantics { heading() })
+            Text(server.label, color = Palette.Ink, fontSize = 15.sp, modifier = Modifier.semantics { if (!compact) heading() })
             Text(pluginStatus(state, away, work), color = if (away || checks.needsYou(server.id, plugin)) Palette.OrangeInk else Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("plugin-status-$row"))
         }
         if (away || state is PluginState.Unknown) {
             Text("Can't check", color = Palette.Muted, fontSize = 14.sp)
-        } else if (state is PluginState.Installed && !state.theirs) {
+        } else if (!compact && state is PluginState.Installed && !state.theirs) {
             val service = checks.recommendations
             val worker = plugin == AppPlugin.ADVICE && state.enabled
             val busy = work?.running == true || worker && service.busy(server.id)
@@ -389,6 +381,7 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
         when {
             away -> awayText(signIn, known)
             setup != null && !setup.actionable -> setup.kind.label
+            compact && state is PluginState.Absent && state.missing != null -> state.missing
             previous != null -> "Checking. Last result: " + pluginStateText(plugin, previous)
             else -> pluginStateText(plugin, state, known)
         }.takeIf { it.trimEnd('.') != says }?.let {
@@ -396,7 +389,7 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
         }
         work?.let { Text(it.text, color = if (it.failed) Palette.Red else Palette.Blue, fontSize = 13.sp, modifier = Modifier.polite().testTag("plugin-work-$row")) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (button.act != PluginAct.ENABLE && (button.act != null || button.enabled)) {
+            if (!compact && button.act != PluginAct.ENABLE && (button.act != null || button.enabled)) {
                 // 2.3.10: this names where the action applies. It must not read as the notice's own
                 // "On <server>" switch lower down, which would put two alike texts in one reading order.
                 Text("Applies on ${server.label}", color = Palette.Muted, fontSize = 13.sp,
@@ -404,11 +397,16 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin) {
             }
             if (!away && state is PluginState.Installed && state.changed && replaceable(plugin, state) && work?.running != true) TextButton(onClick = { asking = PluginAct.UPDATE },
                 modifier = Modifier.testTag("plugin-replace-$row")) { Text("Use the app's copy") }
-            // Nothing to do, so no button.
+            val needs = compact && button.act == PluginAct.INSTALL && state is PluginState.Absent && state.missing != null
+            if (needs && button.enabled) {
+                TextButton(onClick = { checks.askNeeds(server.id, plugin) },
+                    modifier = Modifier.testTag("plugin-needs-$row")) { Text("Satisfy requirements") }
+            }
             if (button.act != PluginAct.ENABLE && !(button.act == null && !button.enabled)) Button(onClick = { if (signIn) vm.openServers() else if (button.act == null) { vm.reconnectServer(server.id); checks.check(server.id) }
                     else if (button.act == PluginAct.INSTALL && (state as? PluginState.Absent)?.missing != null) checks.askNeeds(server.id, plugin) else asking = button.act },
-                enabled = button.enabled && setup?.actionable != false,
+                enabled = button.enabled && !needs && setup?.actionable != false,
                 modifier = Modifier.testTag("plugin-button-$row").semantics { contentDescription = "${button.label}: ${plugin.label} on ${server.label}" }) { Text(button.label) }
+            if (compact && state is PluginState.Installed) RemovePlugin(vm, server, plugin, compact = true)
             if (justRemoved && state is PluginState.Absent && plugin.leaves.isNotEmpty() && work?.running != true)
                 TextButton(onClick = { askingLeftovers = true }, modifier = Modifier.testTag("plugin-leftovers-$row")
                     .semantics { contentDescription = "Remove leftovers: ${plugin.label} on ${server.label}" }) { Text("Remove leftovers…") }

@@ -279,7 +279,7 @@ If a working pane goes quiet, the phone checks for a missed update without sendi
   - **Codex is working.** If Codex cannot take input yet, choose **Send when ready** in Chat. The message stays in place. The app checks each fresh view of the input box and sends the message as soon as it can verify that the same session can accept it. Earlier messages, questions and real drafts still take precedence. If delivery is uncertain, check the conversation before trying again. For **Send immediately**, the app asks **Force send?** when it can verify that Codex's input box is live and empty. It recognizes the dim prompts “Ask Codex to do anything” and “Ask a follow-up question” even when Codex draws lines around the box and shows a tip above it. If you type those words yourself, the app keeps your draft. After you confirm, it checks again and submits the text once. A second Enter with an empty box has no effect. Since 2.3.10 a held message's **Force send immediately** takes the same live, verified box at the tap: with the working turn showing its steering composer, the message goes at once, with no separate question; with a draft in that box or a screen the app cannot verify, it waits and says why, then retries on its own. A held message Codex could not steer mid-turn, such as a `$` skill, a slash or shell command, or a long attachment, is never typed into the running turn; it waits until Codex is idle. The box is checked again on the read right before the keys, so a draft that appears between the tap and the write still holds the message with its text.
   - **Grok or Antigravity is working:** the app first moves the running command to the background with the agent's own shortcut, then sends the message once the agent is idle. The menu entry says so: **Send immediately (background running tasks)**. Each key press checks the pane's agent and the live screen again. Antigravity needs a second Ctrl+B when its own confirmation appears. The app stops when the agent is idle or the attempt limit is reached.
   - **Any other agent is working** (pi, Oh My Pi, OpenCode and the rest, and Codex when its box can't be verified): nothing is typed. The row says the agent can't take a message while it works, and the message stays queued and goes when the agent is ready. Terminal view leaves the menu entry out while the agent cannot take input.
-- **Agent messages go without asking (2.2.19).** A cross-server message an agent proposes is now checked and delivered with no Yes/No question; its card stays in the chat as a record. **This is the default after an update too:** if you turned on cross-server messaging in an earlier version, its Yes/No question stops when you install 2.2.19. A banner in the app says so once; tap **Ask first** there to keep the question, or **OK**. To keep it, turn on **Plugins → Agent messaging → Ask before delivering agent messages**; the setting covers every server. The message arrives as one line that starts with **[Relay from ...]**, so it can never run as a `/` or `!` command. A message that looks like it holds a secret, one that may only be quoted text, and any past 5 in 10 minutes from one agent pane wait on their cards for **Deliver** or **Cancel**, with no dialog. See [Cross-server messages between agents](#cross-server-messages-between-agents).
+- **Agent messages go without asking (2.2.19).** A cross-server message an agent proposes is now checked and delivered with no Yes/No question; its card stays in the chat as a record. **This is the default after an update too:** if you turned on cross-server messaging in an earlier version, its Yes/No question stops when you install 2.2.19. A banner in the app says so once; tap **Ask first** there to keep the question, or **OK**. To keep it, turn on **Settings → Agent messaging → Ask before delivering agent messages**; the setting covers every server. The message arrives as one line that starts with **[Relay from ...]**, so it can never run as a `/` or `!` command. A message that looks like it holds a secret, one that may only be quoted text, and any past 5 in 10 minutes from one agent pane wait on their cards for **Deliver** or **Cancel**, with no dialog. See [Cross-server messages between agents](#cross-server-messages-between-agents).
 - **If a question or panel blocks delivery**, the message stays queued. The bubble explains why and the app sends the message when the pane is ready.
 - **Force send immediately and Send immediately are never grey (2.2.19).** A held message (**Waiting to send**) always has an enabled **Force send immediately**, in Chat and in Terminal view, and a greyed message already in Claude Code's own queue (one the app typed or one a script on the computer queued) always has an enabled **Send immediately** in its long-press menu in Chat view. A tap reads the pane right then, so an old screen, a stale "needs you" or unknown status, or a screen the chat had not read yet never holds it back. With no connection, a held message shows **Queued, waiting to connect** and goes later. When the message still can't go (a real question or dialog, a draft in Claude's box, an agent that takes no input while it works, the usage panel), the message says why (2.2.20; it was a notice) and stays where it was. When Claude's screen shows the greyed message neither queued nor typed in its box (for example after its turn was interrupted), **Send immediately** sends it again with the usual checks. A message that is going to Claude right now, or went less than a minute ago, is not sent a second time. This covers every kind of send, including a held message and one that waited for the connection: the menu item and the message say so, and **Send immediately**, **Resend** and **Force send immediately** on it wait out that minute. A send that failed can be tapped again at once, and a message Claude shows as queued can always be sent with Claude's own send-now key. The grey copy goes when Claude's log has the message, or after 15 minutes. If the screen already shows the same text (even from an older message), Claude's log can't be read just then, or you open another pane before the checks end, nothing is sent and the message stays and says why. Nothing is sent if the app locks first or the pane now holds another agent.
 - **A refusal stays with its own pane (2.2.20).** If you open another pane while the app is still checking a tap, the reason shows on the message it is about, not in the pane you are looking at, and the terminal keys offered after a refusal are only offered in the message's own pane. When there is no message to show it on, the pane's chat shows a short notice. Its five seconds start when you open that pane, and it goes away unseen if another agent takes the pane. A warning that needs your attention, such as a message left half typed, shows again after the notice.
@@ -589,7 +589,7 @@ If the same agent asks again while your answer waits, the app checks the live ca
   - Claude and Codex have both session counts and plan readings. A Claude model limit uses counts for its model family. A shared limit uses all its models. OMP can use a count when the model name identifies the provider in the limit.
   - Pi logs have counts but no matching plan reading. OpenCode uses separate totals and limits you set. Copilot, Gemini (Antigravity), Grok, Kiro, Muse and Vibe supply readings without matching session token counts. Hermes supplies neither here. Provider files and custom pane commands lack a reliable link between a log and the account behind a limit.
   - If the window resets, the counts are missing or a reading is too old, the app keeps the dated figure until it can read the limit again. A missing figure stays unknown. Estimates stop at 99%. A cancelled check can retry after a minute.
-- **Quota pace on Usage (2.3.10).** A purple dotted line shows evenly spaced spending from 0% at the start of the quota period to 100% at reset. The dot and the label give the pro rata percentage for now. Compare the blue usage line with it. A graph without a known period, future reset or percentage limit leaves out the guide.
+- **Quota pace (2.3.11).** Usage draws a purple dotted line from the start of each allowance to its next reset, even with just one reading. The dot marks the percentage of time elapsed. A changed reset moves the start with it. For example, a five-hour window ending at 3 pm starts at 10 am. At noon, 40% of the time has passed. The agent menu shows one bar per window for the active model. Its tick marks the same point. Orange means ahead of pace and green means behind. When the provider omits the reset or window length, you can still see usage but the app leaves out the pace marker.
 - **Usage across every server (2.3.0).** The Usage screen is titled just **Usage** and lists each agent once across all saved servers. Two servers that are clearly signed in to different accounts get one entry per account with the server name underneath, their history charts merge into one, and no two readings are ever added or averaged.
 - <a id="limits-you-set"></a>**OpenCode's use, and limits you set (2.3.1).** OpenCode reports no limit, so **Usage** has a card for it on each server with an OpenCode pane.
   - **What it shows.** For each account (a provider in OpenCode): the tokens and requests of the last 24 hours, dollars when they are known, and a chart of the last week. Without a limit the card says **Limit unknown** and shows no percentage. Other open agents without a figure are listed too, with **Limit unknown** and **No use to read**, or **No reading yet** where one can still come.
@@ -609,7 +609,7 @@ If the same agent asks again while your answer waits, the app checks the live ca
 - **Quota and hold info that keeps up (2.2.32).** The figure and the hold on the chat header, the agent list and the drawer refresh by themselves, with no tap.
   - **How soon.** The app checks limits on the schedule above for the open server and the servers it watches. A hold set or lifted at the computer shows with the next read of the agent list.
   - **When a read fails.** The last figure and hold stay, with their age, also while the app reconnects. A figure whose window has reset, or that is over two days old, shows as the last known one (`Quota week 97% · 3h ago`, **Was at limit**). It doesn't mark the pane **Held** or skip a cross-server notice. After two weeks it goes. While a server can't be reached, all its figures show their age, however new they are, and so does a hold not read for two minutes. If the server answers but its hold file can't be read, the last hold stays for five minutes, then the pane says **Hold unknown**, because the hold may have been lifted.
-  - **What unknown means.** **Quota unknown** now shows only when the app has no reading from the last two weeks for that agent on any saved server. An Antigravity pane whose model the app can't tell says **Quota depends on the model**.
+  - **What unknown means.** **Quota unknown** now shows only when the app has no reading from the last two weeks for that agent on any saved server. The agent menu leaves grouped quota blank until it identifies the active model.
   - **A hold that was missed.** A hold whose reset time was saved with a fraction (`1798779600.0`) was left out. It now shows like any other.
   - **Every server.** Every agent pane shows its quota and hold on every saved server, also a temporary or numbered one (`claude-tmp2`, `claude2`); the app goes by the kind of agent, not by the tab's name. A pane's own server comes first, then the server it is set to share accounts with (**Same accounts as**): both show a plain number, because the account is known to be the same or is the one that server reports. If neither has a figure, the pane shows the newest one from another saved server with that server's name (`Quota week 97% from Studio`), since the app can't tell which account the pane is signed in to. On one server, panes of the same kind count as one account.
   - **Held or at its limit.** **Held** comes only from the pane's own server: its hold list, or its own or shared figure at 95% or more. Another server's account at 95% reads **At limit on Studio** and holds nothing. A pane its server lists without a hold and without a figure of its own says **No hold**; **Hold unknown** means that server gave no hold list.
@@ -688,8 +688,8 @@ are not imported.
   sideways to later columns, and up and down when a column is tall. Tap a box to open the card. A cycle is
   a dashed arrow.
 
-- **Release dashboard (2.3.10).** Open the left menu and pick a repository. Saved board cards show progress, reviews, builds and blockers. The app matches owner/repository fields and GitHub links. It skips ambiguous matches and treats unlinked hd-number cards as HerdrDroid. Tap **Check** to request the latest release and workflow run from public GitHub. Missing results show **Unknown**. The dashboard never changes a card or starts a build.
-- **Release page (2.3.7).** Tap **Release** on the board to see one release. The top line counts the cards that are done, blocked and waiting for you. Each row shows a card with its state, its owner and the unfinished cards it waits for. **Needs you** marks a card that is waiting on you, and a card in work whose agent has an open question. Private agents never mark a card. Cards that need you come first, then blocked cards, cards in work, waiting cards and finished cards. Tap a row to open its card. To put a card in a release, start its title with the name in brackets, such as `[2.3.7]`. The page opens on the newest release, and you can choose another at the top. A build result shows only when the card holds one.
+- **Release dashboard.** In the left menu, choose **Release dashboard**. Pick a repository from the saved boards or use **Match repositories to cards**. Enter a GitHub user or organization to load up to 100 public repositories ordered by most recent push, excluding archived and disabled projects. Only projects matched to saved cards appear alongside HerdrDroid. Matches include completed cards and use GitHub links, repository fields, project prefixes and whole names in titles. Select a repository and tap **Check GitHub** for its latest release and workflow run. Missing results show **Unknown**. Saved cards show progress, reviews, builds and blockers. The dashboard never changes a card or starts a build.
+- **Board chart.** Tap **Chart** to see dependencies between unfinished cards. The title names the selected server or shows **All servers**. Tap a card to open it.
 - **Find a card.** **All** shows every available board, grouped by server. Choose a server
   to see its board alone. Filter by state to find open work or review completed cards.
   Each row shows the card's title, owner and state.
@@ -849,7 +849,7 @@ Open **Plugins** and tap a plugin. Each server where you installed it has an **O
 Installing or reinstalling turns it on. Updating keeps the server's choice.
 Herdr saves the choice on that server, so another phone and a fresh install of
 the app see the same setting. Hermes keeps the setting for its bridge.
-You can still find a plugin's settings on its page while it is off. If a disabled
+The switches stay at the top. Each enabled server has one group of settings below. Turning a plugin off hides its controls and keeps your choices. If a disabled
 copy is in another folder, the app leaves it there because linking the update
 would turn it on. Turn it on first if you want to replace that copy.
 
@@ -877,15 +877,13 @@ The app runs a plugin's script only when the file is one of those versions. It c
 
 In 2.3.6, open a plugin’s page to change its settings. The app keeps your saved choices. You can choose when to ask for recommendations even before you install the worker. **Private panes** appears on servers where the worker plugin is enabled. **Approval code** also lists servers with an existing code tool or **Run as me** enabled. To resume paused messages, open **Coordinator**.
 
-**Agent messaging** stays under **Built in** on the Plugins screen. Use it to allow cross-server messages, ask before delivery or tell agents about messaging. Each notice has a schedule, a button to send it now and a summary for each server. The quota limit and **Include agents that are out of usage** apply to both messaging and approval notices.
+Open **Settings → Agent messaging** for built-in messaging. Use it to allow cross-server messages, ask before delivery or tell agents about messaging. Each notice has a schedule, a button to send it now and a summary for each server. The quota limit and **Include agents that are out of usage** apply to both messaging and approval notices.
 
 An install also turns on **Tell agents how you answer** for that server, for the plugins that have it in the table above, once the check has found the plugin there. The question before the install names them. You can turn a setting off afterwards, and it stays off: neither an update nor a check turns it on again. **Remove** hides the settings but keeps their values, so installing again restores them.
 
 Each server shows its installed version when available. See **Plugin details** for the bundled version. When a plugin is on some of your servers but not on others, a line says so, with the servers named; a server that is not connected is never counted as missing. The warning can be dismissed, and comes back when the set of servers with the plugin changes.
 
 After you remove a plugin, the server's row offers **Remove leftovers**. It lists the files and folders the plugin left on the server. Nothing is deleted until you confirm. The app leaves a link alone and tells you. Afterwards it checks what is left. For **Loop**, the app first stops the worker. If the server cannot confirm that it stopped, the app leaves all the files in place.
-
-Agent messaging between your servers is part of the app, in the **Built in** group below the plugins. The settings of the coordinator are on the **Coordinator** screen, and the plugin's **Settings** button opens it. It needs no plugin on a server and has no install button. **What this saves on the server** lists the manifest's leftover paths for that plugin.
 
 The files come with the app, so the server downloads nothing for the plugin itself. They go to `~/.local/share/herdrdroid/plugins/` and, for the Hermes bridge, to `~/.hermes/plugins/herdr-bridge`. A plugin's own install uses no `sudo` and, except for **Remove leftovers** after you confirm it, deletes nothing. If you linked a plugin from a folder of your own, the row names that folder. The app never writes to it, and asks before it makes herdr use the app's copy instead.
 
@@ -1188,7 +1186,7 @@ An agent on one server can pass a message to an agent on another server through 
 
 ### Turning it on
 
-Turn on **Plugins → Agent messaging → Agent cross-server messaging** (off by default). It is part of the app and needs no plugin on a server. The destination's server must be connected through **Watch my other servers too**, and both agents must run in Herdr TUI panes. The app reads frames only while it is open and unlocked, and only in the chat of the pane you have open, at the live bottom.
+Turn on **Settings → Agent messaging → Agent cross-server messaging** (off by default). It is part of the app and needs no plugin on a server. The destination's server must be connected through **Watch my other servers too**, and both agents must run in Herdr TUI panes. The app reads frames only while it is open and unlocked, and only in the chat of the pane you have open, at the live bottom.
 
 ### Asking an agent
 
@@ -1213,7 +1211,7 @@ If the phone cannot verify the source or identify the destination, the card expl
 
 ### Delivered without asking (2.2.19)
 
-By default (**Plugins → Agent messaging → Ask before delivering agent messages** off; the setting covers every server), a card whose destination matches exactly one agent is sent at once, with no dialog, through the same checks as an approved send: the destination is one of the agents the app can reach, the message fits the size and character limits, the source pane is unchanged, and the destination is the same agent, connected and idle, with no question, draft or queued message. The card stays in the chat as a quiet record ("Delivered automatically to ..."); nothing needs a tap. A card with no single destination waits for you to choose one and is then sent the same way.
+By default (**Settings → Agent messaging → Ask before delivering agent messages** off; the setting covers every server), a card whose destination matches exactly one agent is sent at once, with no dialog, through the same checks as an approved send: the destination is one of the agents the app can reach, the message fits the size and character limits, the source pane is unchanged, and the destination is the same agent, connected and idle, with no question, draft or queued message. The card stays in the chat as a quiet record ("Delivered automatically to ..."); nothing needs a tap. A card with no single destination waits for you to choose one and is then sent the same way.
 
 This is also what an app updated from an earlier version does. Before 2.2.19 every message needed **Yes**; after the update they go without it until you turn the setting on.
 
@@ -1354,7 +1352,7 @@ herdr reports which agent runs in each pane. HerdrDroid supports these; the Usag
 ### Question cards
 
 Check the agent and server beside the answers before you reply. The chat shows the destination while you type. Plugin actions name the server they affect.
-When you open **Waiting on you**, questions for agents with two or more teammates waiting on one board decision come first. The card shows the count and task ID. This uses a recent board from the same server. Cards stay in place while you read.
+When you open **Waiting on you**, questions for agents with two or more teammates waiting on one board decision come first. The card shows the count and task ID. The app matches the owner on a recent board from the same server to the server’s tab label. Pane nicknames do not affect priority. If two questions match the same owner, neither gets priority. Cards stay in place while you read.
 
 Every question and approval card the supported agents can show is in the screen library and checked on every build: its options, which keys answer each one, the caution on options that grant standing permission, and Esc for refusals. Each kind of card, one row each, is in [docs/question-cards.md](docs/question-cards.md). The table below counts every screen in the library that must show a card (one with options, the fallback card, or a card that sends you to the terminal), so a dialog captured in several states (a highlight moved, a second question, a newer layout) counts once per screen.
 
@@ -1660,15 +1658,45 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.15
+
+Waiting shows Muse permission advice in green above the choices and separately from batch answers.
+
+### 2.3.14
+
+Zero-use pace previews, green queued Codex picks and backup advice. Muse tips no longer count as questions.
+
+### 2.3.13
+
+Pace follows resets and refills. Agy reads the model after Orchestrator.
+
+### 2.3.12
+
+Muse shows five-hour and weekly pace. Agy shows the active model’s quota independently of approval mode.
+
+### 2.3.11
+
+- **Send a secret.** See the saved path, recipient and delivery status in the destination chat, including Hermes (Telegram). The phone keeps up to 32 receipts in memory and clears them on lock. Only the path goes to the recipient.
+
+- **Agent quotas.** Compare usage with elapsed time for each window of the active model. The bar and percentage stay together. The menu omits agents’ empty quota labels.
+- **Waiting on you.** Read queued options during the live check. A highlighted Codex pick with a matching recommendation gets a green mark. Use **Send recommended** on a card or **Send all recommended** for eligible agent picks.
+- **Plugins.** Install, update or uninstall beside the server status. Review missing requirements and use **Satisfy requirements** when available. Settings group controls by server and reuse recent checks. Find built-in **Agent messaging** in Settings.
+- **Board.** Cards in both views show the goal, next step, owner, review deadline, reason, release criteria and latest note when available. Open a card for the full text. The chart names the server and skips done cards. The release dashboard in the left menu includes completed work and matches repository links and names.
+- **Send.** The options arrow follows the visible label.
+
 ### 2.3.10
 
-- **Board handoff on Summary.** The **Handoff** group lists the board cards that changed since your last visit, newest first, with owner, status and next step. Blocked cards are orange, and a tap opens that server's board rather than the All boards view. A board that is offline or was replaced says so instead of listing stale cards.
-- **Coordinator handoffs.** Update Coordinator recommendations to 1.5.0. After a handoff, the phone and plugin skip the previous coordinator when selecting a backup. The plugin rechecks routing and privacy before sending.
-- **Automatic answers.** Each server can follow the coordinator’s recommendation after a wait, even while your phone is offline. Simple preferences and one-time command approvals have separate switches. Both start off. Tap **Keep waiting** to stop a countdown while connected.
-- **Hermes Telegram.** The agent menu labels approvals and questions by number. A fresh screen clears a settled badge, and scrolling back does not reopen it.
-- **Muse.** The agent menu clears the question badge when Muse shows either empty prompt marker and no dialog is open.
-- **Delivery history.** Each pane keeps its recent queued-message deliveries, with the real state: queued, sending, delivered, acknowledged, failed or retried. Acknowledged appears only when the agent's log shows your message. Tap a row to return to the conversation it belongs to.
-- **Draft later question steps.** In **Waiting on you**, a multi-question dialog lists its later steps under the live one. Tap an option to keep it on the phone; it goes only when that step is on screen and you tap **Send drafted answer**. Drafts belong to one verified server, pane, session and tool call, so identical step wordings stay separate and a replacement call or session clears them. A refused send keeps the draft for another try; a newer choice for the same step is never erased by an older send completing.
+- **Split a task.** Review three assignments, their files and the proposed agents before tapping **Start three parts**. Each part gets its own board card.
+- **Board handoff.** Open **Summary** to see what changed while you were away. Tap a card to open its server’s board. The release dashboard groups progress, reviews, builds and blockers by repository.
+- **Waiting on you.** Questions refresh more often while you’re reading. Questions that hold up several agents on the board get priority. You can draft answers for later steps on your phone. Tap **Send drafted answer** when the step goes live. If delivery is refused, the draft stays available.
+- **Hermes Telegram and Codex.** Read Telegram questions inline and match approvals by number. For a text-only Codex question, tap **Other** to type your answer. The app checks the question and your text before pressing Enter.
+- **Fewer false alerts.** Muse clears stale badges at an empty prompt. OMP describing a check it plans to run no longer creates a question.
+- **Delivery history.** Check each pane’s recent deliveries and retries. An acknowledgment means the agent’s log shows the message. Replies, drafts and plugin actions show their destination. If a server is offline, check the queue before retrying.
+- **Coordinator handoffs.** Update Coordinator recommendations to 1.5.0 to skip the previous coordinator when choosing a backup. The plugin checks routing and privacy again before sending.
+- **Automatic answers.** Each server can follow a recommendation after a delay, even while your phone is offline. Simple preferences and one-time command approvals have separate switches. Both start off. Tap **Keep waiting** while connected to stop a countdown.
+- **Plugins.** Manage settings and remove a plugin on one server at a time. Loop 1.1.0 helps recover stalled workers and resume work from a goal card.
+- **Usage and display.** Compare quota used with elapsed time on one bar. The tick marks elapsed time. Choose your display currency and date order in Settings.
+- **Smaller updates.** When a compatible patch is available, the app can download the changes instead of the full APK.
 
 ### 2.3.9
 
@@ -1679,7 +1707,7 @@ To keep a new test class safe:
 - **Model names.** Agy drops task counts and `/tasks`. OpenCode drops `(local)` from llmproxy routes.
 - **Approval terminal.** Tap **Approve** or **Deny**, or type your answer. Enter any requested code yourself.
 - **Codex questions.** Answer or skip queued questions in **Waiting on you**. If the same question opens while you type, tap Send once. If it changes, Chat keeps your draft.
-- **Quota pace** stays visible in Agents and the left menu during holds. Red means ahead, green means behind. **On pace** means within one percentage point of elapsed time. Relative resets use the original reading time.
+- **Quota pace** stays visible in Agents and the left menu during holds. In 2.3.9, red meant ahead and green meant behind. **On pace** means within one percentage point of elapsed time. Relative resets use the original reading time.
 - **Question checks.** Supported servers check visible panes together every two seconds.
 
 See [earlier releases](docs/earlier-releases.md) for 2.3.8 and older versions.

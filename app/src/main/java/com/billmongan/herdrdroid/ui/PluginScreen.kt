@@ -65,18 +65,17 @@ internal fun PluginScreen(vm: AppViewModel, plugin: AppPlugin, server: String?, 
 
 @Composable
 private fun PluginSettings(vm: AppViewModel, plugin: AppPlugin, servers: List<Server>) {
-    val having = servers.filter { vm.pluginChecks.shows(it.id, plugin) }
+    val having = servers.filter { vm.pluginChecks.shows(it.id, plugin) && !vm.pluginChecks.off(it.id, plugin) }
     if (plugin == AppPlugin.APPROVALS && having.isEmpty()) return
     SectionHead("Settings")
     val tag = Modifier.testTag("plugin-settings-${plugin.key}")
     when (plugin) {
         AppPlugin.COGLOAD -> OutlinedButton(onClick = { vm.openFrom(Screen.Cogload) }, modifier = tag) { Text("Settings") }
         AppPlugin.ADVICE -> Column(tag, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            CoordinatorAdviceSettings(vm, servers)
-            if (having.isNotEmpty()) PrivatePanesSettings(vm, having)
+            CoordinatorAdviceSettings(vm, servers.filterNot { vm.pluginChecks.off(it.id, plugin) })
         }
         AppPlugin.LOOP -> {
-            val installed = servers.filter { vm.pluginChecks.state(it.id, AppPlugin.LOOP) is PluginState.Installed }
+            val installed = having.filter { vm.pluginChecks.state(it.id, plugin) is PluginState.Installed }
             if (installed.isEmpty()) Text("Manage this plugin using the server controls above.", color = Palette.Muted, fontSize = 13.sp)
             else Column(tag) { LoopSettings(vm, installed) }
         }
@@ -85,7 +84,7 @@ private fun PluginSettings(vm: AppViewModel, plugin: AppPlugin, servers: List<Se
                 ApprovalNoticeSettings(vm, having)
             }
         }
-        AppPlugin.APPROVAL_CODE -> Column(tag) { ApprovalCodeSettings(vm, having) }
+        AppPlugin.APPROVAL_CODE -> Column(tag) { ApprovalCodeSettings(vm, having, servers.filterNot { vm.pluginChecks.off(it.id, plugin) }) }
         AppPlugin.BOARD, AppPlugin.HERMES_TELEGRAM, AppPlugin.APPROVAL_QUEUE, AppPlugin.HERDR_BRIDGE -> {
             Text("Manage this plugin using the server controls above.", color = Palette.Muted, fontSize = 13.sp)
             if (plugin == AppPlugin.BOARD && vm.boardPageAvailable)

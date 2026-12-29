@@ -23,18 +23,23 @@ class BoardDispatchFields2310Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
+    /** The released BoardProgress renders review_due as a short local date-time, not the raw ISO instant. */
+    private fun reviewDue(iso: String) = java.text.DateFormat.getDateTimeInstance(
+        java.text.DateFormat.SHORT, java.text.DateFormat.SHORT,
+    ).format(java.util.Date.from(java.time.Instant.parse(iso)))
+
     @Test fun aDispatchCardShowsReasonCriteriaAndReviewDue() {
         val card = BoardCard(JSONObject()
             .put("id", "dispatch-1").put("title", "Recover the dispatch board").put("status", "doing").put("owner", "pi")
             .put("extra", JSONObject()
                 .put("reason", "the dispatch board lost its sync")
                 .put("release_criteria", "all tests pass")
-                .put("review_due", "2027-01-05T12:00:00Z")))
+                .put("review_due", "2030-01-05T12:00:00Z")))
         rule.setContent { Board(listOf(card)) }
         rule.onNodeWithText(card.title).performClick()
         rule.onNodeWithText("Reason: the dispatch board lost its sync").assertExists()
         rule.onNodeWithText("Release criteria: all tests pass").assertExists()
-        rule.onNodeWithText("Review due: 2027-01-05T12:00:00Z").assertExists()
+        rule.onNodeWithText("Review due: " + reviewDue("2030-01-05T12:00:00Z")).assertExists()
     }
 
     @Test fun aPlainCardFallsBackToNextAndDoneTest() {

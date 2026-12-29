@@ -35,7 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 2.2.33: the Plugins screen: each plugin with its own settings where a server has it, and agent messaging. */
+/** 2.2.33: the Plugins screen: each plugin with its own settings where a server has it. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w360dp-h1600dp")
 class PluginsScreen2233UiTest {
@@ -86,12 +86,12 @@ class PluginsScreen2233UiTest {
         rule.onNodeWithTag("plugin-remove-approval-queue-fixture-b").assertExists()
     }
 
-    @Test fun settingsShowOnlyWhereTheirPluginIsAndMessagingAlways() = rig {
+    @Test fun settingsShowOnlyWhereTheirPluginIsAndMessagingLivesInSettings() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
         open(); settled(); settled(b.server.id)
-        rule.onNodeWithText("Agent cross-server messaging").performScrollTo().assertExists()
-        rule.onNodeWithText("It needs no plugin on a server", substring = true).assertExists()
-        rule.onNodeWithContentDescription("Lower quota limit").assertExists()
+        rule.onNodeWithText("Agent cross-server messaging").assertDoesNotExist()
+        rule.onNodeWithText("It needs no plugin on a server", substring = true).assertDoesNotExist()
+        rule.onNodeWithContentDescription("Lower quota limit").assertDoesNotExist()
         detail()
         rule.onNodeWithTag("approval-notice-${a.server.id}").assertExists()
         rule.onNodeWithTag("approval-notice-${b.server.id}").assertDoesNotExist()
@@ -133,6 +133,7 @@ class PluginsScreen2233UiTest {
     @Test fun anOfflineServerKeepsWhatItHadAndSaysSo() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals; look()
         a.plugins.listWorks = false
+        look() // A quick revisit uses the cached result until a fresh check fails.
         open(); detail()
         rule.onNodeWithTag("approval-notice-${a.server.id}").assertExists()
         rule.onNodeWithTag("plugin-state-approvals-${a.server.id}").assertTextContains("It was there at the last look.", substring = true)
@@ -158,10 +159,12 @@ class PluginsScreen2233UiTest {
             .putBoolean("crossServerNotice", true).putBoolean("askBeforeAgentMessages", true).putInt("crossServerNoticeQuota", 80).commit()
         rig {
             open(); settled()
+            rule.runOnIdle { vm.openSetting(findSettings("Agent cross-server messaging").single { it.label == "Agent cross-server messaging" }) }
             rule.onNodeWithText("Agent cross-server messaging").assertIsOn()
             rule.onNodeWithText("Tell agents about cross-server messaging").assertIsOn()
             rule.onNodeWithTag("ask-before-agent-messages").assertIsOn()
             rule.onNodeWithText("Skip agents at or above 80% of quota").assertExists()
+            rule.onNodeWithContentDescription("Back").performClick()
             detail()
             rule.runOnUiThread { vm.changeApprovalNotice(a.server.id, true) }
             rule.onNodeWithTag(setting).assertDoesNotExist()
@@ -177,6 +180,7 @@ class PluginsScreen2233UiTest {
         rule.onNodeWithTag("approval-notice-hours-8").performClick()
         rule.onNodeWithText("How often: Every 8 hours at most").assertExists()
         rule.onNodeWithContentDescription("Back").performClick()
+        rule.runOnIdle { vm.openPart(SettingsPart.MESSAGING) }
         rule.onNodeWithTag("notice-hours").performScrollTo().performClick()
         rule.onNodeWithTag("notice-hours-24").performClick()
         assertEquals(8 to 24, AppPrefs(app).run { approvalNoticeHours to crossServerNoticeHours })
@@ -206,8 +210,11 @@ class PluginsScreen2233UiTest {
             val b = rule.onNodeWithContentDescription(said).performScrollTo().getUnclippedBoundsInRoot()
             assertTrue("$said $b", b.left >= 0.dp && b.right <= width.dp)
         }
-        fits("plugins-check", "plugin-row-approvals", "notice-hours", "notice-now", "ask-before-agent-messages")
+        fits("plugins-check", "plugin-row-approvals")
+        rule.runOnIdle { vm.openPart(SettingsPart.MESSAGING) }
+        fits("notice-hours", "notice-now", "ask-before-agent-messages")
         fitsLabel("Lower quota limit")
+        rule.onNodeWithContentDescription("Back").performClick()
         detail()
         fits("approval-notice-${a.server.id}", "approval-notice-hours", "approval-notice-now", "approval-notice-include-limited",
             "plugin-remove-approvals-${a.server.id}", "plugin-on-approvals-${a.server.id}")
@@ -229,15 +236,15 @@ class PluginsScreen2233UiTest {
             n.children.forEach(::walk)
         }
         walk(rule.onRoot().fetchSemanticsNode())
-        assertEquals(listOf("Plugins", "Updates", "On your servers") + AppPlugin.entries.map { it.label } + listOf("Built in", "Agent messaging"), headings)
+        assertEquals(listOf("Plugins", "Updates", "On your servers") + AppPlugin.entries.map { it.label }, headings)
         fun inOrder(vararg labels: String) {
             val order = labels.map { read.indexOf(it) }
             assertTrue("$order in $read", order.none { it < 0 } && order == order.sorted())
         }
-        inOrder(AppPlugin.APPROVALS.label, "Agent messaging", "Agent cross-server messaging")
+        assertTrue("Agent messaging" !in read)
         detail()
         read.clear()
         walk(rule.onRoot().fetchSemanticsNode())
-        inOrder(AppPlugin.APPROVALS.label, "On your servers", "Tell agents how you answer", "On ${a.server.label}")
+        inOrder(AppPlugin.APPROVALS.label, "On your servers", "Tell agents how you answer", "Send notices")
     }
 }

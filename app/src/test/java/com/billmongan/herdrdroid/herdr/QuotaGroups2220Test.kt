@@ -117,6 +117,17 @@ class QuotaGroups2220Test {
         assertEquals(0.0, shownPaneQuota(agy99and0, agyPane, "GPT-6 · high")!!.usedPercent, 0.0)
     }
 
+    @Test fun anOrchestratorFooterUsesTheGroupOfTheModelItNames() {
+        val footer = "esc to cancel   Orchestrator · Claude Sonnet 5.5 · high"
+        assertEquals("Orchestrator · Claude Sonnet 5.5 · high", footerModel("agy", footer))
+        assertEquals(claudeGpt, quotaGroupOfModel("Orchestrator · Claude Sonnet 5.5 · high"))
+        assertEquals(claudeGpt, quotaGroupOfModel("Orchestrator · GPT-6 · medium"))
+        assertEquals(gemini, quotaGroupOfModel("Orchestrator · Gemini 4 Neon · high"))
+        assertEquals(gemini, quotaGroupOfModel("Orchestrator"))
+        assertNull(quotaGroupOfModel("Orchestrator · Example · high"))
+        assertEquals(0.0, shownPaneQuota(agy99and0, agyPane, footerModel("agy", footer))!!.usedPercent, 0.0)
+    }
+
     @Test fun anUnreadableModelShowsNoFigureNotAnotherGroups() {
         assertNull(shownPaneQuota(agy99and0, agyPane, null))
         assertNull(shownPaneQuota(agy99and0, agyPane, "mystery-model"))

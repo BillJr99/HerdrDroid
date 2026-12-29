@@ -118,21 +118,21 @@ internal const val KEY_COPY_MS = 60_000L
  * a code tool was found, or where "Run as me" is on, has its lines without it, so nothing that works there is lost.
  */
 @Composable
-internal fun ApprovalCodeSettings(vm: AppViewModel, having: List<Server> = vm.servers, lock: PhoneLock = THIS_PHONE) {
+internal fun ApprovalCodeSettings(vm: AppViewModel, having: List<Server> = vm.servers, servers: List<Server> = vm.servers, lock: PhoneLock = THIS_PHONE) {
     val code = vm.waiting.code
-    val live = vm.servers.filter { vm.serverLive(it.id) }.map { it.id }
-    LaunchedEffect(live) { vm.servers.forEach { code.refresh(it.id) } }
-    val shown = vm.servers.filter { s ->
+    val live = servers.filter { vm.serverLive(it.id) }.map { it.id }
+    LaunchedEffect(live) { servers.forEach { code.refresh(it.id) } }
+    val shown = servers.filter { s ->
         val found = code.status[s.id]
         having.any { it.id == s.id } || s.id in vm.runAsMeServers || found != null && found.tool.isNotEmpty()
     }
     // 2.3.5: what an unreachable server has is not known, so it says that instead of going missing.
-    val away = vm.servers.filter { it !in shown && it.id !in live }
+    val away = servers.filter { it !in shown && it.id !in live }
     if (shown.isNotEmpty() || away.isNotEmpty()) Column {
         Text("Approval code", color = Palette.Ink, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
         Text("A server can ask for a 6-digit code from your authenticator app before it takes an approval.", color = Palette.Muted, fontSize = 13.sp)
-        vm.servers.forEach { s ->
-            if (s in shown) androidx.compose.runtime.key(s.id) { ServerApprovalCode(vm, s) }
+        servers.forEach { s ->
+            if (s in shown) androidx.compose.runtime.key(s.id) { Section(s.label) { ServerApprovalCode(vm, s) } }
             else if (s in away) Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("approval-code-away-${s.id}")) {
                 Text(s.label, color = Palette.Ink, fontSize = 15.sp)
                 Text("Not connected.", color = Palette.Muted, fontSize = 14.sp)
@@ -153,7 +153,6 @@ internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
     val on = s.id in vm.runAsMeServers
     val usable = on || !missing
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("approval-code-${s.id}")) {
-        Text(s.label, color = Palette.Ink, fontSize = 15.sp)
         // 2.3.6 fix round 3 (M2): a switched-off plugin is not a missing one. Say so and give the
         // way back from this card.
         val codeOff = (vm.pluginChecks.state(s.id, AppPlugin.APPROVAL_CODE) as? PluginState.Installed)?.enabled == false

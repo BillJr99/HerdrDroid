@@ -61,6 +61,22 @@ class AgyFiveHourQuota238UiTest {
         return parseQuotaReport(json).readings.getValue("agy") to listOf(gW, g5, cW, c5)
     }
 
+    @Test fun unusedClaudeFiveHourShowsPaceWithoutClaimingAReset() {
+        val reading = fixtureReading(Instant.now()).first
+        val items = reading.items.map {
+            if (it.group == "claude-gpt-shared" && it.durationSeconds == 18000L)
+                it.copy(usedPercent = 0.0, resets = null) else it
+        }
+        state("current", server)
+        state("link", Link.CONNECTED)
+        state("panes", listOf(agyPane))
+        state("models", mapOf(agyPane.id to "Claude Sonnet 5.5"))
+        state("quotas", mapOf("agy" to reading.copy(items = items)))
+        rule.setContent { UsageScreen(vm) }
+        rule.onNodeWithText("Claude and GPT 5-hour").assertExists()
+        rule.onNodeWithText("Pro rata if started now").assertExists()
+    }
+
     @Test fun usageScreenShowsBothGroupsBothWindowsResetsAndGeminiHold() {
         val now = Instant.now()
         val (reading, resets) = fixtureReading(now)
@@ -92,7 +108,9 @@ class AgyFiveHourQuota238UiTest {
                 AgentQuota(figure, reading, model = "Claude Opus 5.5 · medium", hold = null, agent = "agy")
             }
         }
-        rule.onNodeWithText("Quota Claude/GPT week 50%").assertExists()
+        rule.onNodeWithText("week").assertExists()
+        rule.onNodeWithText("50%").assertExists()
+        rule.onNodeWithText("100%").assertDoesNotExist()
         rule.onNodeWithText("At limit", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Held", substring = true).assertDoesNotExist()
     }

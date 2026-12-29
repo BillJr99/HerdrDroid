@@ -29,6 +29,13 @@ class UseChart231UiTest {
     private fun show(reset: Long?, start: Long?) =
         rule.setContent { UseChart(points, reset = reset, start = start, now = now) }
 
+    @Test fun firstReadingAlreadyHasAPaceLine() {
+        rule.setContent {
+            UseChart(listOf(PlotPoint(now, 35.0)), reset = now + 3 * hour, start = now - 2 * hour, now = now)
+        }
+        rule.onNodeWithText("Pro rata now 40% · dotted line").assertIsDisplayed()
+    }
+
     @Test fun aKnownResetIsOnTheChartAndInItsDescription() {
         val reset = now + 72 * hour
         show(reset, reset - 168 * hour)

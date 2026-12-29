@@ -521,6 +521,40 @@ class Advice234Test {
         assertTrue(a.prompts.none { "sample-value" in it })
     }
 
+    @Test fun museStageAdviceIsVisibleOutsideTheBatchAndExpiresWithTheStage() = adviceRig {
+        a.workerAgent = "muse"
+        fun stage(number: Int) = """
+            |◇ Calling tools (21s · esc to interrupt)
+            |
+            |${"─".repeat(100)}
+            |Would you like to run the following command?
+            |
+            |  $ git status && git log
+            |  Stage $number/2
+            |  Current argv: ["git","status"]
+            |  Reviewer: Read the working tree status.
+            |
+            |⟩ 1. Allow this stage once (y)
+            |  2. Always allow in this workspace: git status ... (p)
+            |  3. Abort the entire command (esc)
+            |Change approval defaults in /permissions
+            |${"─".repeat(100)}
+            |  muse-spark-1.3 · medium · [home] · Launch overrides
+        """.trimMargin()
+        question(a, stage(1))
+        look(); later()
+        val once = "Allow this stage once (y)"
+        assertEquals(1, a.leadAnswers("git status", once))
+        later()
+        val drawn = vm.recommendations()
+        assertTrue(drawn.picks.isEmpty())
+        assertEquals(once, drawn.left.single().advice?.answer)
+        question(a, stage(2))
+        vm.questionsFeed.reread(entry(a).key)
+        look()
+        assertTrue(vm.recommendations().left.none { it.advice != null })
+    }
+
     /** An agent's own permission dialog is an approval too. The advice is for this command and no other. */
     @Test fun aPermissionIsAdvisedOnWithItsWholeCommandAndNeverGoesWithTheOthers() = adviceRig {
         question(a, permission)

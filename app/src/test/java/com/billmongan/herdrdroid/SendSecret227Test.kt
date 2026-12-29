@@ -134,6 +134,28 @@ class SendSecret227Test {
         return vm.secretTargets().single { it.paneId == paneId }
     }
 
+    @Test fun telegramReceiptStaysWithItsConversationAndClearsOnLock() {
+        val vm = setUp(Computer())
+        try {
+            rule.runOnUiThread {
+                val target = com.billmongan.herdrdroid.herdr.SecretTarget(
+                    "secret-fixture", "hermes:one", "Fixture", "Work chat", hermesId = "one")
+                vm.finishSecret(com.billmongan.herdrdroid.herdr.SecretOutcome.Delivered(target, "/fixture/path", true, ""))
+                val receipt = vm.hermesReceipts("one").single().message
+                assertTrue(receipt.contains("/fixture/path"))
+                assertTrue(receipt.contains("Hermes (Telegram): Work chat"))
+                assertTrue(vm.hermesReceipts("two").isEmpty())
+                assertTrue(vm.hermesReceipts(null).isEmpty())
+                assertTrue(vm.paneReceipts(checkNotNull(vm.pane("p1"))).isEmpty())
+                assertFalse(vm.notice.orEmpty().contains("/fixture/path"))
+                vm.forgetTyped()
+                assertTrue(vm.hermesReceipts("one").isEmpty())
+            }
+        } finally {
+            rule.runOnUiThread { vm.clearForTest() }
+        }
+    }
+
     // Known gap (2.2.7): with a text field in the dialog, Robolectric never went idle once the dialog
     // was open (lanes hd227s2-s17, also with every guard and element varied), so these tests open the
     // menu and drive the send through the view model the dialog calls; the dialog itself is tried on the phone.
@@ -173,8 +195,12 @@ class SendSecret227Test {
                 assertArrayEquals(secret.toByteArray(), writes[0].second)
                 assertFalse("never in the command", writes[0].first.contains(secret))
                 assertTrue("not through the attach inbox", pc.inputs.none { ".herdrdroid/inbox" in it.first })
-                assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().startsWith("Saved on Fixture as /home/u/.herdrdroid/secrets/"))
-                assertTrue(vm.notice.orEmpty(), vm.notice.orEmpty().contains(" and sent to ") && vm.notice.orEmpty().endsWith("Only the path went in the message."))
+                assertFalse(vm.notice.orEmpty().contains(".herdrdroid/secrets"))
+                val receipt = vm.paneReceipts(checkNotNull(vm.pane("p1"))).single().message
+                assertTrue(receipt.startsWith("Saved on Fixture as /home/u/.herdrdroid/secrets/"))
+                assertTrue(receipt.contains(" and sent to ") && receipt.endsWith("Only the path went in the message."))
+                assertFalse(receipt.contains(secret))
+                assertTrue(vm.paneReceipts(checkNotNull(vm.pane("p2"))).isEmpty())
                 assertFalse(DiagLog.text().contains(secret))
                 assertFalse(DiagLog.text().contains(".herdrdroid/secrets"))
             }

@@ -123,21 +123,59 @@ class PluginChecks2233Test {
         assertEquals(true, again.known(a.server.id, AppPlugin.APPROVALS)); assertEquals(null, again.known(b.server.id, AppPlugin.APPROVALS))
     }
 
-    @Test fun quickVisitsShareOneCheckAndTheOldLabelCannotEnableAnAction() = rig {
-        check()
+    @Test fun aQuickRevisitReusesTheLastAnswerAndDoesNotProbe() = rig {
+        a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("1.0.0", true, ours + "cogload")
+        val checks = PluginChecks(vm, reuseMs = 30_000)
+        val first = checks.check(a.server.id)
+        until("checked") { first.isCompleted }
+        assertEquals(PluginState.Installed("1.0.0", true), checks.state(a.server.id, AppPlugin.COGLOAD))
         val gate = CompletableDeferred<Unit>()
         a.plugins.gate = gate
-        val checks = vm.pluginChecks
-        val first = checks.onOpen(a.server.id)
-        until("waiting for the list") { a.plugins.gate == null }
-        assertTrue(first === checks.onOpen(a.server.id))
-        assertEquals(PluginState.Checking, state(AppPlugin.COGLOAD))
-        assertEquals(PluginState.Absent(), checks.previous(a.server.id, AppPlugin.COGLOAD))
-        val forced = checks.check(a.server.id)
-        assertFalse(first === forced)
-        gate.complete(Unit)
-        until("both checks") { first.isCompleted && forced.isCompleted }
+        val again = checks.onOpen(a.server.id)
+        assertTrue(again.isCompleted)
+        assertEquals("no second look", gate, a.plugins.gate)
+        assertEquals(PluginState.Installed("1.0.0", true), checks.state(a.server.id, AppPlugin.COGLOAD))
+    }
+
+    @Test fun aRevisitAfterTheWindowRefreshesBehindTheLastAnswer() = rig {
+        a.plugins.herdr["herdrdroid.cogload"] = FakePlugins.Entry("1.0.0", true, ours + "cogload")
+        val checks = PluginChecks(vm, reuseMs = 0)
+        val first = checks.check(a.server.id)
+        until("checked") { first.isCompleted }
+        assertEquals(PluginState.Installed("1.0.0", true), checks.state(a.server.id, AppPlugin.COGLOAD))
+        val gate = CompletableDeferred<Unit>()
+        a.plugins.gate = gate
+        val again = checks.onOpen(a.server.id)
+        assertFalse(again.isCompleted)
+        assertEquals("the look is running", null, a.plugins.gate)
+        // The last answer stays on screen, and no old label is set.
+        assertEquals(PluginState.Installed("1.0.0", true), checks.state(a.server.id, AppPlugin.COGLOAD))
         assertEquals(null, checks.previous(a.server.id, AppPlugin.COGLOAD))
+        a.plugins.gate = gate // Keep the explicit probe in flight for the Checking assertion.
+        val forced = checks.check(a.server.id)
+        assertFalse(again === forced)
+        assertEquals(PluginState.Checking, checks.state(a.server.id, AppPlugin.COGLOAD))
+        gate.complete(Unit)
+        until("both checks") { again.isCompleted && forced.isCompleted }
+        assertEquals(null, checks.previous(a.server.id, AppPlugin.COGLOAD))
+        assertEquals(PluginState.Installed("1.0.0", true), checks.state(a.server.id, AppPlugin.COGLOAD))
+    }
+
+    @Test fun aUserChangeInvalidatesTheCachedAnswer() = rig {
+        a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("1.0.0", true, ours + "approvals")
+        val checks = PluginChecks(vm, reuseMs = 30_000)
+        val first = checks.check(a.server.id)
+        until("checked") { first.isCompleted }
+        assertFalse(checks.on(a.server.id, PluginSetting.APPROVAL_NOTICE))
+        checks.turn(a.server.id, AppPlugin.APPROVALS, true)
+        assertTrue(checks.on(a.server.id, PluginSetting.APPROVAL_NOTICE))
+        val gate = CompletableDeferred<Unit>()
+        a.plugins.gate = gate
+        val again = checks.onOpen(a.server.id)
+        assertFalse(again.isCompleted)
+        assertEquals(null, a.plugins.gate)
+        gate.complete(Unit)
+        until("refreshed") { again.isCompleted }
     }
 
     @Test fun anotherServersAnswerIsNeverShown() = rig {

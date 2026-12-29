@@ -278,10 +278,9 @@ class FullModelName2232UiTest {
                     whole(model, at)
                     if (id == "p1") {
                         beside(hasTestTag("drawer-pane-draft-${server.id}-p1"), "Draft", model, at)
-                        whole("open", at)
+                        assertEquals(0, nodes(hasText("open")).fetchSemanticsNodes().size)
                         // The server's row has a Draft badge of its own.
                         whole("Draft", at, hasTestTag("drawer-pane-draft-${server.id}-p1"))
-                        beside(hasText("open"), "open", model, at)
                     }
                 }
                 drawer.performScrollToKey("${server.id}|p1")

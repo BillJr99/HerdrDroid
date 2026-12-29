@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.viewModelScope
 import androidx.compose.ui.unit.dp
@@ -335,7 +337,9 @@ class QuotaRefresh2232Test {
         age(fake, 30)
         settle(61_000)
         assertTrue("${fake.sent}", "report" in fake.sent)
-        rule.onNodeWithText("Quota week 58%").assertExists()
+        // 2.3.11: the pace row replaces the old quota line; it still names the week and this figure.
+        rule.onNodeWithTag("agent-pace-row-week", useUnmergedTree = true).assertExists()
+        rule.onNodeWithContentDescription("58% used", substring = true, useUnmergedTree = true).assertExists()
     }
 
     // ---- What can't be read again stays, with its age --------------------------------------------
