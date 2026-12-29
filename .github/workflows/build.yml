@@ -109,6 +109,9 @@ jobs:
           python3 -I tools/test_release_patches.py
           python3 -I tools/test_release_workflow_patches.py
 
+      - name: Tour host fixture tests
+        working-directory: tools/tour/host
+        run: python3 -B -m unittest discover
       - name: Tools meta tests
         run: |
           python3 -I tools/tests/test_prefetch_order.py
