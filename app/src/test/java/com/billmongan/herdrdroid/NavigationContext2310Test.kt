@@ -169,6 +169,21 @@ class NavigationContext2310Test {
         rule.onNodeWithText("value=1").assertExists()
     }
 
+    @Test fun aHostLikeAppScreensRestoresAcrossDetail() {
+        var screen by mutableStateOf<Screen>(Screen.Tabs)
+        rule.setContent {
+            val places = rememberSaveableStateHolder()
+            places.SaveableStateProvider(screen.navigationKey("srv")) { HostBody(screen) }
+        }
+        rule.onNodeWithText("go working").performClick()
+        rule.onNodeWithText("filter=working").assertExists()
+        rule.runOnUiThread { screen = Screen.Settings(Screen.Tabs) }
+        rule.waitForIdle()
+        rule.runOnUiThread { screen = Screen.Tabs }
+        rule.waitForIdle()
+        rule.onNodeWithText("filter=working").assertExists()
+    }
+
     @Test fun navigationKeysNameTheScreenServerAndPane() {
         val agent = Screen.Agent("w1:p1")
         assertEquals(agent.navigationKey("srv-a"), Screen.Agent("w1:p1").navigationKey("srv-a"))
@@ -188,4 +203,19 @@ class NavigationContext2310Test {
             Screen.Files("/work/b", agent).navigationKey("srv-a"),
         )
     }
+}
+
+@androidx.compose.runtime.Composable
+private fun HostBody(screen: Screen) {
+    when (screen) {
+        Screen.Tabs -> HostTabs()
+        else -> Text("settings")
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun HostTabs() {
+    var filter by rememberSaveable { mutableStateOf("all") }
+    Text("filter=$filter")
+    Button(onClick = { filter = "working" }) { Text("go working") }
 }
