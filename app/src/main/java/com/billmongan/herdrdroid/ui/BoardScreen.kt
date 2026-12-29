@@ -299,6 +299,9 @@ internal fun BoardScreen(
                                         if (row.id in issues)
                                             Text("Review pending edit", color = Palette.OrangeInk)
                                     }
+                                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                        BoardProgress(row)
+                                    }
                                     HorizontalDivider()
                                 }
                             }
@@ -396,10 +399,15 @@ private fun BoardCardDetail(
                 BoardText(statusLabel(card.status))
                 if (replaced) BoardText("This board was replaced. Pending changes belong to the original board.")
                 else if (!online) BoardText("Offline. Changes will be saved to this board when it reconnects.")
-                for (field in listOf("owner", "requested", "created", "updated", "goal", "next", "state", "resume_notes")) {
+                for (field in listOf("owner", "requested", "created", "updated", "state", "resume_notes")) {
                     card.data.string(field)?.takeIf(String::isNotBlank)?.let { BoardText("${fieldLabel(field)}: $it") }
                 }
-                card.data.optJSONObject("extra")?.takeIf { it.length() > 0 }?.let { BoardText("Additional fields: $it") }
+                BoardProgress(card, full = true)
+                card.data.optJSONObject("extra")?.let { extra ->
+                    val rest = JSONObject()
+                    for (key in extra.keys()) if (key !in progressLabels) rest.put(key, extra.get(key))
+                    if (rest.length() > 0) BoardText("Additional fields: $rest")
+                }
                 val links = card.data.strings("links")
                 links.forEach { BoardText(it) }
                 Row {
@@ -637,6 +645,42 @@ private fun BoardText(value: String, bold: Boolean = false, color: androidx.comp
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp))
 }
 
+private val progressLabels = linkedMapOf(
+    "goal" to "Goal", "next" to "Next", "coordinator" to "Card coordinator",
+    "reason" to "Reason", "release_criteria" to "Release criteria",
+    "review_due" to "Review due", "done_test" to "Done when", "evidence" to "Evidence",
+)
+
+@Composable
+private fun BoardProgress(card: BoardCard, full: Boolean = false) {
+    val extra = card.data.optJSONObject("extra")
+    val open = card.status != "done"
+    val lines = buildList {
+        if (open && card.owner.isBlank()) add("Owner: Unassigned")
+        for ((key, label) in progressLabels) {
+            val raw = (card.data.string(key)?.takeIf(String::isNotBlank) ?: extra?.string(key))?.trim().orEmpty()
+            if (raw.isEmpty()) {
+                if (open && (key == "goal" || key == "next")) add("$label: Not set")
+                continue
+            }
+            val due = if (key == "review_due") runCatching { java.time.Instant.parse(raw) }.getOrNull() else null
+            if (due != null) {
+                val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(java.util.Date.from(due))
+                add(if (open && due.isBefore(java.time.Instant.now())) "Review overdue: $time" else "$label: $time")
+            } else add("$label: $raw")
+        }
+        val note = card.data.optJSONObject("last_note") ?: card.notes.lastOrNull()
+        note?.string("text")?.takeIf(String::isNotBlank)?.let { add("Latest note: $it") }
+        if (!full) card.data.strings("links").forEach { add(it.removePrefix("https://github.com/")) }
+    }
+    for (text in lines) {
+        val color = if (text.startsWith("Review overdue:") || text == "Owner: Unassigned" ||
+            text == "Goal: Not set" || text == "Next: Not set") Palette.OrangeInk else Palette.Muted
+        if (full) BoardText(text, color = color)
+        else Text(text, color = color, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /** One card as the column view needs it: where it lives, an optional server label, and its pending-edit flag. */
 internal data class BoardColumnEntry(val server: String, val serverLabel: String?, val card: BoardCard, val reviewPending: Boolean)
 
@@ -687,7 +731,6 @@ internal fun BoardColumns(entries: List<BoardColumnEntry>, modifier: Modifier = 
 @Composable
 private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> Unit, cardsById: Map<String, BoardCard>) {
     val card = entry.card
-    val next = card.data.string("next").orEmpty()
     val updated = card.data.string("updated").orEmpty().replace('T', ' ').take(16)
     var expanded by remember(card.id) { mutableStateOf(false) }
     val waitingChip = if (card.status.startsWith("waiting") || card.waitingOn.isNotEmpty()) waitingChipText(card, cardsById) else null
@@ -704,7 +747,7 @@ private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> U
                 if (card.owner.isNotBlank()) BoardChip(card.owner, Palette.Blue)
                 entry.serverLabel?.let { BoardChip(it, Palette.Muted) }
             }
-            if (next.isNotBlank()) Text(next, color = Palette.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            BoardProgress(card)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (card.status == "blocked") BoardChip("Blocked", Palette.Red)
                 else if (waitingChip != null) BoardChip(waitingChip, Palette.OrangeInk)

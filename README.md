@@ -1657,7 +1657,7 @@ To keep a new test class safe:
 - **Agent quotas.** Compare usage with elapsed time for each window of the active model. The bar and percentage stay together. The menu omits agents’ empty quota labels.
 - **Waiting on you.** Read queued options during the live check. A highlighted Codex pick with a matching recommendation gets a green mark. Use **Send recommended** on a card or **Send all recommended** for eligible agent picks.
 - **Plugins.** Install, update or uninstall beside the server status. Review missing requirements and use **Satisfy requirements** when available. Settings group controls by server and reuse recent checks. Find built-in **Agent messaging** in Settings.
-- **Board.** The chart names the server and skips done cards. The release dashboard in the left menu includes completed work and matches repository links and names.
+- **Board.** Cards in both views show the goal, next step, owner, review deadline, reason, release criteria and latest note when available. Open a card for the full text. The chart names the server and skips done cards. The release dashboard in the left menu includes completed work and matches repository links and names.
 - **Send.** The options arrow follows the visible label.
 
 ### 2.3.10

@@ -62,13 +62,31 @@ class BoardColumnsUiTest {
         }
     }
 
+    private fun showPlan(columns: Boolean) {
+        cards.first().data.put("goal", "Publish the build")
+            .put("last_note", JSONObject().put("text", "Emulator passed"))
+            .put("extra", JSONObject().put("coordinator", "lead").put("reason", "Awaiting tests")
+                .put("release_criteria", "Green suite").put("review_due", "2020-01-01T00:00:00Z")
+                .put("done_test", "Check output").put("job", "kept"))
+        show(columns = columns)
+        for (text in listOf("Goal: Publish the build", "Card coordinator: lead", "Reason: Awaiting tests",
+                "Release criteria: Green suite", "Done when: Check output", "Latest note: Emulator passed")) {
+            rule.onNodeWithText(text, useUnmergedTree = true).assertExists()
+        }
+        rule.onNodeWithText("Review overdue:", substring = true, useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun columnsShowPlanAndReview() = showPlan(true)
+
+    @Test fun listShowsPlanAndReview() = showPlan(false)
+
     @Test fun columnsRenderWithCountsInPluginOrder() {
         show()
         rule.onNodeWithTag("board-columns").assertExists()
         rule.onNodeWithTag("board-column-count-backlog").assertTextEquals("1 card")
         rule.onNodeWithTag("board-column-count-doing").assertTextEquals("2 cards")
         rule.onNodeWithText("Bravo").assertExists()
-        rule.onAllNodesWithText("Do the next thing")[0].assertExists()
+        rule.onAllNodesWithText("Next: Do the next thing")[0].assertExists()
     }
 
     @Test fun scrollingSidewaysReachesTheLastColumn() {
