@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -61,7 +62,7 @@ internal fun StructuredStepDraftList(
     if (rows.isEmpty()) return
     Column(Modifier.fillMaxWidth().testTag("structured-step-drafts"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Later in this question", color = Palette.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        rows.forEach { row ->
+        rows.forEach { row -> key(row.identity) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = Palette.Card,
@@ -77,17 +78,17 @@ internal fun StructuredStepDraftList(
                         ) { Text("Send drafted answer") }
                     } else {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            row.options.forEach { choice ->
+                            row.options.forEach { choice -> key(choice) {
                                 OutlinedButton(
                                     onClick = { onSave(row, choice) },
                                     modifier = Modifier.testTag("draft-step-${row.identity.step}-${choice.label}"),
                                 ) { Text(choice.label, fontSize = 13.sp, maxLines = 1) }
-                            }
+                            }}
                         }
                         row.draft?.let { Text("Draft saved: ${it.choice.label}", color = Palette.Green, fontSize = 12.sp) }
                     }
                 }
             }
-        }
+        }}
     }
 }
