@@ -53,6 +53,7 @@ import com.billmongan.herdrdroid.herdr.PlotPoint
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.ago
 import com.billmongan.herdrdroid.herdr.resetMillis
+import com.billmongan.herdrdroid.herdr.pacePreviewEnd
 import com.billmongan.herdrdroid.herdr.usageWindowStart
 
 /**
@@ -150,8 +151,9 @@ fun UsageScreen(vm: AppViewModel) {
                                     val reset = i.resets?.takeUnless { r.past }?.let { resetMillis(it, r.at) }
                                     val start = reset?.let { usageWindowStart(i, it, java.time.ZoneId.systemDefault()) }
                                     val now = maxOf(chartNow, r.at)
-                                    if (!r.past && !r.offline && i.previewFiveHours()) {
-                                        UseChart(listOf(PlotPoint(now, 0.0)), start = now, now = now, preview = true)
+                                    val previewEnd = if (r.past || r.offline) null else i.pacePreviewEnd(now)
+                                    if (previewEnd != null) {
+                                        UseChart(listOf(PlotPoint(now, 0.0)), start = now, now = now, previewEnd = previewEnd)
                                     } else if (points.size >= 2 || (start != null && reset != null && now >= start && now < reset)) {
                                         val plot = points.ifEmpty { listOf(PlotPoint(r.at, i.usedPercent, estimated = i.estimated)) }
                                         UseChart(plot, reset = reset, start = start, now = now)

@@ -74,7 +74,7 @@ class AgyFiveHourQuota238UiTest {
         state("quotas", mapOf("agy" to reading.copy(items = items)))
         rule.setContent { UsageScreen(vm) }
         rule.onNodeWithText("Claude and GPT 5-hour").assertExists()
-        rule.onNodeWithText("Five-hour pace if started now").assertExists()
+        rule.onNodeWithText("Pro rata if started now").assertExists()
     }
 
     @Test fun usageScreenShowsBothGroupsBothWindowsResetsAndGeminiHold() {

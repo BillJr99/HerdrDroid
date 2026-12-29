@@ -39,7 +39,7 @@ import java.util.Locale
 @Composable
 internal fun UseChart(
     points: List<PlotPoint>, ofLimit: Boolean = true, top: Double = 100.0, topLabel: String? = null,
-    reset: Long? = null, start: Long? = null, now: Long = System.currentTimeMillis(), preview: Boolean = false,
+    reset: Long? = null, start: Long? = null, now: Long = System.currentTimeMillis(), previewEnd: Long? = null,
 ) {
     val line = Palette.Blue
     val fill = Palette.BlueSoft
@@ -52,7 +52,8 @@ internal fun UseChart(
     val is24 = LocalQuotaClock24.current
     val dayFirst = LocalDayFirst.current
     // A reading taken a moment after [now] was asked for still belongs on the chart.
-    val end = if (preview) now + 5 * 3_600_000L else reset
+    val preview = reset == null && previewEnd != null
+    val end = reset ?: previewEnd
     val axis = chartAxis(points.first().at, maxOf(now, points.last().at), end, start, zone)
     val paceColor = Palette.Purple
     val pace = if (ofLimit && start != null && axis.reset != null && axis.from == start && start <= axis.now)
@@ -61,7 +62,7 @@ internal fun UseChart(
     val shown = points.filter { it.at >= t0 }
     val estimated = shown.any { it.estimated }
     val resets = axis.reset?.takeUnless { preview }?.let { resetLabel(it, axis.now, zone, is24, dayFirst) }
-    val previewText = "Five-hour pace if started now"
+    val previewText = "Pro rata if started now"
     val said = if (preview) previewText else (if (resets == null) "Chart of use over the last week" else "Chart of use up to the next reset") +
         (if (estimated) ", partly estimated" else "") + resets?.let { ". $it." }.orEmpty()
     Column(Modifier.semantics { contentDescription = said }, verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -43,6 +43,17 @@ internal fun usageWindowStart(item: QuotaItem, reset: Long, zone: ZoneId): Long?
     return item.observedReset?.takeIf { it in nominal until reset } ?: nominal
 }
 
+/** End of a hypothetical window starting now. Never stored or used for quota holds. */
+internal fun QuotaItem.pacePreviewEnd(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? {
+    if (!isEstimableWindow() || estimated || manual || usedPercent != 0.0 || resets != null) return null
+    if (durationSeconds == null && WINDOW_MONTH.containsMatchIn(label)) {
+        return Instant.ofEpochMilli(now).atZone(zone).plusMonths(1).toInstant().toEpochMilli()
+    }
+    val seconds = durationSeconds ?: parsedDurationSeconds(label) ?: return null
+    if (seconds <= 0 || seconds > (Long.MAX_VALUE - now) / 1000) return null
+    return now + seconds * 1000
+}
+
 /** A refill can happen before the provider's scheduled reset, even if its next deadline stays fixed. */
 internal fun QuotaReading.afterResets(previous: QuotaReading?): QuotaReading {
     if (previous == null || previous.at >= at || previous.estimated || estimated) return this

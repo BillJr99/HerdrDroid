@@ -27,7 +27,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.14",
         listOf(
-            WhatsNewItem("Preview Agy’s five-hour pace when Claude and GPT have no usage or reset time yet.", WhatsNewTarget.USAGE),
+            WhatsNewItem("Preview pace for unused quota windows before the provider gives a reset time.", WhatsNewTarget.USAGE),
         ),
     ),
     WhatsNewVersion(

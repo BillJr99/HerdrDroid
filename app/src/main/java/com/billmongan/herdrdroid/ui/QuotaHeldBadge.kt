@@ -27,6 +27,7 @@ import com.billmongan.herdrdroid.herdr.WINDOW_DAY
 import com.billmongan.herdrdroid.herdr.WINDOW_FIVE_HOUR
 import com.billmongan.herdrdroid.herdr.WINDOW_MONTH
 import com.billmongan.herdrdroid.herdr.WINDOW_WEEK
+import com.billmongan.herdrdroid.herdr.pacePreviewEnd
 import com.billmongan.herdrdroid.herdr.usageWindowStart
 import com.billmongan.herdrdroid.herdr.PaneQuotaHold
 import com.billmongan.herdrdroid.herdr.PaneQuotaReading
@@ -108,7 +109,7 @@ private fun AgentPaceRows(reading: QuotaReading?, model: String?, nowMs: Long, f
         rows.forEach { (item, pace) ->
             val window = paceWindow(item.label)
             val ink = pace?.let { paceInk(it.word) } ?: Palette.Muted
-            val preview = item.previewFiveHours()
+            val preview = item.pacePreviewEnd(nowMs) != null
             val direction = when {
                 preview -> "If started now"
                 pace != null -> paceWord(pace) + if (pace.estimated) " (estimated)" else ""
@@ -132,11 +133,6 @@ private fun AgentPaceRows(reading: QuotaReading?, model: String?, nowMs: Long, f
         }
     }
 }
-
-/** Agy can report an unused five-hour allowance without a deadline. Preview only, never a hold. */
-internal fun QuotaItem.previewFiveHours(): Boolean =
-    (group == "claude-gpt-shared" || group == "gemini-shared") &&
-        durationSeconds == 18_000L && resets == null && usedPercent == 0.0 && !estimated && !manual
 
 /** The fill is usage. A contrasting tick marks elapsed time even inside the fill. */
 @Composable

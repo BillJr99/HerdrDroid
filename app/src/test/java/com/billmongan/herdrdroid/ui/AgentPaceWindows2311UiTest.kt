@@ -65,6 +65,19 @@ class AgentPaceWindows2311UiTest {
         rule.onNodeWithText("Pace unavailable").assertDoesNotExist()
     }
 
+    @Test fun unusedMuseWindowsPreviewIndependentlyWithoutAnAgyGroup() {
+        val now = Instant.now().epochSecond
+        val json = """{"observed_at":$now,"providers":{"muse":{"windows":[
+            {"scope":"all","period":"native window","used_percent":0},
+            {"scope":"all","period":"weekly","used_percent":0}
+        ]}}}"""
+        val reading = parseQuotaReport(json).readings.getValue("muse")
+        val figure = shownPaneQuota(reading, pane.copy(agent = "muse"), null)
+        rule.setContent { AgentQuota(figure, reading, model = null, hold = null, agent = "muse") }
+        rule.onNodeWithContentDescription("If started now (5h), 0% used").assertExists()
+        rule.onNodeWithContentDescription("If started now (week), 0% used").assertExists()
+    }
+
     @Test fun unusedClaudeFiveHourShowsPreviewBesideRealWeeklyPace() {
         val now = Instant.now()
         val reading = paceReading(now,

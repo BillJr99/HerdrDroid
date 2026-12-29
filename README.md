@@ -1652,7 +1652,7 @@ To keep a new test class safe:
 
 ### 2.3.14
 
-When Agy reports 0% and no five-hour reset, Usage and the agent menu preview pace as if starting now. Actual resets replace the preview. Holds stay unchanged.
+At 0% use with no reset time, Usage and the agent menu preview pace for any known window length, including Agy Claude/GPT five-hour quotas. Real deadlines take precedence. Holds stay unchanged.
 
 ### 2.3.13
 
