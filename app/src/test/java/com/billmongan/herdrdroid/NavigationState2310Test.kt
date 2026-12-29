@@ -53,7 +53,9 @@ class NavigationState2310Test {
         rule.waitForIdle()
         rule.onNodeWithText("Terminal view").performClick()
         rule.waitForIdle()
-        rule.onNode(hasSetTextAction()).performTextInput(text)
+        // The drawer's off-screen search field also takes text; the composer is the one with the
+        // "Message Claude" placeholder.
+        rule.onNode(hasSetTextAction() and androidx.compose.ui.test.hasText("Message Claude")).performTextInput(text)
         rule.waitForIdle()
     }
 
