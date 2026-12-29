@@ -1654,13 +1654,17 @@ To keep a new test class safe:
 
 ### 2.3.10
 
-- **Board handoff on Summary.** The **Handoff** group lists the board cards that changed since your last visit, newest first, with owner, status and next step. Blocked cards are orange, and a tap opens that server's board rather than the All boards view. A board that is offline or was replaced says so instead of listing stale cards.
-- **Coordinator handoffs.** Update Coordinator recommendations to 1.5.0. After a handoff, the phone and plugin skip the previous coordinator when selecting a backup. The plugin rechecks routing and privacy before sending.
-- **Automatic answers.** Each server can follow the coordinator’s recommendation after a wait, even while your phone is offline. Simple preferences and one-time command approvals have separate switches. Both start off. Tap **Keep waiting** to stop a countdown while connected.
-- **Hermes Telegram.** The agent menu labels approvals and questions by number. A fresh screen clears a settled badge, and scrolling back does not reopen it.
-- **Muse.** The agent menu clears the question badge when Muse shows either empty prompt marker and no dialog is open.
-- **Delivery history.** Each pane keeps its recent queued-message deliveries, with the real state: queued, sending, delivered, acknowledged, failed or retried. Acknowledged appears only when the agent's log shows your message. Tap a row to return to the conversation it belongs to.
-- **Draft later question steps.** In **Waiting on you**, a multi-question dialog lists its later steps under the live one. Tap an option to keep it on the phone; it goes only when that step is on screen and you tap **Send drafted answer**. Drafts belong to one verified server, pane, session and tool call, so identical step wordings stay separate and a replacement call or session clears them. A refused send keeps the draft for another try; a newer choice for the same step is never erased by an older send completing.
+- **Split a task.** Review three assignments, their files and the proposed agents before tapping **Start three parts**. Each part gets its own board card.
+- **Board handoff.** Open **Summary** to see what changed while you were away. Tap a card to open its server’s board. The release dashboard groups progress, reviews, builds and blockers by repository.
+- **Waiting on you.** Questions refresh more often while you’re reading. Questions that hold up several agents on the board get priority. You can draft answers for later steps on your phone. Tap **Send drafted answer** when the step goes live. If delivery is refused, the draft stays available.
+- **Hermes Telegram and Codex.** Read Telegram questions inline and match approvals by number. For a text-only Codex question, tap **Other** to type your answer. The app checks the question and your text before pressing Enter.
+- **Fewer false alerts.** Muse clears stale badges at an empty prompt. OMP describing a check it plans to run no longer creates a question.
+- **Delivery history.** Check each pane’s recent deliveries and retries. An acknowledgment means the agent’s log shows the message. Replies, drafts and plugin actions show their destination. If a server is offline, check the queue before retrying.
+- **Coordinator handoffs.** Update Coordinator recommendations to 1.5.0 to skip the previous coordinator when choosing a backup. The plugin checks routing and privacy again before sending.
+- **Automatic answers.** Each server can follow a recommendation after a delay, even while your phone is offline. Simple preferences and one-time command approvals have separate switches. Both start off. Tap **Keep waiting** while connected to stop a countdown.
+- **Plugins.** Manage settings and remove a plugin on one server at a time. Loop 1.1.0 helps recover stalled workers and resume work from a goal card.
+- **Usage and display.** Compare quota used with elapsed time on one bar. The tick marks elapsed time. Choose your display currency and date order in Settings.
+- **Smaller updates.** When a compatible patch is available, the app can download the changes instead of the full APK.
 
 ### 2.3.9
 
@@ -1671,7 +1675,7 @@ To keep a new test class safe:
 - **Model names.** Agy drops task counts and `/tasks`. OpenCode drops `(local)` from llmproxy routes.
 - **Approval terminal.** Tap **Approve** or **Deny**, or type your answer. Enter any requested code yourself.
 - **Codex questions.** Answer or skip queued questions in **Waiting on you**. If the same question opens while you type, tap Send once. If it changes, Chat keeps your draft.
-- **Quota pace** stays visible in Agents and the left menu during holds. Red means ahead, green means behind. **On pace** means within one percentage point of elapsed time. Relative resets use the original reading time.
+- **Quota pace** stays visible in Agents and the left menu during holds. In 2.3.9, red meant ahead and green meant behind. **On pace** means within one percentage point of elapsed time. Relative resets use the original reading time.
 - **Question checks.** Supported servers check visible panes together every two seconds.
 
 See [earlier releases](docs/earlier-releases.md) for 2.3.8 and older versions.

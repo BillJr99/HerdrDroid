@@ -27,10 +27,18 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.10",
         listOf(
-            WhatsNewItem("Update Coordinator recommendations to 1.5.0 to skip the previous coordinator after a handoff.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("Each server can answer simple preferences or approve a command once after a wait. Both switches start off and need separate confirmation.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("The agent menu shows the number of a pending Hermes Telegram approval or question.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("The agent menu clears the Muse question badge when either empty prompt marker appears and no dialog is open."),
+            WhatsNewItem("Review three assignments before starting a split task with one board card per agent."),
+            WhatsNewItem("See changed cards in Summary and check builds by repository in the release dashboard."),
+            WhatsNewItem("Waiting on you refreshes faster and prioritizes questions that block several agents.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Draft later answers and send each one when its step goes live.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Read Hermes Telegram questions inline and use Other for text-only Codex answers.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Muse clears stale badges and OMP’s own checks no longer appear as questions."),
+            WhatsNewItem("Check the destination before sending and use delivery history to review offline messages and retries."),
+            WhatsNewItem("Update Coordinator recommendations to 1.5.0 for handoffs and Loop to 1.1.0 for worker recovery.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Automatic preferences and one-time command approvals are separate choices, both off by default.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Change plugin settings or remove a plugin on one server at a time.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Compare quota use with elapsed time and choose your currency and date order.", WhatsNewTarget.SETTINGS),
+            WhatsNewItem("Compatible updates can download a smaller patch."),
         ),
     ),
     WhatsNewVersion(
