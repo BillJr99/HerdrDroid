@@ -47,7 +47,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.herdr.CardGuard
+import com.billmongan.herdrdroid.herdr.CardInput
 import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.CodexQueuedQuestion
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QuotaItem
@@ -740,6 +743,44 @@ class ComposeUiTest {
 
     // 2.1.2 (the user, 2026-11-21: "Opencode was showing a question card that said it could not be
     // read before"): OpenCode 2.3.2's own question dialog (the "question" tool) is a real card.
+    @Test fun codexTextOnlyCardWaitsForTheEchoBeforeEnter() {
+        val empty = """
+            ? Which host should I use?
+
+            • Working (1m 17s • esc to interrupt)
+
+            • Queued follow-up inputs
+
+
+              Which host should I use?
+
+              Type your answer
+
+              enter submit   ^] skip   shift+→ main prompt
+        """.trimIndent()
+        val card = checkNotNull(com.billmongan.herdrdroid.herdr.detectPrompt(empty, true, "codex")).forCard()
+        val typed = mutableListOf<Choice>()
+        rule.setContent {
+            PromptCard(card, agent = "Codex", onChoice = { error("Unexpected pick") },
+                onKey = { error("Unexpected key") }, onTypeAnswer = {}, onTypedChoice = { typed += it })
+        }
+        rule.onNodeWithText("opens an answer field in Chat").performClick()
+        val choice = rule.runOnIdle { typed.single() }
+        assertEquals(CodexQueuedQuestion.OTHER_KEYS, choice.keys)
+        val before = CardGuard("pane", "empty")
+        val after = CardGuard("pane", "echo")
+        val sent = mutableListOf<Pair<CardInput, CardGuard>>()
+        val io = CodexQueuedQuestion.io(send = { input, guard -> sent += input to guard }, look = {
+            if (sent.isEmpty()) empty to before else empty.replace("Type your answer", "build-host") to after
+        })
+        val refusal = kotlinx.coroutines.runBlocking {
+            CodexQueuedQuestion.answer(card, choice, "build-host", before, io)
+        }
+        assertEquals(null, refusal)
+        assertEquals(listOf(CardInput.Text("build-host", enter = false) to before,
+            CardInput.Keys(listOf("enter")) to after), sent)
+    }
+
     @Test fun openCode232QuestionCardShowsItsOptionsAndOwnAnswerRow() {
         val frame = listOf(
             "  ┃",
