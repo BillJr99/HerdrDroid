@@ -80,14 +80,6 @@ In **Settings**, type `quiet` in **Find a setting**. Tap **Quiet hours** to open
 
 ## Features
 
-### Checking work before you start another agent
-
-A board card can show why it is waiting, what would let it move and when to check again. Look for **Reason**, **Release criteria** and **Review due** on cards that supply these fields. **Done when** shows the check that confirms the work is complete.
-
-When you create a temporary pane, you can ask for a backup if the selected agent is on hold. The phone checks the available agents and their shared quota groups. **Use** selects the suggested backup. **Create** checks it again before opening the pane.
-
-If a working pane goes quiet, the phone checks for a missed update without sending another message. If a launch loses its connection, check the server before trying again. The open task form blocks a repeat while the result is uncertain. Leaving the run clears that protection for a single task. The phone also saves split job progress and refuses to start a recorded job a second time.
-
 ### Servers and agents
 
 - **Servers.** You add each computer yourself: a name, its address, its SSH port, your username, and the command that runs herdr there (for example `herdr` or `~/.local/bin/herdr`). The app works with the herdr terminal app and with herdr-core (the Herdr App); it uses whichever is running and asks once if both are.
@@ -95,7 +87,7 @@ If a working pane goes quiet, the phone checks for a missed update without sendi
 - **The full model name on every agent (2.2.32).** The list of agents, the drawer and the cards of agents waiting on other servers show the model with its version, as the agent reports it. In the drawer the model has a line of its own. A long name wraps and is never cut, also at large font sizes. Status, Draft, warning and stale badges move under the agent's name when they don't fit beside it.
   - **Routes.** When a footer joins a provider alias and a model with `__` (for example `longcat__LongCat-2.5`), the row shows the model (`LongCat-2.5`). When it shows only a route, such as `llmproxy/longcat`, the route doesn't say which model answers. For pi the app also reads the session log and shows the model that answered the last reply, followed by the route: `LongCat-2.5 · medium · via llmproxy/longcat`. After you change the route, the row shows the route alone until the next reply. The app reads a session log about once a minute, so a new model can take that long to show; a new session is read at once. Other agents don't record who answered, so their row shows the route or alias as it is, without a guessed version.
   - **Grok, Copilot and Claude.** Grok's row leaves out its weekly limit and approval mode. Copilot's model shows in a narrow pane too, where its footer is cut short. Two Claude panes in one folder each show the model of their own session.
-- **An open question is never red (2.2.32).** When an answer was not sent, or may not have arrived, the agent's card and drawer row showed a red "!" even though the agent was still asking. While the agent waits for an answer they now show a yellow "?" in the very color of the question card, whether or not the app could make a card. Red stays for an answer that failed with no question left to answer, an agent that stopped on an error and a server the app can't reach.
+- **Open questions (2.2.32).** The card and drawer show a yellow "?" while the agent waits, even if delivery failed or is uncertain. A red "!" means an answer failed with no question left, the agent stopped on an error or the server is unreachable.
 - **Report a screen parsing problem (2.2.17).** Long-press a session in the drawer and choose **Report how this screen is read**. Review the visible screen and up to 200 recent lines. The app masks known names, addresses and paths, but other private text can remain. Cancel to discard the report or tap **Share report** to choose where to send the text file.
 - **Report this (2.2.33).** A note that says a message or an answer was not sent, or could not be confirmed, has a **Report this** button. So does a question the app could not turn into a card. For a card that shows the wrong thing, open the menu at its top right and choose **Report this card**.
   - **What it holds.** The app keeps the pane as it was when the failure happened: up to 200 rows of the screen, the exact reason, the log lines that are certainly about that pane on that server (the step and its result, never the words of a question, an answer or a message), the agent and its version, the pane's size and the app version. If the app was not reading that pane then, the report says so. Known names, addresses, paths and secrets are masked, but other private text can remain.
@@ -676,7 +668,7 @@ shows **Board** when at least one server provides a board or offers to set one u
   Herdr 0.9.5 build accepts.
 
 On a connected server, you can also choose the setup action from the server menu.
-See [Board setup](docs/board-setup.md) for the installation checks and what to do if setup stops.
+See [Board setup](docs/board-setup.md) for installation, backup agents and launch recovery.
 You can also follow the plugin's manual installation instructions. Version 2.2.12 removes
 the Board agent setting and the phone-only board. Cards from the previous phone-only board
 are not imported.

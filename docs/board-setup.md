@@ -54,3 +54,11 @@ state folder at `$XDG_STATE_HOME/herdr/plugins/herdrdroid.board` (by default und
 Setup links the plugin with `herdr plugin link PATH`, with no option before the path. Some Herdr
 0.9.5 builds reject an option in that position with "unknown option". Linking enables the plugin by
 default, and setup enables it explicitly if Herdr left it disabled.
+
+## Checking work before you start another agent
+
+A board card can show why it is waiting, what would let it move and when to check again. Look for **Reason**, **Release criteria** and **Review due** on cards that supply these fields. **Done when** shows the check that confirms the work is complete.
+
+When you create a temporary pane, you can ask for a backup if the selected agent is on hold. The phone checks the available agents and their shared quota groups. **Use** selects the suggested backup. **Create** checks it again before opening the pane.
+
+If a working pane goes quiet, the phone checks for a missed update without sending another message. If a launch loses its connection, check the server before trying again. The open task form blocks a repeat while the result is uncertain. Leaving the run clears that protection for a single task. The phone also saves split job progress and refuses to start a recorded job a second time.
