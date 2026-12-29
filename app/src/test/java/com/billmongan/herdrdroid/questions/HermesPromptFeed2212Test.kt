@@ -59,6 +59,24 @@ class HermesPromptFeed2212Test {
         assertTrue(listGatewayQuestions(gateway).single().preview == null)
     }
 
+    @Test fun skipsLocalAndWebhookSessionsBeforeReadingAnyPrompt() = runBlocking {
+        val gateway = Gateway()
+        val sessions = JSONArray()
+        for (source in listOf("cron", " Voice ", "webapp", "webhook", "msgraph_webhook")) {
+            sessions.put(JSONObject().put("id", source).put("source", source).put("status", "waiting"))
+        }
+        assertTrue(listGatewayQuestions(gateway, active = JSONObject().put("sessions", sessions)).isEmpty())
+        assertTrue(gateway.calls.isEmpty())
+    }
+
+    @Test fun discordQuestionsKeepTheirSourceWithoutATelegramPreview() = runBlocking {
+        val row = JSONObject().put("id", "gateway-session").put("source", "discord").put("status", "waiting")
+        val active = JSONObject().put("sessions", JSONArray().put(row))
+        val question = listGatewayQuestions(Gateway(), active = active).single()
+        assertEquals("Discord", question.sourceLabel)
+        assertTrue(question.preview == null)
+    }
+
     private class Gateway : HermesGatewayPort {
         override var open = true
         override val frames = MutableSharedFlow<JSONObject>()

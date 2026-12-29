@@ -4,6 +4,7 @@ import com.billmongan.herdrdroid.hermes.HermesGatewayPort
 import com.billmongan.herdrdroid.hermes.HermesSession
 import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
 import com.billmongan.herdrdroid.hermes.hermesClarifyLabelIsUnchanged
+import com.billmongan.herdrdroid.hermes.isHermesMessagingSource
 import com.billmongan.herdrdroid.hermes.visibleHermesCommand
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -46,7 +47,7 @@ internal suspend fun listGatewayQuestions(
         val row = rows.optJSONObject(i) ?: continue
         if (row.optString("status") != "waiting") continue
         val source = (row.opt("source") as? String)?.trim()?.lowercase() ?: continue
-        if (source in setOf("", "cli", "tui", "desktop", "local", "api_server", "webhook", "msgraph_webhook")) continue
+        if (!isHermesMessagingSource(source) || source == "webhook" || source == "msgraph_webhook") continue
         val id = (row.opt("id") as? String)?.takeIf(String::isNotBlank) ?: continue
         if (id in skip) continue
         // Keep the source only. The native title and preview may carry gateway routing metadata.
