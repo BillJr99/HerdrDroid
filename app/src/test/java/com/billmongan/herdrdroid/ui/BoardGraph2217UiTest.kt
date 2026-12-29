@@ -128,7 +128,7 @@ class BoardGraph2217UiTest {
 
     @Test fun chartOpensFromBoardScreenClosesAndOpensCardOnTap() {
         val source = BoardSource("one", "First")
-        val board = BoardServer(storeId = "store-1", rev = "r1", loaded = true, cards = cards.associateBy { it.id })
+        val board = BoardServer(storeId = "store-1", rev = "r1", loaded = true, cards = (cards + card("finished", "Finished", "done", "pi")).associateBy { it.id })
         rule.setContent {
             MaterialTheme {
                 BoardScreen(
@@ -143,6 +143,8 @@ class BoardGraph2217UiTest {
         }
         rule.onNodeWithTag("board-chart").performClick()
         rule.onNodeWithTag("board-graph").assertExists()
+        rule.onNodeWithText("Dependency chart · All servers").assertIsDisplayed()
+        rule.onNodeWithTag("board-graph-node-finished").assertDoesNotExist()
         rule.onNodeWithText("Close").performClick()
         rule.onNodeWithTag("board-graph").assertDoesNotExist()
         rule.onNodeWithTag("board-chart").performClick()

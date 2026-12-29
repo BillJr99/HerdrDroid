@@ -32,4 +32,18 @@ class ReleaseDashboardDevice2310Test {
         rule.onNodeWithText("Latest release: Unknown").assertExists()
         rule.onNodeWithText("Feature beta").assertDoesNotExist()
     }
+
+    @Test fun discoverWithoutSavedCardsAndCheckAnotherRepository() {
+        rule.setContent {
+            ReleaseDashboard(emptyMap(), emptyMap(), {}, { DashboardEvidence(release = it) },
+                { listOf("demo/alpha", "demo/beta") })
+        }
+        rule.onNodeWithTag("dashboard-find").performClick()
+        rule.onNodeWithTag("dashboard-load").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("demo/alpha").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("dashboard-repo").performClick()
+        rule.onNodeWithTag("dashboard-repo-demo/beta").performClick()
+        rule.onNodeWithTag("dashboard-check").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Latest release: demo/beta").fetchSemanticsNodes().isNotEmpty() }
+    }
 }

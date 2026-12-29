@@ -144,12 +144,6 @@ internal fun BoardScreen(
     onTab: (String?) -> Unit = {},
     /** A card to open at once, e.g. the duplicate found by a bench filing. */
     initialCard: Pair<String, String>? = null,
-    /** hd237-release-page: the releases named in card titles, the chosen one and its plan. */
-    releaseNames: List<String> = emptyList(),
-    releaseSelected: String = "",
-    onReleaseSelect: (String) -> Unit = {},
-    releasePlan: com.billmongan.herdrdroid.board.ReleasePlan? = null,
-    releaseAge: String? = null,
     pluginSettings: (@Composable () -> Unit)? = null,
 ) {
     var showColumns by remember(columns) { mutableStateOf(columns) }
@@ -163,7 +157,6 @@ internal fun BoardScreen(
         mutableStateOf(initialCard?.let { listOf(BoardSelection(it.first, it.second)) } ?: emptyList())
     }
     var chartVisible by remember { mutableStateOf(false) }
-    var showRelease by rememberSaveable { mutableStateOf(false) }
     var editor by remember { mutableStateOf<BoardEditor?>(null) }
     val active = navigation.lastOrNull()
     val sources = servers.filter { tab == null || it.id == tab }.ifEmpty { servers }
@@ -188,7 +181,6 @@ internal fun BoardScreen(
     fun back() {
         when {
             navigation.isNotEmpty() -> navigation = navigation.dropLast(1)
-            showRelease -> showRelease = false
             else -> onBack()
         }
     }
@@ -199,7 +191,7 @@ internal fun BoardScreen(
             IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, "Open menu", tint = Palette.Muted) }
             Text("Board", color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = titleModifier)
             if (active != null) TextButton(onClick = ::back) {
-                Text(if (navigation.size > 1) "Back to card" else if (showRelease) "Back to release" else "Back to boards")
+                Text(if (navigation.size > 1) "Back to card" else "Back to boards")
             }
             else {
                 if (destinations.isNotEmpty()) {
@@ -225,8 +217,6 @@ internal fun BoardScreen(
                 }
                 TextButton(onClick = { chartVisible = true }, enabled = sources.any { state[it.id]?.loaded == true },
                     modifier = Modifier.testTag("board-chart")) { Text("Chart") }
-                TextButton(onClick = { showRelease = true }, enabled = releaseNames.isNotEmpty(),
-                    modifier = Modifier.testTag("board-release")) { Text("Release") }
             }
         }
 
@@ -237,19 +227,8 @@ internal fun BoardScreen(
             Row(bar, verticalAlignment = Alignment.CenterVertically) { toolbar(Modifier.weight(1f)) }
         }
         ScreenToast()
-        if (active == null && !showRelease) pluginSettings?.invoke()
-        if (showRelease && active == null) {
-            ReleaseScreen(
-                releases = releaseNames,
-                selected = releaseSelected,
-                onSelect = onReleaseSelect,
-                plan = releasePlan,
-                age = releaseAge,
-                onRefresh = { if (refreshIds.isNotEmpty()) onRefresh(refreshIds) },
-                onOpen = { server, id -> navigation = listOf(BoardSelection(server, id)) },
-                onBack = { showRelease = false },
-            )
-        } else if (active != null) {
+        if (active == null) pluginSettings?.invoke()
+        if (active != null) {
             BoardCardDetail(
                 card = card, detail = detail, board = selectedBoard, online = online, id = active.id,
                 onOpen = { id ->
@@ -358,7 +337,7 @@ internal fun BoardScreen(
         val loaded = sources.mapNotNull { source ->
             state[source.id]?.takeIf { it.loaded }?.let { source to it }
         }
-        BoardDependencyChart(loaded, onOpen = { server, id ->
+        BoardDependencyChart(loaded, scopeLabel = servers.firstOrNull { it.id == tab }?.label ?: "All servers", onOpen = { server, id ->
             chartVisible = false
             navigation = listOf(BoardSelection(server, id))
         }, onDismiss = { chartVisible = false })
@@ -774,6 +753,7 @@ private fun BoardCardTile(entry: BoardColumnEntry, onOpen: (String, String) -> U
 @Composable
 internal fun BoardDependencyChart(
     loaded: List<Pair<BoardSource, BoardServer>>,
+    scopeLabel: String = "All servers",
     onOpen: (String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -783,14 +763,15 @@ internal fun BoardDependencyChart(
     ) {
         Column(Modifier.fillMaxSize().background(Palette.Ground).systemBarsPadding().padding(12.dp).testTag("board-graph")) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Dependency chart", color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Dependency chart · $scopeLabel", color = Palette.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 TextButton(onClick = onDismiss) { Text("Close") }
             }
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).testTag("board-graph-scroll"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 loaded.forEach { (source, board) ->
                     if (loaded.size > 1) BoardText(source.label, bold = true)
-                    if (board.cards.isEmpty()) BoardText("No cards.", color = Palette.Muted)
-                    else BoardGraphCanvas(source, board.cards.values.toList(), onOpen)
+                    val open = board.cards.values.filterNot { it.status == "done" }
+                    if (open.isEmpty()) BoardText("No open cards.", color = Palette.Muted)
+                    else BoardGraphCanvas(source, open, onOpen)
                 }
             }
         }

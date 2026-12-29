@@ -31,7 +31,7 @@ class ReleaseScreen237Test {
 
     private fun plan() = buildReleasePlan(
         "2.3.7",
-        mapOf("s1" to BoardServer("store", cards = mapOf(
+        mapOf("s1" to BoardServer("store", loaded = true, cards = mapOf(
             "a" to card("a", "[2.3.7] Done", "done"),
             "b" to card("b", "[2.3.7] Blocked", "blocked", waitingOn = listOf("c")),
             "c" to card("c", "[2.3.7] Needs user", "waiting-on-user", owner = "w1:p1"),
@@ -82,24 +82,18 @@ class ReleaseScreen237Test {
         rule.onNodeWithText("No cards for 2.3.7.").assertIsDisplayed()
     }
 
-    @Test fun backFromACardReturnsToTheReleaseAndThenToTheBoards() {
-        val cards = mapOf("s1" to BoardServer("store", cards = listOf("a" to "First", "b" to "Second")
+    @Test fun boardDoesNotOfferReleaseAndChartNamesSelectedServer() {
+        val cards = mapOf("s1" to BoardServer("store", loaded = true, cards = listOf("a" to "First", "b" to "Second")
             .associate { (id, title) -> id to card(id, "[2.3.7] $title", "doing") }))
         rule.setContent {
             BoardScreen(
-                servers = listOf(BoardSource("s1", "Server one", true)), state = cards,
+                initialTab = "s1", servers = listOf(BoardSource("s1", "Server one", true)), state = cards,
                 onMenu = {}, onBack = {}, onRefresh = {}, onDetail = { _, _ -> null }, onCreate = { _, _ -> },
                 onEdit = { _, _, _ -> }, onNote = { _, _, _ -> }, onResolve = { _, _, _ -> },
-                releaseNames = listOf("2.3.7"), releaseSelected = "2.3.7",
-                releasePlan = buildReleasePlan("2.3.7", cards) { _, _ -> false },
             )
         }
-        rule.onNodeWithTag("board-release").performClick()
-        rule.onNodeWithTag("release-row-b").performClick()
-        rule.onNodeWithTag("release-screen").assertDoesNotExist()
-        rule.onNodeWithText("Back to release").performClick()
-        rule.onNodeWithTag("release-screen").assertIsDisplayed()
-        rule.onNodeWithTag("release-close").performClick()
-        rule.onNodeWithTag("release-screen").assertDoesNotExist()
+        rule.onNodeWithTag("board-release").assertDoesNotExist()
+        rule.onNodeWithTag("board-chart").performClick()
+        rule.onNodeWithText("Dependency chart · Server one").assertIsDisplayed()
     }
 }

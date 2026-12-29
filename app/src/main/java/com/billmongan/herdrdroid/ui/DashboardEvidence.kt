@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import com.billmongan.herdrdroid.board.*
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal const val APP_REPO = "BillJr99/HerdrDroid"
@@ -49,4 +50,18 @@ internal fun readDashboard(repo: String, get: (String) -> String): DashboardEvid
         listOfNotNull(run?.string("name"), run?.string("head_branch"), run?.string("head_sha")?.take(8), it).joinToString(" · ")
     }
     return DashboardEvidence(release, ci)
+}
+
+internal fun activePublicRepos(json: String): List<String> {
+    val repos = JSONArray(json)
+    return (0 until repos.length()).mapNotNull { repos.optJSONObject(it) }
+        .sortedByDescending { it.string("pushed_at") }.mapNotNull { item ->
+        if (item.optBoolean("private") || item.optBoolean("archived") || item.optBoolean("disabled")) null
+        else item.string("full_name")?.takeIf(::validRepo)
+    }.distinctBy { it.lowercase() }
+}
+
+internal fun recentRepositories(owner: String, get: (String) -> String): List<String> {
+    require(Regex("[a-zA-Z0-9-]{1,39}").matches(owner))
+    return activePublicRepos(get("https://api.github.com/users/$owner/repos?sort=pushed&direction=desc&per_page=100"))
 }

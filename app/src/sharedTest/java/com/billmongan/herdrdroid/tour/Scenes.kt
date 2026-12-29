@@ -108,9 +108,9 @@ internal val SCENES: List<Scene> = listOf(
                 vm.screen = Screen.Board
             }
             settle(1_200); picture("board")
-            goTag("board-release"); settle(800)
-            see("1 of 3 done - 1 blocked - 1 needs you"); picture("release")
-            goTag("release-row-r3"); settle(1_200); see("Needs User"); picture("opened card")
+            goTag("board-chart"); settle(800)
+            see("board-graph-node-r2", "board-graph-node-r3"); picture("chart")
+            goTag("board-graph-node-r3"); settle(1_200); see("Needs User"); picture("opened card")
         }
     },
     Scene("crash-offer", emptyMap(), afterCrash = true) {

@@ -24,18 +24,26 @@ internal fun ConnectedDashboard(vm: AppViewModel) {
     val servers = vm.servers.filter { vm.boardAvailable(it.id) }.associate { it.id to it.label }
     val http = remember { OkUpdateHttp() }
     val agent = updateUserAgent(vm.updates.installedVersion)
-    ReleaseDashboard(boards.filterKeys { it in servers }, servers, { vm.leavePage() }) { repo ->
-        readDashboard(repo) { http.getText(it, agent) }
-    }
+    ReleaseDashboard(boards.filterKeys { it in servers }, servers, { vm.leavePage() },
+        checkRepo = { repo -> readDashboard(repo) { http.getText(it, agent) } },
+        discover = { owner -> recentRepositories(owner) { http.getText(it, agent) } },
+    )
 }
 
 @Composable
 internal fun ReleaseDashboard(
     boards: Map<String, BoardServer>, servers: Map<String, String>, close: () -> Unit,
     checkRepo: (String) -> DashboardEvidence,
+    discover: (String) -> List<String> = { emptyList() },
 ) {
     val groups = remember(boards) { dashboardCards(boards) }
-    val choices = (listOf(APP_REPO) + groups.keys).distinctBy { it.lowercase() }
+    var recent by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var owner by rememberSaveable { mutableStateOf(APP_REPO.substringBefore('/')) }
+    var finding by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val searchScope = rememberCoroutineScope()
+    val choices = (listOf(APP_REPO) + groups.keys + recent).distinctBy { it.lowercase() }
     var selected by rememberSaveable { mutableStateOf(APP_REPO) }
     val repo = selected.takeIf { it in choices } ?: APP_REPO
     Column(Modifier.fillMaxSize().background(Palette.Ground).padding(12.dp).testTag("release-dashboard")) {
@@ -44,6 +52,45 @@ internal fun ReleaseDashboard(
             TextButton(onClick = close) { Text("Close") }
         }
         ChoiceMenu(repo, "Repository", "dashboard-repo", choices.map { it to it }) { selected = it }
+        TextButton(onClick = { finding = true }, modifier = Modifier.testTag("dashboard-find")) {
+            Text("Find active repositories")
+        }
+        if (finding) AlertDialog(
+            onDismissRequest = { if (!searching) finding = false },
+            title = { Text("Recent public repositories") },
+            text = {
+                Column {
+                    OutlinedTextField(owner, { owner = it.trim(); problem = null }, enabled = !searching,
+                        singleLine = true, label = { Text("GitHub user or organization") })
+                    problem?.let { Text(it) }
+                }
+            },
+            dismissButton = { TextButton(enabled = !searching, onClick = { finding = false }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(enabled = !searching && owner.isNotBlank(), modifier = Modifier.testTag("dashboard-load"),
+                    onClick = {
+                        searching = true
+                        problem = null
+                        searchScope.launch {
+                            try {
+                                val found = withContext(Dispatchers.IO) { discover(owner) }
+                                if (found.isEmpty()) problem = "No active public repositories found."
+                                else {
+                                    recent = ArrayList(found)
+                                    selected = (listOf(APP_REPO) + groups.keys + recent).first { it.equals(found.first(), true) }
+                                    finding = false
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                problem = "Could not load repositories. Check the account and connection."
+                            } finally {
+                                searching = false
+                            }
+                        }
+                    }) { Text(if (searching) "Loading…" else "Load repositories") }
+            },
+        )
         key(repo) {
             var evidence by remember { mutableStateOf(DashboardEvidence()) }
             var loading by remember { mutableStateOf(false) }
