@@ -1,17 +1,19 @@
 package com.billmongan.herdrdroid
 
-
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.StructuredStepIdentity
 import com.billmongan.herdrdroid.ui.StructuredStepDraftList
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +44,25 @@ class StructuredStepDraftsUi2310Test {
         assertEquals("A", saved?.second?.label)
         assertNull("a future step has no send action", sent)
         assertEquals(0, rule.onAllNodesWithTag("send-step-draft-1").fetchSemanticsNodes().size)
+    }
+
+    @Test fun aHeldPressCannotDraftTheStepThatMovesUnderIt() {
+        val rows = mutableStateOf(listOf(row(1, false), row(2, false)))
+        val saved = mutableListOf<Int>()
+        rule.setContent {
+            StructuredStepDraftList(rows.value, onSave = { r, _ -> saved += r.identity.step },
+                onSend = { error("A future step cannot send") })
+        }
+        rule.onNodeWithTag("draft-step-1-A").performTouchInput { down(center) }
+        rule.runOnIdle { rows.value = rows.value.reversed() }
+        rule.waitForIdle()
+        val moved = rule.onNodeWithTag("draft-step-2-A")
+        moved.performTouchInput { up() }
+        rule.waitForIdle()
+        assertFalse(2 in saved)
+        saved.clear()
+        moved.performClick()
+        rule.runOnIdle { assertEquals(listOf(2), saved) }
     }
 
     @Test fun liveDraftedStepOffersTheExplicitSend() {
