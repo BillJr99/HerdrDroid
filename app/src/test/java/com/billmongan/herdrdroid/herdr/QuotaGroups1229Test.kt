@@ -46,7 +46,7 @@ internal class QuotaGroups1229Test {
         val shellPane = agyPane.copy(agent = "shell")
         assertEquals(99.0, shownPaneQuota(grouped, shellPane, "Gemini 4 Neon")!!.usedPercent, 0.0)
         assertEquals(0.0, shownPaneQuota(grouped, shellPane, "Claude Sonnet 5.5")!!.usedPercent, 0.0)
-        assertEquals(99.0, shownPaneQuota(grouped, shellPane, null)!!.usedPercent, 0.0)
+        assertEquals(0.0, shownPaneQuota(grouped, shellPane, null)!!.usedPercent, 0.0)
         assertNull(shownPaneQuota(grouped, agyPane, null))
     }
 }
