@@ -6,6 +6,8 @@ import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.StructuredQuestions
 import com.billmongan.herdrdroid.herdr.StructuredStepIdentity
+import com.billmongan.herdrdroid.herdr.liveStep
+import com.billmongan.herdrdroid.herdr.stepIdentities
 
 /**
  * 2.3.7 slice 1: connects [StructuredQuestions] to the open pane's live session log (and Claude's

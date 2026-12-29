@@ -4,6 +4,7 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.LogQuestionState
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.StructuredStepIdentity
+import com.billmongan.herdrdroid.herdr.stepIdentities
 
 /** A choice drafted locally for a later step of one structured call. Nothing is sent with it. */
 data class StructuredStepDraft(val identity: StructuredStepIdentity, val choice: Choice)

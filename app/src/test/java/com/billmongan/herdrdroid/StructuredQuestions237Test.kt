@@ -14,6 +14,8 @@ import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.PromptMemo
 import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.herdr.QTab
+import com.billmongan.herdrdroid.herdr.liveStep
+import com.billmongan.herdrdroid.herdr.stepIdentity
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.StructuredOption
 import com.billmongan.herdrdroid.herdr.StructuredQuestions
