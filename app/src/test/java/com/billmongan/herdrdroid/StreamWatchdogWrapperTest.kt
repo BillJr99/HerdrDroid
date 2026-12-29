@@ -18,7 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFailsWith
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,7 +54,7 @@ class StreamWatchdogWrapperTest {
         }
     }
 
-    private class Fixture(private val paneId: String, private val computer: Computer) {
+    private inner class Fixture(private val paneId: String, private val computer: Computer) {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = AppViewModel(app)
         private val server = Server(
@@ -79,15 +79,15 @@ class StreamWatchdogWrapperTest {
 
         @Suppress("UNCHECKED_CAST")
         private fun state(name: String, value: Any?) {
-            (AppViewModel::class.java.getDeclaredField("$name\$delegate").get(vm) as MutableState<Any?>).value = value
+            (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(vm) as MutableState<Any?>).value = value
         }
     }
 
     @Test fun aCancelledPinnedReadPropagatesInsteadOfBecomingAFailedRead() {
         val fixture = Fixture("p-cancel", Computer(failGet = true))
         try {
-            val failure = runBlocking {
-                assertFailsWith<CancellationException> {
+            val failure = assertThrows(CancellationException::class.java) {
+                runBlocking {
                     fixture.vm.checkQuietTurn("fixture", "p-cancel", lastOutputAt = 0L, now = StreamWatchdog.QUIET_MS)
                 }
             }

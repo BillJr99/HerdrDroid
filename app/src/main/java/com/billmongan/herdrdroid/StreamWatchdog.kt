@@ -4,9 +4,7 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.QuestionsAggregator
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
@@ -105,9 +103,6 @@ internal object StreamWatchdog {
 /** Consecutive failed re-reads and the last check, per open pane. */
 internal data class QuietTurn(val failures: Int, val lastCheckedAt: Long)
 
-private val streamWatches = ConcurrentHashMap<Pair<String, String>, QuietTurn>()
-private val streamLocks = ConcurrentHashMap<Pair<String, String>, Mutex>()
-
 /** The read, the listing and the side effects all belong to this link and server. */
 private fun AppViewModel.stillPinned(h: Herdr?, connection: Any?, serverId: String): Boolean =
     herdr === h && h?.connectionIdentity === connection && current?.id == serverId
@@ -125,7 +120,8 @@ internal suspend fun AppViewModel.checkQuietTurn(
     now: Long = System.currentTimeMillis(),
 ): StreamWatchdog.Verdict {
     val key = serverId to paneId
-    val lock = streamLocks.getOrPut(key) { Mutex() }
+    val streamWatches = paneReader.streamWatches
+    val lock = paneReader.streamLocks.getOrPut(key) { kotlinx.coroutines.sync.Mutex() }
     return lock.withLock {
         val beliefPane = paneOn(serverId, paneId)
         val belief = beliefPane?.let { StreamWatchdog.Belief(it, lastOutputAt) }
@@ -149,7 +145,7 @@ internal suspend fun AppViewModel.checkQuietTurn(
                 StreamWatchdog.Fresh.Failed
             }
         }
-        if (!stillPinned(h, connection, serverId)) return@withLock StreamWatchdog.Verdict.KeepWatching
+        if (streamWatches[key] !== track || !stillPinned(h, connection, serverId)) return@withLock StreamWatchdog.Verdict.KeepWatching
         // A fresh listing, never the cached inventory: a scrolled-back pane reads
         // as absent but is still the same occupant. A listing failure proves
         // nothing, so keep the watch and its streak rather than closing or
@@ -167,7 +163,7 @@ internal suspend fun AppViewModel.checkQuietTurn(
         } else {
             false
         }
-        if (!stillPinned(h, connection, serverId)) return@withLock StreamWatchdog.Verdict.KeepWatching
+        if (streamWatches[key] !== track || !stillPinned(h, connection, serverId)) return@withLock StreamWatchdog.Verdict.KeepWatching
         val verdict = StreamWatchdog.decide(belief, fresh, listed, track.failures)
         val next = StreamWatchdog.nextTrack(track, fresh, verdict, now, listingFailure)
         if (next == null) streamWatches.remove(key) else streamWatches[key] = next

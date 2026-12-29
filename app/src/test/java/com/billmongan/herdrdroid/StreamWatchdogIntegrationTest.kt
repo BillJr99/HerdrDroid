@@ -18,7 +18,7 @@ internal class StreamWatchdogIntegrationTest {
         val at = mapOf("p1" to 1_000L, "p3" to 2_000L)
         assertEquals(
             listOf(QuietTurnCandidate("p1", 1_000L), QuietTurnCandidate("p3", 2_000L)),
-            quietTurnCandidates(panes, { at[it] }, now = 1_000L + StreamWatchdog.QUIET_MS),
+            quietTurnCandidates(panes, { at[it] }, now = 2_000L + StreamWatchdog.QUIET_MS),
         )
     }
 
@@ -47,6 +47,21 @@ internal class StreamWatchdogIntegrationTest {
             emptyList<QuietTurnCandidate>(),
             quietTurnCandidates(panes, { 0L }, now = 1_000_000L),
         )
+    }
+
+    @Test fun aNewTurnOrStreamDoesNotInheritConsecutiveFailures() {
+        val r = PaneReader()
+        val key = "s" to "p1"
+        val failed = QuietTurn(2, 42L)
+        r.streamWatches[key] = failed
+        r.noteOutput("s", "p1", 43L)
+        assertNull(r.streamWatches[key])
+        r.streamWatches[key] = failed
+        r.stop()
+        assertNull(r.streamWatches[key])
+        r.streamWatches[key] = failed
+        r.forget()
+        assertNull(r.streamWatches[key])
     }
 
     @Test fun theReaderRecordsAndDropsOutputTimes() {
