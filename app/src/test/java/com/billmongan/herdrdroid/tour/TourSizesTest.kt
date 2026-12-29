@@ -98,7 +98,7 @@ class TourSizesTest(private val name: String, private val look: Look?) {
         private val ONCE = setOf("advice-setting", "recommendations-while-busy", "trouble")
 
         /** They type in dialogs. Without an emulator such a dialog never comes to rest on a phone of 411 dp, so they run at 320 dp only. */
-        private val SMALL = setOf("copy-a-code", "first-start", "requests-with-a-code", "run-as-me", "start-work")
+        private val SMALL = setOf("copy-a-code", "first-start", "requests-with-a-code", "run-as-me", "split-job", "start-work")
 
         @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}") fun walks(): List<Array<Any?>> {
             val (at, of) = System.getenv("TOUR")?.split("/")?.map(String::toInt) ?: return listOf(arrayOf("not asked for", null))
