@@ -16,6 +16,8 @@ class UsageWindowDuration2310Test {
     @Test fun durationOfReadsTheDayCount() {
         assertEquals(259_200L, durationOf("3 day limit"))
         assertEquals(86_400L, durationOf("daily"))
+        assertEquals(86_400L, durationOf("24 hour limit"))
+        assertEquals(3_600L, durationOf("hourly limit"))
         assertEquals(604_800L, durationOf("Claude weekly"))
         assertEquals(18_000L, durationOf("Claude 5-hour"))
         assertEquals(2_592_000L, durationOf("Kiro monthly"))

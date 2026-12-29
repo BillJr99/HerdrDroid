@@ -709,22 +709,25 @@ internal val WINDOW_FIVE_HOUR = Regex("(?i)five[ -]?hour|5[ -]?hour|5h")
 internal val WINDOW_WEEK = Regex("(?i)week")
 internal val WINDOW_MONTH = Regex("(?i)month")
 internal val WINDOW_DAY = Regex("(?i)day|24[ -]?hour|daily")
+internal val WINDOW_HOUR = Regex("(?i)hour")
+private val DAY_COUNT = Regex("\\b(\\d+)[ -]?days?\\b", RegexOption.IGNORE_CASE)
 
 /**
- * A window's fixed length in seconds from its label, or null when the label does not say one (2.3.5 pace).
+ * A window's length in seconds from its label, or null when the label does not say one (2.3.5 pace).
  *
- * This is the same rule [quotaWindowName] and [windowStart] read, so "3 day limit" is three days and not one.
- * A month is the flat 30-day figure, which only the poll schedule uses; a chart or a pace word with a reset
- * reads the calendar month through [windowLengthMs].
+ * A count of days reads the count, so "3 day limit" is three days and not one. A month is the flat
+ * 30-day figure, which only the poll schedule uses; a chart or a pace word with a reset reads the
+ * calendar month through [windowLengthMs].
  */
 internal fun durationOf(label: String): Long? {
-    val words = quotaWindowName(label)?.split(' ') ?: return null
-    return when (words.last()) {
-        "5h" -> 18_000L
-        "week" -> 604_800L
-        "day" -> 86_400L
-        "days" -> words.getOrNull(words.size - 2)?.toLongOrNull()?.takeIf { it > 0 }?.times(86_400L)
-        "month" -> 2_592_000L
+    val days = DAY_COUNT.find(label)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 1 }
+    return when {
+        WINDOW_FIVE_HOUR.containsMatchIn(label) -> 18_000L
+        WINDOW_WEEK.containsMatchIn(label) -> 604_800L
+        WINDOW_MONTH.containsMatchIn(label) -> 2_592_000L
+        days != null -> days * 86_400L
+        WINDOW_DAY.containsMatchIn(label) -> 86_400L
+        WINDOW_HOUR.containsMatchIn(label) -> 3_600L
         else -> null
     }
 }

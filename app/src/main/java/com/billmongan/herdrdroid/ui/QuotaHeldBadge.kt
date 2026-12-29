@@ -133,7 +133,8 @@ internal fun paceStatus(items: List<QuotaItem>, nowMs: Long, estimated: Boolean 
         val reset = item.resets?.let { com.billmongan.herdrdroid.herdr.resetMillis(it, observedAt) } ?: continue
         // The item's own duration when it has one, else the same rule the chart uses, so a restored
         // reading (which loses durationSeconds) and a multi-day or calendar-month label stay right.
-        val lengthMs = item.durationSeconds?.times(1000L) ?: windowLengthMs(item.label, reset, zone) ?: continue
+        val lengthMs = item.durationSeconds?.times(1000L) ?: windowLengthMs(item.label, reset, zone)
+            ?: com.billmongan.herdrdroid.herdr.durationOf(item.label)?.times(1000L) ?: continue
         if (lengthMs <= 0L || reset <= nowMs) continue
         val elapsed = 1.0 - (reset - nowMs).toDouble() / lengthMs
         if (elapsed < 0.0) continue
