@@ -451,8 +451,6 @@ internal fun TypedAnswerDialog(t: TypedAnswer, submitted: Boolean, sending: Bool
 /** The list itself, grouped by server; stateless, for the tests. */
 @Composable
 internal fun QuestionsList(
-    vm: AppViewModel? = null,
-    onStepNote: (QuestionEntry, String) -> Unit = { _, _ -> },
     entries: List<QuestionEntry>,
     now: Long,
     sending: (QuestionEntry) -> Boolean,
@@ -542,6 +540,8 @@ internal fun QuestionsList(
     remind: @Composable (Waiting) -> Unit = {},
     boards: Map<String, com.billmongan.herdrdroid.board.BoardServer> = emptyMap(),
     ticks: (QuestionEntry, Prompt) -> TickDisplay? = { _, _ -> null },
+    vm: AppViewModel? = null,
+    onStepNote: (QuestionEntry, String) -> Unit = { _, _ -> },
 ) {
     val nothing = entries.isEmpty() && hermes.isEmpty() && gateway.isEmpty() && bang.isEmpty() && asks.isEmpty() && messages.isEmpty() && prose.isEmpty() &&
         statuses.isEmpty() && expired.isEmpty()

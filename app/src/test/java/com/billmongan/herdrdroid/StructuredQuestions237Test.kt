@@ -825,7 +825,7 @@ class StructuredQuestions237Test {
     private fun livePrompt(tab: Int, marked: Boolean = true): Prompt {
         val tabs = if (marked) listOf(QTab("Color", false, tab == 0), QTab("Size", false, tab == 1))
         else listOf(QTab("Color"), QTab("Size"))
-        return Prompt(question = "Same?", choices = listOf(Choice("A", "1"), Choice("B", "2")),
+        return Prompt(question = "Same?", choices = listOf(Choice("A", "1", pressEnter = false), Choice("B", "2", pressEnter = false)),
             selected = "1", parts = QuestionParts(tabs, emptyList()), claudeAsk = true)
     }
 
@@ -869,7 +869,7 @@ class StructuredQuestions237Test {
             val id1 = checkNotNull(vm.structuredStepIdentity("fixture", "p1", livePrompt(1)))
             assertEquals(0, id0.step)
             assertEquals(1, id1.step)
-            vm.saveStructuredStepDraft(id1, Choice("A", "1"))
+            vm.saveStructuredStepDraft(id1, Choice("A", "1", pressEnter = false))
             assertFalse("a future step cannot be sent while step 0 is live",
                 vm.sendStructuredStepDraft("fixture", "p1", id1, livePrompt(0), null) {})
             assertEquals(id1, vm.structuredStepDrafts[id1])

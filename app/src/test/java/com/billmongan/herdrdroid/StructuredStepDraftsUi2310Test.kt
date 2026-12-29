@@ -24,7 +24,7 @@ class StructuredStepDraftsUi2310Test {
     private fun identity(step: Int) = StructuredStepIdentity("fixture", "p1", "session-1", "call-1", step)
 
     private fun row(step: Int, live: Boolean, draft: StructuredStepDraft? = null) = StructuredStepDraftRow(
-        identity(step), "Same?", listOf(Choice("A", "1"), Choice("B", "2")), draft, live,
+        identity(step), "Same?", listOf(Choice("A", "1", pressEnter = false), Choice("B", "2", pressEnter = false)), draft, live,
     )
 
     @Test fun futureStepTapOnlySavesALocalDraft() {
@@ -44,7 +44,7 @@ class StructuredStepDraftsUi2310Test {
 
     @Test fun liveDraftedStepOffersTheExplicitSend() {
         var sent: StructuredStepDraftRow? = null
-        val live = row(0, live = true, StructuredStepDraft(identity(0), Choice("A", "1")))
+        val live = row(0, live = true, StructuredStepDraft(identity(0), Choice("A", "1", pressEnter = false)))
         rule.setContent {
             StructuredStepDraftList(listOf(live), onSave = { _, _ -> }, onSend = { sent = it })
         }
