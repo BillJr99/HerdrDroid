@@ -7,9 +7,15 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.LogQuestionState
 import com.billmongan.herdrdroid.herdr.OmpAskWhole
+import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.PromptMemo
+import com.billmongan.herdrdroid.herdr.QuestionParts
+import com.billmongan.herdrdroid.herdr.QTab
+import com.billmongan.herdrdroid.herdr.liveStep
+import com.billmongan.herdrdroid.herdr.stepIdentity
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.StructuredOption
 import com.billmongan.herdrdroid.herdr.StructuredQuestions
@@ -798,6 +804,141 @@ class StructuredQuestions237Test {
                 "multi-step Checking card must either fall back to unread card (null) or show no step-1 option rows",
                 checking == null || checking.choices.isEmpty(),
             )
+        }
+    }
+
+    // 2.3.10: a later step can be drafted locally, but only its exact verified identity may send.
+
+    private fun identicalStepsJson(): String = JSONObject().put(
+        "questions",
+        JSONArray()
+            .put(stepJson("Color"))
+            .put(stepJson("Size")),
+    ).toString()
+
+    private fun stepJson(header: String): JSONObject = JSONObject()
+        .put("header", header)
+        .put("question", "Same?")
+        .put("multiSelect", false)
+        .put("options", JSONArray().put(JSONObject().put("label", "A")).put(JSONObject().put("label", "B")))
+
+    private fun livePrompt(tab: Int, marked: Boolean = true): Prompt {
+        val tabs = if (marked) listOf(QTab("Color", false, tab == 0), QTab("Size", false, tab == 1))
+        else listOf(QTab("Color", false, false), QTab("Size", false, false))
+        return Prompt(question = "Same?", choices = listOf(Choice("A", "1", pressEnter = false), Choice("B", "2", pressEnter = false)),
+            selected = "1", parts = QuestionParts(tabs, emptyList()), claudeAsk = true)
+    }
+
+    @Test fun duplicateStepWordingUsesTheMarkedLiveTabNotTheFirstMatch() {
+        val q = checkNotNull(StructuredQuestions.parseClaude("call-1", identicalStepsJson(), open = true))
+            .copy(realCallId = true)
+        assertEquals(0, q.liveStep(livePrompt(0)))
+        assertEquals(1, q.liveStep(livePrompt(1)))
+        assertNull("two identical steps with no marked tab are ambiguous", q.liveStep(livePrompt(0, marked = false)))
+    }
+
+    @Test fun fallbackCallIdAndBlankSessionCannotHoldADraft() {
+        val pane = com.billmongan.herdrdroid.herdr.Pane(
+            "p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/fixture", sessionId = "session-1",
+        )
+        val q = checkNotNull(StructuredQuestions.parseClaude("call-1", identicalStepsJson(), open = true))
+        assertNull(q.copy(realCallId = false).stepIdentity("s", pane, 0))
+        assertNull(q.stepIdentity("s", pane.copy(sessionId = ""), 0))
+        assertEquals("session-1", checkNotNull(q.copy(realCallId = true).stepIdentity("s", pane, 0)).session)
+    }
+
+    @Test fun replacementCallOrSessionChangesTheIdentity() {
+        val first = checkNotNull(StructuredQuestions.parseClaude("call-1", identicalStepsJson(), open = true)).copy(realCallId = true)
+        val second = checkNotNull(StructuredQuestions.parseClaude("call-2", identicalStepsJson(), open = true)).copy(realCallId = true)
+        val pane = com.billmongan.herdrdroid.herdr.Pane(
+            "p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/fixture", sessionId = "session-1",
+        )
+        assertNotEquals(first.stepIdentity("s", pane, 1), second.stepIdentity("s", pane, 1))
+        assertNotEquals(
+            first.stepIdentity("s", pane, 1),
+            first.stepIdentity("s", pane.copy(sessionId = "session-2"), 1),
+        )
+        assertEquals("server is part of the identity", "s", checkNotNull(first.stepIdentity("s", pane, 1)).server)
+    }
+
+    @Test fun draftsOnlySendForTheMatchingLiveStepAndClearOnReplacement() {
+        withFixture("claude", "") {
+            status(Status.NEEDS_YOU, sessionId = "session-1")
+            loadLiveLog(toolJson("k1", "call-1", "AskUserQuestion", identicalStepsJson(), "run"))
+            val id0 = checkNotNull(vm.structuredStepIdentity("fixture", "p1", livePrompt(0)))
+            val id1 = checkNotNull(vm.structuredStepIdentity("fixture", "p1", livePrompt(1)))
+            assertEquals(0, id0.step)
+            assertEquals(1, id1.step)
+            vm.saveStructuredStepDraft(id1, Choice("A", "1", pressEnter = false))
+            assertFalse("a future step cannot be sent while step 0 is live",
+                vm.sendStructuredStepDraft("fixture", "p1", id1, livePrompt(0), null) {})
+            assertEquals(id1, vm.structuredStepDrafts[id1]?.identity)
+            loadLiveLog(toolJson("k2", "call-2", "AskUserQuestion", identicalStepsJson(), "run"))
+            vm.pruneStructuredStepDrafts("fixture", "p1")
+            val rows = vm.structuredStepDraftRows("fixture", "p1", livePrompt(1))
+            assertEquals(2, rows.size)
+            assertNull("the replacement call drops the old draft", rows.single { it.identity.step == 1 }.draft)
+            assertNull(vm.structuredStepDrafts[id1])
+        }
+    }
+
+    @Test fun aRejectedSendKeepsTheDraftForAnotherTry() {
+        withFixture("claude", "") {
+            status(Status.NEEDS_YOU, sessionId = "session-1")
+            loadLiveLog(toolJson("k1", "call-1", "AskUserQuestion", identicalStepsJson(), "run"))
+            val live = livePrompt(1)
+            val id = checkNotNull(vm.structuredStepIdentity("fixture", "p1", live))
+            val draft = StructuredStepDraft(id, Choice("A", "1", pressEnter = false))
+            vm.saveStructuredStepDraft(id, draft.choice)
+            // An answer is already going, so giveAnswer refuses this one without sending.
+            val old = HeldAnswer("fixture", requireNotNull(vm.pane("p1")), live, AnswerAct.Pick(draft.choice), draft.choice.label)
+            old.phase = AnswerPhase.SENDING
+            vm.heldAnswers["fixture" to "p1"] = old
+            var why = ""
+            assertTrue(vm.sendStructuredStepDraft("fixture", "p1", id, live, vm.cardTarget("p1")) { why = it })
+            assertEquals(ANSWER_ALREADY_SENDING, why)
+            assertEquals("the refused draft stays", draft, vm.structuredStepDrafts[id])
+        }
+    }
+
+    @Test fun completionClearsOnlyTheDraftThatWasSentAndNeverANewerEdit() {
+        withFixture("claude", "") {
+            status(Status.NEEDS_YOU, sessionId = "session-1")
+            loadLiveLog(toolJson("k1", "call-1", "AskUserQuestion", identicalStepsJson(), "run"))
+            val live = livePrompt(1)
+            val id = checkNotNull(vm.structuredStepIdentity("fixture", "p1", live))
+            val first = StructuredStepDraft(id, Choice("A", "1", pressEnter = false))
+            vm.saveStructuredStepDraft(id, first.choice)
+            vm.completeStructuredStepDraft(id, first)
+            assertNull(vm.structuredStepDrafts[id])
+            val newer = StructuredStepDraft(id, Choice("B", "2", pressEnter = false))
+            vm.saveStructuredStepDraft(id, newer.choice)
+            vm.completeStructuredStepDraft(id, first)
+            assertEquals("a newer edit of the same step survives", newer, vm.structuredStepDrafts[id])
+        }
+    }
+
+    @Test fun aDraftForAnotherPaneOrServerIsNotSent() {
+        withFixture("claude", "") {
+            status(Status.NEEDS_YOU, sessionId = "session-1")
+            loadLiveLog(toolJson("k1", "call-1", "AskUserQuestion", identicalStepsJson(), "run"))
+            val live = livePrompt(1)
+            val id = checkNotNull(vm.structuredStepIdentity("fixture", "p1", live))
+            vm.saveStructuredStepDraft(id, Choice("A", "1", pressEnter = false))
+            val right = checkNotNull(vm.cardTarget("p1"))
+            var why = ""
+            assertFalse(vm.sendStructuredStepDraft("fixture", "p1", id, live, right.copy(server = "other")) { why = it })
+            assertTrue(why, why.contains("another pane or server"))
+            assertNotNull("a refused target keeps the draft", vm.structuredStepDrafts[id])
+        }
+    }
+
+    @Test fun blankSessionHasNoStepIdentity() {
+        withFixture("claude", "") {
+            status(Status.NEEDS_YOU)
+            loadLiveLog(toolJson("k1", "call-1", "AskUserQuestion", identicalStepsJson(), "run"))
+            assertNull(vm.structuredStepIdentity("fixture", "p1", livePrompt(1)))
+            assertTrue(vm.structuredCallIdentities("fixture", "p1").isEmpty())
         }
     }
 }

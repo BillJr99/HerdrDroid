@@ -52,7 +52,55 @@ data class StructuredQuestion(
     val steps: List<StructuredStep> = listOf(StructuredStep(null, question, options, multi)),
     val lead: List<String> = emptyList(),
     val notes: List<String> = emptyList(),
+    /** False when [callId] came from a fallback key instead of the log's real tool call id. */
+    val realCallId: Boolean = false,
 )
+
+/**
+ * 2.3.10: one staged step of one structured call, scoped by server, pane and the pane's verified
+ * session. A fallback call id or a blank session cannot hold a draft.
+ */
+data class StructuredStepIdentity(
+    val server: String,
+    val pane: String,
+    val session: String,
+    val call: String,
+    val step: Int,
+)
+
+internal fun StructuredQuestion.stepIdentity(server: String, pane: Pane, step: Int): StructuredStepIdentity? {
+    val session = pane.namedSession?.takeIf { it.isNotBlank() } ?: return null
+    if (!realCallId || callId.isBlank() || step !in steps.indices) return null
+    return StructuredStepIdentity(server, pane.id, session, callId, step)
+}
+
+/** Every stagable step of this call on this pane, oldest first. */
+internal fun StructuredQuestion.stepIdentities(server: String, pane: Pane): List<StructuredStepIdentity> =
+    steps.indices.mapNotNull { stepIdentity(server, pane, it) }
+
+internal fun StructuredQuestion.stepMatchesLive(step: Int, live: Prompt): Boolean {
+    val expected = steps.getOrNull(step) ?: return false
+    return StructuredQuestions.matchesQuestion(
+        live,
+        StructuredQuestion(callId, expected.question, expected.options, expected.multi, open = true,
+            steps = listOf(expected), realCallId = realCallId),
+    )
+}
+
+/**
+ * Which step the live [prompt] shows. The styled tab bar decides between two steps with identical
+ * wording; without a marked current tab, only one content match is accepted. Null when ambiguous.
+ */
+internal fun StructuredQuestion.liveStep(prompt: Prompt): Int? {
+    val matches = steps.indices.filter { stepMatchesLive(it, prompt) }.toSet()
+    val tabs = prompt.shownParts().tabs
+    val marked = tabs.withIndex().filter { it.value.current }
+    return when {
+        marked.size == 1 && marked.single().index in steps.indices && marked.single().index in matches -> marked.single().index
+        marked.isEmpty() && matches.size == 1 -> matches.single()
+        else -> null
+    }
+}
 
 /** What the session log says about a structured question call on a pane. */
 sealed class LogQuestionState {
@@ -206,6 +254,7 @@ internal object StructuredQuestions {
         val open = if (call.name == "request_user_input_async")
             call.state != ToolState.ERROR && session.drop(at + 1).none { it is UserItem }
         else call.state == ToolState.RUNNING
+        val realCallId = !call.id.isNullOrBlank()
         val callId = call.id?.takeIf(String::isNotBlank) ?: call.key
         val parsed = when (a) {
             "claude" -> parseClaude(callId, call.input, open)
@@ -214,10 +263,11 @@ internal object StructuredQuestions {
             else -> parseJson(callId, call.input, open, openCode = true)
         }
         return when {
-            open && parsed != null -> LogQuestionState.Open(parsed, atSessionEnd = session.lastOrNull() === call,
+            open && parsed != null -> LogQuestionState.Open(parsed.copy(realCallId = realCallId),
+                atSessionEnd = session.lastOrNull() === call,
                 queued = a == "codex" && call.name == "request_user_input_async" && call.state == ToolState.OK)
             open -> LogQuestionState.Unavailable
-            else -> LogQuestionState.Clear(parsed)
+            else -> LogQuestionState.Clear(parsed?.copy(realCallId = realCallId))
         }
     }
 

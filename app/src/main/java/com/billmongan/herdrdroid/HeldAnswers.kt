@@ -78,6 +78,14 @@ internal class HeldAnswer(
     var arrived by mutableStateOf(false)
     /** Why it was dropped. */
     var note by mutableStateOf<String?>(null)
+    private var deliveredNotified = false
+
+    /** Tells the one [delivered] callback once, however many completion paths reach it. */
+    fun notifyDelivered() {
+        if (deliveredNotified) return
+        deliveredNotified = true
+        delivered()
+    }
     /** It has waited, so the box it was typed in is gone. */
     var waited = false
     /** It waited for the connection, or for the app to be back in front, and its card said that it would go. You may have looked away since. */
@@ -255,7 +263,7 @@ internal fun AppViewModel.answerAgain(a: HeldAnswer): (() -> Unit)? {
     }
     return {
         giveAnswer(HeldAnswer(a.server, pane, card, act, a.label, a.fromQuestions, a.feedback, delivered = {
-            a.delivered()
+            a.notifyDelivered()
             // The words were kept in the answer box when the first try was dropped.
             if (act is AnswerAct.Typed && chatAnswerDraft(a.server, pane.id)?.text?.trim() == act.text.trim()) setChatAnswerDraft(a.server, pane.id, null)
         }))
@@ -426,7 +434,7 @@ internal fun AppViewModel.record(a: HeldAnswer, arrival: Arrival) {
 }
 
 private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
-    if (went) record(a, Arrival.ARRIVED)
+    if (went) { record(a, Arrival.ARRIVED); a.notifyDelivered() }
     a.autoDismiss?.cancel()
     a.end(went)
     val key = a.server to a.pane.id
@@ -641,7 +649,7 @@ internal suspend fun AppViewModel.attempt(a: HeldAnswer, target: AppViewModel.Ca
         when (val act = a.act) {
             is AnswerAct.Pick -> answerChoice(a.pane.id, a.prompt, act.choice, target = target, confirmed = true)
             is AnswerAct.Key -> answerCardKey(target, a.prompt, act.key, a.label)
-            is AnswerAct.Typed -> answerTyped(target, a.prompt, act.choice, act.text) { t.delivered = true; a.delivered() }
+            is AnswerAct.Typed -> answerTyped(target, a.prompt, act.choice, act.text) { t.delivered = true; a.notifyDelivered() }
         }
     } finally {
         answerAttempt.remove()
@@ -699,7 +707,7 @@ private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
     val still = whetherStillAsked(a, said)
     if (heldAnswer(a.server, a.pane.id) !== a) return
     if (still == false) {
-        if (!t.delivered && a.act is AnswerAct.Typed) a.delivered()
+        if (!t.delivered && a.act is AnswerAct.Typed) a.notifyDelivered()
         forget(a, went = true)
         if (answersTheLast(a)) viewModelScope.launch { submitAfter(a) }
         return
