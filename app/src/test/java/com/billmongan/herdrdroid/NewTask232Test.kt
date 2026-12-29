@@ -98,8 +98,13 @@ class NewTask232Test {
         fun tryDelivery() {
             vm.updateQueued(row.id) { it.copy(leaving = true, sending = true, sendingSince = System.currentTimeMillis()) }
             assertTrue(vm.queuedById(row.id)?.leaving == true)
+            // Finish this check before the next attempt changes the fake server's reply.
+            val before = admitted
             vm.checkSplitDelivery(row, pane) { admitted++ }
-            repeat(4) { idle() }
+            val deadline = System.nanoTime() + 5_000_000_000L
+            fun finished() = admitted != before || vm.queuedById(row.id)?.leaving == false
+            while (!finished() && System.nanoTime() < deadline) idle()
+            assertTrue("Delivery check did not finish", finished())
         }
         holdReply = """{"${row.splitLabel}":null}"""
         tryDelivery()
