@@ -465,7 +465,7 @@ internal class AskRig(val a: AskSide = AskSide("fixture-a"), val b: AskSide = As
         field("lastPreviewsAt").setLong(vm, Long.MAX_VALUE)
         vm.screen = Screen.Questions
         // The Plugins screen folds its cards; the tests of what is in them see them unfolded.
-        vm.pluginChecks.unfolded = com.billmongan.herdrdroid.plugins.AppPlugin.entries.map { it.key }.toSet() + com.billmongan.herdrdroid.ui.MESSAGING
+        vm.pluginChecks.unfolded = com.billmongan.herdrdroid.plugins.AppPlugin.entries.map { it.key }.toSet()
         idle()
     }
 

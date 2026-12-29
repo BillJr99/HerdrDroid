@@ -212,15 +212,9 @@ private fun PluginRow(vm: AppViewModel, plugin: AppPlugin) {
  * file is the source; the switches below call the plugin's private-set and the page reads private-get.
  */
 @Composable
-internal fun PrivatePanesSettings(vm: AppViewModel, servers: List<Server>) {
+internal fun PrivatePanesSettings(vm: AppViewModel, server: Server) {
     Text("Private panes", color = Palette.Ink, fontSize = 16.sp)
-    if (servers.isEmpty()) { SettingNote("Add a server first."); return }
-    servers.forEach { s -> key(s.id) {
-        // The server's own file is the source, so a visit reads it; a failure keeps the last list and says so.
-        if (vm.pluginChecks.off(s.id, AppPlugin.ADVICE))
-            SettingNote("Turn on Coordinator recommendations for ${s.label} to edit private panes.")
-        else PrivatePanesServer(vm, s)
-    } }
+    PrivatePanesServer(vm, server)
     SettingNote("Questions from private panes are never sent to the coordinator. With none marked, all panes are public.")
 }
 
@@ -248,7 +242,6 @@ private fun PrivatePanesServer(vm: AppViewModel, server: Server) {
             busy = false
         }
     }
-    if (server.label.isNotBlank()) Text(server.label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     if (!live) SettingNote("Not connected, so the server's list cannot be read.")
     if (live && (busy || marks.unreadable)) SettingNote("Checking which panes are private.")
     error?.let {

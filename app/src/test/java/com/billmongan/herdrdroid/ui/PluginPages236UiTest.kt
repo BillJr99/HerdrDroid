@@ -34,6 +34,7 @@ internal fun ComposeContentTestRule.showPluginPages(rig: AskRig, font: Float = 1
     setContent {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font)) {
             when (val page = vm.screen) {
+                is Screen.Part -> SettingsPartScreen(vm, page)
                 is Screen.Plugins -> PluginsScreen(vm, page.back)
                 is Screen.Plugin -> PluginScreen(vm, AppPlugin.entries.single { it.key == page.plugin }, page.server, page.back)
                 else -> Unit
@@ -62,12 +63,13 @@ class PluginPages236UiTest {
     private fun AskRig.settled(id: String = a.server.id) =
         rule.waitUntil(10_000) { rule.runOnIdle { AppPlugin.entries.none { vm.pluginChecks.state(id, it) == PluginState.Checking } } }
 
-    @Test fun disabledPluginsKeepTheirSettingsOnTheirOwnPage() = rig {
+    @Test fun disabledPluginsKeepPowerControlsButHideSettings() = rig {
         val p = AppPlugin.APPROVALS
         approvals.enabled = false
         a.plugins.herdr[p.id] = approvals
         rule.showPluginPages(this, plugin = p); settled()
-        rule.onNodeWithTag("plugin-settings-${p.key}").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("plugin-settings-${p.key}").assertDoesNotExist()
+        rule.onNodeWithTag("plugin-on-${p.key}-${a.server.id}").assertExists()
         assertEquals(false, vm.pluginChecks.has(a.server.id, p))
     }
 

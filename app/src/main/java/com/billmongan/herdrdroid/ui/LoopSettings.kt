@@ -78,41 +78,42 @@ internal fun LoopSettings(vm: AppViewModel, servers: List<Server>) {
                 delay(30_000)
             }
         }
-        SectionHead("Loops on ${s.label}")
-        if (online && disabled) {
-            SettingNote("Loop is off.", "loop-worker-${s.id}")
-        } else {
-            if (online) {
-                val worker = when {
-                    vm.loop.starting(s.id) -> "Starting worker…"
-                    !vm.loop.loaded(s.id) -> if (vm.loop.problem(s.id) == null) "Checking worker…" else "Worker status unknown"
-                    vm.loop.running(s.id) -> "Worker running"
-                    else -> "Worker stopped. Checking again shortly."
+        Section("Loops on ${s.label}") {
+            if (online && disabled) {
+                SettingNote("Loop is off.", "loop-worker-${s.id}")
+            } else {
+                if (online) {
+                    val worker = when {
+                        vm.loop.starting(s.id) -> "Starting worker…"
+                        !vm.loop.loaded(s.id) -> if (vm.loop.problem(s.id) == null) "Checking worker…" else "Worker status unknown"
+                        vm.loop.running(s.id) -> "Worker running"
+                        else -> "Worker stopped. Checking again shortly."
+                    }
+                    SettingNote(worker, "loop-worker-${s.id}")
                 }
-                SettingNote(worker, "loop-worker-${s.id}")
+                val message = when {
+                    !online -> "Offline. Reconnect to check Loop."
+                    !vm.loop.loaded(s.id) -> if (vm.loop.problem(s.id) == null) "Reading loops…" else "Couldn't read the loops."
+                    !vm.loop.running(s.id) -> null
+                    !vm.loop.known(s.id) -> "Could not check which panes are public."
+                    loops.isEmpty() -> "No loop is running."
+                    else -> null
+                }
+                if (message != null) SettingNote(message, "loop-empty-${s.id}")
+                if (online && vm.loop.loaded(s.id)) {
+                    loops.forEach { row -> LoopRowView(vm, s, row) }
+                    if (loops.isNotEmpty()) TextButton(
+                        enabled = !vm.loop.busy(s.id), onClick = { vm.loop.stopAll(s.id, loops) },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("loop-stop-all-${s.id}"),
+                    ) { Text("Stop all loops on ${s.label}") }
+                    if (vm.loop.running(s.id) && vm.loop.known(s.id)) StartLoop(vm, s)
+                }
+                if (online) TextButton(
+                    enabled = !vm.loop.busy(s.id), onClick = { vm.loop.refresh(s.id, true) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("loop-refresh-${s.id}"),
+                ) { Text("Refresh loops") }
+                vm.loop.problem(s.id)?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("loop-error-${s.id}")) }
             }
-            val message = when {
-                !online -> "Offline. Reconnect to check Loop."
-                !vm.loop.loaded(s.id) -> if (vm.loop.problem(s.id) == null) "Reading loops…" else "Couldn't read the loops."
-                !vm.loop.running(s.id) -> null
-                !vm.loop.known(s.id) -> "Could not check which panes are public."
-                loops.isEmpty() -> "No loop is running."
-                else -> null
-            }
-            if (message != null) SettingNote(message, "loop-empty-${s.id}")
-            if (online && vm.loop.loaded(s.id)) {
-                loops.forEach { row -> LoopRowView(vm, s, row) }
-                if (loops.isNotEmpty()) TextButton(
-                    enabled = !vm.loop.busy(s.id), onClick = { vm.loop.stopAll(s.id, loops) },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("loop-stop-all-${s.id}"),
-                ) { Text("Stop all loops on ${s.label}") }
-                if (vm.loop.running(s.id) && vm.loop.known(s.id)) StartLoop(vm, s)
-            }
-            if (online) TextButton(
-                enabled = !vm.loop.busy(s.id), onClick = { vm.loop.refresh(s.id, true) },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("loop-refresh-${s.id}"),
-            ) { Text("Refresh loops") }
-            vm.loop.problem(s.id)?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("loop-error-${s.id}")) }
         }
     } }
 }
@@ -167,7 +168,7 @@ private fun StartLoop(vm: AppViewModel, server: Server) {
     /** Any edit drops the old confirmation, so a changed pane, prompt or rule never starts unchecked. */
     fun edit(block: () -> Unit) { summary = false; block() }
     Column(Modifier.fillMaxWidth().testTag("loop-start-${server.id}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Start a loop on ${server.label}", color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text("Start a loop", color = Palette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         ChoiceMenu(
             chosen?.let { sessionName(it) } ?: "Choose a pane",
             "Choose a pane", "loop-pane-${server.id}", choices,

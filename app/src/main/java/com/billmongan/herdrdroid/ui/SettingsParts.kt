@@ -8,7 +8,7 @@ import com.billmongan.herdrdroid.plugins.pluginChecks
 
 /** 2.3.5: the pages of settings. Those not [inSettings] have an entry in the left menu, or a gear on their screen. */
 enum class SettingsPart(val title: String, internal val inSettings: Boolean = false) {
-    APPEARANCE("Appearance", true), LOCK("App lock", true), CHATS("Chats", true), UPDATES("Updates", true),
+    APPEARANCE("Appearance", true), LOCK("App lock", true), CHATS("Chats", true), MESSAGING("Agent messaging", true), UPDATES("Updates", true),
     VOICE("Voice Control"), NOTIFICATIONS("Notifications"), DIAGNOSTICS("Diagnostics"), TIMED("Timed default"),
 }
 
@@ -68,7 +68,6 @@ internal const val SEEK_USAGE = "usage-alerts"
 internal const val SEEK_CONNECTION = "connection"
 internal const val SEEK_ADVICE = "coordinator-advice"
 internal const val SEEK_PAUSE = "message-pause"
-internal const val SEEK_MESSAGING = "agent-messaging"
 
 /** Every setting of the app, by the words on its own screen. */
 internal val SETTINGS_INDEX: List<SettingEntry> = buildList {
@@ -88,9 +87,8 @@ internal val SETTINGS_INDEX: List<SettingEntry> = buildList {
     add(SettingEntry("Ask the coordinator for a recommendation", "Coordinator recommendations", "advice always idle never", plugin = AppPlugin.ADVICE))
     add(SettingEntry("Private panes", "Coordinator recommendations", "privacy names", plugin = AppPlugin.ADVICE))
     add(SettingEntry("Pause messages", "Coordinator", "quiet hold 15 minutes automatic", seek = SEEK_PAUSE))
-    add(SettingEntry("Agent cross-server messaging", "Plugins", "agents other servers", seek = SEEK_MESSAGING))
-    add(SettingEntry("Ask before delivering agent messages", "Plugins", "agents other servers confirm", seek = SEEK_MESSAGING))
-    add(SettingEntry("Tell agents about cross-server messaging", "Plugins", "notice", seek = SEEK_MESSAGING))
+    part(SettingsPart.MESSAGING, "Agent cross-server messaging" to "agents other servers",
+        "Ask before delivering agent messages" to "agents other servers confirm", "Tell agents about cross-server messaging" to "notice")
     add(SettingEntry("Tell agents how you answer", "Plugins", "notice approvals questions", plugin = AppPlugin.APPROVALS))
     add(SettingEntry("Approval code", "Plugins", "authenticator totp six digits key", plugin = AppPlugin.APPROVAL_CODE))
     add(SettingEntry("Run as me", "Plugins", "commands code", plugin = AppPlugin.APPROVAL_CODE))
