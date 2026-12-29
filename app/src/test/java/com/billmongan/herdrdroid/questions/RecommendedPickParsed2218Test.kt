@@ -26,7 +26,16 @@ class RecommendedPickParsed2218Test {
     private val junieQuestion get() = res("/captures/hd2217-junie/fixture-question-single.txt")
 
     @Test fun aCodexQueueMarkerOnlyOffersAManualPick() {
-        val p = checkNotNull(detectPrompt(res("/screens/codex/derived-2.2.15-queued-question/queued.txt").trimEnd(), true, "codex"))
+        val screen = res("/screens/codex/derived-2.2.15-queued-question/queued.txt").trimEnd()
+        val removal = checkNotNull(detectPrompt(screen, true, "codex"))
+        assertEquals(Risk.HIGH, riskOf(removal))
+        assertNull(batchChoice(removal, null))
+        assertNull(ownRecommendation(removal))
+        assertNull(recommendedChoice(removal))
+        assertNull(notificationRecommendedChoice(removal))
+        val safe = screen.substringBefore("? The build host") + "? Which cache strategy?\n\n" +
+            screen.substring(screen.indexOf("  • Rotate"))
+        val p = checkNotNull(detectPrompt(safe, true, "codex"))
         assertTrue(p.codexQueued)
         assertEquals("Rotate the Ferrite cache (Recommended)", p.choices.first().label)
         assertNull(recommendedChoice(p))
