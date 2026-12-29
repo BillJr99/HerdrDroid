@@ -112,7 +112,7 @@ class CheckParts(unittest.TestCase):
 
     def test_the_list_is_the_one_of_the_run(self):
         lines = [l for l in (HERE / "parts-before.txt").read_text().splitlines() if l and not l.startswith("#")]
-        self.assertEqual(857, len(lines))
+        self.assertEqual(1275, len(lines))
         self.assertTrue(all(l.count("|") == 4 for l in lines))
 
     def test_a_new_check_is_reported_once(self):
