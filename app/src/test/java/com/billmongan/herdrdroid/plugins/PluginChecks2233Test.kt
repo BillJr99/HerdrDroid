@@ -368,6 +368,40 @@ class PluginChecks2233Test {
         }
     }
 
+    @Test fun bridgeBackupPreservesRelativeLinkAndRefusesAnOccupiedDestination() {
+        val home = java.nio.file.Files.createTempDirectory("bridge-backup").toFile()
+        val link = java.io.File(home, AppPlugin.HERDR_BRIDGE.home)
+        val target = java.io.File(link.parentFile, "original")
+        val backup = ".herdr-bridge-backup-123"
+        fun move(restore: Boolean) = ProcessBuilder("sh", "-c", backupBridgeCommand(backup, restore))
+            .apply { environment()["HOME"] = home.path }.start().waitFor()
+        try {
+            target.mkdirs()
+            val sentinel = java.io.File(target, "kept").apply { writeText("unchanged") }
+            java.nio.file.Files.createSymbolicLink(link.toPath(), java.nio.file.Paths.get("original"))
+            assertEquals(0, move(false))
+            assertTrue(link.mkdir())
+            assertTrue(move(true) != 0)
+            assertTrue(link.delete())
+            assertEquals(0, move(true))
+            assertEquals(sentinel.canonicalFile, java.io.File(link, "kept").canonicalFile)
+            assertEquals("unchanged", sentinel.readText())
+            assertTrue(move(false) != 0)
+        } finally {
+            if (java.nio.file.Files.isSymbolicLink(link.toPath())) link.delete()
+            home.deleteRecursively()
+        }
+    }
+
+    @Test fun manageRejectsAChangedRegistration() = rig {
+        val p = AppPlugin.APPROVALS
+        a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, "/work/first")
+        check()
+        a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, "/work/second")
+        assertTrue(run(p, PluginAct.UPDATE).failed)
+        assertTrue(a.plugins.uploaded.isEmpty())
+    }
+
     @Test fun anUpdateReplacesTheOlderCopyAndAnOwnFolderIsNotWrittenTo() = rig {
         a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("0.1.0", true, "/work/mine", PluginFiles.CHANGED)
         check()

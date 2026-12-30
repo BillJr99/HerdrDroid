@@ -124,10 +124,14 @@ class PluginsSettings2233UiTest {
         assertEquals(PluginAct.UPDATE, pluginButton(p, own, null).act)
         assertEquals("an old Board in another folder too", PluginAct.UPDATE, pluginButton(AppPlugin.BOARD, own, null).act)
         val changed = own.copy(changed = true)
-        assertEquals("a changed copy is never offered an update there", PluginButton("Installed", false), pluginButton(AppPlugin.BOARD, changed, null))
+        val manage = PluginButton("Manage", true, PluginAct.UPDATE)
+        assertEquals(manage, pluginButton(AppPlugin.BOARD, changed, null))
+        assertEquals(manage, pluginButton(AppPlugin.APPROVALS, own.copy(newer = null), null))
+        assertEquals(PluginAct.ENABLE, pluginButton(p, own.copy(enabled = false), null).act)
+        assertTrue(!pluginButton(p, own.copy(own = "another folder"), null).enabled)
         assertTrue(checkNotNull(pluginStateText(AppPlugin.BOARD, changed)).startsWith("Installed, changed on this server."))
         assertEquals(PluginButton("Installed", false), pluginButton(AppPlugin.HERDR_BRIDGE, own, null))
-        assertTrue("Update that folder yourself" in checkNotNull(pluginStateText(AppPlugin.HERDR_BRIDGE, own)))
+        assertEquals(manage, pluginButton(AppPlugin.HERDR_BRIDGE, own.copy(own = AppPlugin.HERDR_BRIDGE.folder), null))
         assertTrue(checkNotNull(pluginStateText(p, PluginState.Unknown("why"))).startsWith("Could not check"))
     }
 
