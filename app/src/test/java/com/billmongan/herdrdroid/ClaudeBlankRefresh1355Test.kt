@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.ClaudeTallAskScanVm2212Test.Fixture
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -51,9 +52,12 @@ class ClaudeBlankRefresh1355Test {
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
     }
 
-    private fun Fixture.guardedAnswer(prompt: Prompt) = runBlocking {
+    /** Send a tap for [prompt] through the real answer path; true when keys went out. */
+    private fun Fixture.answer(prompt: Prompt): Boolean {
         val target = checkNotNull(vm.cardTarget("p1"))
-        target.freshAnswerGuarded(target.client, prompt)
+        vm.answerChoice("p1", prompt, prompt.choices.first(), target = target, feedback = {})
+        settle()
+        return sent.isNotEmpty()
     }
 
     @Test fun oneBlankRefreshKeepsThePreviewButCannotAnswerIt() = fixture {
@@ -72,7 +76,7 @@ class ClaudeBlankRefresh1355Test {
         assertEquals(confirmed.question, kept!!.prompt.question)
 
         // ...but the same blank live read cannot authorise an answer.
-        assertNull("a blank screen must not satisfy the guarded answer read", guardedAnswer(kept.prompt))
+        assertFalse("a blank screen must not authorise an answer", answer(kept.prompt))
     }
 
     @Test fun theRetainedPreviewRecoversWhenAFreshReadConfirmsTheAsk() = fixture {
@@ -88,7 +92,7 @@ class ClaudeBlankRefresh1355Test {
         val recovered = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
         assertFalse(recovered.terminalReview)
         assertEquals(retained.prompt.question, recovered.question)
-        assertNotNull("a fresh confirming read makes the card answerable again", guardedAnswer(recovered))
+        assertTrue("a fresh confirming read makes the card answerable again", answer(recovered))
     }
 
     @Test fun aGenuineResolvedScreenClearsTheRetainedPreview() = fixture {
@@ -107,3 +111,4 @@ class ClaudeBlankRefresh1355Test {
         val parsed = vm.cardParse("p1", vm.paneText)
         assertTrue("nothing question-like remains: $parsed", parsed == null || parsed.terminalReview || parsed.choices.isEmpty())
     }
+}
