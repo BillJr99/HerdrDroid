@@ -27,6 +27,10 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.StructuredOption
+import com.billmongan.herdrdroid.herdr.StructuredQuestion
+import com.billmongan.herdrdroid.herdr.StructuredQuestions
+import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.QuestionSource
@@ -71,6 +75,33 @@ class QuestionsScreen228UiTest {
     @Test fun noEntriesSaysNothingIsWaiting() {
         rule.setContent { list(emptyList()) }
         rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()
+    }
+
+    @Test fun waitingShowsQueuePositionAndFullQuestionOnce() {
+        val full = "Should I publish the next release after all checks pass?"
+        val screen = """
+            |• Queued follow-up inputs
+            |
+            |  1 of 2
+            |  Should I publish the next
+            |  release after all checks pass?
+            |
+            |  › 1. Publish
+            |    2. Hold
+            |    3. Other
+            |
+            |  enter submit   ^] skip   shift+→ main prompt   shift+← next question
+        """.trimMargin()
+        val live = checkNotNull(detectPrompt(screen, false, "codex"))
+        val log = StructuredQuestion("call", full, listOf(StructuredOption("Publish"), StructuredOption("Hold")), false, true)
+        val card = StructuredQuestions.applyOpen(live, log, "codex")
+        assertEquals(full, card.logDisplay?.question)
+        val row = entry("laptop", "codex-1", current = true)
+        val source = row.source.copy(pane = pane("codex-1", "codex"))
+        rule.setContent { list(listOf(row.copy(source = source, prompt = card))) }
+        rule.onNodeWithText("Question 1 of 2").assertIsDisplayed()
+        rule.onNodeWithText(full).assertIsDisplayed()
+        rule.runOnIdle { assertTrue(events.isEmpty()) }
     }
 
     @Test fun queuedQuestionShowsOptionsWhileCheckingWithoutSendControls() {

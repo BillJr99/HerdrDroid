@@ -1654,7 +1654,7 @@ To keep a new test class safe:
 
 ### 2.3.17
 
-Waiting flags queued Codex questions and points you to the terminal for incomplete menus.
+Waiting shows the queue position and full Codex question once. Incomplete menus point you to the terminal.
 
 ### 2.3.16
 
