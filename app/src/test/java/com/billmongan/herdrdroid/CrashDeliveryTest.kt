@@ -367,6 +367,10 @@ class CrashDeliveryTest {
         val delivery = vm.crashDelivery
         delivery.checked("fixture", vm.panes, file, f.connection!!)
         assertNull(delivery.status(r.id))
+        // Hold delivery while checking the two taps, then let the fake server accept the report.
+        f.drainUntil { vm.keptTyped.read }
+        vm.foreground = false
+        f.state("locked", true)
         delivery.request(r.id, delivery.targets().single())
         val line = checkNotNull(delivery.status(r.id))
         assertTrue(line, line.startsWith("Waiting"))
@@ -374,6 +378,11 @@ class CrashDeliveryTest {
         // A second tap makes no second ticket.
         delivery.request(r.id, delivery.targets().single())
         assertNotNull(delivery.status(r.id))
+        assertEquals(1, delivery.ticketsForTest())
+        f.state("locked", false)
+        delivery.resume()
+        f.drainUntil { vm.queued.any { it.report == r.id } }
+        assertEquals(1, vm.queued.count { it.report == r.id })
         // The words that would go are the report's own, masked as a crash report's are.
         assertTrue(checkNotNull(delivery.body(r.id)).second.contains("Not sent: the pane is busy."))
     }
