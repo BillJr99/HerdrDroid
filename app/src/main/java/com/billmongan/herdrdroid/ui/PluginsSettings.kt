@@ -75,7 +75,11 @@ import com.billmongan.herdrdroid.store.Server
 internal data class PluginButton(val label: String, val enabled: Boolean, val act: PluginAct? = null)
 
 /** The app may put its own copy in place of this one: never into a Hermes folder that is a link. */
-private fun replaceable(plugin: AppPlugin, s: PluginState.Installed) = s.newer != null && (s.own == null || plugin.host == PluginHost.HERDR)
+private fun replaceable(s: PluginState.Installed) = s.newer != null && s.own == null
+
+private fun canManage(plugin: AppPlugin, s: PluginState.Installed) =
+    s.theirs || s.own != null && s.own != "another folder" &&
+        (if (plugin.host == PluginHost.HERMES) s.own == plugin.folder else s.enabled)
 
 /** The Update button, with the versions: "Update from 1.0.0 to 1.2.1", or "Update" when one is not known. */
 internal fun updateButton(state: PluginState.Installed): String =
@@ -85,7 +89,8 @@ internal fun pluginButton(plugin: AppPlugin, state: PluginState, work: PluginWor
     work?.running == true -> PluginButton("Working…", false)
     state is PluginState.Unknown -> PluginButton("Retry", true)
     state is PluginState.Absent -> PluginButton("Install", state.missing == null || state.lacks.isNotEmpty(), PluginAct.INSTALL)
-    state is PluginState.Installed && !state.changed && replaceable(plugin, state) -> PluginButton(updateButton(state), true, PluginAct.UPDATE)
+    state is PluginState.Installed && canManage(plugin, state) -> PluginButton("Manage", true, PluginAct.UPDATE)
+    state is PluginState.Installed && !state.changed && replaceable(state) -> PluginButton(updateButton(state), true, PluginAct.UPDATE)
     state is PluginState.Installed && !state.enabled -> PluginButton("Turn on", true, PluginAct.ENABLE)
     state is PluginState.Installed -> PluginButton("Installed", false)
     else -> PluginButton("Checking…", false)
@@ -96,11 +101,11 @@ internal fun pluginStateText(plugin: AppPlugin, state: PluginState, known: Boole
     PluginState.Checking -> if (known == true) "It was there at the last look." else "Looking on the server."
     is PluginState.Unknown -> listOfNotNull("Could not check. ${state.why}", when (known) { true -> "It was there at the last look."; false -> "It was not there at the last look."; null -> null }).joinToString(" ")
     is PluginState.Absent -> state.missing?.let { if (state.lacks.isEmpty()) it else "$it Tap Install to add it." } ?: listOfNotNull("Not installed.", state.less).joinToString(" ")
-    is PluginState.Installed -> if (state.theirs && state.newer != null) "Update available: this server has an older code tool." else if (state.theirs) "Installed. This server has its own copy; the app leaves it as it is." else listOfNotNull(
+    is PluginState.Installed -> if (state.theirs && state.newer != null) "Update available: this server has an older code tool." else if (state.theirs) "Installed. Manage keeps the server’s original as a backup." else listOfNotNull(
         "Installed, changed on this server.".takeIf { state.changed },
         (state.version?.let { "Version $it" } ?: "Installed") + (if (state.enabled) "." else ", turned off."),
         state.newer?.let { if (it == state.version && !state.changed) "This app has a newer copy of it." else "This app has version $it." },
-        state.own?.let { "It is your own copy, in $it." + if (state.newer != null && !replaceable(plugin, state)) " Update that folder yourself." else "" },
+        state.own?.let { "It is your own copy, in $it." + if (!state.enabled && plugin.host == PluginHost.HERDR) " Turn it on before choosing Manage." else "" },
         state.less,
     ).joinToString(" ")
 }
@@ -308,7 +313,7 @@ internal fun PluginDetails(vm: AppViewModel, plugin: AppPlugin, servers: List<Se
 internal fun removalReason(plugin: AppPlugin, state: PluginState, connected: Boolean, busy: Boolean): String? = when {
     !connected -> "Connect to check whether the app can remove this plugin."
     state !is PluginState.Installed -> "Removal needs a current installation check."
-    state.theirs || state.own != null -> "The server manages this copy. The app cannot remove it."
+    state.theirs || state.own != null -> "The app can only remove its managed copy."
     plugin == AppPlugin.BOARD -> "The app does not remove Board."
     busy -> "Wait for the current operation to finish."
     plugin.host == PluginHost.HERMES && !state.enabled -> "Turn on the Hermes plugin before removing it."
@@ -395,7 +400,7 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin, c
                 Text("Applies on ${server.label}", color = Palette.Muted, fontSize = 13.sp,
                     modifier = Modifier.testTag("plugin-destination-$row"))
             }
-            if (!away && state is PluginState.Installed && state.changed && replaceable(plugin, state) && work?.running != true) TextButton(onClick = { asking = PluginAct.UPDATE },
+            if (!away && state is PluginState.Installed && state.changed && replaceable(state) && work?.running != true) TextButton(onClick = { asking = PluginAct.UPDATE },
                 modifier = Modifier.testTag("plugin-replace-$row")) { Text("Use the app's copy") }
             val needs = compact && button.act == PluginAct.INSTALL && state is PluginState.Absent && state.missing != null
             if (needs && button.enabled) {
@@ -439,8 +444,11 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin, c
     asking?.let { act ->
         if (plugin == AppPlugin.BOARD && act != PluginAct.UPDATE) { if (setup != null) PluginConfirm(checks.turns, setup.kind.action ?: act.label, act.label, boardSetupConfirmation(setup.kind, server.label, server.user),
             onConfirm = { asking = null; vm.confirmBoardSetup(setup) }, onDismiss = { asking = null }) }
-        else PluginConfirm(checks.turns, "${act.label}: ${plugin.label}", act.label, pluginConfirmation(plugin, act, state, server.label, server.user, checks.bundled(plugin)),
-            onConfirm = { asking = null; checks.run(server.id, plugin, act) }, onDismiss = { asking = null })
+        else {
+            val label = if (act == PluginAct.UPDATE && state is PluginState.Installed && canManage(plugin, state)) "Manage" else act.label
+            PluginConfirm(checks.turns, "$label: ${plugin.label}", label, pluginConfirmation(plugin, act, state, server.label, server.user, checks.bundled(plugin)),
+                onConfirm = { asking = null; checks.run(server.id, plugin, act) }, onDismiss = { asking = null })
+        }
     }
 }
 
