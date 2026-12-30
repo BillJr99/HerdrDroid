@@ -1656,7 +1656,7 @@ To keep a new test class safe:
 
 ### 2.3.19
 
-Queued Codex questions stay visible across reconnects. A brief Claude redraw keeps the question in Chat. Muse checks commands without flashing a question. Usage skips pace estimates for stale readings.
+Queued Codex questions stay visible across reconnects. A brief Claude redraw keeps the question in Chat. Muse checks commands without flashing a question. An open permission card checks for a recommendation without asking again. Usage skips pace estimates for stale readings.
 
 ### 2.3.18
 
