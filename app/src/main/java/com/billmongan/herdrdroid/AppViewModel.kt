@@ -3331,13 +3331,8 @@ class AppViewModel internal constructor(
     internal fun usageViewShown(paneId: String, shown: Boolean) = usageViewShownImpl(paneId, shown)
 
     /**
-     * Closes the usage dialog the app opened in [paneId] and confirms it closed ([closeUsageAndVerify]):
-     * at most two Esc presses (2.2.1; three before), each only for its known layout and at least
-     * [PANEL_SETTLE_MS] apart, so they never land inside Grok's or Claude's double-Esc window, and
-     * nothing else typed. It runs in the
-     * pane's dispatch lane, so no other app action on that pane runs meanwhile, and NonCancellable, so
-     * leaving the screen or the app doesn't stop it halfway. When it can't confirm the close, the record
-     * stays (the next check or send tries again first) and the chat shows a pane notice.
+     * Close only the app-opened panel in its dispatch lane, even on cancellation. Guard up to two Esc presses
+     * at least [PANEL_SETTLE_MS] apart. Keep unconfirmed closes for retry and show a notice.
      */
     internal fun closeAppUsage(paneId: String, why: String, automatic: Boolean = true, expectedConnection: Any? = null): Job? = closeAppUsageImpl(paneId, why, automatic, expectedConnection)
 
@@ -6663,13 +6658,8 @@ class AppViewModel internal constructor(
     private val lostEnterPressed = mutableSetOf<Long>()
 
     /**
-     * 2.2.15: a message herdr took, whose Enter the agent never saw (its text still sits in the input
-     * box, the agent idle, no turn started). The pane is read a few times after the send; only when two
-     * reads in a row show exactly the sent text in a bounded box, the agent idle and no question, approval,
-     * usage panel or suggestion list open ([LostEnter]), Enter is pressed
-     * once through Send draft's own guarded path ([PaneDraftAction.send]:
-     * same occupant, the box re-read inside the write permit, and the computer checks the exact screen in
-     * the same command as the key). Never a second Enter, never retyped, never into other text.
+     * Retry Enter once through [PaneDraftAction.send] after two idle reads show the exact sent text and no
+     * dialog or suggestions. Recheck occupant and screen under the write permit. Never retype.
      */
     internal fun watchLostEnter(server: String?, sent: Pane?, pendingId: Long, text: String, h: Herdr?) {
         if (server == null || sent == null || h == null || h.backend != Backend.TUI || sent.agent == null) return
@@ -6758,13 +6748,8 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * One bounded attempt to clear a confirmed send's leftover from the input box. Never presses
-     * Enter: the message was already delivered, so a remaining draft must go, not go again. Only
-     * while the agent looks idle with exactly the whole sent text still in the box;
-     * the guarded clear refuses on a changed box, a question, or a busy Hermes composer, in at
-     * most [PaneDraftAction.MAX_CLEAR_ROUNDS] rounds. Returns the
-     * clear outcome, or null when there was nothing safe to clear. [reread] is told what the box held
-     * when the clear read it, so a caller can say why it did not clear.
+     * Clear only an idle draft matching a confirmed send. Never press Enter. Refuse questions, changed drafts
+     * and busy Hermes. Return null if unsafe and report the observed text through [reread].
      */
     private suspend fun clearLeftoverDraft(server: String, shown: Pane, sent: String, h: Herdr, connection: Any, allowed: () -> Boolean, confirmed: () -> Boolean, reread: ((String?) -> Unit)? = null): PaneDraftAction.Outcome? {
         val lane = server to shown.id
@@ -9264,13 +9249,9 @@ class AppViewModel internal constructor(
     private fun vibeRevealOpen(ep: VibeEpisode) = !ep.running && !ep.busy && (!ep.tried || ep.leftSent && ep.escTries < 3)
 
     /**
-     * 2.2.15 (a Vibe question card he could not see): a blocked Vibe pane whose main view shows only "Waiting for N
-     * subagent" has its prompt behind the subagent view. Left (navigation only, never an answer, never Enter) is pressed
-     * once per blocked episode, only after every guard passed and under a fresh read that shows exactly that wait. The
-     * result is read for up to 2 s. A "Permission for ..." box is a normal approval card. The session browser Left may
-     * open is closed with Esc, under a digest of that very screen, and only when the browser is seen closed again is the
-     * pane working on a subagent; a session marked waiting stays a card to open. One reveal runs per episode at a time.
-     * True when it acted.
+     * Reveal a hidden Vibe prompt once per blocked episode. Guard Left on the subagent wait and Esc on the
+     * resulting browser. Check for two seconds. Only a confirmed browser close indicates work. Keep waiting
+     * sessions visible.
      */
     internal suspend fun vibeRevealHidden(h: Herdr, serverId: String, pane: Pane, connection: Any): Boolean {
         val ep = vibeEpisode(serverId, pane)
@@ -10225,12 +10206,8 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.15 (card hd2215-copilot-grok-freetext): Copilot's "Other" row. From the captures: the arrows move
-     * the highlight to Other (its rows are unnumbered; a digit only moves it), which draws a second input
-     * box; the text goes into that box; Enter submits it. Enter on Other before the text submits the row
-     * highlighted before it, so it never goes until a fresh read shows the highlight on Other and the box
-     * holding exactly the text. Each step goes under the check of the read just before it; the receipt is
-     * the transcript's "└ <field>: <text>" under the newest "● Asked user" row.
+     * Copilot Other. Guard each arrow and text write against the preceding screen. Enter submits the previous
+     * row unless Other and the exact input are visible. Confirm the field under the newest Asked user row.
      */
     private fun answerCopilotOther(target: CardTarget?, prompt: Prompt, choice: Choice?, rawText: String,
         feedback: ((String) -> Unit)?, delivered: () -> Unit) {
@@ -14111,11 +14088,8 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.13, best effort and honest: one [key] to Claude, once per tap (2.2.15: retried only when the computer typed nothing). A fresh read just before
-     * must offer it ([claudeKeyOffer]: one running task, empty input box, no dialog), the computer repeats
-     * those checks and the occupant check right before the key, and the result is never called a move: "Sent
-     * Ctrl+B; check the pane", then what later reads show, neutrally. The residual race (Claude's screen
-     * changing between the computer's check and the key) is not closed: herdr 0.9.5 has no compare-and-send.
+     * Claude task key. Recheck occupant, single task, empty input and no dialog before sending. Retry only if
+     * nothing was typed. Report the key, never assume the move succeeded. The screen can still race the write.
      */
     internal fun claudeTaskKey(paneId: String, key: ClaudeTaskKey, permitted: () -> Boolean,
                               queuedOnly: Boolean = false, ask: ClaudeSendNowAsk? = null, expectTask: String? = null, expect: Pane? = null,
