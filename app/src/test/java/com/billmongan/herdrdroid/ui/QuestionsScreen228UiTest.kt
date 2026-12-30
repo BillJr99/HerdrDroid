@@ -16,7 +16,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.CachedCard
@@ -106,6 +105,7 @@ class QuestionsScreen228UiTest {
     }
 
     @Config(qualifiers = "w360dp-h600dp")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test fun tallQueuedQuestionScrollsFromItsHeadingToTheLastLineAndBack() {
         val start = "Should I publish the next release"
         val full = start + " after " + (1..80).joinToString(", ") { "checking sample $it" } + " and verifying the signature?"
@@ -136,12 +136,17 @@ class QuestionsScreen228UiTest {
         val heading = rule.onNodeWithText("Question 1 of 2")
         heading.performScrollTo().assertIsDisplayed()
         val body = rule.onNodeWithText(full)
-        val viewport = rule.onNodeWithTag("questions-list").getUnclippedBoundsInRoot()
-        val first = body.getUnclippedBoundsInRoot()
-        assertTrue(first.top >= viewport.top && first.bottom > viewport.bottom)
+        val viewport = rule.onNodeWithTag("questions-list").fetchSemanticsNode()
+        val top = viewport.positionInRoot.y
+        val bottom = top + viewport.size.height
+        val first = body.fetchSemanticsNode()
+        val startY = first.positionInRoot.y
+        val height = first.size.height
+        assertTrue("question height $height, viewport $top..$bottom", height > viewport.size.height)
+        assertTrue("first line at $startY, viewport $top..$bottom", startY >= top && startY < bottom)
         rule.onNodeWithTag("card-raw-toggle").performScrollTo().assertIsDisplayed()
-        val last = body.getUnclippedBoundsInRoot()
-        assertTrue(last.top < viewport.top && last.bottom <= viewport.bottom)
+        val endY = body.fetchSemanticsNode().positionInRoot.y + height
+        assertTrue("last line ends at $endY, viewport $top..$bottom", endY > top && endY <= bottom)
         heading.performScrollTo().assertIsDisplayed()
         rule.runOnIdle { assertTrue(events.isEmpty()) }
     }

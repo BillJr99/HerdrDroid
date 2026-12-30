@@ -1654,7 +1654,7 @@ To keep a new test class safe:
 
 ### 2.3.18
 
-Sign-in and the first pane list skip background reads. Busy panes no longer force a reconnect. Waiting and Chat show full queued Codex questions. Scroll down to answer. Use the terminal for incomplete menus.
+Sign-in and the first pane list skip background reads. The app retries waking WebSocket servers and stays connected when panes are busy. Waiting and Chat show full queued Codex questions. Scroll to answer.
 
 ### 2.3.16
 

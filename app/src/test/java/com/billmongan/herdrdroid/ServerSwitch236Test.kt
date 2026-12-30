@@ -71,6 +71,33 @@ class ServerSwitch236Test {
 
     private fun idle(ms: Long = 0) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
+    @Test fun aColdWebSocketProbeRetriesOnlyLinkFailures() {
+        val vm = model(false)
+        val relay = com.billmongan.herdrdroid.store.Server(name = "test", host = "localhost", port = 22,
+            user = "fixture", herdrPath = "herdr", wsUrl = "wss://example.invalid/")
+        var attempts = 0
+        var result: String? = null
+        vm.viewModelScope.launch {
+            result = vm.withWakeRetry(relay, vm.connectRun) {
+                if (++attempts < 3) throw com.billmongan.herdrdroid.ssh.LinkDown(java.io.IOException("waking"))
+                "ready"
+            }
+        }
+        idle()
+        assertEquals(1, attempts)
+        idle(2_000)
+        assertEquals(2, attempts)
+        idle(4_000)
+        assertEquals("ready", result)
+        val changed = com.billmongan.herdrdroid.ssh.HostKeyChanged("expected", "unexpected")
+        var rejected: Throwable? = null
+        vm.viewModelScope.launch {
+            rejected = runCatching { vm.withWakeRetry(relay, vm.connectRun) { throw changed } }.exceptionOrNull()
+        }
+        idle()
+        assertSame(changed, rejected)
+    }
+
     private fun until(what: String, limitMs: Long = 25_000, step: Long = 10, done: () -> Boolean) {
         val end = System.nanoTime() + limitMs * 1_000_000L
         while (!done()) {
