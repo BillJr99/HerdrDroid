@@ -1579,7 +1579,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // 2.2.33: no question card here: "Back to chat" below leads to it.
             if (fullTerminal) vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) }
             val signIn = if (fullTerminal && terminalFrame != null && vm.terminalReadProblem == null &&
-                !usageBlocksInput && !backgroundDrawer && heldRows == null) {
+                !usageBlocksInput && !backgroundDrawer) {
                 remember(terminalFrame.text, terminalFrame.live.agent, status) {
                     terminalLogin(terminalFrame.live.agent, terminalFrame.text, status == Status.WORKING)
                 }
