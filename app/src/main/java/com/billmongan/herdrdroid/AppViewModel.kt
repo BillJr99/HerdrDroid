@@ -7809,7 +7809,11 @@ class AppViewModel internal constructor(
     internal fun questionSources(): List<com.billmongan.herdrdroid.questions.QuestionSource> =
         sessions().filterNot { it.pane.isProbe }.mapNotNull {
             val waiting = it.waitsOnTerminal()
-            val candidate = !waiting && it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS
+            // An asynchronous question can still be queued after Codex finishes the turn.
+            val finishedCodex = it.pane.agent.equals("codex", true) &&
+                (it.status == Status.DONE || it.status == Status.IDLE)
+            val candidate = !waiting && (finishedCodex ||
+                it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS)
             if (!waiting && !candidate) null
             else com.billmongan.herdrdroid.questions.QuestionSource(it.server.id, it.server.label, it.current, it.pane, candidate = candidate,
                 connection = if (serverLive(it.server.id)) clientFor(it.server.id)?.connectionIdentity else null)
@@ -7881,6 +7885,8 @@ class AppViewModel internal constructor(
                         ?: if (blocked) detectPrompt(parseText, true, agent, version) else null
                     else -> HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, agent, version), fresh)
                 }
+                if (src.candidate && agent == "codex" && (fresh.status == Status.DONE || fresh.status == Status.IDLE) &&
+                    parsed?.codexQuestion != true) return QuestionRead(null, null)
                 val longAsk = claude && com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(plain)
                 if (claude) trackClaudeAsk(src.serverId, pane.id, longAsk)
                 val history = longAsk && com.billmongan.herdrdroid.herdr.claudeAskRevealKey(plain) == null &&

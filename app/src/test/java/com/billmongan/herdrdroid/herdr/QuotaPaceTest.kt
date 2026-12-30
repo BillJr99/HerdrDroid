@@ -80,15 +80,19 @@ class QuotaPaceTest {
         assertEquals("Ahead of pace (week)", label(96.0))
         assertEquals("Behind pace (week)", label(25.0))
         assertEquals("On pace (week)", label(51.0))
-        assertEquals("Was behind pace (week)", label(25.0, true))
+        assertEquals("Pace unavailable", label(25.0, true))
         assertEquals("Pace unavailable", drawerPace(null, false))
     }
 
-    @Test fun oldFigureSaysWhatWasSo() {
+    @Test fun oldFigureOrOldProviderCannotSupplyCurrentPace() {
         val old = PaneQuotaReading(35.0, now.minusSeconds(3 * 3_600))
         val reading = QuotaReading(now.toEpochMilli(), listOf(item("Claude weekly", 35.0, 604_800L, 0.17)))
         val status = quotaStatus(old, reading, held = null, now = now)
-        assertEquals("Was above pace", status)
+        assertEquals("Pace unavailable", status)
+        val fresh = old.copy(observedAt = now)
+        val yesterday = reading.copy(at = now.minusSeconds(20 * 3600).toEpochMilli())
+        assertEquals("Pace unavailable", quotaStatus(fresh, yesterday, null, now))
+        assertEquals("Above pace (week)", quotaStatus(fresh, reading, null, now))
     }
 
     @Test fun estimatedSaysSo() {
@@ -136,7 +140,7 @@ class QuotaPaceTest {
         assertEquals("Behind pace this week, 20% used, 50% of the time gone", b.text)
         assertFalse(b.highlight)
         val c = checkNotNull(quotaStatusDetail(stale, now))
-        assertEquals("Was above pace this week, 35% used, 17% of the time gone", c.text)
+        assertEquals("Pace unavailable", c.text)
         assertFalse(c.highlight)
     }
 

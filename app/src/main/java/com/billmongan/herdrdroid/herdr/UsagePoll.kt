@@ -37,7 +37,7 @@ internal class UsagePoll {
         return true
     }
 
-    @Synchronized fun finish(now: Long, windows: List<UsageWindow>, noChannel: Boolean = false) {
+    @Synchronized fun finish(now: Long, windows: List<UsageWindow>, noChannel: Boolean = false, retrySoon: Boolean = false) {
         busy = false
         last = now
         if (noChannel) {
@@ -55,6 +55,8 @@ internal class UsagePoll {
                 else -> 60
             }
         } ?: when (failures) { 1 -> 5; 2 -> 15; else -> 30 })
+        // A healthy weekly provider must not delay recovery of a missing Claude reading.
+        if (retrySoon && failures == 0) interval = minOf(interval, 5 * MINUTE)
     }
 }
 
@@ -67,7 +69,8 @@ internal class UsagePolls {
 
     fun reportRead(json: String?, noChannel: Boolean = false) {
         val time = now()
-        report.finish(time, json?.let { reportWindows(it, time) }.orEmpty(), noChannel)
+        val result = json?.let { reportWindows(it, time) }
+        report.finish(time, result?.windows.orEmpty(), noChannel, retrySoon = result?.retryClaude == true)
     }
 }
 

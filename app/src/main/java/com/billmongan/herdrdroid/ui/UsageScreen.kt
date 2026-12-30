@@ -129,7 +129,7 @@ fun UsageScreen(vm: AppViewModel) {
                                 QuotaHeldBadge(r, hold = panes.firstNotNullOfOrNull { p -> vm.holdFor(server, p)?.takeUnless { it.none } })
                             }
                             quotaStatusDetail(r)?.let { Text(it.text, color = if (it.highlight) Palette.OrangeInk else Palette.Muted, fontSize = 12.sp) }
-                            if (r.past) {
+                            if (old) {
                                 Text("Current usage is unknown. These are the last readings.", color = Palette.Muted, fontSize = 12.sp)
                             } else if (!r.estimated && System.currentTimeMillis() - r.at >= com.billmongan.herdrdroid.quota.ESTIMATE_MIN_AGE_MS) {
                                 Text("Showing the last reading. No newer estimate is available.", color = Palette.Muted, fontSize = 12.sp)
@@ -151,7 +151,7 @@ fun UsageScreen(vm: AppViewModel) {
                                     val reset = i.resets?.takeUnless { r.past }?.let { resetMillis(it, r.at) }
                                     val start = reset?.let { usageWindowStart(i, it, java.time.ZoneId.systemDefault()) }
                                     val now = maxOf(chartNow, r.at)
-                                    val previewEnd = if (r.past || r.offline) null else i.pacePreviewEnd(now)
+                                    val previewEnd = if (old) null else i.pacePreviewEnd(now)
                                     if (previewEnd != null) {
                                         UseChart(listOf(PlotPoint(now, 0.0)), start = now, now = now, previewEnd = previewEnd)
                                     } else if (points.size >= 2 || (start != null && reset != null && now >= start && now < reset)) {

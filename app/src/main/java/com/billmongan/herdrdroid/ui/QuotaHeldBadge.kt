@@ -64,10 +64,10 @@ internal fun AgentQuota(figure: PaneQuotaReading?, reading: QuotaReading?, model
     val missingModel = figure == null && reading?.plan != null
     if (held == null && figure == null && (missingModel || QuotaProfiles.noPlan(agent))) return
     val pace = reading?.takeIf { it.planForModel(model) != null }?.let { paceStatus(it.itemsForModel(model), now.toEpochMilli(), it.estimated, it.at) }
-    val label = drawerPace(pace, figure != null && quotaAge(figure, now) != null)
-    if (figure != null && (reading?.planForModel(model) == null || held != null || quotaAge(figure, now) != null)) PaneQuotaText(figure, withServer)
+    val stale = (figure != null && quotaAge(figure, now) != null) || reading?.paceExpired(now) == true
+    val label = drawerPace(pace, stale)
+    if (figure != null && (reading?.planForModel(model) == null || held != null || stale)) PaneQuotaText(figure, withServer)
     if (held == null && figure != null && reading?.planForModel(model) != null) {
-        val stale = quotaAge(figure, now) != null
         if (stale) Text(label, color = Palette.Muted, fontSize = 12.sp)
         else AgentPaceRows(reading, model, now.toEpochMilli(), figure.from)
     }
@@ -174,11 +174,13 @@ internal data class PaceStatus(
     val word: String, val window: String, val usedPercent: Double, val elapsedPercent: Double, val estimated: Boolean,
 )
 
+private fun QuotaReading.paceExpired(now: java.time.Instant) =
+    past || offline || now.toEpochMilli() - at > QUOTA_REPORT_MAX_AGE_MS
+
 internal fun drawerPace(pace: PaceStatus?, stale: Boolean): String {
-    if (pace == null) return "Pace unavailable"
+    if (stale || pace == null) return "Pace unavailable"
     val label = paceDirection(pace.usedPercent, pace.elapsedPercent)
-    val prefix = if (stale) "Was " + label.lowercase() else label
-    return "$prefix (${paceWindow(pace.window)})" + if (pace.estimated) " (estimated)" else ""
+    return "$label (${paceWindow(pace.window)})" + if (pace.estimated) " (estimated)" else ""
 }
 
 private fun paceDirection(used: Double, elapsed: Double) = when {
@@ -250,7 +252,7 @@ internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held
         return if ((realPercent ?: 0.0) >= QUOTA_HOLD_PERCENT) "At limit on ${reading.from} · ${unheld(hold)}" else unheld(hold)
     }
     if (reading?.plan == null) return unheld(hold)
-    val old = quotaAge(figure, now) != null
+    val old = quotaAge(figure, now) != null || reading.paceExpired(now)
     // 2.2.32: an old figure stands beside this with its age, so it says what was so then.
     if (old && (realPercent ?: 0.0) >= QUOTA_HOLD_PERCENT) return "Was at limit"
     val pace = paceStatus(reading.itemsForModel(model), now.toEpochMilli(), reading.estimated, reading.at)
@@ -260,14 +262,7 @@ internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held
         return if (old) "Was $pct used" else "$pct used"
     }
     val est = if (pace.estimated) " (estimated)" else ""
-    if (old) {
-        return when (pace.word) {
-            "At limit" -> "Was at limit"
-            "Above pace" -> "Was above pace"
-            "Behind pace" -> "Was behind pace"
-            else -> "Was on pace"
-        } + est
-    }
+    if (old) return "Pace unavailable"
     return when (pace.word) {
         "At limit" -> "At limit" + est
         "Above pace" -> "Above pace (${paceWindow(pace.window)})" + est
@@ -282,20 +277,13 @@ internal data class PaceDetail(val text: String, val highlight: Boolean)
 internal fun quotaStatusDetail(reading: QuotaReading?, now: java.time.Instant = java.time.Instant.now()): PaceDetail? {
     if (reading?.plan == null) return null
     val pace = paceStatus(reading.items, now.toEpochMilli(), reading.estimated, reading.at) ?: return null
-    val stale = reading.past || reading.offline ||
-        now.toEpochMilli() - reading.at > QUOTA_REPORT_MAX_AGE_MS
+    if (reading.paceExpired(now)) return PaceDetail("Pace unavailable", false)
     val est = if (pace.estimated) " (estimated)" else ""
     val window = paceWindow(pace.window)
     val thisWindow = if (window == "5h") "this 5 hours" else "this $window"
-    val word = if (stale) when (pace.word) {
-        "At limit" -> "Was at limit"
-        "Above pace" -> "Was above pace"
-        "Behind pace" -> "Was behind pace"
-        else -> "Was on pace"
-    } else pace.word
     return PaceDetail(
-        word + " " + thisWindow + ", ${quotaPercent(pace.usedPercent)} used, ${quotaPercent(pace.elapsedPercent)} of the time gone" + est,
-        highlight = (pace.word == "Above pace" || pace.word == "At limit") && !stale,
+        pace.word + " " + thisWindow + ", ${quotaPercent(pace.usedPercent)} used, ${quotaPercent(pace.elapsedPercent)} of the time gone" + est,
+        highlight = pace.word == "Above pace" || pace.word == "At limit",
     )
 }
 

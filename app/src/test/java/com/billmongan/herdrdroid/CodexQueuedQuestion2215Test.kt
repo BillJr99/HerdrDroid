@@ -335,16 +335,40 @@ class CodexQueuedQuestion2215Test {
             requireNotNull(vm.pane("p1")).copy(status = Status.WORKING), candidate = true, connection = Any())
         feed.update(listOf(source))
         feed.applyRead(source, com.billmongan.herdrdroid.questions.QuestionRead(chat(), Any()))
-        feed.update(listOf(source.copy(connection = null)))
-        val back = source.copy(connection = Any())
-        feed.update(listOf(back))
-        feed.applyRead(back, null)
-        val visible = feed.entries().single()
-        assertEquals(question, visible.prompt?.question)
-        assertNull(visible.target)
-        assertTrue(visible.prompt?.choices?.isEmpty() == true)
+        var back = source
+        repeat(2) {
+            feed.update(listOf(back.copy(connection = null)))
+            back = source.copy(connection = Any(), current = !back.current)
+            feed.update(listOf(back))
+            feed.applyRead(back, null)
+            val visible = feed.entries().single()
+            assertEquals(question, visible.prompt?.question)
+            assertNull(visible.target)
+            assertTrue(visible.prompt?.choices?.isEmpty() == true)
+        }
         feed.applyRead(back, com.billmongan.herdrdroid.questions.QuestionRead(null, null))
         assertEquals(0, feed.openCount())
+    }
+
+    @Test fun finishingTheTurnDoesNotResolveAnAsyncQuestion() = withFixture {
+        val feed = com.billmongan.herdrdroid.questions.QuestionsAggregator()
+        val card = chat()
+        vm.rememberCard("fixture", requireNotNull(vm.pane("p1")), card, res("queued.txt"))
+        for (state in listOf(Status.WORKING, Status.DONE, Status.IDLE)) {
+            status(state)
+            val pane = requireNotNull(vm.pane("p1"))
+            vm.cardCache.listed("fixture", listOf(pane), complete = true)
+            assertEquals(question, vm.cardCache.queuedPreview("fixture", pane)?.prompt?.question)
+            val src = vm.questionSources().single { it.pane.id == "p1" }
+            assertTrue(src.candidate)
+            feed.update(listOf(src))
+            if (state == Status.WORKING) feed.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(card, Any()))
+            assertEquals(question, feed.entries().single().prompt?.question)
+            if (state != Status.WORKING) assertNull(feed.entries().single().target)
+            if (state == Status.IDLE) feed.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(null, null))
+        }
+        assertEquals(0, feed.openCount())
+        assertTrue(sent.isEmpty())
     }
 
     @Test fun chatShowsTheQueuedQuestionAsAMenu() = withFixture {

@@ -50,7 +50,7 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
     // A running Codex task can outlive the short cache lifetime. Only its read-only preview may do so.
     fun queuedPreview(server: String, pane: Pane): CachedCard? {
         val old = cards[key(server, pane.id)] ?: return null
-        if (!old.prompt.codexQueued || old.prompt.codexQueuePosition != null || !old.fits(pane)) return null
+        if (!old.canPreview(pane)) return null
         return old.copy(prompt = CodexQueuedQuestion.preview(old.prompt), screen = "")
     }
 
@@ -58,8 +58,10 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
     fun seenAt(server: String, pane: String): Long? = cards[key(server, pane)]?.at
 
     private fun CachedCard.fits(now: Pane) = now.sameCardOccupant(pane) &&
-        (pane.status != Status.NEEDS_YOU || now.status == Status.NEEDS_YOU || now.status == Status.UNKNOWN ||
-            prompt.codexQueued && now.status == Status.WORKING)
+        (pane.status != Status.NEEDS_YOU || now.status == Status.NEEDS_YOU || now.status == Status.UNKNOWN)
+
+    private fun CachedCard.canPreview(now: Pane) = prompt.codexQueued && prompt.codexQueuePosition == null &&
+        now.sameCardOccupant(pane)
 
     fun drop(server: String, pane: String) { cards.remove(key(server, pane)) }
 
@@ -74,7 +76,7 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
     fun listed(server: String, panes: List<Pane>, complete: Boolean) {
         cards.entries.filter { it.key.startsWith("$server|") }.forEach { (k, c) ->
             val now = panes.firstOrNull { it.id == c.pane.id }
-            if (if (now == null) complete else !c.fits(now)) cards.remove(k)
+            if (if (now == null) complete else !c.fits(now) && !c.canPreview(now)) cards.remove(k)
         }
     }
 
