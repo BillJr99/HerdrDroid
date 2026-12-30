@@ -123,7 +123,7 @@ class PluginsScreen2233UiTest {
         rule.onNodeWithTag(setting).assertDoesNotExist()
         fun run(act: PluginAct) {
             val job = rule.runOnUiThread { checkNotNull(vm.pluginChecks.run(a.server.id, AppPlugin.APPROVALS, act)) }
-            rule.waitUntil(10_000) { job.isCompleted }
+            rule.waitUntil(10_000) { rule.runOnIdle { job.isCompleted } }
             rule.runOnIdle {
                 val work = checkNotNull(vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS))
                 assertTrue(work.text, !work.running && !work.failed)
