@@ -309,7 +309,15 @@ class ServerSwitch236Test {
                 }
 
                 // Case 1: Warm link, explicit paneId.
+                val beforeWarm = trace.size
                 val warmPane = measureSwitch("warm (paneId)", "w1:p5", "w1:p5")
+
+                // Opening the kept chat can beat its inventory. Let that inventory's coordinator
+                // request reach B before parking it again. This is outside both measured switches.
+                val sync = com.billmongan.herdrdroid.herdr.shq(com.billmongan.herdrdroid.cogload.coordinatorScript)
+                until("B received the warm visit's coordinator sync") {
+                    trace.drop(beforeWarm).any { it.second.endsWith(sync) }
+                }
 
                 // Return to A.
                 vm.switchTo(serverA.id, "w1:p1")
