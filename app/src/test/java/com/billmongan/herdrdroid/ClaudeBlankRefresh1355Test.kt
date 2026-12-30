@@ -99,7 +99,7 @@ class ClaudeBlankRefresh1355Test {
     @Test fun aGenuineResolvedScreenClearsTheRetainedPreview() = fixture {
         val screen = askScreen()
         openAndConfirm(screen)
-        checkNotNull(vm.instantCard("p1"))
+        checkNotNull(vm.cardCache.get("fixture-g8", "p1", vm.pane("p1")))
 
         // No dialog, and the agent has moved on: not a momentary redraw.
         setPaneStatus(Status.WORKING, "working")
@@ -109,6 +109,7 @@ class ClaudeBlankRefresh1355Test {
         runBlocking { vm.readPane("p1"); vm.readPane("p1") }
 
         assertNull("a genuinely resolved screen drops the retained preview", vm.instantCard("p1"))
+        assertNull(vm.cardCache.get("fixture-g8", "p1", vm.pane("p1")))
         val parsed = vm.cardParse("p1", vm.paneText)
         assertTrue("nothing question-like remains: $parsed", parsed == null || parsed.terminalReview || parsed.choices.isEmpty())
     }
