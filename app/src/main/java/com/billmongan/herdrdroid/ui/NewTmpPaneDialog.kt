@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,9 +31,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.herdr.TmpModelCandidate
 import com.billmongan.herdrdroid.herdr.TmpOpenState
 import com.billmongan.herdrdroid.herdr.TmpProbeResult
 import com.billmongan.herdrdroid.herdr.approvedAgents
+import com.billmongan.herdrdroid.herdr.heldQuotaGroups
+import com.billmongan.herdrdroid.herdr.isTmpAgentHeld
+import com.billmongan.herdrdroid.herdr.pickTmpFallback
+import com.billmongan.herdrdroid.herdr.tmpFallbackPool
+import com.billmongan.herdrdroid.herdr.tmpHeldTargets
+import java.time.Instant
 
 /** Latched selection handed once to the S5 send-mode caller so it owns the single open and send. */
 internal data class TmpSendSelection(
@@ -80,8 +88,20 @@ internal fun NewTmpPaneDialog(
     var model by remember(serverId) { mutableStateOf("") }
     var card by remember(serverId) { mutableStateOf("") }
     var latchedSend by remember(serverId) { mutableStateOf<TmpSendSelection?>(null) }
-    // A model override only applies to the agent it was typed for: clear it on any agent change.
-    LaunchedEffect(agent) { model = "" }
+    // dispatch-recovery-1229: opt-in ordered fallback. Off by default, so the sheet behaves exactly as
+    // before. When on, a held chosen agent is never opened; the first eligible backup is offered for an
+    // explicit confirmation, and only that confirmation selects it. No automatic switch and no retry.
+    var fallbackOptIn by remember(serverId) { mutableStateOf(false) }
+    var pendingFallback by remember(serverId) { mutableStateOf<TmpModelCandidate?>(null) }
+    var fallbackNote by remember(serverId) { mutableStateOf<String?>(null) }
+    var keepModelOnAgentChange by remember(serverId) { mutableStateOf(false) }
+    // A model override only applies to the agent it was typed for: clear it on any agent change, except
+    // the one change that carries a confirmed fallback's own model.
+    LaunchedEffect(agent) {
+        if (keepModelOnAgentChange) keepModelOnAgentChange = false else model = ""
+        pendingFallback = null
+        fallbackNote = null
+    }
     // Clear a refused send-mode attempt so the user can adjust fields and retry.
     LaunchedEffect(state) { if (state is TmpOpenState.Refused) latchedSend = null }
     val modelFlag = agents.firstOrNull { it.name == agent }?.modelFlag == true
@@ -90,6 +110,30 @@ internal fun NewTmpPaneDialog(
     val writable = state is TmpOpenState.Idle || state is TmpOpenState.Refused
     val canCreate = probe is TmpProbeResult.Supported && (probe.probe.launcher) && approved && !busy && writable && vm.sessionBusy == null
     val canOpenAndSend = canCreate && latchedSend == null
+    // Use and Create can run before Compose observes a new hold or a changed probe.
+    fun validateSelection(chosen: String, offer: TmpModelCandidate? = null): Boolean {
+        val latest = (vm.tmpProbeFor(serverId) as? TmpProbeResult.Supported)?.probe
+        val panes = if (serverId == vm.current?.id) vm.panes else vm.serverPanes[serverId]
+        val approvedNow = latest?.approvedAgents().orEmpty()
+        val selected = approvedNow.singleOrNull { it.name == chosen && !it.unknown }
+        pendingFallback = null
+        if (!vm.serverLive(serverId) || panes == null || latest?.launcher != true ||
+            approvedNow != agents || selected == null || (model.isNotBlank() && selected.modelFlag != true)) {
+            fallbackNote = "Server or agent details changed. Check the selection again."
+            return false
+        }
+        val now = Instant.now()
+        val targets = tmpHeldTargets(panes, now)
+        val held = isTmpAgentHeld(chosen, targets)
+        if (!held && offer == null) return true
+        val backup = if (held) pickTmpFallback(
+            tmpFallbackPool(approvedNow, chosen), approvedNow, heldQuotaGroups(panes, now), targets,
+        )?.candidate else null
+        if (offer != null && offer == backup) return true
+        pendingFallback = backup
+        fallbackNote = if (backup == null) "No eligible backup. Check the selection again." else null
+        return false
+    }
     var navTick by remember(serverId) { mutableIntStateOf(0) }
     // Create mode auto-navigates on verified Ready/Found; send mode never calls onOpenAndSend or
     // auto-dismisses from Ready/Found or cached inventory, while an explicit Open pane tap (navTick > 0)
@@ -158,12 +202,35 @@ internal fun NewTmpPaneDialog(
                                 Row(
                                     Modifier.fillMaxWidth()
                                         .background(if (on) Palette.BlueSoft else Palette.Ground, RoundedCornerShape(10.dp))
-                                        .clickable(enabled = here && latchedSend == null) { pickedAgent = a.name }
+                                        .clickable(enabled = here && latchedSend == null) { pickedAgent = a.name; pendingFallback = null; fallbackNote = null }
                                         .padding(horizontal = 12.dp, vertical = 8.dp)
                                         .testTag("tmpagent-${a.name}"),
                                 ) {
                                     Text(if (here) a.name else "${a.name} (no longer available)", color = if (here) Palette.Ink else Palette.Muted, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
                                 }
+                            }
+                        }
+                        // dispatch-recovery-1229: opt-in only, and create mode only. Send mode keeps its
+                        // own single-open contract and never falls back.
+                        if (!sendMode) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "Use an eligible backup when the chosen agent is held",
+                                    color = Palette.Muted,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Switch(
+                                    checked = fallbackOptIn,
+                                    onCheckedChange = {
+                                        fallbackOptIn = it
+                                        if (!it) { pendingFallback = null; fallbackNote = null }
+                                    },
+                                    modifier = Modifier.testTag("tmp-fallback-optin"),
+                                )
                             }
                         }
                         if (modelFlag) {
@@ -192,6 +259,39 @@ internal fun NewTmpPaneDialog(
                                 TextButton(onClick = { vm.reconcileTmpPane(serverId) }, modifier = Modifier.testTag("tmp-reconcile")) { Text("Check status") }
                             }
                         }
+                        // dispatch-recovery-1229: the explicit confirmation. Nothing is opened here; Use
+                        // only selects the backup, and the next Create opens it once.
+                        pendingFallback?.let { backup ->
+                            Row(
+                                Modifier.fillMaxWidth().testTag("tmp-fallback"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "${agent.orEmpty()} is held. Use ${backup.agent}${backup.model?.let { " ($it)" } ?: ""} instead?",
+                                    color = Palette.OrangeInk,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        if (pendingFallback != backup || !fallbackOptIn ||
+                                            !validateSelection(agent ?: return@TextButton, backup)) return@TextButton
+                                        keepModelOnAgentChange = true
+                                        pickedAgent = backup.agent
+                                        model = backup.model.orEmpty()
+                                        pendingFallback = null
+                                    },
+                                    modifier = Modifier.testTag("tmp-use-fallback"),
+                                ) { Text("Use ${backup.agent}") }
+                                TextButton(
+                                    onClick = { pendingFallback = null },
+                                    modifier = Modifier.testTag("tmp-cancel-fallback"),
+                                ) { Text("Cancel") }
+                            }
+                        }
+                        fallbackNote?.let {
+                            Text(it, color = Palette.OrangeInk, fontSize = 12.sp, modifier = Modifier.testTag("tmp-fallback-note"))
+                        }
                     }
                 }
             }
@@ -216,8 +316,15 @@ internal fun NewTmpPaneDialog(
                 ) { Text(if (busy || latchedSend != null) "Opening…" else "Open and send") }
             } else {
                 Button(
-                    enabled = canCreate,
-                    onClick = { if (canCreate) vm.openTmpPane(serverId, agent!!, model.trim().ifBlank { null }, "user", card.trim().ifBlank { "-" }) },
+                    enabled = canCreate && pendingFallback == null,
+                    onClick = {
+                        if (!canCreate || pendingFallback != null) return@Button
+                        val chosenAgent = agent ?: return@Button
+                        val currentState = vm.tmpOpenStateFor(serverId)
+                        if (vm.sessionBusy != null || (currentState !is TmpOpenState.Idle && currentState !is TmpOpenState.Refused)) return@Button
+                        if (fallbackOptIn && !validateSelection(chosenAgent)) return@Button
+                        vm.openTmpPane(serverId, chosenAgent, model.trim().ifBlank { null }, "user", card.trim().ifBlank { "-" })
+                    },
                     modifier = Modifier.testTag("tmp-create"),
                 ) { Text(if (busy) "Opening…" else "Create") }
             }

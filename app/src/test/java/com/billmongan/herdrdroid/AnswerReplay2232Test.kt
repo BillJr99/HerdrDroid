@@ -34,7 +34,7 @@ class AnswerReplay2232Test {
         NONE,
         /** The screen moves between the app's read and the check before the keys, three times. */
         MOVES,
-        /** The dialog is half drawn for over half a second after the tap. */
+        /** Only the first pane read after the tap sees the dialog half drawn. */
         HALF_DRAWN,
         /** The link is down at the tap and comes back as a new connection. */
         LINK,
@@ -47,12 +47,17 @@ class AnswerReplay2232Test {
     /** The pane: [real] is what it shows, and the app's reads may catch it half drawn. */
     private class Pane(val f: SuccessiveCardAnswerTest.Fixture, val trouble: Trouble) {
         var real = f.frame
-        private val halfUntil get() = begun + 600
-        private var begun = 0L
         private var checks = 0
+        var sawHalf = false
+            private set
+
         fun start() {
-            begun = android.os.SystemClock.elapsedRealtime()
-            f.onPaneGet = { f.frame = if (trouble == Trouble.HALF_DRAWN && android.os.SystemClock.elapsedRealtime() < halfUntil) half() else real }
+            f.onPaneGet = {
+                f.frame = if (trouble == Trouble.HALF_DRAWN && !sawHalf) {
+                    sawHalf = true
+                    half()
+                } else real
+            }
             f.beforeCheck = { f.frame = if (trouble == Trouble.MOVES && checks++ < 3) half() else real }
         }
         private fun half() = real.lines().let { it.dropLast((it.size / 3).coerceAtLeast(3)) }.joinToString("\n")
@@ -100,6 +105,7 @@ class AnswerReplay2232Test {
             try {
                 f.drainWithTime { f.vm.heldAnswer("fixture", "p1").let { it == null || it.phase == AnswerPhase.DROPPED } }
             } catch (e: AssertionError) { return "still ${f.vm.heldAnswer("fixture", "p1")?.phase}, sent ${f.sent}" }
+            if (trouble == Trouble.HALF_DRAWN && !pane.sawHalf) return "the answer was never read half drawn"
             // A write-in retry requires a known session. This fixture has none.
             if (given is AnswerAct.Typed && trouble == Trouble.MOVES && at.sessionId.isNullOrBlank()) {
                 val stopped = f.vm.heldAnswer("fixture", "p1")

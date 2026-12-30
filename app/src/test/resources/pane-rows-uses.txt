@@ -145,3 +145,6 @@ AppViewModelSmallActions.kt: else screenHeight(serverId ?: return null, paneId)?
 AppViewModelSmallActions.kt: return com.billmongan.herdrdroid.herdr.wholeQuestion(provingRows, ask)
 WaitingPreview.kt: val raw = vm.chatStore?.loadScreens(server.id) ?: return@withContext emptyList()
 WaitingPreview.kt: val kept = KeptScreens.decode(raw, System.currentTimeMillis(), SystemClock.elapsedRealtime())
+StreamWatchdogIntegration.kt: val r = paneReader
+StreamWatchdog.kt: val streamWatches = paneReader.streamWatches
+StreamWatchdog.kt: val lock = paneReader.streamLocks.getOrPut(key) { kotlinx.coroutines.sync.Mutex() }

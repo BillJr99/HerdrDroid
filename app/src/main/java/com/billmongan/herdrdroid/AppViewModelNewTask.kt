@@ -79,7 +79,20 @@ internal class NewTaskForm {
     var running by mutableStateOf(false)
     /** After a step that did not go: what was already made. */
     var made by mutableStateOf<String?>(null)
+
+    /**
+     * dispatch-recovery-1229: stable launch IDs held for one run. A second tap, a caller that lost
+     * the transient form state, or an ambiguous reply can never start the same task twice. An
+     * UNKNOWN step keeps its ID held until the user deliberately leaves the run.
+     */
+    private val reservations = java.util.Collections.synchronizedSet<String>(hashSetOf())
+    fun reserveLaunch(id: String): Boolean = id.isNotBlank() && reservations.add(id)
+    fun releaseLaunch(id: String) { reservations.remove(id) }
+    fun launchReserved(id: String): Boolean = reservations.contains(id)
 }
+
+private fun taskLaunchId(plan: NewTaskPlan) = "task:${plan.server.id}:${plan.label}"
+internal fun jobLaunchId(token: String) = "job:$token"
 
 internal fun AppViewModel.openNewTask() {
     val t = newTask
@@ -198,8 +211,14 @@ internal fun AppViewModel.startNewTask() {
     val p = t.plan ?: return
     // A second tap finds the steps already there.
     if (t.steps.isNotEmpty()) return
+    val launchId = taskLaunchId(p)
+    if (!t.reserveLaunch(launchId)) {
+        t.problem = "This task may already have started. Check the server before trying again."
+        return
+    }
     val now = newTaskLink(p.server.id)
     if (now == null || now.first !== p.client || now.second !== p.connection) {
+        t.releaseLaunch(launchId)
         t.plan = null
         t.problem = "The connection to ${p.server.label} changed, so nothing was started. Review again."
         return
@@ -294,6 +313,9 @@ internal fun AppViewModel.startNewTask() {
             }
         }
         val all = runAll()
+        // An uncertain step may already have launched on the computer, so its ID stays held until
+        // the user leaves the run; a definite end releases it for a fresh start.
+        if (all || t.steps.none { it.state == StepState.UNKNOWN }) t.releaseLaunch(launchId)
         t.running = false
         // Asked now: closing the sheet during the run means the user is busy elsewhere.
         val watching = t.open
@@ -317,17 +339,26 @@ internal fun AppViewModel.backNewTask() {
         t.running -> t.open = false
         // Only a stopped run is left here; the goal is kept, so it need not be typed again.
         t.steps.isNotEmpty() -> {
+            t.plan?.let { t.releaseLaunch(taskLaunchId(it)) }
+            t.split?.let { t.releaseLaunch(jobLaunchId(it.token)) }
             t.steps = emptyList(); t.plan = null; t.made = null; t.git = null
             t.split = null; t.proposal = ""; t.problem = null
             t.open = false
         }
-        t.split?.review != null -> t.split?.review = null
+        t.split?.review != null -> {
+            t.split?.let { t.releaseLaunch(jobLaunchId(it.token)) }
+            t.split?.review = null
+        }
         t.split != null -> {
+            t.split?.let { t.releaseLaunch(jobLaunchId(it.token)) }
             t.split = null
             t.proposal = ""
             t.problem = null
         }
-        t.plan != null -> t.plan = null
+        t.plan != null -> {
+            t.plan?.let { t.releaseLaunch(taskLaunchId(it)) }
+            t.plan = null
+        }
         else -> t.open = false
     }
 }

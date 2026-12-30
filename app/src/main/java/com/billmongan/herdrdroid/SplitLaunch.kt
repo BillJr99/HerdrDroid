@@ -16,8 +16,17 @@ import org.json.JSONObject
 /** Persist only generated identifiers and progress, never assignment text or folder names. */
 internal suspend fun AppViewModel.launchParts(draft: SplitDraft, plans: List<NewTaskPlan>) {
     val form = newTask
+    val launchId = jobLaunchId(draft.token)
     val journal = getApplication<Application>().getSharedPreferences("split-progress", Context.MODE_PRIVATE)
-    check(!journal.contains(draft.token)) { "This job has already started. Check its recorded steps." }
+    if (!form.reserveLaunch(launchId)) {
+        form.problem = "This job has already started. Check its recorded steps."
+        return
+    }
+    if (journal.contains(draft.token)) {
+        form.releaseLaunch(launchId)
+        form.problem = "This job has already started. Check its recorded steps."
+        return
+    }
     val ids = JSONObject()
     form.running = true
     form.steps = splitSteps(draft.token)
@@ -83,6 +92,9 @@ internal suspend fun AppViewModel.launchParts(draft: SplitDraft, plans: List<New
     } finally {
         form.running = false
         draft.review = null
+        // An uncertain step may already have made its tab or copy, so the job ID stays held until
+        // the user leaves the run; a definite end releases it.
+        if (form.steps.none { it.state == StepState.UNKNOWN }) form.releaseLaunch(launchId)
     }
 }
 

@@ -2062,6 +2062,7 @@ class AppViewModel internal constructor(
 
     /** One-shot temporary-pane opening and pinned probe state (S3). */
     private val tmpOpener = TmpOpener()
+    private var tmpCreateJob: kotlinx.coroutines.Job? = null
     internal val tmpOfferRegistry = com.billmongan.herdrdroid.herdr.TmpOfferRegistry(com.billmongan.herdrdroid.store.TmpOpenedStore(app))
     private val tmpSendFlow = buildTmpSendFlow(
         { current?.id }, ::clientFor, tmpOpener, ::tmpScriptBytes, ::sendBoundOnce,
@@ -12431,7 +12432,9 @@ class AppViewModel internal constructor(
     ) {
         val h = clientFor(serverId) ?: return
         val connection = h.connectionIdentity ?: return
-        viewModelScope.launch {
+        // Loading the script suspends before the opener can claim its single launch.
+        if (tmpCreateJob?.isActive == true) return
+        tmpCreateJob = viewModelScope.launch {
             tmpOpener.openOnce(tmpOpenerPort(h), connection, tmpScriptBytes(), agent, model, owner, card, workspace, serverId)
         }
     }

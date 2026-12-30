@@ -114,7 +114,31 @@ internal class PaneReader {
     /** The statuses the stream saw turn, by "server|pane": (when that read began, the terminal, the status). */
     private val turned = HashMap<String, Triple<Long, String, Status>>()
 
+    /** When the stream last saw output from each pane, by "server|pane", on this phone's clock. */
+    private val outputs = HashMap<String, Long>()
+    /** The last quiet scan and the one running now, so the heartbeat cannot pile scans up. */
+    val streamWatches = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, QuietTurn>()
+    val streamLocks = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, kotlinx.coroutines.sync.Mutex>()
+    var quietScanAt = 0L
+    var quietJob: Job? = null
+
     fun noteTurn(server: String, s: PaneScreen) { turned["$server|${s.pane}"] = Triple(s.at, s.terminal, s.listedStatus) }
+
+    /** The stream saw [pane] on [server] print something at [now]; a quiet turn is measured from this. */
+    fun noteOutput(server: String, pane: String, now: Long) {
+        streamWatches.remove(server to pane)
+        outputs["$server|$pane"] = now
+    }
+
+    /** When the stream last saw output from [pane] on [server]; null when it never did. */
+    fun outputAt(server: String, pane: String): Long? = outputs["$server|$pane"]
+
+    /** The pane is gone: its output time goes with it, so a reopened pane is measured anew. */
+    fun dropOutput(server: String, pane: String) {
+        streamWatches.remove(server to pane)
+        streamLocks.remove(server to pane)
+        outputs.remove("$server|$pane")
+    }
 
     /** [panes] from a list read that began at [begun], with the statuses the stream saw turn after that. */
     fun newest(server: String?, panes: List<Pane>, begun: Long): List<Pane> = panes.map { p ->
@@ -126,6 +150,12 @@ internal class PaneReader {
     fun forget() {
         screens.clear()
         kept.clear()
+        outputs.clear()
+        streamWatches.clear()
+        streamLocks.clear()
+        quietScanAt = 0L
+        quietJob?.cancel()
+        quietJob = null
         com.billmongan.herdrdroid.herdr.PromptMemo.clear()
     }
 
@@ -145,6 +175,13 @@ internal class PaneReader {
         job?.cancel()
         job = null
         connection = null
+        // The old connection's output times must not vouch for the next stream's panes.
+        quietJob?.cancel()
+        quietJob = null
+        outputs.clear()
+        streamWatches.clear()
+        streamLocks.clear()
+        quietScanAt = 0L
     }
 }
 
@@ -195,11 +232,16 @@ internal fun AppViewModel.ensurePaneReader(pollConnection: Any?): Boolean {
                     val now = SystemClock.elapsedRealtime()
                     when (news) {
                         is PaneNews.Screen -> {
+                            // A "same" line is the stream's word that nothing changed, so it is not output.
+                            if (!news.same) r.noteOutput(sid, news.pane, now)
                             r.screens.take(sid, news, r.heard(now, news.ms))?.let { statusTurned(sid, h, it) }
                             named += news.pane
                             rawWorkPanes.firstOrNull { it.id == news.pane }?.let { r.offer(sid, listOf(it), now) }
                         }
-                        is PaneNews.Gone -> news.panes.forEach { r.screens.drop(sid, it) }
+                        is PaneNews.Gone -> news.panes.forEach {
+                            r.screens.drop(sid, it)
+                            r.dropOutput(sid, it)
+                        }
                         is PaneNews.Ready -> {
                             ready = true
                             r.worked(now - start)
@@ -207,6 +249,8 @@ internal fun AppViewModel.ensurePaneReader(pollConnection: Any?): Boolean {
                         }
                         is PaneNews.Alive -> r.heard(now, news.ms)
                     }
+                    // The stream's own line is the heartbeat: no second poller, and the scan is throttled.
+                    watchQuietTurns(sid)
                 }
             }
         } catch (c: CancellationException) {
