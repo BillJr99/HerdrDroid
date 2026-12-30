@@ -188,6 +188,41 @@ class QuestionAdvice231UiTest {
         answer("No", "Yes", reason)
     }
 
+    @Test fun openMusePermissionShowsALateRecommendationWithoutSending() {
+        val abort = "Abort the entire command (esc)"
+        val stage = checkNotNull(detectPrompt("""
+            |◇ Calling tools (21s · esc to interrupt)
+            |
+            |${"─".repeat(100)}
+            |Would you like to run the following command?
+            |
+            |  $ git status && git log
+            |  Stage 1/2
+            |  Current argv: ["git","status"]
+            |  Reviewer: Read the working tree status.
+            |
+            |⟩ 1. Allow this stage once (y)
+            |  2. $abort
+            |Change approval defaults in /permissions
+            |${"─".repeat(100)}
+            |  muse-spark-1.3 · medium · [home] · Launch overrides
+        """.trimMargin(), true, "muse"))
+        var reads = 0
+        val live = QuestionAdviceSource({ advice.value }, { null }, refreshPermission = {
+            if (++reads == 2) advice.value = QuestionAdvice(listOf(abort), reason)
+        })
+        rule.setContent {
+            CompositionLocalProvider(LocalQuestionAdvice provides live) {
+                PromptCard(stage, "Muse", onChoice = { error("Sent") }, onKey = { error("Sent") }, onTypeAnswer = {})
+            }
+        }
+        rule.mainClock.advanceTimeBy(2_500)
+        rule.onNodeWithTag("permission-recommendation").assertTextContains("Coordinator recommends $abort")
+        rule.onNodeWithContentDescription("Coordinator recommends $abort").assertExists()
+        rule.mainClock.advanceTimeBy(2_500)
+        assertEquals(2, reads)
+    }
+
     @Test fun theCardSaysThatAdviceIsAwaitedAndTheAdviceReplacesIt() {
         val waiting = "Waiting for the coordinator's advice."
         val noted = QuestionAdviceSource({ advice.value }, { advice.value }, { waiting }, { waiting })

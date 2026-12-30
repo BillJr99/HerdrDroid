@@ -161,11 +161,16 @@ fun parseQuotaReport(json: String): QuotaReport {
 }
 
 /** The report also covers providers without a pane. They take part in scheduling only. */
-internal fun reportWindows(json: String, now: Long): List<UsageWindow> = runCatching {
+internal data class ReportWindows(val windows: List<UsageWindow>, val retryClaude: Boolean)
+
+internal fun reportWindows(json: String, now: Long): ReportWindows? = runCatching {
     val root = JSONObject(json)
-    val providers = root.optJSONObject("providers") ?: return emptyList()
-    providers.keys().asSequence().flatMap { reading(root, it, now)?.windows().orEmpty() }.toList()
-}.getOrDefault(emptyList())
+    val providers = root.optJSONObject("providers") ?: return null
+    val readings = providers.keys().asSequence().associateWith { reading(root, it, now) }
+    val claude = readings["claude"]
+    val retry = "claude" in readings && (claude == null || now - claude.at > QUOTA_REPORT_MAX_AGE_MS)
+    ReportWindows(readings.values.flatMap { it?.windows().orEmpty() }, retry)
+}.getOrNull()
 
 /** [provider]'s plan windows in the saved report [json], dated by when they were read; null when it has none or no usable time. */
 internal fun savedReportReading(json: String, provider: String): QuotaReading? =

@@ -42,6 +42,9 @@ internal class NewTaskRig : Herdr.Commands {
         idle()
     }
 
+    // Drive delivery manually without letting the queue poll replace our local inventory.
+    fun holdQueueForTest() = set("queueJob", kotlinx.coroutines.Job())
+
     private fun set(name: String, value: Any?) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }.set(vm, value)
 
     @Suppress("UNCHECKED_CAST")

@@ -579,7 +579,15 @@ class Advice234Test {
         question(a, stage(1))
         look(); later()
         val once = "Allow this stage once (y)"
+        val open = checkNotNull(entry(a).prompt)
+        val requests = a.prompts.size
+        assertNull(vm.questionAdvice(a.server.id, "p1", open))
         assertEquals(1, a.leadAnswers("git status", once))
+        // No navigation, feed refresh, or approval queue round between the write and the read.
+        runBlocking { vm.waiting.batch.questionHints.refreshPermission(a.server.id, "p1", open) }
+        assertEquals(once, vm.questionAdvice(a.server.id, "p1", open)?.answer)
+        assertEquals(requests, a.prompts.size)
+        assertTrue(a.keys.isEmpty())
         later()
         val drawn = vm.recommendations()
         assertTrue(drawn.picks.isEmpty())

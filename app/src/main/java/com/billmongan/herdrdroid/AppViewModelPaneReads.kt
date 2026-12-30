@@ -742,7 +742,7 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
         if (p != null) autoOpenCodexQueued(cardOwner, p, text)
         if (p?.ompPart == true) autoReadOmpAsk(cardOwner, p) { (screen as? Screen.Agent)?.paneId == paneId }
         // 2.2.2: a card shows once the reads confirm it; only then is it recorded.
-        if (agent == "claude" && serverId != null) trackClaudeAsk(serverId, paneId,
+        if (agent == "claude" && serverId != null && (text.isNotBlank() || status != Status.NEEDS_YOU)) trackClaudeAsk(serverId, paneId,
             longAsk || com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(text))
         val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text)
         rememberOpenCard(serverId, paneId, cardParsed, cardShows, text)
@@ -1155,14 +1155,21 @@ internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, t
     val key = "$serverId|$paneId"
     val pane = pane(paneId)
     val parseText = styledCardText(paneId, text) ?: text
-    val parsed = cardParse(paneId, text)
+    // A blocked pane can produce a fallback prompt even on a blank screen.
+    // Keep the confirmed question as a preview until the pane has readable content.
+    val waiting = text.isBlank() && serverId != null && pane != null &&
+        (pane.status == Status.NEEDS_YOU && pane.agent == "claude" &&
+            cardCache.get(serverId, paneId, pane)?.prompt?.claudeAsk == true ||
+            pane.agent == "codex" && cardCache.queuedPreview(serverId, pane) != null)
+    val parsed = if (waiting) null else cardParse(paneId, text)
     val read = parsed?.let {
         com.billmongan.herdrdroid.herdr.questionRead(parseText, it, pane?.agent, versionOf(paneId),
             com.billmongan.herdrdroid.ui.ChatFallback.effectiveBlocked(pane?.let(::cardStatus) == Status.NEEDS_YOU, parseText, pane?.agent),
             framed = pane != null && requiresLivePiQuestion(pane))
     }
     // 2.2.20: a preview from the background is no read of this visit: it confirms nothing and counts nothing.
-    val verdict = if (countRead) questionConfirm.decide(key, read) else questionConfirm.preview(key, read)
+    val result = if (countRead) questionConfirm.decide(key, read) else questionConfirm.preview(key, read)
+    val verdict = if (waiting) result.copy(shows = com.billmongan.herdrdroid.herdr.CardShows.READING) else result
     if (verdict.gaveUp) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: the dialog kept changing; showing the newest complete read")
     val d = com.billmongan.herdrdroid.herdr.CardDecision(parsed, verdict)
     if (cardDecisions[key] != d) cardDecisions[key] = d

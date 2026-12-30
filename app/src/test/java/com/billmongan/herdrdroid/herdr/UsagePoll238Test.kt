@@ -43,6 +43,23 @@ class UsagePoll238Test {
         assertTrue(polls.report.due(now + 15 * minute, normal))
     }
 
+    @Test fun missingOrStaleClaudeRetriesUntilAFreshWindowArrives() {
+        val polls = UsagePolls()
+        val now = 1_800_000_000_000L
+        polls.now = { now }
+        val week = """[{"duration_seconds":604800,"used_percent":15}]"""
+        fun read(at: Long, windows: String) = polls.reportRead("""{"observed_at":1800000000,"providers":{
+            "claude":{"observed_at":$at,"windows":$windows},"other":{"windows":$week}}}""")
+        for (windows in listOf("[]", week)) {
+            read(1799928000, windows)
+            assertFalse(polls.report.due(now + 5 * minute - 1, normal))
+            assertTrue(polls.report.due(now + 5 * minute, normal))
+        }
+        read(1800000000, week)
+        assertFalse(polls.report.due(now + 30 * minute - 1, normal))
+        assertTrue(polls.report.due(now + 30 * minute, normal))
+    }
+
     @Test fun shortestWindowAndLongerSourceFloor() {
         val poll = UsagePoll()
         poll.finish(0, listOf(weekly, UsageWindow(18_000, 1.0)))

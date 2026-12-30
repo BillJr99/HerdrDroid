@@ -66,6 +66,31 @@ class QuietAlerts2233Test {
         idle()
     }
 
+    @Test fun resumedMuseDoesNotAlertButItsNextWaitDoes() {
+        val muse = pane.copy(agent = "muse")
+        val blocked = muse.copy(status = Status.NEEDS_YOU)
+        val review = "◆ Reviewing approval request (59s · esc to interrupt)\n  shell command: git status"
+        val working = com.billmongan.herdrdroid.herdr.markScreenNeedsYou(
+            listOf(blocked), mapOf(muse.id to review),
+        ).single()
+        assertFalse(vm.questionsFeed.visible)
+        poll(muse)
+        poll(working)
+        settle()
+        assertEquals(0, vm.serverWaitingCount(server.id))
+        assertEquals(0, vm.openQuestionCount())
+        assertTrue(titles().toString(), titles().isEmpty())
+        // The server never changed its blocked status. Only the live screen changed.
+        poll(blocked)
+        settle()
+        assertTrue(Notify.isShowing(app, server.id, muse.id))
+        assertEquals(1, vm.serverWaitingCount(server.id))
+        poll(working)
+        settle()
+        assertEquals(0, vm.openQuestionCount())
+        assertFalse(Notify.isShowing(app, server.id, muse.id))
+    }
+
     @Test fun aFinishedAgentIsAQuietLine() {
         turn("All done.")
         assertTrue(titles().toString(), titles().isEmpty())

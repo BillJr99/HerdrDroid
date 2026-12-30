@@ -3772,6 +3772,10 @@ class AppViewModel internal constructor(
             return
         }
         if (log.lastOrNull()?.state != com.billmongan.herdrdroid.transcript.QState.OPEN) return
+        if (!verifiedGone && com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.collapsedCount(p) != null) {
+            questionMisses[k] = 0
+            return
+        }
         val misses = (questionMisses[k] ?: 0) + 1
         questionMisses[k] = misses
         if (verifiedGone || misses >= 2) putQuestions(serverId, paneId, QuestionLog.gone(log, status == Status.WORKING, now))
@@ -7805,7 +7809,11 @@ class AppViewModel internal constructor(
     internal fun questionSources(): List<com.billmongan.herdrdroid.questions.QuestionSource> =
         sessions().filterNot { it.pane.isProbe }.mapNotNull {
             val waiting = it.waitsOnTerminal()
-            val candidate = !waiting && it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS
+            // An asynchronous question can still be queued after Codex finishes the turn.
+            val finishedCodex = it.pane.agent.equals("codex", true) &&
+                (it.status == Status.DONE || it.status == Status.IDLE)
+            val candidate = !waiting && (finishedCodex ||
+                it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS)
             if (!waiting && !candidate) null
             else com.billmongan.herdrdroid.questions.QuestionSource(it.server.id, it.server.label, it.current, it.pane, candidate = candidate,
                 connection = if (serverLive(it.server.id)) clientFor(it.server.id)?.connectionIdentity else null)
@@ -7867,12 +7875,18 @@ class AppViewModel internal constructor(
                     styled -> raw
                     else -> plain
                 }
+                if (agent == "codex" && plain.isBlank()) {
+                    // A redraw says nothing about resolution. Never bind a target to remembered text.
+                    return cardCache.queuedPreview(src.serverId, fresh)?.let { QuestionRead(it.prompt, null) }
+                }
                 var parsed = when {
                     plain.isBlank() -> null
                     agent == "pi" -> activePiQuestion(plain, version)
                         ?: if (blocked) detectPrompt(parseText, true, agent, version) else null
                     else -> HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, agent, version), fresh)
                 }
+                if (src.candidate && agent == "codex" && (fresh.status == Status.DONE || fresh.status == Status.IDLE) &&
+                    parsed?.codexQuestion != true) return QuestionRead(null, null)
                 val longAsk = claude && com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(plain)
                 if (claude) trackClaudeAsk(src.serverId, pane.id, longAsk)
                 val history = longAsk && com.billmongan.herdrdroid.herdr.claudeAskRevealKey(plain) == null &&
@@ -7952,6 +7966,9 @@ class AppViewModel internal constructor(
                     if (session.current) {
                         autoReadOmpAsk(target, parsed) { listOnScreen }
                         if (listOnScreen) autoOpenCodexQueued(target, parsed, plain)
+                    }
+                    com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.collapsedCount(parsed)?.let { count ->
+                        cardCache.queuedPreview(src.serverId, fresh, count)?.let { return QuestionRead(it.prompt, null) }
                     }
                     return QuestionRead(parsed, target.takeUnless { parsed.historyReviewOnly })
                 }
@@ -11488,15 +11505,21 @@ class AppViewModel internal constructor(
             }
         }
         seen.forEach { reconcileTerminalDismissal(serverId, serverLabel, it, client) }
+        // A live Muse screen can already show work while the server still reports blocked.
+        // Track that transition too, so the next dialog can alert even without a new server status.
+        fun alertStatus(p: Pane) = terminalAnswerStatus(p, serverId)
+            ?: p.goneOn?.takeIf { p.status == Status.NEEDS_YOU && p.agent.equals("muse", true) }
+            ?: p.status
         if (!watching) {
             alertOrigins.keys.removeAll { it.first == serverId }
             leftPanes.removeAll { it.first == serverId }
             lookAgain.keys.removeAll { it.first == serverId }
-            seen.forEach { lastStatus[serverId to it.id] = terminalAnswerStatus(it, serverId) ?: it.status }
+            seen.forEach { lastStatus[serverId to it.id] = alertStatus(it) }
             return
         }
         for (raw in seen) {
-            val p = terminalAnswerStatus(raw, serverId)?.let { raw.copy(status = it) } ?: raw
+            val status = alertStatus(raw)
+            val p = if (status == raw.status) raw else raw.copy(status = status)
             val key = serverId to p.id
             val before = lastStatus[key]
             lastStatus[key] = p.status

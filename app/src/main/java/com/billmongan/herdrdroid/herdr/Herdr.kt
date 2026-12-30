@@ -6130,6 +6130,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         return detectPlainPrompt(after, false, agent, version)?.takeIf { it.choices.isNotEmpty() || it.terminalReview }
     }
     // Before the styles are stripped: they are the only mark of Muse's highlighted option (2.1.0).
+    if (agent.equals("muse", true) && museReviewingCommand(text)) return null
     if (agent.equals("muse", true)) detectMuseQuotaDialog(text)?.let { return it }
     if (agent.equals("muse", true)) (detectMuseTrustDialog(plain) ?: detectMuseAsk(plain))?.let { return it }
     if (agent == null || agent.equals("vibe", true)) detectVibeRelease(text, allowGenericReview = true)?.let { return it }

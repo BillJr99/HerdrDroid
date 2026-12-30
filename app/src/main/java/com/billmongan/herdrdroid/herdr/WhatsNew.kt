@@ -25,6 +25,14 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.19",
+        listOf(
+            WhatsNewItem("Keep reading queued Codex questions while the server reconnects.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Muse’s automatic command checks no longer appear as questions.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("See when Claude’s usage is too old to show your pace.", WhatsNewTarget.USAGE),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.18",
         listOf(
             WhatsNewItem("Sign-in and reconnect checks can run while the server answers background requests."),
@@ -37,12 +45,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Answer Agy’s feedback survey from Waiting on you.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("OpenCode’s idle start screen no longer appears as a question.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("See saved permission advice while other recommendations are still loading.", WhatsNewTarget.ADVICE),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.15",
-        listOf(
-            WhatsNewItem("See the coordinator’s recommendation on Muse permissions that need your own tap.", WhatsNewTarget.QUESTIONS),
         ),
     ),
 )

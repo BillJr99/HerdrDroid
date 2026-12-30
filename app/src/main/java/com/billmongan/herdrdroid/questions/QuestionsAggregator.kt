@@ -113,7 +113,13 @@ class QuestionsAggregator internal constructor(
     fun beginRead(key: String): Long = ((issued[key] ?: 0L) + 1).also { issued[key] = it }
 
     /** Whether the list shows [e]: a candidate pane only once it showed a question. */
-    private fun shown(e: QuestionEntry) = !e.source.candidate || e.state == EntryState.READY || e.state == EntryState.ANSWERED
+    private fun shown(e: QuestionEntry): Boolean {
+        if (e.state == EntryState.READY || e.state == EntryState.ANSWERED) return true
+        if (e.source.candidate) return false
+        // Muse can briefly report blocked between tool calls. Keep reading, but only show
+        // an unconfirmed wait after the same grace period as an unreadable dialog.
+        return !e.source.pane.agent.equals("muse", true) || clock() - e.since >= SETTLE_MS
+    }
 
     /** Entries grouped by server (the open one first, then by name), oldest waiting first in each. */
     fun entries(): List<QuestionEntry> = byKey.values.filter(::shown).sortedWith(
@@ -226,6 +232,13 @@ class QuestionsAggregator internal constructor(
                 old.state == EntryState.READY && old.prompt != null && old.source.connection != null && src.connection == null ->
                     // The target was bound to the dead connection: without clearing it the offline promise never shows.
                     old.copy(source = src, target = null)
+                // A reconnect invalidates the target, not a queued question from this same occupant.
+                (old.source.connection !== src.connection || old.source.current != src.current ||
+                    old.source.pane.status != src.pane.status) && old.state == EntryState.READY &&
+                    old.prompt?.codexQuestion == true && (old.prompt.codexQueued || old.prompt.terminalReview) ->
+                    old.copy(source = src, target = null, readAt = 0L,
+                        prompt = if (old.prompt.terminalReview) old.prompt
+                            else com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.preview(old.prompt))
                 old.source.connection !== src.connection || old.source.current != src.current ||
                     (old.source.candidate && !src.candidate && old.state == EntryState.UNREAD) -> {
                     if (old.state == EntryState.READY && old.prompt != null) lastPrompt[key] = old.prompt
