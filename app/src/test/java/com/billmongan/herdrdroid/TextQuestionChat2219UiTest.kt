@@ -104,9 +104,10 @@ class TextQuestionChat2219UiTest {
             f.reads(NOTHING_NEW)
             act()
             f.drainWithTime { f.sent.isNotEmpty() }
-            assertTrue("sent=${f.sent} notice=${f.vm.notice}", f.sent.first().endsWith(expected))
             rule.waitForIdle()
             gone("text-question")
+            assertEquals("sent=${f.sent} notice=${f.vm.notice}", 1, f.sent.size)
+            assertTrue(f.sent.single().endsWith(expected))
         }
 
     @Test fun aChoiceUnderAQuestionInAMessageSendsAnOrdinaryMessage() =
@@ -116,6 +117,28 @@ class TextQuestionChat2219UiTest {
         rule.onNodeWithTag("text-question-text").performTextInput("after the review")
         rule.onNodeWithTag("text-question-send").performClick()
     }
+
+    @Test fun aRewrappedQuestionKeepsTheTypedReplyAndSendsItOnce() =
+        chat("● $ask\n\n$box", Status.IDLE, listOf(UserItem("u", "Run the tests"), TextItem("t", ask))) { f ->
+            f.recordPrompts = true
+            val answer = "after the review"
+            rule.onNodeWithTag("text-question-text").performTextInput(answer)
+            val wrapped = ask.replace("push the", "push\nthe")
+            assertTrue(wrapped != ask)
+            assertTrue(checkNotNull(TextQuestion.of(ask)).sameAsk(checkNotNull(TextQuestion.of(wrapped))))
+            rule.runOnIdle {
+                f.vm.set("transcriptItems", listOf(UserItem("u", "Run the tests"), TextItem("t", wrapped)))
+            }
+            rule.waitForIdle()
+            rule.onNodeWithTag("text-question-text").assert(androidx.compose.ui.test.hasText(answer, substring = true))
+            f.reads(NOTHING_NEW)
+            rule.onNodeWithTag("text-question-send").performClick()
+            f.drainWithTime { f.sent.isNotEmpty() }
+            rule.waitForIdle()
+            gone("text-question")
+            assertEquals(1, f.sent.size)
+            assertTrue(f.sent.single().endsWith(answer))
+        }
 
     /** 2.2.33: the open pane is listed as waiting while its card shows, and Dismiss clears both, for this message. */
     @Test fun theCardAndTheListsAgreeAndDismissClearsBoth() =
