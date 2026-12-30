@@ -22,6 +22,32 @@ import java.time.Duration
 class WaitingFirstFrame238Test {
     @get:org.junit.Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
+    @Test fun agedWorkingQueueShowsOnlyTextUntilChecked() {
+        val rig = AskRig()
+        try {
+            val vm = rig.vm
+            val server = rig.a.server.id
+            val pane = rig.a.pane().copy(agent = "codex", status = Status.WORKING)
+            val prompt = Prompt("Which folder should hold the report?", listOf(Choice("Here", "1", false)),
+                codexQuestion = true, codexQueued = true)
+            rig.state("panes", listOf(pane))
+            vm.cardCache.put(server, CachedCard(pane, prompt, "", SystemClock.elapsedRealtime() - CardCache.UNCONFIRMED_MS))
+            assertNull(vm.cardCache.get(server, pane.id, pane))
+            val row = vm.visibleInboxQuestions().single { it.key == "$server|${pane.id}" }
+            assertEquals(EntryState.READING, row.state)
+            val preview = checkNotNull(row.prompt)
+            assertEquals(prompt.question, preview.question)
+            assertTrue(preview.terminalReview)
+            assertTrue(preview.choices.isEmpty())
+            assertNull(row.target)
+            rig.state("panes", listOf(pane.copy(terminalId = "replacement")))
+            assertTrue(vm.visibleInboxQuestions().none { it.key == row.key })
+            vm.cardCache.drop(server, pane.id)
+            rig.state("panes", listOf(pane))
+            assertTrue(vm.visibleInboxQuestions().none { it.key == row.key })
+        } finally { rig.close() }
+    }
+
     @Test fun slowServerFirstFrame() {
         val rig = AskRig()
         try {

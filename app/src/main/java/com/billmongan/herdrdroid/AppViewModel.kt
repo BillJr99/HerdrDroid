@@ -7996,7 +7996,12 @@ class AppViewModel internal constructor(
     private fun cachedQuestionRead(src: com.billmongan.herdrdroid.questions.QuestionSource): QuestionRead? {
         if (timedDefaultEnabled || locked || !serverLive(src.serverId)) return null
         // A part of a question is read whole at once, before it is tapped.
-        val card = cardCache.get(src.serverId, src.pane.id, src.pane)?.takeUnless { partlyRead(it.prompt) } ?: return null
+        val card = cardCache.get(src.serverId, src.pane.id, src.pane)
+            ?: return if (questionsFeed.visible) {
+                // Only the visible feed follows a cached read with a live check in the same round.
+                cardCache.queuedPreview(src.serverId, src.pane)?.let { QuestionRead(it.prompt, null) }
+            } else null
+        if (partlyRead(card.prompt)) return null
         // Claude can change tabs or finish a step without changing pane status.
         if (card.prompt.claudeAsk || card.prompt.recoveredClaudeAsk ||
             com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(card.prompt)) return null
