@@ -1,5 +1,19 @@
 package com.billmongan.herdrdroid.herdr
 
+private const val FEEDBACK_TITLE = "How's the CLI experience so far? Help us improve:"
+private val feedbackOptions = Regex("""\[1] Good\s+\[2] Fine\s+\[3] Bad\s+\[0] Skip""")
+
+/** Agy leaves the survey above its shortcuts footer even when Herdr reports the turn done. */
+internal fun agyFeedback(screen: String): Prompt? {
+    val rows = stripAnsi(screen).lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList().takeLast(3)
+    if (rows.size != 3 || rows[0] != FEEDBACK_TITLE || !feedbackOptions.matches(rows[1]) ||
+        !rows[2].startsWith("? for shortcuts")) return null
+    return Prompt(FEEDBACK_TITLE, listOf(
+        Choice("Good", "1", false), Choice("Fine", "2", false),
+        Choice("Bad", "3", false), Choice("Skip", "0", false)
+    ), numberKeys = true, region = rows)
+}
+
 private val MANAGE_HINT = Regex("""(?i:ctrl[+-]k|\^k|c-k) approve · alt\+j manage""")
 private val GUTTER = Regex("""^( {0,2})┃ +(.+)$""")
 private const val AGENT_NAME = "[A-Za-z0-9][A-Za-z0-9._-]{0,79}"

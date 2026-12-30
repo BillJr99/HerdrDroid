@@ -6112,6 +6112,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     }
     if (agent.equals("grok", true)) grokPrivacyOverlay(plain)?.let { return it }
     if (agent.equals("agy", true)) {
+        agyFeedback(plain)?.let { return it }
         agyFileAccess(plain)?.let { return it }
         agySubagentQuestion(plain)?.let { return it }
         agySubagentApproval(plain)?.let { return it }

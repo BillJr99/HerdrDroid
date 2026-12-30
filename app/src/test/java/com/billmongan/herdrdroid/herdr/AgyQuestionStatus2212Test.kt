@@ -9,6 +9,37 @@ class AgyQuestionStatus2212Test {
 
     private fun pane(status: Status) = Pane("p1", "tab", "w1", "agy", status, "", "/fixture", tabLabel = "agy")
 
+    private val survey = """
+        How's the CLI experience so far? Help us improve:
+        [1] Good  [2] Fine  [3] Bad  [0] Skip
+
+        ? for shortcuts                                      accept-edits · Gemini
+    """.trimIndent()
+
+    @Test fun feedbackPromotesThePaneAndEachChoiceSendsOnlyItsDigit() {
+        assertTrue(Regex(checkNotNull(extraScreenWakeRegex("agy"))).containsMatchIn(survey))
+        for (s in listOf(Status.DONE, Status.IDLE, Status.WORKING)) {
+            val shown = markScreenNeedsYou(listOf(pane(s)), mapOf("p1" to survey)).single()
+            assertEquals(Status.NEEDS_YOU, shown.status)
+            assertEquals(s, shown.sendStatus)
+        }
+        for (blocked in listOf(false, true)) {
+            val card = checkNotNull(detectPrompt(survey, blocked, "agy"))
+            assertEquals(listOf("Good", "Fine", "Bad", "Skip"), card.choices.map { it.label })
+            assertEquals(listOf("1", "2", "3", "0").map { listOf(it) }, card.choices.map { menuKeys(card, it) })
+            assertTrue(questionRead(survey, card, "agy", null, blocked).complete)
+        }
+    }
+
+    @Test fun feedbackRequiresTheLiveAgyFooterAndAllFourOptions() {
+        for (text in listOf(survey.substringBefore("? for shortcuts"), survey.replace("[0] Skip", ""),
+            survey + "\nGenerating...\n> \nesc to cancel", survey.replace("How's", "> How's"))) {
+            assertNull(agyFeedback(text))
+            assertEquals(Status.DONE, markScreenNeedsYou(listOf(pane(Status.DONE)), mapOf("p1" to text)).single().status)
+        }
+        assertNull(detectPrompt(survey, false, "claude"))
+    }
+
     @Test fun doneAndIdleAgyPanesAreReadForADialog() {
         for (s in listOf(Status.DONE, Status.IDLE, Status.WORKING)) assertEquals(1, screenAskable(listOf(pane(s))).size)
         assertTrue(screenAskable(listOf(pane(Status.NEEDS_YOU))).isEmpty())

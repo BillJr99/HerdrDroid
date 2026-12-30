@@ -1652,6 +1652,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.16
+
+When Agy asks how the CLI is working for you, the pane appears in Waiting. Choose Good, Fine, Bad, or Skip on the question card. Each choice sends one digit.
+
 ### 2.3.15
 
 Waiting shows Muse permission advice in green above the choices and separately from batch answers.
