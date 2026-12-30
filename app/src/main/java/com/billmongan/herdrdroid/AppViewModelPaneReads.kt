@@ -1157,8 +1157,10 @@ internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, t
     val parseText = styledCardText(paneId, text) ?: text
     // A blocked pane can produce a fallback prompt even on a blank screen.
     // Keep the confirmed question as a preview until the pane has readable content.
-    val waiting = text.isBlank() && serverId != null && pane?.status == Status.NEEDS_YOU &&
-        pane.agent == "claude" && cardCache.get(serverId, paneId, pane)?.prompt?.claudeAsk == true
+    val waiting = text.isBlank() && serverId != null && pane != null &&
+        (pane.status == Status.NEEDS_YOU && pane.agent == "claude" &&
+            cardCache.get(serverId, paneId, pane)?.prompt?.claudeAsk == true ||
+            pane.agent == "codex" && cardCache.queuedPreview(serverId, pane) != null)
     val parsed = if (waiting) null else cardParse(paneId, text)
     val read = parsed?.let {
         com.billmongan.herdrdroid.herdr.questionRead(parseText, it, pane?.agent, versionOf(paneId),

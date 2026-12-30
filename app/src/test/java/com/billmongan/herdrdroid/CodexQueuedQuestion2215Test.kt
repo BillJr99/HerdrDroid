@@ -305,6 +305,48 @@ class CodexQueuedQuestion2215Test {
         assertEquals(listOf("down", "enter"), sent)
     }
 
+    @Test fun workingQueueKeepsTheWholeQuestionThroughRedrawsWithoutReusingButtons() = withFixture {
+        val original = chat()
+        status(Status.WORKING)
+        val pane = requireNotNull(vm.pane("p1"))
+        val footer = hidden()
+        val collapsed = requireNotNull(detectPrompt(footer, false, "codex"))
+        assertTrue(CodexQueuedQuestion.collapsed(collapsed))
+        for (screen in listOf("", "  ", footer, footer)) {
+            val partial = if (screen.isBlank()) null else collapsed
+            vm.rememberCard("fixture", pane, partial, screen)
+            val preview = requireNotNull(vm.cardCache.queuedPreview("fixture", pane)).prompt
+            assertEquals(question, preview.question)
+            assertTrue(preview.terminalReview && preview.choices.isEmpty())
+            for (label in options) assertTrue(preview.shownParts().blocks.any { label in it.text })
+        }
+        assertNull(vm.cardCache.queuedPreview("fixture", pane.copy(terminalId = "replacement")))
+        assertFalse(CodexQueuedQuestion.collapsed(detectPrompt(footer.replace("? 1 question", "? 2 questions"), false, "codex")))
+        vm.rememberCard("fixture", pane, original, res("queued.txt"))
+        assertEquals(original.choices, vm.cardCache.get("fixture", "p1", pane)?.prompt?.choices)
+        vm.rememberCard("fixture", pane, null, res("after.txt"))
+        assertNull(vm.cardCache.queuedPreview("fixture", pane))
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun waitingKeepsAWorkingQueueVisibleAcrossReconnectUntilResolution() = withFixture {
+        val feed = com.billmongan.herdrdroid.questions.QuestionsAggregator()
+        val source = com.billmongan.herdrdroid.questions.QuestionSource("fixture", "Test", true,
+            requireNotNull(vm.pane("p1")).copy(status = Status.WORKING), candidate = true, connection = Any())
+        feed.update(listOf(source))
+        feed.applyRead(source, com.billmongan.herdrdroid.questions.QuestionRead(chat(), Any()))
+        feed.update(listOf(source.copy(connection = null)))
+        val back = source.copy(connection = Any())
+        feed.update(listOf(back))
+        feed.applyRead(back, null)
+        val visible = feed.entries().single()
+        assertEquals(question, visible.prompt?.question)
+        assertNull(visible.target)
+        assertTrue(visible.prompt?.choices?.isEmpty() == true)
+        feed.applyRead(back, com.billmongan.herdrdroid.questions.QuestionRead(null, null))
+        assertEquals(0, feed.openCount())
+    }
+
     @Test fun chatShowsTheQueuedQuestionAsAMenu() = withFixture {
         val card = chat()
         assertTrue(card.codexQueued)

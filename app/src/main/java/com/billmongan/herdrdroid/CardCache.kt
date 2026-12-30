@@ -6,6 +6,7 @@ import com.billmongan.herdrdroid.questions.GoneConfirm
 
 import androidx.compose.runtime.mutableStateMapOf
 import com.billmongan.herdrdroid.herdr.CardShows
+import com.billmongan.herdrdroid.herdr.CodexQueuedQuestion
 import com.billmongan.herdrdroid.herdr.Occupant
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -46,11 +47,19 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
             (c.pane.status == Status.NEEDS_YOU || clock() - c.at < UNCONFIRMED_MS)
     }
 
+    // A running Codex task can outlive the short cache lifetime. Only its read-only preview may do so.
+    fun queuedPreview(server: String, pane: Pane): CachedCard? {
+        val old = cards[key(server, pane.id)] ?: return null
+        if (!old.prompt.codexQueued || old.prompt.codexQueuePosition != null || !old.fits(pane)) return null
+        return old.copy(prompt = CodexQueuedQuestion.preview(old.prompt), screen = "")
+    }
+
     /** When the pane's card was last read, however old that is. */
     fun seenAt(server: String, pane: String): Long? = cards[key(server, pane)]?.at
 
     private fun CachedCard.fits(now: Pane) = now.sameCardOccupant(pane) &&
-        (pane.status != Status.NEEDS_YOU || now.status == Status.NEEDS_YOU || now.status == Status.UNKNOWN)
+        (pane.status != Status.NEEDS_YOU || now.status == Status.NEEDS_YOU || now.status == Status.UNKNOWN ||
+            prompt.codexQueued && now.status == Status.WORKING)
 
     fun drop(server: String, pane: String) { cards.remove(key(server, pane)) }
 
@@ -94,6 +103,7 @@ internal fun AppViewModel.rememberCard(server: String, pane: Pane, prompt: Promp
     readAt: Long = android.os.SystemClock.elapsedRealtime()) {
     val key = "$server|${pane.id}"
     waiting.preview.checked(key)
+    if ((CodexQueuedQuestion.collapsed(prompt) || screen.isBlank()) && cardCache.queuedPreview(server, pane) != null) return
     if (prompt == null || !prompt.worthKeeping()) {
         // A redraw can hide a question for a moment: the first read without one keeps the open
         // card, the next consecutive one drops it.
@@ -166,8 +176,10 @@ internal fun AppViewModel.instantCard(paneId: String): CachedCard? {
     // 2.2.33: the stream saw it asked after the last read of the open pane, which shows no card: it needn't wait for the next one.
     fun askedSince() = shows != CardShows.CARD && now?.status == Status.NEEDS_YOU &&
         (cardCache.seenAt(server, paneId) ?: 0L) > (paneReader.openRead["$server|$paneId"] ?: 0L)
-    val cached = cardCache.get(server, paneId, now) ?: return null
-    if (paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null && shows != CardShows.READING && !askedSince()) {
+    val pending = now?.takeIf { paneTextPane == paneId && (paneText.isBlank() ||
+        CodexQueuedQuestion.collapsed(decision?.parsed)) }?.let { cardCache.queuedPreview(server, it) }
+    val cached = pending ?: cardCache.get(server, paneId, now) ?: return null
+    if (pending == null && paneTextPane == paneId && paneText.isNotEmpty() && paneReadProblem == null && shows != CardShows.READING && !askedSince()) {
         if (shows != CardShows.CARD || decision?.parsed?.let { cached.prompt.coversTail(it) } != true) return null
     }
     return if (now == null && serverLive(server)) null else cached.takeUnless {

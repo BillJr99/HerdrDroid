@@ -96,11 +96,10 @@ class NewTask232Test {
 
     @Test fun splitDeliveryRequiresFreshQuotaAndTheSameOccupant() = rig {
         val plans = reviewThree()
-        // The rig advances time while waiting for delivery. Keep the three-second foreground
-        // poll from replacing the local inventory with the fake server's separate quota reply.
-        vm.foreground = false
+        holdQueueForTest()
         vm.startSplit(plans)
         awaitSplitFinished()
+        assertEquals(vm.newTask.problem, 3, vm.queued.size)
         val row = vm.queued.first()
         val pane = requireNotNull(row.occupant)
         vm.publishForegroundInventory(row.serverId, listOf(pane), complete = true)

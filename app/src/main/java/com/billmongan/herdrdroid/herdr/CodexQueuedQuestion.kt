@@ -36,6 +36,17 @@ internal object CodexQueuedQuestion {
     const val TYPED = "Not sent. The typed answer did not show on Codex's Other row. Check the terminal."
     const val TERMINAL_NOTE = "Codex has a question queued that the app could not read whole. Open the terminal and press shift+Left."
 
+    private const val SINGLE = "Codex has a question queued"
+
+    fun collapsed(p: Prompt?) = p?.codexQuestion == true && p.terminalReview && p.question == SINGLE
+
+    /** Never attach live controls to text remembered from an earlier screen. */
+    fun preview(p: Prompt): Prompt {
+        val lines = listOf(QLine(p.question)) + p.choices.filter { it.keys != SKIP_KEYS && it.keys != OTHER_KEYS }
+            .map { QLine(it.label) } + QLine("Last seen question. Waiting for Codex to confirm it.")
+        return Prompt(p.question, emptyList(), terminalReview = true, codexQuestion = true, parts = questionParts(lines))
+    }
+
     private const val EMPTY_FIELD = "Type your answer"
     private const val TITLE = "• Queued follow-up inputs"
     private val COUNT = Regex("""^ {2}\? ([1-9]\d*) questions?(?: · .+)?$""")
@@ -111,7 +122,7 @@ internal object CodexQueuedQuestion {
         val block = blockAbove(rows, title)
         if (n != 1 || block == null || block.text.isBlank() || block.options.isEmpty() || block.options.any { it.isBlank() }) {
             val q = if (n == 1 && block != null && block.text.isNotBlank()) block.text
-                else if (n == 1) "Codex has a question queued" else "Codex has $n questions queued"
+                else if (n == 1) SINGLE else "Codex has $n questions queued"
             return Prompt(q, emptyList(), terminalReview = true, codexQuestion = true,
                 parts = questionParts(listOf(QLine(q), QLine(TERMINAL_NOTE))))
         }

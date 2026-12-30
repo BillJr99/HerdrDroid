@@ -3772,6 +3772,10 @@ class AppViewModel internal constructor(
             return
         }
         if (log.lastOrNull()?.state != com.billmongan.herdrdroid.transcript.QState.OPEN) return
+        if (!verifiedGone && com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.collapsed(p)) {
+            questionMisses[k] = 0
+            return
+        }
         val misses = (questionMisses[k] ?: 0) + 1
         questionMisses[k] = misses
         if (verifiedGone || misses >= 2) putQuestions(serverId, paneId, QuestionLog.gone(log, status == Status.WORKING, now))
@@ -7867,6 +7871,10 @@ class AppViewModel internal constructor(
                     styled -> raw
                     else -> plain
                 }
+                if (agent == "codex" && plain.isBlank()) {
+                    // A redraw says nothing about resolution. Never bind a target to remembered text.
+                    return cardCache.queuedPreview(src.serverId, fresh)?.let { QuestionRead(it.prompt, null) }
+                }
                 var parsed = when {
                     plain.isBlank() -> null
                     agent == "pi" -> activePiQuestion(plain, version)
@@ -7952,6 +7960,9 @@ class AppViewModel internal constructor(
                     if (session.current) {
                         autoReadOmpAsk(target, parsed) { listOnScreen }
                         if (listOnScreen) autoOpenCodexQueued(target, parsed, plain)
+                    }
+                    if (com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.collapsed(parsed)) {
+                        cardCache.queuedPreview(src.serverId, fresh)?.let { return QuestionRead(it.prompt, null) }
                     }
                     return QuestionRead(parsed, target.takeUnless { parsed.historyReviewOnly })
                 }

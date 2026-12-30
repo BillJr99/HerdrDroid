@@ -226,6 +226,11 @@ class QuestionsAggregator internal constructor(
                 old.state == EntryState.READY && old.prompt != null && old.source.connection != null && src.connection == null ->
                     // The target was bound to the dead connection: without clearing it the offline promise never shows.
                     old.copy(source = src, target = null)
+                // A reconnect invalidates the target, not a queued question from this same occupant.
+                old.source.connection !== src.connection && old.state == EntryState.READY &&
+                    old.prompt?.codexQueued == true && old.source.current == src.current ->
+                    old.copy(source = src, target = null, readAt = 0L,
+                        prompt = com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.preview(old.prompt))
                 old.source.connection !== src.connection || old.source.current != src.current ||
                     (old.source.candidate && !src.candidate && old.state == EntryState.UNREAD) -> {
                     if (old.state == EntryState.READY && old.prompt != null) lastPrompt[key] = old.prompt
