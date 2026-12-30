@@ -50,8 +50,8 @@ class NewTask232Test {
             row.acceptance = "Check $i"
         }
         vm.reviewSplit()
-        idle()
-        return requireNotNull(draft.review)
+        awaitSplitFinished()
+        return requireNotNull(draft.review) { "Split review failed: ${vm.newTask.problem}" }
     }
 
     @Test fun splitLaunchBindsThreeMessagesAndCreatesThreeLinkedCards() = rig {
@@ -95,10 +95,11 @@ class NewTask232Test {
     }
 
     @Test fun splitDeliveryRequiresFreshQuotaAndTheSameOccupant() = rig {
+        val plans = reviewThree()
         // The rig advances time while waiting for delivery. Keep the three-second foreground
         // poll from replacing the local inventory with the fake server's separate quota reply.
         vm.foreground = false
-        vm.startSplit(reviewThree())
+        vm.startSplit(plans)
         awaitSplitFinished()
         val row = vm.queued.first()
         val pane = requireNotNull(row.occupant)
