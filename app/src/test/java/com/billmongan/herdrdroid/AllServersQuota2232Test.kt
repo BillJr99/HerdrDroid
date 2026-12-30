@@ -79,6 +79,51 @@ class AllServersQuota2232Test {
         for (agent in listOf("claude", "claude-tmp4", "claude2", "claude-3")) assertEquals(agent, "Quota week 97% from Alpha", label("beta", pane(agent)))
     }
 
+    @Test fun staleLocalPaceUsesAFreshNamedPeerAcrossProfilesAndRecovers() {
+        servers()
+        val fresh = QuotaReading(now, listOf(QuotaItem("Weekly", 97.0, Instant.ofEpochMilli(now + 86400000L).toString(), durationSeconds = 604800L)))
+        val old = reading(40.0).copy(at = now - 3 * 3600000L)
+        for ((key, agent) in listOf("claude" to "claude-tmp4", "codex" to "codex")) {
+            state("quotas", mapOf(key to old))
+            state("serverQuotas", mapOf("beta" to mapOf(key to fresh)))
+            val borrowed = requireNotNull(vm.panePaceFor("alpha", pane(agent), true))
+            assertEquals("Beta", borrowed.from)
+            assertFalse(borrowed.own)
+            assertEquals(old, vm.quotaFor(pane(agent)))
+            assertNull(quotaHeldLabel(borrowed, ZonedDateTime.now()))
+            state("quotas", mapOf(key to fresh))
+            assertNull(vm.panePaceFor("alpha", pane(agent), true)?.from)
+        }
+    }
+
+    @Test fun theDrawerNamesTheSourceWhenLocalPaceHasExpired() {
+        val fresh = QuotaReading(now, listOf(QuotaItem("Weekly", 20.0, Instant.ofEpochMilli(now + 86400000L).toString(), durationSeconds = 604800L)))
+        servers(betas = mapOf("claude" to fresh))
+        state("quotas", mapOf("claude" to fresh.copy(at = now - 3 * 3600000L)))
+        state("panes", listOf(pane("claude")))
+        rule.setContent { SessionDrawer(vm) }
+        rule.onNodeWithText("from Beta").assertExists()
+        rule.onNodeWithText("Behind pace").assertExists()
+        rule.onNodeWithText("Pace unavailable").assertDoesNotExist()
+    }
+
+    @Test fun onlyAFreshPeerWithAnActiveWindowReplacesStaleLocalHistory() {
+        servers()
+        val old = reading(45.0).copy(at = now - 3 * 3600000L)
+        state("quotas", mapOf("claude" to old))
+        val weekly = QuotaItem("Weekly", 20.0, Instant.ofEpochMilli(now + 86400000L).toString(), durationSeconds = 604800L)
+        val live = QuotaReading(now, listOf(weekly))
+        for (peer in listOf(live.copy(at = old.at), live.copy(offline = true), reading(30.0),
+                live.copy(items = listOf(weekly.copy(resets = Instant.ofEpochMilli(now - 60000L).toString()))))) {
+            state("serverQuotas", mapOf("beta" to mapOf("claude" to peer)))
+            assertEquals(old, vm.panePaceFor("alpha", pane("claude"), true))
+        }
+        state("servers", listOf(alpha, beta, beta.copy(id = "gamma", name = "Gamma")))
+        state("serverQuotas", mapOf("beta" to mapOf("claude" to reading(25.0)),
+            "gamma" to mapOf("claude" to live.copy(at = now - 60000L))))
+        assertEquals("Gamma", vm.panePaceFor("alpha", pane("claude"), true)?.from)
+    }
+
     @Test fun anothersLimitIsNotThisPanesHold() {
         servers()
         val r = vm.quotaFor("beta", pane("claude"), false)

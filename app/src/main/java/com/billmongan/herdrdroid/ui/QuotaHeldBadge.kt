@@ -126,6 +126,7 @@ private fun AgentPaceRows(reading: QuotaReading?, model: String?, nowMs: Long, f
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(window, color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
+                if (from != null) Text("from $from", color = Palette.Muted, fontSize = 12.sp)
                 Text(quotaPercent(item.usedPercent), color = Palette.Muted, fontSize = 12.sp, maxLines = 1)
                 PaceCanvas(item.usedPercent, if (preview) 0.0 else pace?.elapsedPercent, ink, window)
                 Text(direction, color = ink, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("agent-pace-direction-$window"))
@@ -174,7 +175,7 @@ internal data class PaceStatus(
     val word: String, val window: String, val usedPercent: Double, val elapsedPercent: Double, val estimated: Boolean,
 )
 
-private fun QuotaReading.paceExpired(now: java.time.Instant) =
+internal fun QuotaReading.paceExpired(now: java.time.Instant) =
     past || offline || now.toEpochMilli() - at > QUOTA_REPORT_MAX_AGE_MS
 
 internal fun drawerPace(pace: PaceStatus?, stale: Boolean): String {
