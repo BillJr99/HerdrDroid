@@ -95,11 +95,14 @@ class NewTask232Test {
     }
 
     @Test fun splitDeliveryRequiresFreshQuotaAndTheSameOccupant() = rig {
+        // The rig advances time while waiting for delivery. Keep the three-second foreground
+        // poll from replacing the local inventory with the fake server's separate quota reply.
+        vm.foreground = false
         vm.startSplit(reviewThree())
         awaitSplitFinished()
         val row = vm.queued.first()
         val pane = requireNotNull(row.occupant)
-        state("panes", listOf(pane))
+        vm.publishForegroundInventory(row.serverId, listOf(pane), complete = true)
         var admitted = 0
         fun tryDelivery() {
             vm.updateQueued(row.id) { it.copy(leaving = true, sending = true, sendingSince = System.currentTimeMillis()) }
@@ -122,10 +125,11 @@ class NewTask232Test {
         assertTrue("recipient changed", fresh.sameCardOccupant(pane))
         // A fresh remote read alone must not override a hold still displayed in the local list.
         val held = com.billmongan.herdrdroid.herdr.PaneQuotaHold(null, java.time.Instant.now())
-        state("panes", listOf(pane.copy(quotaHold = held)))
+        vm.publishForegroundInventory(row.serverId, listOf(pane.copy(quotaHold = held)), complete = true)
         tryDelivery()
+        assertEquals(held, vm.pane(pane.id)?.quotaHold)
         assertEquals("local hold still applies", 0, admitted)
-        state("panes", listOf(fresh))
+        vm.publishForegroundInventory(row.serverId, listOf(fresh), complete = true)
         assertTrue("fresh hold", !vm.adviceQuotaHold(row.serverId, requireNotNull(vm.pane(pane.id))))
         assertTrue("local privacy", vm.paneIsPrivate(row.serverId, pane) != true)
         tryDelivery()
@@ -134,7 +138,7 @@ class NewTask232Test {
         tryDelivery()
         assertEquals("A cached unrelated hold cannot prove the recipient is available", 1, admitted)
         holdReply = "{}"
-        state("panes", listOf(pane.copy(terminalId = "replacement")))
+        vm.publishForegroundInventory(row.serverId, listOf(pane.copy(terminalId = "replacement")), complete = true)
         tryDelivery()
         assertEquals(1, admitted)
     }
