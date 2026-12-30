@@ -5106,7 +5106,7 @@ internal fun openCodeChatColumn(screen: String): String {
 
 /** A positively identified empty composer, required before typing despite stale blocked metadata. */
 internal fun openCodeEmptyComposer(screen: String): Boolean {
-    val rows = stripAnsi(screen).lines().takeLast(20)
+    val rows = stripAnsi(screen).lines()
     val mode = openCodeComposerMode(rows)
     if (mode < 1) return false
     return (mode - 1 downTo maxOf(0, mode - 4)).any { i ->
@@ -5127,7 +5127,7 @@ internal fun openCodeEmptyComposer(screen: String): Boolean {
  * empty only when it is drawn wholly in grey or faint, on a read with styles.
  */
 internal fun openCodeSessionComposerEmpty(screen: String): Boolean {
-    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(40)
+    val rawRows = screen.lines().map { it.replace("\r", "") }
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
     return openCodeBoxEmpty(rawRows, rows, openCodeComposerMode(rows))
 }
@@ -5176,7 +5176,7 @@ private fun openCodeBoxEmpty(rawRows: List<String>, rows: List<String>, mode: In
  * columns count. A draft of more than one row makes the box taller.
  */
 internal fun openCodeComposerDraft(screen: String): String? {
-    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(40)
+    val rawRows = screen.lines().map { it.replace("\r", "") }
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
     val mode = openCodeComposerMode(rows)
     if (mode < 3) return null
