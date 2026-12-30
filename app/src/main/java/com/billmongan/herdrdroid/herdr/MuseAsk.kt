@@ -42,6 +42,8 @@ private val MUSE_JUDGE = Regex("""◈ Reviewing approval request \((?:\d+m )?\d+
 internal fun museReviewingCommand(screen: String): Boolean {
     val plain = stripAnsi(screen)
     if ("Reviewing approval request" !in plain) return false
+    if (hasRealDialogSignal(screen, "muse") || detectMuseAsk(plain) != null ||
+        detectMuseTrustDialog(plain) != null || detectMuseQuotaDialog(screen) != null) return false
     val lines = plain.lines().filter(String::isNotBlank)
     val rows = lines.map(String::trim)
     val box = rows.size - 4

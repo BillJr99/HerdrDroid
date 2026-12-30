@@ -21,6 +21,11 @@ class MuseBadge239Test {
             assertNull(detectPrompt(text, blocked = true, agent = "muse"))
             assertNull(unreadWaitingCard("Muse", "muse", text))
         }
+        val narrow = wrapped.substringBeforeLast('\n') + "\n\n" + "Choose one".padEnd(width, '?') +
+            "\n\n" + "  ⟩ 1. First".padEnd(width, 'x') + "\n" + "    2. Second".padEnd(width, 'x') +
+            "\n\nEnter to select · ↑/↓ to move ·\nEsc to interrupt" + footer
+        assertNull(marked(narrow).goneOn)
+        assertEquals(true, detectPrompt(narrow, blocked = true, agent = "muse")?.museAsk)
         val ask = progress + "\n" + screen("captures/hd2232-render/muse/two-q1.ansi")
         assertNull(marked(ask).goneOn)
         assertEquals(true, detectPrompt(ask, blocked = true, agent = "muse")?.museAsk)

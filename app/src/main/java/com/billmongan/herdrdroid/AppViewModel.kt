@@ -3772,7 +3772,7 @@ class AppViewModel internal constructor(
             return
         }
         if (log.lastOrNull()?.state != com.billmongan.herdrdroid.transcript.QState.OPEN) return
-        if (!verifiedGone && com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.collapsed(p)) {
+        if (!verifiedGone && com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.collapsedCount(p) != null) {
             questionMisses[k] = 0
             return
         }
@@ -7967,8 +7967,8 @@ class AppViewModel internal constructor(
                         autoReadOmpAsk(target, parsed) { listOnScreen }
                         if (listOnScreen) autoOpenCodexQueued(target, parsed, plain)
                     }
-                    if (com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.collapsed(parsed)) {
-                        cardCache.queuedPreview(src.serverId, fresh)?.let { return QuestionRead(it.prompt, null) }
+                    com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.collapsedCount(parsed)?.let { count ->
+                        cardCache.queuedPreview(src.serverId, fresh, count)?.let { return QuestionRead(it.prompt, null) }
                     }
                     return QuestionRead(parsed, target.takeUnless { parsed.historyReviewOnly })
                 }

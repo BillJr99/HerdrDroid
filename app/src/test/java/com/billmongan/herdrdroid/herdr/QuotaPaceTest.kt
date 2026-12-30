@@ -154,7 +154,9 @@ class QuotaPaceTest {
             assertEquals("Behind pace", pace.word)
             assertEquals(400.0 / 7, pace.elapsedPercent, 0.01)
             assertEquals("Pace unavailable", quotaStatus(PaneQuotaReading(50.0, now), reading, null, now))
-            assertEquals("50% used", quotaStatus(PaneQuotaReading(50.0, now), reading.copy(at = now.minusSeconds(5 * 86400L).toEpochMilli()), null, now))
+            val expired = reading.copy(at = now.minusSeconds(5 * 86400L).toEpochMilli())
+            assertEquals(null, paceStatus(expired.items, now.toEpochMilli(), observedAt = expired.at))
+            assertEquals("Was 50% used", quotaStatus(PaneQuotaReading(50.0, now), expired, null, now))
         }
     }
 }

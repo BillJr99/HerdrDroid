@@ -311,7 +311,7 @@ class CodexQueuedQuestion2215Test {
         val pane = requireNotNull(vm.pane("p1"))
         val footer = hidden()
         val collapsed = requireNotNull(detectPrompt(footer, false, "codex"))
-        assertTrue(CodexQueuedQuestion.collapsed(collapsed))
+        assertEquals(1, CodexQueuedQuestion.collapsedCount(collapsed))
         for (screen in listOf("", "  ", footer, footer)) {
             val partial = if (screen.isBlank()) null else collapsed
             vm.rememberCard("fixture", pane, partial, screen)
@@ -321,12 +321,33 @@ class CodexQueuedQuestion2215Test {
             for (label in options) assertTrue(preview.shownParts().blocks.any { label in it.text })
         }
         assertNull(vm.cardCache.queuedPreview("fixture", pane.copy(terminalId = "replacement")))
-        assertFalse(CodexQueuedQuestion.collapsed(detectPrompt(footer.replace("? 1 question", "? 2 questions"), false, "codex")))
+        assertEquals(2, CodexQueuedQuestion.collapsedCount(detectPrompt(footer.replace("? 1 question", "? 2 questions"), false, "codex")))
         vm.rememberCard("fixture", pane, original, res("queued.txt"))
         assertEquals(original.choices, vm.cardCache.get("fixture", "p1", pane)?.prompt?.choices)
         vm.rememberCard("fixture", pane, null, res("after.txt"))
         assertNull(vm.cardCache.queuedPreview("fixture", pane))
         assertTrue(sent.isEmpty())
+    }
+
+    @Test fun numberedQuestionSurvivesRedrawsOnlyWhileTheQueueSizeMatches() {
+        val screen = res("multi-1.txt").replace("1 of 3", "1 of 2")
+        autoFixture(screen) {
+            val card = chat()
+            val pane = requireNotNull(vm.pane("p1"))
+            vm.rememberCard("fixture", pane, card, screen)
+            val pair = hidden().replace("? 1 question", "? 2 questions")
+            for (read in listOf("", pair, pair, " ")) {
+                vm.rememberCard("fixture", pane, detectPrompt(read, false, "codex"), read)
+                val preview = requireNotNull(vm.cardCache.queuedPreview("fixture", pane, 2)).prompt
+                assertEquals(card.question, preview.question)
+                assertEquals("1 of 2", preview.codexQueuePosition)
+                assertTrue(preview.terminalReview && preview.choices.isEmpty())
+                assertNull(vm.cardCache.queuedPreview("fixture", pane, 1))
+            }
+            vm.rememberCard("fixture", pane, detectPrompt(hidden(), false, "codex"), hidden())
+            assertNull(vm.cardCache.queuedPreview("fixture", pane))
+            assertTrue(sent.isEmpty())
+        }
     }
 
     @Test fun waitingKeepsAWorkingQueueVisibleAcrossReconnectUntilResolution() = withFixture {

@@ -38,13 +38,23 @@ internal object CodexQueuedQuestion {
 
     private const val SINGLE = "Codex has a question queued"
 
-    fun collapsed(p: Prompt?) = p?.codexQuestion == true && p.terminalReview && p.question == SINGLE
+    private val PLURAL = Regex("""Codex has ([1-9][0-9]*) questions queued""")
+
+    fun collapsedCount(p: Prompt?): Int? {
+        if (p?.codexQuestion != true || !p.terminalReview) return null
+        if (p.question == SINGLE) return 1
+        return PLURAL.matchEntire(p.question)?.groupValues?.get(1)?.toIntOrNull()
+    }
 
     /** Never attach live controls to text remembered from an earlier screen. */
     fun preview(p: Prompt): Prompt {
         val lines = listOf(QLine(p.question)) + p.choices.filter { it.keys != SKIP_KEYS && it.keys != OTHER_KEYS }
             .map { QLine(it.label) } + QLine("Last seen question. Waiting for Codex to confirm it.")
-        return Prompt(p.question, emptyList(), terminalReview = true, codexQuestion = true, parts = questionParts(lines))
+        val parts = questionParts(lines)
+        val heading = p.codexQueuePosition?.let { QBlock(QKind.HEADING, "Question $it") }
+        return Prompt(p.question, emptyList(), terminalReview = true, codexQuestion = true,
+            codexQueuePosition = p.codexQueuePosition,
+            parts = if (heading == null) parts else parts.copy(blocks = listOf(heading) + parts.blocks))
     }
 
     private const val EMPTY_FIELD = "Type your answer"
