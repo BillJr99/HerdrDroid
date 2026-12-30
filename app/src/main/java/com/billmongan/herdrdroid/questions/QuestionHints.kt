@@ -390,6 +390,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
                 continue
             }
             jobs[server] = vm.viewModelScope.launch {
+                var published = false
                 try {
                     val probe = vm.pluginChecks.recommendations.readPrivacy(server, client, connection) ?: return@launch
                     if (!current()) return@launch
@@ -430,6 +431,11 @@ internal class QuestionHints(private val vm: AppViewModel) {
                         for ((q, reply) in readQuestionHints(r.out, group, author, aliases, order, failed = ::failed)) {
                             if (q !in found) found[q] = if (author != lead.coordinatorTab) reply.copy(reason = "$author recommends this. ${reply.reason}") else reply
                         }
+                    }
+                    // Publish exact replies before a slow or failed search for other cards.
+                    if (found.isNotEmpty()) {
+                        replies[server] = found.toMap()
+                        published = true
                     }
                     if (questions.any { it !in found }) {
                         val r = client.commands?.immediate(serverHintsCommand, 5L, connection)
@@ -493,8 +499,8 @@ internal class QuestionHints(private val vm: AppViewModel) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    // A failed read must leave manual answers available.
-                    replies.remove(server)
+                    // Only retain replies verified during this pass on the same connection.
+                    if (!published || !current()) replies.remove(server)
                     awaited.remove(server)
                 }
             }

@@ -135,7 +135,7 @@ private fun AppViewModel.recommendedQuestion(e: QuestionEntry, why: (OwnWhy, Que
     val advice = questionAdvice(server, pane.id, p)
     // A permission can have valid advice and still require an individual decision.
     val c = batchChoice(p, advice) { reason ->
-        own(reason, advice?.takeIf { asksPermission(p) && reason in listOf(OwnWhy.PERMISSION, OwnWhy.LASTING) })
+        own(reason, advice?.takeIf { asksPermission(p) })
     } ?: return null
     if (answerInFlight(server, pane.id) || heldAnswer(server, pane.id).let { it != null && it.phase != AnswerPhase.DROPPED }) return own(OwnWhy.BUSY)
     val about = listOfNotNull(p.question, p.parts?.command?.takeIf { it !in p.question }).filter { it.isNotBlank() }.joinToString("\n")

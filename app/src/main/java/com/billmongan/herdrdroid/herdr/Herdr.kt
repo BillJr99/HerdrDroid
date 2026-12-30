@@ -5106,7 +5106,7 @@ internal fun openCodeChatColumn(screen: String): String {
 
 /** A positively identified empty composer, required before typing despite stale blocked metadata. */
 internal fun openCodeEmptyComposer(screen: String): Boolean {
-    val rows = stripAnsi(screen).lines().takeLast(20)
+    val rows = stripAnsi(screen).lines()
     val mode = openCodeComposerMode(rows)
     if (mode < 1) return false
     return (mode - 1 downTo maxOf(0, mode - 4)).any { i ->
@@ -5127,7 +5127,7 @@ internal fun openCodeEmptyComposer(screen: String): Boolean {
  * empty only when it is drawn wholly in grey or faint, on a read with styles.
  */
 internal fun openCodeSessionComposerEmpty(screen: String): Boolean {
-    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(40)
+    val rawRows = screen.lines().map { it.replace("\r", "") }
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
     return openCodeBoxEmpty(rawRows, rows, openCodeComposerMode(rows))
 }
@@ -5176,7 +5176,7 @@ private fun openCodeBoxEmpty(rawRows: List<String>, rows: List<String>, mode: In
  * columns count. A draft of more than one row makes the box taller.
  */
 internal fun openCodeComposerDraft(screen: String): String? {
-    val rawRows = screen.lines().map { it.replace("\r", "") }.takeLast(40)
+    val rawRows = screen.lines().map { it.replace("\r", "") }
     val rows = rawRows.map { it.replace(ANSI_SEQ, "") }
     val mode = openCodeComposerMode(rows)
     if (mode < 3) return null
@@ -6112,6 +6112,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
     }
     if (agent.equals("grok", true)) grokPrivacyOverlay(plain)?.let { return it }
     if (agent.equals("agy", true)) {
+        agyFeedback(plain)?.let { return it }
         agyFileAccess(plain)?.let { return it }
         agySubagentQuestion(plain)?.let { return it }
         agySubagentApproval(plain)?.let { return it }
@@ -6160,7 +6161,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         }
     }
     if (isOpenCode(agent)) {
-        if (openCodeBackgroundDrawer(agent, plain) || openCodeComposerMode(plain.lines().takeLast(20)) >= 0) return null
+        if (openCodeBackgroundDrawer(agent, plain) || openCodeComposerMode(plain.lines()) >= 0) return null
         detectOpenCodeQuestion(plain, text)?.let { return it }
         clippedOpenCodeForm(plain)?.let { return it }
         clippedOpenCodeQuestion(plain, text)?.let { return it }

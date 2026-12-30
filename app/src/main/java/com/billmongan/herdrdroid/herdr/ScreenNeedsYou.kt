@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid.herdr
 /** Native footers that can wake the status watcher when Herdr misses an open dialog. */
 internal fun extraScreenWakeRegex(agent: String?): String? = when (agent?.let(::canonicalAgent)) {
     "grok" -> """(?im)(?:a:approve(?:\s*[│|]\s*q:quit plan(?:\s*[│|].*)?)?\s*$|Yes, proceed\s+y\s*$)"""
-    "agy" -> """(?im)(?:Allow (?:access to|creation of) this file\?|needs approval for|has a question)"""
+    "agy" -> """(?im)(?:Allow (?:access to|creation of) this file\?|needs approval for|has a question|CLI experience so far)"""
     "kiro" -> """(?im)^\s*(?:❯\s*)?Trust, continue\s*$"""
     "copilot" -> """(?im)Hook permission request"""
     // 2.2.32: a marked "Yes" or "No" row, or the gate's title, for a prompt clipped before its hint.
@@ -44,6 +44,7 @@ internal fun extraScreenNeedsYouReason(screen: String, agent: String?): String? 
             else -> null
         }
         "agy" -> when {
+            agyFeedback(screen) != null -> "the CLI feedback survey is open"
             agySubagentApproval(screen) != null -> "a subagent approval is open"
             agySubagentQuestion(screen) != null -> "a subagent question needs attention"
             agyFileAccess(screen) != null -> "a file access or create approval is open"

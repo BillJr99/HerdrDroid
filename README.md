@@ -1652,6 +1652,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.16
+
+Waiting shows Agy surveys and advice, and skips idle OpenCode screens.
+
 ### 2.3.15
 
 Waiting shows Muse permission advice in green above the choices and separately from batch answers.

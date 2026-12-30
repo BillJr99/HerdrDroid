@@ -127,9 +127,9 @@ internal object ModelSwitch {
     }
 }
 
-private val OPENCODE_VERSION_ROW = Regex("""^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.]+)?$""")
+private val OPENCODE_VERSION_ROW = Regex("""^(?:⊙\s+\d+\s+MCP\s+/mcps\s+)?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.]+)?$""")
 
-/** Last non-blank row of an OpenCode screen, skipping a trailing standalone version stamp (e.g. "2.4.3"). */
+/** Last non-blank row of an OpenCode screen, skipping the version stamp, which may share its row with the MCP count. */
 internal fun openCodeFooterRow(rows: List<String>): Int {
     val last = rows.indexOfLast { it.isNotBlank() }
     if (last > 0 && OPENCODE_VERSION_ROW.matches(rows[last].trim())) {
