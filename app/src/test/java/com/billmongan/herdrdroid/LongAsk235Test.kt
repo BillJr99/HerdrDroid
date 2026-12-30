@@ -45,7 +45,7 @@ class LongAsk235Test {
             assertEquals(CardShows.CARD, read(full))
             val confirmed = checkNotNull(vm.cardCache.get("fixture", "p1", vm.pane("p1"))).prompt
             for (blank in listOf("", "  ", "")) {
-                read(blank)
+                assertEquals("blank length ${blank.length}", CardShows.READING, read(blank))
                 assertEquals(confirmed, vm.instantCard("p1")?.prompt)
             }
             read(full)
