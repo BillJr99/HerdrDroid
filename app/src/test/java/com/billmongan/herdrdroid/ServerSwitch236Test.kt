@@ -141,10 +141,27 @@ class ServerSwitch236Test {
     private val paneField = Regex(""""pane":"(w\d+:p\w+)"""")
 
     private fun switchTag(command: String, opening: String): String? {
+        // The previous visit can still be checking installed plugins or waiting for a status change
+        // on the same parked session. Neither command opens a pane or verifies the switch.
+        if (command == "'/fixture/herdr' 'plugin' 'list' '--json'") return null
+        if (command.startsWith("bash -c 'exec 3<&0; pids=; reader=; ") &&
+            " agent wait " in command && "@@chg " in command) return null
         val tag = commandTag(command)
         if (tag != "transcript") return tag
         val pane = paneField.findAll(command).singleOrNull()?.groupValues?.get(1)
         return tag.takeUnless { pane != null && pane != opening }
+    }
+
+    @Test fun switchTraceDistinguishesBackgroundPollsFromOpeningReads() {
+        val pane = "w1:p5"
+        val plugins = "'/fixture/herdr' 'plugin' 'list' '--json'"
+        assertNull(switchTag(plugins, pane))
+        assertNull(switchTag("bash -c 'exec 3<&0; pids=; reader=; ( herdr agent wait w1:p5 && echo @@chg w1:p5 )'", pane))
+        assertNotNull(switchTag("$plugins; other", pane))
+        assertEquals("agent-wait", switchTag("herdr agent wait w1:p5", pane))
+        assertEquals("detect", switchTag("echo @@detect", pane))
+        assertEquals("pane-list", switchTag("herdr 'pane' 'list'", pane))
+        assertEquals("pane-read", switchTag("herdr 'pane' 'read' w1:p5", pane))
     }
 
     @Test fun onlyAnIdentifiedOtherPanesTranscriptIsExcluded() {
