@@ -1,0 +1,109 @@
+package com.billmongan.herdrdroid
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.ClaudeTallAskScanVm2212Test.Fixture
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * A confirmed Claude AskUserQuestion survives one blank refresh as a visible but non-answerable
+ * preview, becomes answerable again when a fresh read confirms it, and clears once a genuine
+ * resolved screen replaces it. Synthetic screens only, driven through [Fixture]; complements
+ * claude-reconnect-1140 (which pins the connection/session identity half).
+ */
+@RunWith(AndroidJUnit4::class)
+class ClaudeBlankRefresh1355Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
+    private fun fixture(test: Fixture.() -> Unit) {
+        val f = Fixture()
+        try {
+            f.test()
+        } finally {
+            f.vm.questionsFeed.hide()
+            f.vm.viewModelScope.cancel()
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+    }
+
+    private fun askScreen(): String {
+        val sim = ClaudeAskSim(
+            listOf(SimQ("Path", "Which garden path should we take?", false,
+                listOf("Gravel" to "Loose stones.", "Brick" to "Laid in sand."))),
+        )
+        return sim.screen()
+    }
+
+    private fun Fixture.openAndConfirm(screen: String) {
+        dynamicScreen = { screen }
+        recentScreen = { screen }
+        vm.screen = Screen.Agent("p1")
+        vm.openPane("p1")
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+    }
+
+    private fun Fixture.guardedAnswer(prompt: Prompt) = runBlocking {
+        val target = checkNotNull(vm.cardTarget("p1"))
+        target.freshAnswerGuarded(target.client, prompt)
+    }
+
+    @Test fun oneBlankRefreshKeepsThePreviewButCannotAnswerIt() = fixture {
+        val screen = askScreen()
+        openAndConfirm(screen)
+        val confirmed = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        assertFalse("the dialog is fully read before the blank refresh", confirmed.terminalReview)
+        assertTrue(confirmed.choices.isNotEmpty())
+
+        // One refresh returns nothing readable: the kept card stays on screen...
+        dynamicScreen = { "" }
+        recentScreen = { "" }
+        runBlocking { vm.readPane("p1") }
+        val kept = vm.instantCard("p1")
+        assertNotNull("one blank refresh must retain the visible preview", kept)
+        assertEquals(confirmed.question, kept!!.prompt.question)
+
+        // ...but the same blank live read cannot authorise an answer.
+        assertNull("a blank screen must not satisfy the guarded answer read", guardedAnswer(kept.prompt))
+    }
+
+    @Test fun theRetainedPreviewRecoversWhenAFreshReadConfirmsTheAsk() = fixture {
+        val screen = askScreen()
+        openAndConfirm(screen)
+        dynamicScreen = { "" }
+        recentScreen = { "" }
+        runBlocking { vm.readPane("p1") }
+        val retained = checkNotNull(vm.instantCard("p1"))
+
+        // The screen fills in again and a fresh read re-confirms the same question.
+        openAndConfirm(screen)
+        val recovered = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Claude", vm.paneText))
+        assertFalse(recovered.terminalReview)
+        assertEquals(retained.prompt.question, recovered.question)
+        assertNotNull("a fresh confirming read makes the card answerable again", guardedAnswer(recovered))
+    }
+
+    @Test fun aGenuineResolvedScreenClearsTheRetainedPreview() = fixture {
+        val screen = askScreen()
+        openAndConfirm(screen)
+        checkNotNull(vm.instantCard("p1"))
+
+        // No dialog, and the agent has moved on: not a momentary redraw.
+        setPaneStatus(Status.WORKING, "working")
+        val resolved = "● Working on the plan."
+        dynamicScreen = { resolved }
+        recentScreen = { resolved }
+        runBlocking { vm.readPane("p1"); vm.readPane("p1") }
+
+        assertNull("a genuinely resolved screen drops the retained preview", vm.instantCard("p1"))
+        val parsed = vm.cardParse("p1", vm.paneText)
+        assertTrue("nothing question-like remains: $parsed", parsed == null || parsed.terminalReview || parsed.choices.isEmpty())
+    }
