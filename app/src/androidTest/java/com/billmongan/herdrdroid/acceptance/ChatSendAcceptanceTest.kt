@@ -48,3 +48,4 @@ internal class ChatSendAcceptanceTest {
             assertTrue("the fake host refused a write:\n${app.report()}", host.refused.isEmpty())
         }
     }
+}
