@@ -1654,7 +1654,7 @@ To keep a new test class safe:
 
 ### 2.3.18
 
-Sign-in and reconnect checks skip the background read queue. Waiting and Chat show full queued Codex questions. Scroll down to answer. Use the terminal for incomplete menus.
+Sign-in and the first pane list skip background reads. Busy panes no longer force a reconnect. Waiting and Chat show full queued Codex questions. Scroll down to answer. Use the terminal for incomplete menus.
 
 ### 2.3.16
 

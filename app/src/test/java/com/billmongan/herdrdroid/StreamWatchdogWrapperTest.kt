@@ -83,6 +83,26 @@ class StreamWatchdogWrapperTest {
         }
     }
 
+    @Test fun repeatedChannelRefusalsDoNotDisconnectTheServer() = runBlocking {
+        val computer = Computer()
+        val fixture = Fixture("busy", computer)
+        try {
+            var calls = 0
+            computer.onGet = {
+                calls++
+                throw com.billmongan.herdrdroid.herdr.HerdrError("busy", com.billmongan.herdrdroid.herdr.NO_CHANNEL)
+            }
+            repeat(4) { i ->
+                val now = StreamWatchdog.QUIET_MS + i * StreamWatchdog.RECHECK_MS
+                assertEquals(StreamWatchdog.Verdict.KeepWatching,
+                    fixture.vm.checkQuietTurn("fixture", "busy", lastOutputAt = 0L, now = now))
+            }
+            assertEquals(4, calls)
+        } finally {
+            fixture.close()
+        }
+    }
+
     @Test fun aCancelledPinnedReadPropagatesInsteadOfBecomingAFailedRead() {
         val fixture = Fixture("p-cancel", Computer(failGet = true))
         try {

@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.detectBackend
+import com.billmongan.herdrdroid.herdr.paneSnapshot
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.HerdrSsh
 import com.billmongan.herdrdroid.ssh.HostKeyChanged
@@ -45,6 +46,7 @@ class Connect2318Test {
                                 withTimeout(5_000) {
                                     if (attempt == 0) assertTrue(detectBackend(ssh, host.server.herdrPath).tuiRunning)
                                     h.check()
+                                    assertEquals(host.panes.size, h.paneSnapshot(opening = true).panes.size)
                                 }
                                 assertTrue(background.isActive)
                             } finally {

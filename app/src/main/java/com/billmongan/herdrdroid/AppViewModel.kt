@@ -1948,7 +1948,7 @@ class AppViewModel internal constructor(
                     rearmAfterSignIn()
                     linkProblem = null
                     if (!keptQuiet) flushQueue()
-                    refreshPanes()
+                    readInventory(allowBackground = false, deferQuota = true)
                     // 2.3.5: broken again by now, and [linkLost] left that to this job.
                     if (link != Link.RECONNECTING || herdr !== h) return@launch
                     wait = 1_000L; attempt = 0
@@ -2316,7 +2316,7 @@ class AppViewModel internal constructor(
         val readServer = current?.id
         val quotaCommand = current?.paneQuotaCommand
         val quotasLater = deferQuota || pending != null
-        val result = quietly(allowBackground, LinkDiag.Stage.LIST_READ) { it.paneSnapshot(if (quotasLater) null else quotaCommand) }
+        val result = quietly(allowBackground, LinkDiag.Stage.LIST_READ) { it.paneSnapshot(if (quotasLater) null else quotaCommand, opening = deferQuota) }
         if (result == null) pending?.complete(null)
         result?.let { snapshot ->
             val fresh0 = if (quotaCommand == current?.paneQuotaCommand && client?.connectionIdentity === readConnection)

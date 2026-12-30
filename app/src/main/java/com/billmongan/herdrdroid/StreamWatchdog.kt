@@ -142,8 +142,14 @@ internal suspend fun AppViewModel.checkQuietTurn(
                 if (seen == null) StreamWatchdog.Fresh.Absent else StreamWatchdog.Fresh.Seen(seen)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (_: com.billmongan.herdrdroid.ssh.LinkDown) {
                 StreamWatchdog.Fresh.Failed
+            } catch (_: Exception) {
+                // A busy channel, missing pane or malformed reply does not prove the server went away.
+                if (streamWatches[key] === track && stillPinned(h, connection, serverId)) {
+                    streamWatches[key] = QuietTurn(0, now)
+                }
+                return@withLock StreamWatchdog.Verdict.KeepWatching
             }
         }
         if (streamWatches[key] !== track || !stillPinned(h, connection, serverId)) return@withLock StreamWatchdog.Verdict.KeepWatching
