@@ -105,6 +105,7 @@ class QuestionsScreen228UiTest {
         rule.runOnIdle { assertTrue(events.isEmpty()) }
     }
 
+    @Config(qualifiers = "w360dp-h600dp")
     @Test fun tallQueuedQuestionScrollsFromItsHeadingToTheLastLineAndBack() {
         val start = "Should I publish the next release"
         val full = start + " after " + (1..80).joinToString(", ") { "checking sample $it" } + " and verifying the signature?"

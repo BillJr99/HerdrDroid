@@ -25,8 +25,9 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
-        "2.3.17",
+        "2.3.18",
         listOf(
+            WhatsNewItem("Sign-in and reconnect checks can run while the server answers background requests."),
             WhatsNewItem("See queued questions in Waiting on you while Codex keeps working.", WhatsNewTarget.QUESTIONS),
         ),
     ),

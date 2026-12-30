@@ -350,10 +350,14 @@ internal fun TerminalFollowEffects(
             }
         }
     }
+    // Position a queued card once. Accessibility scrolling need not emit a drag.
+    var positioned by remember(scroll, readQuestionFirst) { mutableStateOf(false) }
     // maxValue, viewportSize, focusedLine, and isScrollInProgress are keys: relayout or post-fling idle must reach target.
     LaunchedEffect(text, enabled, focusedLine, readQuestionFirst, follow.following, follow.epoch, scroll.maxValue, scroll.viewportSize, scroll.isScrollInProgress, stands) {
         if (enabled && !stands && follow.following && !scroll.isScrollInProgress) {
-            val target = if (readQuestionFirst && place != null && scroll.viewportSize > 0) {
+            val target = if (readQuestionFirst && place != null) {
+                if (positioned || scroll.viewportSize <= 0 || place.tail <= 0) return@LaunchedEffect
+                positioned = true
                 // In screen chat the question and its answers share the last measured column.
                 (scroll.maxValue - (place.tail - scroll.viewportSize).coerceAtLeast(0)).coerceAtLeast(0)
             } else terminalFollowTarget(scroll, text, focusedLine)

@@ -2172,11 +2172,12 @@ class Herdr internal constructor(
     }
 
     /** Confirms the command exists before the app shows any tabs. */
-    suspend fun check() {
+    suspend fun check() = kotlinx.coroutines.withContext(com.billmongan.herdrdroid.ssh.OpenPane) {
+        // A watcher may already hold the bulk read lock on this shared connection.
         if (core) {
             val c = ssh.exec("$hc --version")
             if (c.exit != 0) throw HerdrError("Couldn't run herdr-core's hc on this computer.", c.exit)
-            return
+            return@withContext
         }
         val r = ssh.exec("$herdr --version")
         if (r.exit != 0) {
@@ -7644,7 +7645,7 @@ fun corePanes(json: String): List<Pane> {
  */
 /** 2.2.6: the read is named "probe" in the diagnostic log. */
 suspend fun detectBackend(ssh: HerdrSsh, herdrPath: String): Detected =
-    kotlinx.coroutines.withContext(com.billmongan.herdrdroid.diag.ReadLabel("probe")) { detectBackendRead(ssh, herdrPath) }
+    kotlinx.coroutines.withContext(com.billmongan.herdrdroid.diag.ReadLabel("probe") + com.billmongan.herdrdroid.ssh.OpenPane) { detectBackendRead(ssh, herdrPath) }
 
 private suspend fun detectBackendRead(ssh: HerdrSsh, herdrPath: String): Detected {
     val script = backendProbeScript(herdrPath)

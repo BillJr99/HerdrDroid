@@ -1652,9 +1652,9 @@ To keep a new test class safe:
 
 ## Version history
 
-### 2.3.17
+### 2.3.18
 
-Waiting shows the queue position and full Codex question once. Chat opens queued Codex questions at the start. Scroll down to answer. Incomplete menus point you to the terminal.
+Sign-in and reconnect checks skip the background read queue. Waiting and Chat show full queued Codex questions. Scroll down to answer. Use the terminal for incomplete menus.
 
 ### 2.3.16
 
