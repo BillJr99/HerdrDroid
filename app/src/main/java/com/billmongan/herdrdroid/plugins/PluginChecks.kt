@@ -391,7 +391,7 @@ internal class PluginChecks(private val vm: AppViewModel, private val reuseMs: L
             val verified = when (act) {
                 PluginAct.REMOVE -> gone
                 PluginAct.DISABLE -> now is PluginState.Installed && !now.enabled
-                PluginAct.UPDATE -> now is PluginState.Installed && !now.theirs
+                PluginAct.UPDATE -> now is PluginState.Installed && !now.theirs && now.own == null
                 else -> there
             }
             work[key] = when {
@@ -400,7 +400,11 @@ internal class PluginChecks(private val vm: AppViewModel, private val reuseMs: L
                 // A remove hides the settings but keeps their values, so installing again restores them.
                 else -> PluginWork(when (act) {
                     PluginAct.INSTALL -> "Installed and checked."
-                    PluginAct.UPDATE -> if (had?.theirs == true) "Installed beside the older tool, which stays and is used until the new one has a key." else "Updated and checked."
+                    PluginAct.UPDATE -> when {
+                        had?.theirs != true -> "Updated and checked."
+                        had.newer != null -> "Installed beside the older tool, which stays and is used until the new one has a key."
+                        else -> "Managed copy checked. The original stays in place."
+                    }
                     PluginAct.ENABLE -> "Turned on."
                     PluginAct.DISABLE -> "Turned off."
                     PluginAct.REMOVE -> "Removed." + if (plugin.keeps.isEmpty()) "" else " ${plugin.keeps} is still on the server."

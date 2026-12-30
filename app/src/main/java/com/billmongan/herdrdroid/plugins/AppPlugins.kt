@@ -289,11 +289,13 @@ private fun PluginLink.ifTheirs(plugin: AppPlugin, then: String) =
 
 /** Says of each link whether it is the app's, and whether the server has a program of its own in its place. It only looks. */
 internal fun linkProbe(plugin: AppPlugin): String = plugin.links.joinToString("") { l ->
-    val more = if (!plugin.standsBeside) "" else "; [ -x \"\$HOME/${plugin.home}/${l.file}\" ] && echo beside-${l.name}; " +
+    val more = "; [ -x \"\$HOME/${plugin.home}/${l.file}\" ] && echo beside-${l.name}; " + if (!plugin.standsBeside) ":" else
         "\"\$q\" info </dev/null 2>/dev/null | grep -q '\"copies\": *true' || echo older-${l.name}"
     "${l.ours(plugin)} && echo link-${l.name}; ${l.ifTheirs(plugin, "echo theirs-${l.name}$more")}; "
 }
 
+private const val QUEUE_BESIDE = "The server keeps its original queue command and requests. The app manages the plugin alongside it."
+private const val CODE_BESIDE = "The original tool stays in place. The app uses its managed copy once it has a key."
 internal const val OLDER_BESIDE = "This server also has an older code tool of its own, which stays as it is. The app uses this one by its full path as soon as it has a key."
 
 private const val LINK_TAKEN = 3
@@ -328,10 +330,14 @@ private fun withLinks(plugin: AppPlugin, state: PluginState, there: Set<String>?
     if (plugin.links.isEmpty() || there == null) return state
     val theirs = plugin.links.any { "theirs-${it.name}" in there }
     val linked = plugin.links.all { "link-${it.name}" in there }
-    val beside = plugin.standsBeside && plugin.links.all { "beside-${it.name}" in there }
+    val beside = plugin.links.all { "beside-${it.name}" in there }
     return when {
         state !is PluginState.Installed -> if (theirs) PluginState.Installed(null, true, theirs = true) else state
-        theirs && beside -> state.copy(less = OLDER_BESIDE)
+        theirs && beside -> state.copy(less = when {
+            plugin == AppPlugin.APPROVAL_QUEUE -> QUEUE_BESIDE
+            plugin.links.any { "older-${it.name}" in there } -> OLDER_BESIDE
+            else -> CODE_BESIDE
+        })
         theirs -> state.copy(less = "This server also has its own copy, and the app uses that one.")
         linked -> state
         state.own != null -> state.copy(less = "Its command is not in ~/.local/bin, so the app can't use it.")
@@ -514,6 +520,16 @@ internal fun uploadCommand(file: String, sum: String): String =
         "python3 -I -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())' < $file 2>/dev/null); [ \"\${h%% *}\" = $sum ]; } || " +
         "{ echo 'The file did not arrive whole. Nothing was replaced.' >&2; exit 1; }"
 
+/** Only the bridge link moves. The original target is never an upload or removal destination. */
+internal fun backupBridgeCommand(backup: String, restore: Boolean = false): String {
+    require(Regex("""[.]herdr-bridge-backup-[a-f0-9-]+""").matches(backup))
+    val bridge = AppPlugin.HERDR_BRIDGE
+    val dir = bridge.shellFolder
+    val folder = "\"\$HOME/${bridge.home.substringBeforeLast('/')}/$backup\""
+    return if (restore) "test -L $folder/original && test ! -e $dir && test ! -L $dir && mv $folder/original $dir"
+    else "test -L $dir && mkdir -m 700 $folder && mv $dir $folder/original"
+}
+
 private suspend fun install(
     plugin: AppPlugin, herdr: Herdr, connection: Any, files: Map<String, ByteArray>, bundledVersion: String?,
     stillCurrent: () -> Boolean, onProgress: (String) -> Unit, had: PluginState.Installed?, agreed: Set<String>, keepReadme: Boolean, update: Boolean,
@@ -533,13 +549,18 @@ private suspend fun install(
     if (!stillCurrent()) return disconnected()
     var beside = false
     if (plugin.links.isNotEmpty()) herdr.now(linkCheckCommand(plugin), connection).let {
-        beside = plugin.standsBeside && (it.exit == LINK_TAKEN || it.exit == 1 && had?.theirs == true)
+        beside = plugin.standsBeside && it.exit == LINK_TAKEN ||
+            it.exit == 1 && update && had != null && (had.theirs || had.own != null || had.less in listOf(OLDER_BESIDE, CODE_BESIDE, QUEUE_BESIDE))
         if (it.exit != 0 && !beside) return failed("Looking at ~/.local/bin", it.said("Nothing was installed"))
     }
     onProgress("Looking at what is there...")
+    val movingBridge = update && plugin == AppPlugin.HERDR_BRIDGE && had?.own == plugin.folder
     val looked = herdr.now(lookCommand(plugin), connection).out
-    if ("dir-link" in looked) return failed("Looking at the server", "${plugin.folder} is a link to another folder, which the app leaves alone. Nothing was changed.")
-    val saw = parseLook(plugin, looked) ?: return failed("Looking at the server", "${plugin.folder} could not be read. Nothing was changed.")
+    if (movingBridge && ("dir-link" !in looked || "look-done" !in looked))
+        return failed("Checking the bridge", "The bridge link changed. Refresh and try again.")
+    if (!movingBridge && "dir-link" in looked) return failed("Looking at the server", "${plugin.folder} is a link to another folder, which the app leaves alone. Nothing was changed.")
+    // The new directory will be empty. Never compare or replace files through the old link.
+    val saw = if (movingBridge) plugin.files.associateWith { "-" } else parseLook(plugin, looked) ?: return failed("Looking at the server", "${plugin.folder} could not be read. Nothing was changed.")
     if ("dir-other" in looked) return failed("Looking at the server", "${plugin.folder} is not a folder. Nothing was changed.")
     saw.entries.firstOrNull { it.value == "other" }?.let { return failed("Looking at the server", "${plugin.folder}/${it.key} is not a file. Nothing was changed.") }
     val was = if (plugin.host == PluginHost.HERMES) null
@@ -556,6 +577,8 @@ private suspend fun install(
     } + listOfNotNull(was?.root?.takeIf { was.installed && !was.ours(plugin) && it != had?.own }?.let {
         PluginClash("root $it", "herdr runs this plugin from a folder of your own, $it", "the app's copy. Your folder stays as it is", root = it)
     })
+    if (update && had?.own != null && was != null && (!was.installed || was.root != had.own))
+        return failed("Checking plugin folder", "The plugin registration changed. Refresh and try again.")
     val changed = had?.changed == true && had.own == null
     clashes.filter { it.id !in agreed && !(changed && it.file != null) }.let { if (it.isNotEmpty()) return PluginInstallResult.Asks(it) }
     val sums = plugin.files.filter { !(keepReadme && it == "README.md") }.associateWith { sha256(files.getValue(it)) }.filter { (name, sum) -> saw[name] != sum }
@@ -571,19 +594,32 @@ private suspend fun install(
     }
     onProgress("Creating plugin folder on server...")
     val dir = plugin.shellFolder
+    var kept: String? = null
+    if (movingBridge) {
+        if (bridge !is PluginState.Installed || bridge.own != plugin.folder || bridge.enabled != had?.enabled || bridge.version != had?.version)
+            return failed("Checking the bridge", "The bridge changed. Refresh and try again.")
+        if (!stillCurrent()) return disconnected()
+        val backup = ".herdr-bridge-backup-" + java.util.UUID.randomUUID()
+        val parent = plugin.home.substringBeforeLast('/')
+        val moved = herdr.now(backupBridgeCommand(backup), connection)
+        if (moved.exit != 0) return failed("Backing up the bridge", "Could not save the original link. Check ~/$parent/$backup before retrying.")
+        kept = "~/$parent/$backup/original"
+        undo.addFirst(backupBridgeCommand(backup, restore = true))
+    }
     val mkdir = herdr.now("if [ -L $dir ]; then echo 'It is a link to another folder, which the app leaves alone.' >&2; exit 1; fi; mkdir -p $dir", connection)
     if (mkdir.exit != 0) return failed("Creating plugin folder", mkdir.said("Could not create ${plugin.folder}"))
     undo.addFirst(undoFilesCommand(plugin, sums, saw))
-    var kept: String? = null
     if (changed || clashes.any { it.file != null }) {
         onProgress("Keeping a copy of the changed files...")
         if (!stillCurrent()) return disconnected()
-        val copy = herdr.now("cd $dir && b=backup-\$(date +%Y%m%d-%H%M%S) && mkdir \"\$b\" && for f in ${plugin.files.joinToString(" ")}; do [ ! -e \"\$f\" ] && [ ! -L \"\$f\" ] || cp -P -p \"\$f\" \"\$b/\" || exit 1; done; echo \"\$b\"", connection)
+        val copy = herdr.now("cd $dir && b=backup-\$(date +%Y%m%d-%H%M%S) && mkdir \"\$b\" && for f in ${plugin.files.joinToString(" ")}; do [ ! -e \"\$f\" ] && [ ! -L \"\$f\" ] || cp -P -p \"\$f\" \"\$b/\" || exit 1; done && echo \"\$b\"", connection)
         if (copy.exit != 0) return failed("Keeping the changed files", copy.said("Nothing was replaced. The copy could not be made"))
         kept = plugin.folder + "/" + copy.out.trim().lines().last()
     }
     val before = if (plugin == AppPlugin.BOARD && update) was?.root else null
     val store = before?.let { herdr.boardStore(it, connection) }
+    if (before != null && had?.own != null && store == null)
+        return failed("Checking the board", "Could not identify the original board. Its folder is still in use.")
     sums.entries.forEachIndexed { index, (name, sum) ->
         if (!stillCurrent()) return disconnected()
         onProgress("Uploading $name (${index + 1}/${sums.size})...")
@@ -639,7 +675,7 @@ private suspend fun install(
     if (!stillCurrent()) return disconnected()
     onProgress("Verifying installation...")
     val now = herdr.pluginInfo(plugin.id, connection)
-    if (now == null || !now.installed || now.enabled == keepOff || now.root == null)
+    if (now == null || !now.installed || now.enabled == keepOff || now.root == null || !now.ours(plugin))
         return failed("Verifying plugin", "The ${plugin.label} plugin does not have the expected state in `herdr plugin list --json`.")
     if (bundledVersion != null && now.version != null && now.version != bundledVersion)
         return failed("Verifying plugin", "Installed plugin version is ${now.version} (at ${now.root}), expected v$bundledVersion.")
@@ -684,7 +720,7 @@ private suspend fun enableInHermes(plugin: AppPlugin, herdr: Herdr, connection: 
     }
     onProgress("Verifying installation...")
     val now = herdr.readPlugins(connection, emptyMap())[plugin] as? PluginState.Installed
-    if (now == null || now.enabled != enable || bundledVersion != null && now.version != null && now.version != bundledVersion)
+    if (now == null || now.own != null || now.enabled != enable || bundledVersion != null && now.version != null && now.version != bundledVersion)
         return PluginInstallResult.Failure("Verifying plugin", "Hermes does not list ${plugin.id} in the expected state and version.")
     return PluginInstallResult.Success(PluginInfo(true, enable, null, now.version), false)
 }
@@ -842,12 +878,17 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
             val own = had?.own
             listOfNotNull(
                 "The app copies version ${version ?: "in this app"} of the ${plugin.label} plugin to $server$who. It writes ${plugin.files.dropLast(1).joinToString(", ")} and ${plugin.files.last()} into ${plugin.folder}${if (plugin.links.isEmpty() || had?.theirs == true) "" else ", and a link to its program in ~/.local/bin"}, and nothing else.",
-                OLDER_STAYS.takeIf { had?.theirs == true },
+                if (had?.theirs == true) when {
+                    plugin == AppPlugin.APPROVAL_QUEUE -> QUEUE_BESIDE
+                    had.newer != null -> OLDER_STAYS
+                    else -> CODE_BESIDE
+                } else null,
                 "Then it runs:\n" + if (hermes) "$command validate ${plugin.folder}\n$command enable --no-allow-tool-override ${plugin.id}"
                     else "$command link ${plugin.folder}" + if (plugin.answersInfo != null) "\npython3 ${plugin.folder}/${plugin.answersInfo} info" else "",
                 "This copy was changed on $server, and the app's copy does not have those changes.".takeIf { had?.changed == true },
                 "The app first keeps the changed files in a folder named backup and the time, inside ${plugin.folder}.".takeIf { had?.changed == true && own == null },
-                own?.let { "$program uses your own copy now, in $it. It will use the app's copy after this. Your folder stays as it is." },
+                own?.let { if (hermes) "The app saves the original bridge link in a private backup folder next to $it and installs its copy at $it. The linked folder stays untouched."
+                    else "$program uses your own copy now, in $it. It will use the app's copy after this. Your folder stays as it is for backup." },
                 "The cards and their history stay where they are. The new version has no \"todo\" column: a card there is shown in \"backlog\", and an agent that still writes \"todo\" gets \"backlog\". If the new copy does not open the same board, the update stops and says so.".takeIf { plugin == AppPlugin.BOARD && act == PluginAct.UPDATE },
                 "If you set a coordinator, the app asks it about approval requests and open questions by default. You can turn this off for each server under Coordinator recommendations.".takeIf { PluginSetting.COORDINATOR_ADVICE in plugin.settings },
                 turnsOn(plugin, server).takeIf { act == PluginAct.INSTALL },
