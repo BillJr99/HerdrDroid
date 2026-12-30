@@ -30,6 +30,37 @@ class LongAsk235Test {
     @Test fun pageup() = checkScreen("pageup")
     @Test fun notifications() = checkScreen("notifications")
 
+    @Test fun blankRefreshesKeepTheQuestionUntilARealReadResolvesIt() {
+        val full = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.332-single-long-question/screen.txt")).readText().trimEnd()
+        val f = Add34FixR1Vm2216Test.Fixture("claude", full)
+        val vm = f.vm
+        fun read(text: String): CardShows {
+            vm.recordPaneRead(text, "p1")
+            val (parsed, shows) = vm.offerQuestionRead("fixture", "p1", text)
+            vm.rememberOpenCard("fixture", "p1", parsed, shows, text)
+            return shows
+        }
+        try {
+            read(full)
+            assertEquals(CardShows.CARD, read(full))
+            val confirmed = checkNotNull(vm.cardCache.get("fixture", "p1", vm.pane("p1"))).prompt
+            for (blank in listOf("", "  ", "")) {
+                read(blank)
+                assertEquals(confirmed, vm.instantCard("p1")?.prompt)
+            }
+            read(full)
+            assertEquals(CardShows.CARD, read(full))
+            assertNull(vm.instantCard("p1"))
+            f.status(Status.WORKING)
+            read("Working on the plan.")
+            assertNull(vm.instantCard("p1"))
+            assertNull(vm.cardCache.get("fixture", "p1", vm.pane("p1")))
+            assertTrue(f.sent.isEmpty())
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
     @Test fun theSameMenuKeepsItsHeadingThroughACutRead() {
         val full = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.332-single-long-question/screen.txt")).readText().trimEnd()
         val cut = "✢ Working… (1m 38s · ↓ 2359 tokens)\n" + full.lines().drop(5).joinToString("\n")
@@ -132,8 +163,21 @@ class LongAsk235Test {
             f.readSelectedPane()
             f.drainWithTime { vm.pendingClaudeAsk("fixture", "p1") != null }
             assertTrue(vm.cardParse("p1", vm.paneText)?.question == question.question)
+            val pane = checkNotNull(vm.pane("p1"))
+            f.setVmState("panes", listOf(pane.copy(sessionId = "replacement")))
+            assertNull(vm.pendingClaudeAsk("fixture", "p1"))
+            f.setVmState("panes", listOf(pane))
+            assertEquals(question.question, vm.pendingClaudeAsk("fixture", "p1")?.questions?.single()?.question)
+
+            val beforeReconnect = reads
             f.connection = Any()
-            assertTrue(vm.pendingClaudeAsk("fixture", "p1") == null)
+            assertNull(vm.pendingClaudeAsk("fixture", "p1"))
+            vm.trackClaudeAsk("fixture", "p1", open = true)
+            f.drainWithTime { vm.cachedClaudeAskTail("fixture", "p1") != null }
+            assertTrue(reads > beforeReconnect)
+            assertEquals(question.question, vm.cardParse("p1", screen)?.question)
+            vm.trackClaudeAsk("fixture", "p1", open = false)
+            assertNull(vm.pendingClaudeAsk("fixture", "p1"))
         } finally {
             vm.clearForTest()
         }

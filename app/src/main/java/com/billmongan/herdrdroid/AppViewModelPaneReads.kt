@@ -742,7 +742,7 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
         if (p != null) autoOpenCodexQueued(cardOwner, p, text)
         if (p?.ompPart == true) autoReadOmpAsk(cardOwner, p) { (screen as? Screen.Agent)?.paneId == paneId }
         // 2.2.2: a card shows once the reads confirm it; only then is it recorded.
-        if (agent == "claude" && serverId != null) trackClaudeAsk(serverId, paneId,
+        if (agent == "claude" && serverId != null && (text.isNotBlank() || status != Status.NEEDS_YOU)) trackClaudeAsk(serverId, paneId,
             longAsk || com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(text))
         val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text)
         rememberOpenCard(serverId, paneId, cardParsed, cardShows, text)
@@ -1162,7 +1162,11 @@ internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, t
             framed = pane != null && requiresLivePiQuestion(pane))
     }
     // 2.2.20: a preview from the background is no read of this visit: it confirms nothing and counts nothing.
-    val verdict = if (countRead) questionConfirm.decide(key, read) else questionConfirm.preview(key, read)
+    val result = if (countRead) questionConfirm.decide(key, read) else questionConfirm.preview(key, read)
+    // A blank redraw cannot confirm an answer or prove the waiting question has gone.
+    val waiting = parsed == null && text.isBlank() && serverId != null && pane?.status == Status.NEEDS_YOU &&
+        pane.agent == "claude" && cardCache.get(serverId, paneId, pane)?.prompt?.claudeAsk == true
+    val verdict = if (waiting) result.copy(shows = com.billmongan.herdrdroid.herdr.CardShows.READING) else result
     if (verdict.gaveUp) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: the dialog kept changing; showing the newest complete read")
     val d = com.billmongan.herdrdroid.herdr.CardDecision(parsed, verdict)
     if (cardDecisions[key] != d) cardDecisions[key] = d

@@ -761,7 +761,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
         if (!vm.submittingCard(vm.current?.id, pane, prompt)) prompt?.let { p ->
           QuestionPlace(reading = p.readingQuestion) {
-              QuestionCardBlock(vm, paneId, pane, p, instant, shownTarget, preview = openingPreview != null, screenText,
+              QuestionCardBlock(vm, paneId, pane, p, instant, shownTarget,
+                  preview = openingPreview != null || (instant != null && p.claudeAsk &&
+                      vm.paneTextPane == paneId && liveScreenText.isBlank()), screenText,
                   answerDraft?.text, { setAnswerDraft(it) }) { hermesLive = false; fullTerminal = true; termFollow = true }
           }
         } ?: vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) } ?: if (backgroundDrawer) {
