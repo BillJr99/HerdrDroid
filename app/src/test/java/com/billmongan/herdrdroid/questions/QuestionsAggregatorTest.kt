@@ -21,6 +21,29 @@ class QuestionsAggregatorTest {
         p: Pane = pane(id)) = QuestionSource(server, label, current, p)
     private fun prompt(q: String, vararg options: String) = Prompt(q, options.mapIndexed { i, o -> Choice(o, "${i + 1}", false) })
 
+    @Test fun aBriefMuseBlockDoesNotFlashOrLeaveAnAnsweredCard() {
+        val muse = src("open", "m", p = pane("m", "muse"))
+        agg.update(listOf(muse))
+        assertEquals(listOf(muse), agg.due(5_000))
+        assertEquals(0, agg.openCount())
+        agg.applyRead(muse, QuestionRead(null, null))
+        now += QuestionsAggregator.SETTLE_MS - 1
+        assertTrue(agg.entries().isEmpty())
+        agg.update(emptyList())
+        assertTrue(agg.entries().isEmpty())
+        agg.update(listOf(muse))
+        agg.applyRead(muse, null)
+        assertEquals(0, agg.openCount())
+        now += QuestionsAggregator.SETTLE_MS
+        assertEquals(EntryState.UNREAD, agg.entries().single().state)
+        agg.update(emptyList())
+        agg.update(listOf(muse))
+        val real = prompt("Choose a file?", "First", "Second")
+        agg.applyRead(muse, QuestionRead(real, Any()))
+        assertEquals(real, agg.entries().single().prompt)
+        assertEquals(1, agg.openCount())
+    }
+
     @Test fun aChangedStreamDropsOldButtonsButCannotAuthorizeAnAnswerOrDisplaceAHold() {
         val s = src("open", "p1")
         val first = prompt("First?", "Yes", "No")

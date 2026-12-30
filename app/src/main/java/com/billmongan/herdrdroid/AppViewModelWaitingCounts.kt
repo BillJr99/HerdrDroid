@@ -26,7 +26,7 @@ internal fun AppViewModel.serverWaitingCount(serverId: String): Int {
             additionalGatewayPrompts.forEach { add(Waiting.Gateway(it, 0L)) }
         }
     }
-    val blocked = sessions().count { it.server.id == serverId && !it.pane.isProbe && it.waitsOnTerminal() }
+    val blocked = sessions().count { it.server.id == serverId && !it.pane.isProbe && countsTerminalWait(it) }
     val bang = if (onOpen) bangCardsWaiting() else 0
     return (blocked - entries.size).coerceAtLeast(0) + distinctWaitingRows(rows, current?.id).size + bang +
         waiting.open().count { it.serverId == serverId } +
@@ -55,6 +55,13 @@ internal fun AppViewModel.syncWidgetWaitingCounts() {
 internal fun AppViewModel.Session.waitsOnTerminal() = status == Status.NEEDS_YOU &&
     !(pane.agent == "hermes" && pane.status != Status.NEEDS_YOU)
 
+// While the feed is reading Muse, its entries decide when the wait counts. With the
+// feed closed there is no reader, so keep the server badge for an unattended pane.
+private fun AppViewModel.countsTerminalWait(session: AppViewModel.Session) =
+    session.waitsOnTerminal() && (!questionsFeed.visible || !session.pane.agent.equals("muse", true) ||
+        questionsFeed.entries.any { it.source.serverId == session.server.id && it.source.pane.id == session.pane.id &&
+            it.state != EntryState.ANSWERED })
+
 internal fun AppViewModel.countWaiting(own: com.billmongan.herdrdroid.ui.ChatOwn?): Int {
     fun mine(server: String, pane: String) = own?.pane(server, pane) == true
     val entries = visibleQuestions().filter { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED && !mine(it.source.serverId, it.source.pane.id) }
@@ -65,7 +72,7 @@ internal fun AppViewModel.countWaiting(own: com.billmongan.herdrdroid.ui.ChatOwn
         additionalGatewayPrompts.filterNot { own?.draws(it.sessionId, it.promptId) == true }
             .forEach { add(Waiting.Gateway(it, 0L)) }
     }
-    val blocked = sessions().count { !it.pane.isProbe && it.waitsOnTerminal() && !mine(it.server.id, it.pane.id) }
+    val blocked = sessions().count { !it.pane.isProbe && countsTerminalWait(it) && !mine(it.server.id, it.pane.id) }
     return (blocked - entries.size).coerceAtLeast(0) + distinctWaitingRows(rows, current?.id).size +
         bangCardsShown().count { !bangRun(it).tapped && !mine(it.serverId, it.paneId) } +
         waiting.count(own)

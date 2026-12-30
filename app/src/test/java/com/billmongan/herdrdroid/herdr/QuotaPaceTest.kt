@@ -80,15 +80,19 @@ class QuotaPaceTest {
         assertEquals("Ahead of pace (week)", label(96.0))
         assertEquals("Behind pace (week)", label(25.0))
         assertEquals("On pace (week)", label(51.0))
-        assertEquals("Was behind pace (week)", label(25.0, true))
+        assertEquals("Pace unavailable", label(25.0, true))
         assertEquals("Pace unavailable", drawerPace(null, false))
     }
 
-    @Test fun oldFigureSaysWhatWasSo() {
+    @Test fun oldFigureOrOldProviderCannotSupplyCurrentPace() {
         val old = PaneQuotaReading(35.0, now.minusSeconds(3 * 3_600))
         val reading = QuotaReading(now.toEpochMilli(), listOf(item("Claude weekly", 35.0, 604_800L, 0.17)))
         val status = quotaStatus(old, reading, held = null, now = now)
-        assertEquals("Was above pace", status)
+        assertEquals("Pace unavailable", status)
+        val fresh = old.copy(observedAt = now)
+        val yesterday = reading.copy(at = now.minusSeconds(20 * 3600).toEpochMilli())
+        assertEquals("Pace unavailable", quotaStatus(fresh, yesterday, null, now))
+        assertEquals("Above pace (week)", quotaStatus(fresh, reading, null, now))
     }
 
     @Test fun estimatedSaysSo() {
@@ -136,7 +140,7 @@ class QuotaPaceTest {
         assertEquals("Behind pace this week, 20% used, 50% of the time gone", b.text)
         assertFalse(b.highlight)
         val c = checkNotNull(quotaStatusDetail(stale, now))
-        assertEquals("Was above pace this week, 35% used, 17% of the time gone", c.text)
+        assertEquals("Pace unavailable", c.text)
         assertFalse(c.highlight)
     }
 
@@ -145,8 +149,14 @@ class QuotaPaceTest {
         for (agent in listOf("Claude", "Codex", "Gemini", "Muse", "Copilot")) {
             val item = QuotaItem("$agent weekly", 50.0, "in 4 days")
             val reading = QuotaReading(at, listOf(item))
-            assertEquals("Behind pace (week)", quotaStatus(PaneQuotaReading(50.0, now), reading, null, now))
-            assertEquals("50% used", quotaStatus(PaneQuotaReading(50.0, now), reading.copy(at = now.minusSeconds(5 * 86400L).toEpochMilli()), null, now))
+            // The relative reset still falls three days from now, but yesterday's use cannot show current pace.
+            val pace = checkNotNull(paceStatus(reading.items, now.toEpochMilli(), observedAt = at))
+            assertEquals("Behind pace", pace.word)
+            assertEquals(400.0 / 7, pace.elapsedPercent, 0.01)
+            assertEquals("Pace unavailable", quotaStatus(PaneQuotaReading(50.0, now), reading, null, now))
+            val expired = reading.copy(at = now.minusSeconds(5 * 86400L).toEpochMilli())
+            assertEquals(null, paceStatus(expired.items, now.toEpochMilli(), observedAt = expired.at))
+            assertEquals("Was 50% used", quotaStatus(PaneQuotaReading(50.0, now), expired, null, now))
         }
     }
 }

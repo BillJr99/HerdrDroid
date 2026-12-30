@@ -193,6 +193,37 @@ internal class QuestionHints(private val vm: AppViewModel) {
         }
     }
 
+    // An open permission should not wait behind every server's approval queue. Read only
+    // the exact requested file. A new stage, connection or coordinator invalidates the read.
+    suspend fun refreshPermission(server: String, paneId: String, prompt: Prompt) {
+        if (!enabled(server) || jobs[server]?.isActive == true) return
+        val q = awaited[server]?.singleOrNull { it.boundPermission && it.matches(server, paneId, prompt) } ?: return
+        val lead = vm.adviceLead(server) ?: return
+        val order = vm.coordinatorSync.files[server] ?: return
+        val client = vm.clientFor(server) ?: return
+        val connection = client.connectionIdentity ?: return
+        fun current() = enabled(server) && vm.clientFor(server)?.connectionIdentity === connection &&
+            vm.coordinatorSync.files[server] == order && vm.adviceLead(server)?.id == lead.id &&
+            vm.questionAdvice(server, paneId, prompt) == null &&
+            vm.adviceQuestions(server, lead, vm.pluginChecks.recommendations.probe(server)).any {
+                it.boundPermission && it.fits(q) && it.matches(server, paneId, prompt)
+            }
+        if (!current()) return
+        val author = prefs.getString("$server:${q.key}", null) ?: lead.coordinatorTab
+        val command = hintsCommand(listOf(q.id))
+        val result = try {
+            client.commands?.immediate(command, 5L, connection) ?: client.ssh.execNow(command, 5L, connection)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        if (result.exit != 0 || !current()) return
+        val reply = readQuestionHints(result.out, listOf(q), author, coordinator = order)[q] ?: return
+        val shown = if (author == lead.coordinatorTab) reply else reply.copy(reason = "$author recommends this. ${reply.reason}")
+        replies[server] = replies[server].orEmpty() + (q to shown)
+    }
+
     private val clocks = mutableMapOf<String, AdviceClock>()
     private val jobs = mutableMapOf<String, Job>()
     private val replies = mutableStateMapOf<String, Map<AdviceQuestion, QuestionAdvice>>()

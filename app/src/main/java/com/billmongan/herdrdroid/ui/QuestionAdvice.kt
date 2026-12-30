@@ -69,11 +69,23 @@ internal class QuestionAdviceSource(
     private val promptNote: (Prompt) -> String? = { null }, private val textNote: (TextQuestion) -> String? = { null },
     val onSettings: () -> Unit = {},
     val again: (Any) -> Unit = {},
+    private val refreshPermission: (suspend (Prompt) -> Unit)? = null,
 ) {
     fun note(p: Prompt) = promptNote(p)
     fun note(q: TextQuestion) = textNote(q)
 
-    @Composable fun menu(p: Prompt) = atRest(p, prompt(p) ?: pickerAdvice(p))
+    @Composable fun menu(p: Prompt): QuestionAdvice? {
+        val advice = prompt(p) ?: pickerAdvice(p)
+        if (advice == null && refreshPermission != null && com.billmongan.herdrdroid.asksPermission(p)) {
+            LaunchedEffect(this, p) {
+                repeat(30) {
+                    refreshPermission.invoke(p)
+                    kotlinx.coroutines.delay(2_000)
+                }
+            }
+        }
+        return atRest(p, advice)
+    }
     @Composable fun prose(q: TextQuestion) = atRest(q, text(q))
 
     /** Advice above another card can move that card. Defer additions until lift, but drop stale advice immediately. */
@@ -110,7 +122,7 @@ internal fun WithQuestionAdvice(vm: AppViewModel, serverId: String?, paneId: Str
                         is TextQuestion -> q.matches(it, paneId, card)
                         else -> false
                     }
-                } })
+                } }, refreshPermission = { p -> vm.waiting.batch.questionHints.refreshPermission(it, paneId, p) })
         }
     }
     CompositionLocalProvider(LocalQuestionAdvice provides source, content = content)
