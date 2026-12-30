@@ -7812,7 +7812,9 @@ class AppViewModel internal constructor(
             // An asynchronous question can still be queued after Codex finishes the turn.
             val finishedCodex = it.pane.agent.equals("codex", true) &&
                 (it.status == Status.DONE || it.status == Status.IDLE)
-            val candidate = !waiting && (finishedCodex ||
+            val checkingMuse = it.pane.agent.equals("muse", true) && it.pane.status == Status.NEEDS_YOU &&
+                it.pane.goneOn == null && it.status == Status.WORKING
+            val candidate = !waiting && (finishedCodex || checkingMuse ||
                 it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS)
             if (!waiting && !candidate) null
             else com.billmongan.herdrdroid.questions.QuestionSource(it.server.id, it.server.label, it.current, it.pane, candidate = candidate,
@@ -9023,6 +9025,10 @@ class AppViewModel internal constructor(
             if (!send(h, target, fresh)) {
                 val refused = refusal?.invoke() ?: refused0
                 flash(refused); feedback?.invoke(refused); return@answerOnce
+            }
+            if (shown.codexQueued) {
+                // Only a confirmed submission retires the card. A new question may already have arrived.
+                cardCache.dropAnsweredQueue(target.server, target.pane, shown)
             }
             tallAskScans.remove("${target.server}|$id")
             delivered()
@@ -11495,6 +11501,7 @@ class AppViewModel internal constructor(
             leftPanes.removeAll(::closed)
             lookAgain.keys.removeAll(::closed)
             askedAt.keys.removeAll(::closed)
+            museWaits.keys.removeAll(::closed)
             notAsking.removeAll(::closed)
             if (lastOnScreen?.first?.let(::closed) == true) lastOnScreen = null
             val tracked = (lastStatus.keys + alertJobs.keys + alertOrigins.keys + summaryOrigins.keys + terminalDismissals.keys)
@@ -11515,6 +11522,22 @@ class AppViewModel internal constructor(
         fun alertStatus(p: Pane) = terminalAnswerStatus(p, serverId)
             ?: p.goneOn?.takeIf { p.status == Status.NEEDS_YOU && p.agent.equals("muse", true) }
             ?: p.status
+        for (pane in seen) {
+            val key = serverId to pane.id
+            if (!pane.agent.equals("muse", true) || alertStatus(pane) != Status.NEEDS_YOU) {
+                museWaits.remove(key)
+            } else if (museWaits[key]?.first?.sameCardOccupant(pane) != true) {
+                val pending = pane to false
+                museWaits[key] = pending
+                viewModelScope.launch {
+                    delay(com.billmongan.herdrdroid.questions.QuestionsAggregator.SETTLE_MS)
+                    if (museWaits[key] === pending) {
+                        museWaits[key] = pane to true
+                        refreshWaitingSummaryAndTile()
+                    }
+                }
+            }
+        }
         if (!watching) {
             alertOrigins.keys.removeAll { it.first == serverId }
             leftPanes.removeAll { it.first == serverId }
@@ -11575,6 +11598,10 @@ class AppViewModel internal constructor(
             if (onScreen) continue
             when {
                 p.status == Status.NEEDS_YOU -> alertJobs.put(key, viewModelScope.launch {
+                    if (p.agent.equals("muse", true) && cardCache.get(serverId, p.id, p) == null) {
+                        delay(com.billmongan.herdrdroid.questions.QuestionsAggregator.SETTLE_MS)
+                        if (museWaits[key]?.first?.sameCardOccupant(p) != true) return@launch
+                    }
                     if (left) {
                         // An answer on its way, or just gone in, may already have settled the question. Keys from
                         // the terminal have no flag of their own, but hold the pane's lane until they went.
@@ -14382,6 +14409,10 @@ class AppViewModel internal constructor(
         terminalAnswerStatus(p, serverId)?.let { return it }
         // 2.2.0: herdr's stale "blocked" on an OpenCode pane whose screen shows no dialog is shown as idle.
         if (p.status == Status.NEEDS_YOU) (if (p.openCodeStaleBlock) Status.IDLE else p.goneOn)?.let { return it }
+        // A short Muse tool review reports blocked. Keep reading for real menus during the grace period.
+        if (serverId != null && p.status == Status.NEEDS_YOU && p.agent.equals("muse", true) &&
+            museWaits[serverId to p.id]?.let { !it.second && it.first.sameCardOccupant(p) } == true &&
+            cardCache.get(serverId, p.id, p) == null) return Status.WORKING
         val here = serverId == current?.id
         if (here && requiresLivePiQuestion(p) && currentPiQuestion(p) != null) return Status.NEEDS_YOU
         if (here && p.status == Status.NEEDS_YOU && hermesState != Status.NEEDS_YOU) {
@@ -14418,6 +14449,7 @@ class AppViewModel internal constructor(
     private fun withBusy(list: List<Pane>, busy: Map<String, Int>): List<Pane> = com.billmongan.herdrdroid.herdr.withBusy(list, busy)
     // When each pane last turned done, and when you last had it open here ("server|pane"). Kept
     // across launches and reconnects, so an agent you opened stays idle until it works again.
+    private val museWaits = androidx.compose.runtime.mutableStateMapOf<Pair<String, String>, Pair<Pane, Boolean>>()
     private val doneSince = loadSeen("done")
     private val seenInApp = loadSeen("seen")
 

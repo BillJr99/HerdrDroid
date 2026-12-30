@@ -66,6 +66,23 @@ class QuietAlerts2233Test {
         idle()
     }
 
+    @Test fun aBriefMuseBlockWithoutAnOpenFeedNeverRaisesTheBadge() {
+        val blocked = pane.copy(agent = "muse", status = Status.NEEDS_YOU)
+        poll(blocked.copy(status = Status.WORKING))
+        poll(blocked)
+        assertEquals(0, vm.openQuestionCount())
+        assertTrue(vm.questionSources().any { it.pane.id == pane.id && it.candidate })
+        poll(blocked.copy(status = Status.WORKING))
+        settle()
+        assertEquals(0, vm.serverWaitingCount(server.id))
+        assertFalse(Notify.isShowing(app, server.id, pane.id))
+        poll(blocked)
+        settle()
+        assertEquals(1, vm.openQuestionCount())
+        poll(blocked.copy(terminalId = "other"))
+        assertEquals(0, vm.openQuestionCount())
+    }
+
     @Test fun resumedMuseDoesNotAlertButItsNextWaitDoes() {
         val muse = pane.copy(agent = "muse")
         val blocked = muse.copy(status = Status.NEEDS_YOU)

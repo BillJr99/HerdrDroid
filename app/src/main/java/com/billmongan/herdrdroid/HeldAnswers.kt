@@ -227,6 +227,7 @@ internal fun AppViewModel.heldTitle(a: HeldAnswer?): String? = when (a?.phase) {
 /** Hide only the question being submitted. Keep navigation, checkboxes and a failed answer available. */
 internal fun AppViewModel.submittingCard(server: String?, pane: Pane?, prompt: Prompt?): Boolean {
     if (pane == null || prompt == null) return false
+    if (server != null && answeredQueue(server, pane, prompt)) return true
     val a = heldAnswer(server, pane.id) ?: return false
     if (a.phase != AnswerPhase.SENDING || !a.pane.sameCardOccupant(pane) ||
         (a.prompt != prompt && !sameAsk(a.prompt, prompt))) return false

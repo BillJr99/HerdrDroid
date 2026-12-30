@@ -34,7 +34,11 @@ internal fun AppViewModel.ompRedraw(server: String, pane: String, prompt: Prompt
     prompt?.ompApproval == true && recentAnswerAge(server, pane) { sameAsk(it, prompt) } != null
 
 internal fun AppViewModel.forWaiting(src: QuestionSource, read: QuestionRead?): QuestionRead? =
-    if (ompRedraw(src.serverId, src.pane.id, read?.prompt)) QuestionRead(null, null) else read
+    if (ompRedraw(src.serverId, src.pane.id, read?.prompt) ||
+        answeredQueue(src.serverId, src.pane, read?.prompt)) QuestionRead(null, null) else read
+
+internal fun AppViewModel.answeredQueue(server: String, pane: Pane, prompt: Prompt?): Boolean =
+    prompt?.codexQueued == true && cardCache.answeredQueue(server, pane, prompt)
 
 /** The end of [pane]'s log as it is now, or null when it can't be read. */
 private suspend fun AppViewModel.piLogNow(h: Herdr, pane: Pane): List<Item>? = try {
