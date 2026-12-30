@@ -68,16 +68,19 @@ class ClaudeBlankRefresh1355Test {
         assertFalse("the dialog is fully read before the blank refresh", confirmed.terminalReview)
         assertTrue(confirmed.choices.isNotEmpty())
 
-        // One refresh returns nothing readable: the kept card stays on screen...
+        // A redraw can return nothing readable more than once: the kept card stays on screen.
         dynamicScreen = { "" }
         recentScreen = { "" }
-        runBlocking { vm.readPane("p1") }
-        val kept = vm.instantCard("p1")
-        assertNotNull("one blank refresh must retain the visible preview", kept)
-        assertEquals(confirmed.question, kept!!.prompt.question)
+        var kept = vm.instantCard("p1")
+        for (blank in 1..3) {
+            runBlocking { vm.readPane("p1") }
+            kept = vm.instantCard("p1")
+            assertNotNull("blank refresh $blank must retain the visible preview", kept)
+            assertEquals(confirmed.question, kept!!.prompt.question)
+        }
 
         // ...but the same blank live read cannot authorise an answer.
-        assertFalse("a blank screen must not authorise an answer", answer(kept.prompt))
+        assertFalse("a blank screen must not authorise an answer", answer(kept!!.prompt))
     }
 
     @Test fun theRetainedPreviewRecoversWhenAFreshReadConfirmsTheAsk() = fixture {
