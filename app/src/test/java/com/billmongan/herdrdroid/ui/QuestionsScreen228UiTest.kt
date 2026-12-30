@@ -27,6 +27,10 @@ import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.StructuredOption
+import com.billmongan.herdrdroid.herdr.StructuredQuestion
+import com.billmongan.herdrdroid.herdr.StructuredQuestions
+import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.QuestionSource
@@ -71,6 +75,80 @@ class QuestionsScreen228UiTest {
     @Test fun noEntriesSaysNothingIsWaiting() {
         rule.setContent { list(emptyList()) }
         rule.onNodeWithText("Nothing is waiting").assertIsDisplayed()
+    }
+
+    @Test fun waitingShowsQueuePositionAndFullQuestionOnce() {
+        val full = "Should I publish the next release after all checks pass?"
+        val screen = """
+            |• Queued follow-up inputs
+            |
+            |  1 of 2
+            |  Should I publish the next
+            |  release after all checks pass?
+            |
+            |  › 1. Publish
+            |    2. Hold
+            |    3. Other
+            |
+            |  enter submit   ^] skip   shift+→ main prompt   shift+← next question
+        """.trimMargin()
+        val live = checkNotNull(detectPrompt(screen, false, "codex"))
+        val log = StructuredQuestion("call", full, listOf(StructuredOption("Publish"), StructuredOption("Hold")), false, true)
+        val card = StructuredQuestions.applyOpen(live, log, "codex")
+        assertEquals(full, card.logDisplay?.question)
+        val row = entry("laptop", "codex-1", current = true)
+        val source = row.source.copy(pane = pane("codex-1", "codex"))
+        rule.setContent { list(listOf(row.copy(source = source, prompt = card))) }
+        rule.onNodeWithText("Question 1 of 2").assertIsDisplayed()
+        rule.onNodeWithText(full).assertIsDisplayed()
+        rule.runOnIdle { assertTrue(events.isEmpty()) }
+    }
+
+    @Config(qualifiers = "w360dp-h600dp")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun tallQueuedQuestionScrollsFromItsHeadingToTheLastLineAndBack() {
+        val start = "Should I publish the next release"
+        val full = start + " after " + (1..80).joinToString(", ") { "checking sample $it" } + " and verifying the signature?"
+        val screen = """
+            |• Queued follow-up inputs
+            |
+            |  1 of 2
+            |  $start…
+            |
+            |  › 1. Publish
+            |    2. Hold
+            |    3. Other
+            |
+            |  enter submit   ^] skip   shift+→ main prompt   shift+← next question
+        """.trimMargin()
+        val live = checkNotNull(detectPrompt(screen, false, "codex"))
+        val log = StructuredQuestion("call", full, listOf(StructuredOption("Publish"), StructuredOption("Hold")), false, true)
+        val card = StructuredQuestions.applyOpen(live, log, "codex")
+        val row = entry("laptop", "codex-1", current = true)
+        val source = row.source.copy(pane = pane("codex-1", "codex"))
+        var reading by mutableStateOf(true)
+        rule.setContent {
+            val state = if (reading) EntryState.READING else EntryState.READY
+            list(listOf(row.copy(source = source, prompt = card, state = state, target = if (reading) null else row.target)))
+        }
+        rule.onNodeWithText(full).assertExists()
+        rule.runOnIdle { reading = false }
+        val heading = rule.onNodeWithText("Question 1 of 2")
+        heading.performScrollTo().assertIsDisplayed()
+        val body = rule.onNodeWithText(full)
+        val viewport = rule.onNodeWithTag("questions-list").fetchSemanticsNode()
+        val top = viewport.positionInRoot.y
+        val bottom = top + viewport.size.height
+        val first = body.fetchSemanticsNode()
+        val startY = first.positionInRoot.y
+        val height = first.size.height
+        assertTrue("question height $height, viewport $top..$bottom", height > viewport.size.height)
+        assertTrue("first line at $startY, viewport $top..$bottom", startY >= top && startY < bottom)
+        rule.onNodeWithTag("card-raw-toggle").performScrollTo().assertIsDisplayed()
+        val endY = body.fetchSemanticsNode().positionInRoot.y + height
+        assertTrue("last line ends at $endY, viewport $top..$bottom", endY > top && endY <= bottom)
+        heading.performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertTrue(events.isEmpty()) }
     }
 
     @Test fun queuedQuestionShowsOptionsWhileCheckingWithoutSendControls() {

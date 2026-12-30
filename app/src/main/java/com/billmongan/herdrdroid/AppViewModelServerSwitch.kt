@@ -165,13 +165,13 @@ internal fun AppViewModel.rememberedBackendFor(server: Server): Pair<Backend, St
     }
 }
 
-private suspend fun AppViewModel.checkWithWakeRetry(h: Herdr, server: Server, run: Int) {
+/** Only read-only sign-in probes may retry while a WebSocket server wakes. */
+internal suspend fun <T> AppViewModel.withWakeRetry(server: Server, run: Int, probe: suspend () -> T): T {
     var wait = 2_000L
     var tries = 0
     while (true) {
         try {
-            h.check()
-            return
+            return probe()
         } catch (e: LinkDown) {
             if (!currentCoroutineContext().isActive || run != connectRun || !server.overWebSocket || ++tries > 4) throw e
             connectNote = "The server didn't answer yet (it may be waking up). Trying again in ${wait / 1000} s…"
@@ -202,7 +202,7 @@ internal suspend fun AppViewModel.connectClient(
         val (guessBackend, guessHcPath) = guessed
         val candidate = Herdr(s, server.herdrPath, guessBackend, guessHcPath)
         try {
-            checkWithWakeRetry(candidate, server, run)
+            withWakeRetry(server, run) { candidate.check() }
             if (!currentCoroutineContext().isActive || run != connectRun) return null
             LinkDiag.stage(run.toLong(), server.id, LinkDiag.Stage.LOGIN, "ok", System.currentTimeMillis() - t0,
                 mapOf("transport" to s.transportName, "algs" to s.negotiated?.let { "[" + it + "]" }))
@@ -220,7 +220,7 @@ internal suspend fun AppViewModel.connectClient(
         }
     }
     onStage(LinkDiag.Stage.PROBE)
-    val found = detectBackend(s, server.herdrPath)
+    val found = withWakeRetry(server, run) { detectBackend(s, server.herdrPath) }
     if (!currentCoroutineContext().isActive || run != connectRun) return null
     LinkDiag.stage(run.toLong(), server.id, LinkDiag.Stage.LOGIN, "ok", System.currentTimeMillis() - t0,
         mapOf("transport" to s.transportName, "algs" to s.negotiated?.let { "[" + it + "]" }))
@@ -247,7 +247,7 @@ internal suspend fun AppViewModel.connectClient(
             "core" to (if (found.coreRunning) "running" else if (found.coreInstalled) "installed" else "absent")))
     onStage(LinkDiag.Stage.CHANNEL)
     val h = Herdr(s, server.herdrPath, backend, found.hcPath)
-    checkWithWakeRetry(h, server, run)
+    withWakeRetry(server, run) { h.check() }
     if (!currentCoroutineContext().isActive || run != connectRun) return null
     rememberBackend(server, backend, found.hcPath)
     return h

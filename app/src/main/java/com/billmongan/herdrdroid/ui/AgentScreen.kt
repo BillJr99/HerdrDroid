@@ -672,7 +672,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // Following stops the moment your finger starts dragging (not when it lifts, which let new
     // output pull the view down mid-drag) and resumes only if you let go at the bottom (1.2.8).
     val cardPlace = rememberCardPlace(scroll)
-    TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured, focusedLine = terminalFocusedLine, place = cardPlace)
+    TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured, focusedLine = terminalFocusedLine, place = cardPlace,
+        readQuestionFirst = !fullTerminal && prompt?.codexQueued == true)
     TerminalDialogFollowEffect(fullTerminal, dialogState.identity, follow)
     // 2.2.19 (the user: "Make sure I can scroll up in terminal view as far as I want"): reaching the top of
     // the Terminal view reads the next older page of herdr's scrollback, and the view keeps its place.
@@ -1424,6 +1425,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 header = {},
                 footer = promptCard,
                 footerKey = chatFooterKey(prompt),
+                readQuestionFirst = prompt?.codexQueued == true,
                 state = listState,
                 modifier = Modifier.fillMaxSize().then(pinchToZoom),
                 follow = chatFollow,
@@ -2468,7 +2470,7 @@ internal fun PromptQuestion(p: Prompt, agent: String, screen: String? = null,
         // 2.2.19: on Claude's review step the parser already joined each answer's wrapped rows; matching them
         // back to the screen split an answer at its wrap ("Tooling: ... Start" over "protect-tooling phase 1").
         val review = p.claudeAsk && parts.tabs.lastOrNull()?.let { it.submit && it.current } == true
-        CardBody(parts, screen.takeUnless { review || p.logDisplay != null })
+        CardBody(parts, screen.takeUnless { review || p.logDisplay != null || p.codexQueued })
         p.preview?.takeIf { it.isNotBlank() }?.let { preview ->
             val focusedLabel = p.choices.firstOrNull { it.keys == p.selected }?.let { p.displayChoiceLabel(it) }
             Column(Modifier.fillMaxWidth().testTag("card-preview"), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -38,7 +38,7 @@ internal val SCREEN_MATCHER = "{ $SCREEN_GREP; $probe || { $SCREEN_PERL; $probe;
  */
 internal fun screenWakeRegex(agent: String?): String? = when {
     agent == "claude" -> """(?im)Enter to select.*(?:navigate|Esc to cancel)|↑/↓ to navigate|Tab/Arrow keys to navigate|Enter to confirm · Esc to cancel|\d{1,3} awaiting input\s*$"""
-    agent == "codex" -> """(?im)enter to submit (?:answer|all)|Press enter to confirm or esc to (?:cancel|go back)"""
+    agent == "codex" -> """(?im)enter to submit (?:answer|all)|Press enter to confirm or esc to (?:cancel|go back)|^\s*shift\+← to answer\s*$|^\s*enter\s+submit\s+\^]\s+skip\s+shift\+→"""
     isOpenCode(agent) -> """(?m)(?:⇆|←→)\s+select\s+enter\s+confirm|enter\s+(?:submit|confirm|toggle)\s+esc\s+dismiss|Permission required|^\s*┃\s+Questions\s*$"""
     // 2.2.7: Hermes's approval, confirm and clarify hints, drawn only while that prompt is open.
     agent == "hermes" -> """(?m)^\s*(?:(?:type [0-9/]+, or )?↑/↓ to select, Enter to (?:confirm|lock)|type your answer and press Enter(?:[ \t]+\(\d+s\))?[ \t]*$)"""

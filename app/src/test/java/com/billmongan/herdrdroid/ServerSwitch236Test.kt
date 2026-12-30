@@ -71,6 +71,33 @@ class ServerSwitch236Test {
 
     private fun idle(ms: Long = 0) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
+    @Test fun aColdWebSocketProbeRetriesOnlyLinkFailures() {
+        val vm = model(false)
+        val relay = com.billmongan.herdrdroid.store.Server(name = "test", host = "localhost", port = 22,
+            user = "fixture", herdrPath = "herdr", wsUrl = "wss://example.invalid/")
+        var attempts = 0
+        var result: String? = null
+        vm.viewModelScope.launch {
+            result = vm.withWakeRetry(relay, vm.connectRun) {
+                if (++attempts < 3) throw com.billmongan.herdrdroid.ssh.LinkDown(java.io.IOException("waking"))
+                "ready"
+            }
+        }
+        idle()
+        assertEquals(1, attempts)
+        idle(2_000)
+        assertEquals(2, attempts)
+        idle(4_000)
+        assertEquals("ready", result)
+        val changed = com.billmongan.herdrdroid.ssh.HostKeyChanged("expected", "unexpected")
+        var rejected: Throwable? = null
+        vm.viewModelScope.launch {
+            rejected = runCatching { vm.withWakeRetry(relay, vm.connectRun) { throw changed } }.exceptionOrNull()
+        }
+        idle()
+        assertSame(changed, rejected)
+    }
+
     private fun until(what: String, limitMs: Long = 25_000, step: Long = 10, done: () -> Boolean) {
         val end = System.nanoTime() + limitMs * 1_000_000L
         while (!done()) {
@@ -114,10 +141,27 @@ class ServerSwitch236Test {
     private val paneField = Regex(""""pane":"(w\d+:p\w+)"""")
 
     private fun switchTag(command: String, opening: String): String? {
+        // The previous visit can still be checking installed plugins or waiting for a status change
+        // on the same parked session. Neither command opens a pane or verifies the switch.
+        if (command == "'/fixture/herdr' 'plugin' 'list' '--json'") return null
+        if (command.startsWith("bash -c 'exec 3<&0; pids=; reader=; ") &&
+            " agent wait " in command && "@@chg " in command) return null
         val tag = commandTag(command)
         if (tag != "transcript") return tag
         val pane = paneField.findAll(command).singleOrNull()?.groupValues?.get(1)
         return tag.takeUnless { pane != null && pane != opening }
+    }
+
+    @Test fun switchTraceDistinguishesBackgroundPollsFromOpeningReads() {
+        val pane = "w1:p5"
+        val plugins = "'/fixture/herdr' 'plugin' 'list' '--json'"
+        assertNull(switchTag(plugins, pane))
+        assertNull(switchTag("bash -c 'exec 3<&0; pids=; reader=; ( herdr agent wait w1:p5 && echo @@chg w1:p5 )'", pane))
+        assertNotNull(switchTag("$plugins; other", pane))
+        assertEquals("agent-wait", switchTag("herdr agent wait w1:p5", pane))
+        assertEquals("detect", switchTag("echo @@detect", pane))
+        assertEquals("pane-list", switchTag("herdr 'pane' 'list'", pane))
+        assertEquals("pane-read", switchTag("herdr 'pane' 'read' w1:p5", pane))
     }
 
     @Test fun onlyAnIdentifiedOtherPanesTranscriptIsExcluded() {
@@ -265,7 +309,15 @@ class ServerSwitch236Test {
                 }
 
                 // Case 1: Warm link, explicit paneId.
+                val beforeWarm = trace.size
                 val warmPane = measureSwitch("warm (paneId)", "w1:p5", "w1:p5")
+
+                // Opening the kept chat can beat its inventory. Let that inventory's coordinator
+                // request reach B before parking it again. This is outside both measured switches.
+                val sync = com.billmongan.herdrdroid.herdr.shq(com.billmongan.herdrdroid.cogload.coordinatorScript)
+                until("B received the warm visit's coordinator sync") {
+                    trace.drop(beforeWarm).any { it.second.endsWith(sync) }
+                }
 
                 // Return to A.
                 vm.switchTo(serverA.id, "w1:p1")

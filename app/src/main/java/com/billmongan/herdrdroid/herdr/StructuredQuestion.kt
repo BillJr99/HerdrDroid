@@ -123,7 +123,11 @@ internal fun Prompt.displayQuestion(): String = logDisplay?.question ?: question
 internal fun Prompt.displayParts(): QuestionParts {
     val display = logDisplay ?: return shownParts()
     val base = shownParts()
-    val updatedBlocks = if (display.claude) {
+    // A queued picker's first heading is its position. Replace the whole question, not that heading.
+    val updatedBlocks = if (codexQueued) {
+        listOfNotNull(codexQueuePosition?.let { QBlock(QKind.HEADING, "Question $it") },
+            QBlock(QKind.HEADING, display.question))
+    } else if (display.claude) {
         val headings = base.blocks.filter { it.kind == QKind.HEADING }
         headings + listOf(QBlock(QKind.TEXT, display.question))
     } else {

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -121,11 +122,18 @@ class PluginsScreen2233UiTest {
         open(); detail()
         rule.onNodeWithTag(setting).assertDoesNotExist()
         fun run(act: PluginAct) {
-            rule.runOnUiThread { vm.pluginChecks.run(a.server.id, AppPlugin.APPROVALS, act) }
-            rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.running == false } }
+            val job = rule.runOnUiThread { checkNotNull(vm.pluginChecks.run(a.server.id, AppPlugin.APPROVALS, act)) }
+            rule.waitUntil(10_000) { rule.runOnIdle { job.isCompleted } }
+            rule.runOnIdle {
+                val work = checkNotNull(vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS))
+                assertTrue(work.text, !work.running && !work.failed)
+            }
+            settled()
         }
         run(PluginAct.INSTALL)
-        rule.onNodeWithTag("approval-notice-${a.server.id}").performScrollTo().assertIsOn()
+        val notice = "approval-notice-${a.server.id}"
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag(notice).fetchSemanticsNodes().size == 1 }
+        rule.onNodeWithTag(notice).performScrollTo().assertIsOn()
         run(PluginAct.REMOVE)
         rule.onNodeWithTag(setting).assertDoesNotExist()
     }
