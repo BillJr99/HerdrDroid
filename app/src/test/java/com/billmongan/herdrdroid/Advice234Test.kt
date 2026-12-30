@@ -521,6 +521,41 @@ class Advice234Test {
         assertTrue(a.prompts.none { "sample-value" in it })
     }
 
+    @Test fun agyToolRecommendationMatchesOnlyTheOpenPermission() = adviceRig {
+        a.workerAgent = "agy"
+        fun frame(tool: String) = """
+            |Tool
+            |────────────────────────────────────────────────────────────────────────────────────
+            |
+            |Reason: The agent decides
+            |tool:$tool
+            |
+            |Grant requested permission?
+            |> 1. Yes, grant permission
+            |  2. Yes, and always grant permission for 'tool:$tool' in this conversation
+            |  3. Yes, and always grant permission for 'tool:$tool' (Persist to settings.json)
+            |  4. No, deny permission
+            |  5. No, and always deny permission for 'tool:$tool' in this conversation
+            |  6. No, and always deny permission for 'tool:$tool' (Persist to settings.json)
+            |
+            |  ↑/↓ Navigate · tab Amend
+            |esc to cancel                 accept-edits · Gemini · medium · ⚑ 1 needs you
+        """.trimMargin()
+        question(a, frame("search_web"))
+        look(); later()
+        val deny = "No, deny permission"
+        assertEquals(1, a.leadAnswers("search_web", deny))
+        later()
+        val p = checkNotNull(entry(a).prompt)
+        assertEquals(6, p.choices.size)
+        assertEquals(deny, vm.questionAdvice(a.server.id, "p1", p)?.answer)
+        assertTrue(a.keys.isEmpty())
+        question(a, frame("another_tool"))
+        vm.questionsFeed.reread(entry(a).key)
+        look()
+        assertNull(vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+    }
+
     @Test fun museStageAdviceIsVisibleOutsideTheBatchAndExpiresWithTheStage() = adviceRig {
         a.workerAgent = "muse"
         fun stage(number: Int) = """

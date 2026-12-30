@@ -1654,7 +1654,7 @@ To keep a new test class safe:
 
 ### 2.3.16
 
-Waiting shows Agy’s survey and ignores OpenCode’s idle start screen.
+Waiting shows Agy surveys and advice, and skips idle OpenCode screens.
 
 ### 2.3.15
 
