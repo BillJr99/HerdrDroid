@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.CachedCard
@@ -101,6 +102,46 @@ class QuestionsScreen228UiTest {
         rule.setContent { list(listOf(row.copy(source = source, prompt = card))) }
         rule.onNodeWithText("Question 1 of 2").assertIsDisplayed()
         rule.onNodeWithText(full).assertIsDisplayed()
+        rule.runOnIdle { assertTrue(events.isEmpty()) }
+    }
+
+    @Test fun tallQueuedQuestionScrollsFromItsHeadingToTheLastLineAndBack() {
+        val start = "Should I publish the next release"
+        val full = start + " after " + (1..80).joinToString(", ") { "checking sample $it" } + " and verifying the signature?"
+        val screen = """
+            |• Queued follow-up inputs
+            |
+            |  1 of 2
+            |  $start…
+            |
+            |  › 1. Publish
+            |    2. Hold
+            |    3. Other
+            |
+            |  enter submit   ^] skip   shift+→ main prompt   shift+← next question
+        """.trimMargin()
+        val live = checkNotNull(detectPrompt(screen, false, "codex"))
+        val log = StructuredQuestion("call", full, listOf(StructuredOption("Publish"), StructuredOption("Hold")), false, true)
+        val card = StructuredQuestions.applyOpen(live, log, "codex")
+        val row = entry("laptop", "codex-1", current = true)
+        val source = row.source.copy(pane = pane("codex-1", "codex"))
+        var reading by mutableStateOf(true)
+        rule.setContent {
+            val state = if (reading) EntryState.READING else EntryState.READY
+            list(listOf(row.copy(source = source, prompt = card, state = state, target = if (reading) null else row.target)))
+        }
+        rule.onNodeWithText(full).assertExists()
+        rule.runOnIdle { reading = false }
+        val heading = rule.onNodeWithText("Question 1 of 2")
+        heading.performScrollTo().assertIsDisplayed()
+        val body = rule.onNodeWithText(full)
+        val viewport = rule.onNodeWithTag("questions-list").getUnclippedBoundsInRoot()
+        val first = body.getUnclippedBoundsInRoot()
+        assertTrue(first.top >= viewport.top && first.bottom > viewport.bottom)
+        rule.onNodeWithTag("card-raw-toggle").performScrollTo().assertIsDisplayed()
+        val last = body.getUnclippedBoundsInRoot()
+        assertTrue(last.top < viewport.top && last.bottom <= viewport.bottom)
+        heading.performScrollTo().assertIsDisplayed()
         rule.runOnIdle { assertTrue(events.isEmpty()) }
     }
 

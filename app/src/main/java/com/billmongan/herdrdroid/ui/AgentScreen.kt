@@ -2468,7 +2468,7 @@ internal fun PromptQuestion(p: Prompt, agent: String, screen: String? = null,
         // 2.2.19: on Claude's review step the parser already joined each answer's wrapped rows; matching them
         // back to the screen split an answer at its wrap ("Tooling: ... Start" over "protect-tooling phase 1").
         val review = p.claudeAsk && parts.tabs.lastOrNull()?.let { it.submit && it.current } == true
-        CardBody(parts, screen.takeUnless { review || p.logDisplay != null })
+        CardBody(parts, screen.takeUnless { review || p.logDisplay != null || p.codexQueued })
         p.preview?.takeIf { it.isNotBlank() }?.let { preview ->
             val focusedLabel = p.choices.firstOrNull { it.keys == p.selected }?.let { p.displayChoiceLabel(it) }
             Column(Modifier.fillMaxWidth().testTag("card-preview"), verticalArrangement = Arrangement.spacedBy(4.dp)) {

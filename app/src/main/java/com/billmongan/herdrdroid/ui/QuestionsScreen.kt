@@ -606,8 +606,8 @@ internal fun QuestionsList(
                     Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp), shape = RoundedCornerShape(14.dp), color = Palette.Card) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(w.entry.source.pane.tabName, color = Palette.Ink, fontWeight = FontWeight.SemiBold)
-                            Text(w.entry.prompt.reminderQuestion(), color = Palette.Ink)
                             val preview = w.entry.prompt
+                            Text(if (preview.codexQueued) preview.logDisplay?.question ?: preview.question else preview.reminderQuestion(), color = Palette.Ink)
                             if (preview.codexQueued && !preview.terminalReview && !preview.clipped) {
                                 val marked = com.billmongan.herdrdroid.questions.batchChoice(preview, null)
                                 preview.choices.filter { it.keys.all(Char::isDigit) }.forEach { choice ->
