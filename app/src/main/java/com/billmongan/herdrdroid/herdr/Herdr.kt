@@ -6161,7 +6161,7 @@ private fun detectPromptDrawn(text: String, blocked: Boolean, agent: String? = n
         }
     }
     if (isOpenCode(agent)) {
-        if (openCodeBackgroundDrawer(agent, plain) || openCodeComposerMode(plain.lines().takeLast(20)) >= 0) return null
+        if (openCodeBackgroundDrawer(agent, plain) || openCodeComposerMode(plain.lines()) >= 0) return null
         detectOpenCodeQuestion(plain, text)?.let { return it }
         clippedOpenCodeForm(plain)?.let { return it }
         clippedOpenCodeQuestion(plain, text)?.let { return it }

@@ -71,6 +71,28 @@ class OpenCodeError220Test {
         assertNull(agentErrorNotice(home, "opencode", "OpenCode"))
     }
 
+    @Test fun collegeHomeWithMcpCountAndVersionDoesNotAskAQuestion() {
+        val box = """
+            /update to install v2.7.0
+            ┃
+            ┃  Ask anything… "What is the tech stack of this project?"
+            ┃
+            ┃  Build · College Coding Model College AI
+            ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+            ~/agents/opencode-college      shift+tab agents  ctrl+p commands
+        """.trimIndent()
+        for (gap in listOf(16, 35)) {
+            val home = box + "\n".repeat(gap) + "  ⊙ 1 MCP /mcps                      2.5.1\n\n"
+            val original = pane(Status.NEEDS_YOU).copy(tabLabel = "opencode-college")
+            val shown = markScreenNeedsYou(listOf(original), mapOf(original.id to home)).single()
+            assertTrue(shown.openCodeStaleBlock)
+            assertEquals(Status.NEEDS_YOU, shown.sendStatus)
+            assertNull(openCodeNeedsYouReason(home))
+            assertNull(detectPrompt(home, blocked = true, agent = "opencode"))
+            assertFalse(openCodeStaleBlocked(home + "\nPermission required"))
+        }
+    }
+
     @Test fun `a real OpenCode question or permission still waits for you`() {
         for (path in listOf("/screens/opencode/live-2026-11-21/permission-shell-2.3.2.txt", "/screens/opencode/live-2026-11-21/question-2.3.2.txt")) {
             val s = res(path)

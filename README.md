@@ -1654,7 +1654,7 @@ To keep a new test class safe:
 
 ### 2.3.16
 
-When Agy asks how the CLI is working for you, the pane appears in Waiting. Choose Good, Fine, Bad, or Skip on the question card. Each choice sends one digit.
+Waiting shows Agy’s survey and ignores OpenCode’s idle start screen.
 
 ### 2.3.15
 

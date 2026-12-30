@@ -232,7 +232,7 @@ internal fun markHermesScreen(p: Pane, tail: String): Pane {
  */
 internal fun openCodeNeedsYouReason(tail: String): String? {
     val plain = openCodeGettingStartedColumn(stripAnsi(tail))
-    if (openCodeBackgroundDrawer("opencode", plain) || openCodeComposerMode(plain.lines().takeLast(20)) >= 0) return null
+    if (openCodeBackgroundDrawer("opencode", plain) || openCodeComposerMode(plain.lines()) >= 0) return null
     // 2.1.2: OpenCode's own question dialog (the "question" tool) needs you as much as a permission.
     if (detectOpenCodeQuestion(plain, tail) != null || clippedOpenCodeForm(plain) != null ||
         clippedOpenCodeQuestion(plain) != null || hasOpenCodeClippedForm(plain)) return "a question dialog is open"
@@ -246,7 +246,7 @@ internal fun openCodeNeedsYouReason(tail: String): String? {
  */
 internal fun openCodeStaleBlocked(tail: String): Boolean {
     val plain = stripAnsi(tail)
-    if (openCodeBackgroundDrawer("opencode", plain) || openCodeComposerMode(plain.lines().takeLast(20)) < 0) return false
+    if (openCodeBackgroundDrawer("opencode", plain) || openCodeComposerMode(plain.lines()) < 0) return false
     return detectOpenCodeQuestion(plain) == null && detectOpenCodePermission(tail, plain) == null &&
         detectPrompt(tail, blocked = false, agent = "opencode") == null
 }
