@@ -149,7 +149,11 @@ class QuotaPaceTest {
         for (agent in listOf("Claude", "Codex", "Gemini", "Muse", "Copilot")) {
             val item = QuotaItem("$agent weekly", 50.0, "in 4 days")
             val reading = QuotaReading(at, listOf(item))
-            assertEquals("Behind pace (week)", quotaStatus(PaneQuotaReading(50.0, now), reading, null, now))
+            // The relative reset still falls three days from now, but yesterday's use cannot show current pace.
+            val pace = checkNotNull(paceStatus(reading.items, now.toEpochMilli(), observedAt = at))
+            assertEquals("Behind pace", pace.word)
+            assertEquals(400.0 / 7, pace.elapsedPercent, 0.01)
+            assertEquals("Pace unavailable", quotaStatus(PaneQuotaReading(50.0, now), reading, null, now))
             assertEquals("50% used", quotaStatus(PaneQuotaReading(50.0, now), reading.copy(at = now.minusSeconds(5 * 86400L).toEpochMilli()), null, now))
         }
     }
