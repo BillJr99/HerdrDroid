@@ -1654,7 +1654,7 @@ To keep a new test class safe:
 
 ### 2.3.17
 
-Waiting shows the queue position and full Codex question once. Scroll up to read from the start and down to answer. Incomplete menus point you to the terminal.
+Waiting shows the queue position and full Codex question once. Chat opens queued Codex questions at the start. Scroll down to answer. Incomplete menus point you to the terminal.
 
 ### 2.3.16
 

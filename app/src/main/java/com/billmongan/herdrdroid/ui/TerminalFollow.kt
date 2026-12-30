@@ -327,6 +327,7 @@ internal fun TerminalFollowEffects(
     focusedLine: Int? = null,
     /** 2.2.20: a question card stands in this view, so only the user scrolls it. */
     place: CardPlace? = null,
+    readQuestionFirst: Boolean = false,
 ) {
     val stands = place?.stands == true
     val latestText by rememberUpdatedState(text)
@@ -350,9 +351,12 @@ internal fun TerminalFollowEffects(
         }
     }
     // maxValue, viewportSize, focusedLine, and isScrollInProgress are keys: relayout or post-fling idle must reach target.
-    LaunchedEffect(text, enabled, focusedLine, follow.following, follow.epoch, scroll.maxValue, scroll.viewportSize, scroll.isScrollInProgress, stands) {
+    LaunchedEffect(text, enabled, focusedLine, readQuestionFirst, follow.following, follow.epoch, scroll.maxValue, scroll.viewportSize, scroll.isScrollInProgress, stands) {
         if (enabled && !stands && follow.following && !scroll.isScrollInProgress) {
-            val target = terminalFollowTarget(scroll, text, focusedLine)
+            val target = if (readQuestionFirst && place != null && scroll.viewportSize > 0) {
+                // In screen chat the question and its answers share the last measured column.
+                (scroll.maxValue - (place.tail - scroll.viewportSize).coerceAtLeast(0)).coerceAtLeast(0)
+            } else terminalFollowTarget(scroll, text, focusedLine)
             if (scroll.value != target) scroll.scrollTo(target)
         }
     }

@@ -231,6 +231,7 @@ fun TranscriptChat(
     /** 2.3.8: a past-session search result's row to scroll to once; [onJump] says if it came into view. */
     jumpKey: String? = null,
     onJump: ((Boolean) -> Unit)? = null,
+    readQuestionFirst: Boolean = false,
 ) {
     val opening = remember(state, mark?.chat) { ChatOpening(mark?.last) }
     val scope = rememberCoroutineScope()
@@ -309,7 +310,7 @@ fun TranscriptChat(
     LaunchedEffect(rows.size, lastKey, lastSig, pending.map { it.first }, working, lastQueuedId, mark?.chat, mark?.settled) {
         val appended = lastQueuedId != null && lastQueuedId > (previousQueuedId ?: Long.MIN_VALUE)
         previousQueuedId = lastQueuedId
-        if (rows.isEmpty() && !appended) return@LaunchedEffect
+        if (rows.isEmpty() && !appended && !readQuestionFirst) return@LaunchedEffect
         val pendingGrew = pending.size > lastPending || appended
         lastPending = pending.size
         // 2.3.1: while a search result's message is shown, nothing here moves the chat, to the New line or to its end.
@@ -347,7 +348,8 @@ fun TranscriptChat(
         }
         if (first) {
             first = false
-            state.scrollToItem(total - 1, TO_ITS_END)
+            if (readQuestionFirst) stick = false
+            state.scrollToItem(total - 1, if (readQuestionFirst) 0 else TO_ITS_END)
         } else if (!state.isScrollInProgress && !place.stands && (stick || atBottom || pendingGrew)) {
             if (pendingGrew) stick = true
             state.toTheEnd(total - 1)
@@ -393,11 +395,15 @@ fun TranscriptChat(
             // Item 10 (2.3.2): remember the row on screen before the jump, unless already at the bottom.
             // If its row is gone when Back is tapped, the chip stays off.
             if (!atBottom) backKey = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index in 1..rows.size }?.key
-            stick = true
-            state.toTheEnd(total - 1)
-            // What is laid out only now, too: the end of the card, with its answers, must come into view.
-            androidx.compose.runtime.withFrameNanos { }
-            if (state.canScrollForward) state.scrollToItem(total - 1, TO_ITS_END)
+            stick = !readQuestionFirst
+            if (readQuestionFirst) {
+                // The last item starts with the question. Its answers can be several screens below it.
+                state.scrollToItem(total - 1)
+            } else {
+                state.toTheEnd(total - 1)
+                androidx.compose.runtime.withFrameNanos { }
+                if (state.canScrollForward) state.scrollToItem(total - 1, TO_ITS_END)
+            }
             unseen = 0
         }
     }

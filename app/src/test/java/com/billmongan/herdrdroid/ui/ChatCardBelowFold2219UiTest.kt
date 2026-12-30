@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.text.font.FontFamily
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -88,6 +89,46 @@ class ChatCardBelowFold2219UiTest {
         rule.onNodeWithText("Card row 90").assertIsDisplayed()
         rule.onNodeWithText("Card row 1").assertIsNotDisplayed()
     }
+
+    private fun readTallQueuedQuestion(late: Boolean) {
+        val rows = (1..30).map { OneRow(TextItem("t$it", "Previous message $it")) }
+        val full = "Should I check " + (1..75).joinToString(", ") { "sample $it" } + " before publishing?"
+        val raw = """
+            |• Queued follow-up inputs
+            |
+            |  1 of 2
+            |  $full
+            |
+            |  › 1. Verify
+            |    2. Hold
+            |    3. Other
+            |
+            |  enter submit   ^] skip   shift+→ main prompt   shift+← next question
+        """.trimMargin()
+        val card = checkNotNull(detectPrompt(raw, false, "codex"))
+        val visible = mutableStateOf(!late)
+        val state = LazyListState()
+        rule.setContent {
+            val prompt = card.takeIf { visible.value }
+            TranscriptChat(rows = rows, working = true, workingLabel = "", agentName = "Codex",
+                pending = emptyList(), more = false, size = 14f, family = FontFamily.Default,
+                actions = ChatActions(onQuote = {}), state = state, modifier = Modifier.fillMaxSize(),
+                footerKey = chatFooterKey(prompt), readQuestionFirst = prompt?.codexQueued == true,
+                footer = { if (prompt != null) {
+                    PromptQuestion(prompt, "Codex", raw)
+                    Text("Answer below the question")
+                } })
+        }
+        if (late) rule.runOnIdle { visible.value = true }
+        rule.waitForIdle()
+        rule.onNodeWithText("Question 1 of 2").assertIsDisplayed()
+        rule.onNodeWithText(full).assertExists()
+        rule.onNodeWithText("Answer below the question").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Question 1 of 2").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun queuedQuestionStartsAtTheTopWhenChatOpens() = readTallQueuedQuestion(false)
+    @Test fun queuedQuestionStartsAtTheTopWhenItArrivesInChat() = readTallQueuedQuestion(true)
 
     @Test fun aTallCardInAChatJustOpened() = aTallCardOpensAtItsEnd(late = false)
     @Test fun aTallCardThatComesIntoAnOpenChat() = aTallCardOpensAtItsEnd(late = true)

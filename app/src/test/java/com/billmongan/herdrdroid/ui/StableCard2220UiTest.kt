@@ -116,6 +116,26 @@ class StableCard2220UiTest {
         staysPut()
     }
 
+    @Test fun tallQueuedQuestionStartsAtItsFirstLineInScreenChat() {
+        val follow = TerminalFollow()
+        rule.setContent {
+            val scroll = rememberScrollState()
+            val place = rememberCardPlace(scroll)
+            TerminalFollowEffects(scroll, follow, "Earlier messages", place = place, readQuestionFirst = true)
+            Column(Modifier.size(360.dp, 600.dp).cardView(place).cardScroll(place, scroll)) {
+                Box(Modifier.height(1000.dp))
+                CardAtEnd(place, 12.dp) {
+                    Text("Start of the queued question")
+                    Text((1..60).joinToString("\n") { "Detail $it" })
+                    Text("End of the queued question")
+                }
+            }
+        }
+        rule.onNodeWithText("Start of the queued question").assertIsDisplayed()
+        rule.onNodeWithText("End of the queued question").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Start of the queued question").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun inTheScreenChat() = screenChat(30)
 
     /** Nothing to scroll yet: the chat makes room under the card. */

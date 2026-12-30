@@ -672,7 +672,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // Following stops the moment your finger starts dragging (not when it lifts, which let new
     // output pull the view down mid-drag) and resumes only if you let go at the bottom (1.2.8).
     val cardPlace = rememberCardPlace(scroll)
-    TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured, focusedLine = terminalFocusedLine, place = cardPlace)
+    TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured, focusedLine = terminalFocusedLine, place = cardPlace,
+        readQuestionFirst = !fullTerminal && prompt?.codexQueued == true)
     TerminalDialogFollowEffect(fullTerminal, dialogState.identity, follow)
     // 2.2.19 (the user: "Make sure I can scroll up in terminal view as far as I want"): reaching the top of
     // the Terminal view reads the next older page of herdr's scrollback, and the view keeps its place.
@@ -1424,6 +1425,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 header = {},
                 footer = promptCard,
                 footerKey = chatFooterKey(prompt),
+                readQuestionFirst = prompt?.codexQueued == true,
                 state = listState,
                 modifier = Modifier.fillMaxSize().then(pinchToZoom),
                 follow = chatFollow,
