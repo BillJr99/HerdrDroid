@@ -136,6 +136,45 @@ class NeedsYouLatency214Test {
         assertFalse(codex.containsMatchIn("› Type your next request"))
     }
 
+    @Test fun codexQueuedQuestionsWakeWaitingWithoutChangingTheSendRoute() {
+        val wake = WakePattern("codex")
+        val heading = "• Queued follow-up inputs"
+        val queued = "$heading\n  ? 2 questions\n    shift+← to answer"
+        val open = """
+            |$heading
+            |
+            |  1 of 2
+            |  Should I publish after checking
+            |  the previous signature?
+            |
+            |  › 1. Verify and publish
+            |    2. Hold
+            |    3. Other
+            |
+            |  enter submit   ^] skip   shift+→ main prompt   shift+← next question
+        """.trimMargin()
+        for (text in listOf(queued, queued.replace("2 questions", "1 question · 8s"), open)) {
+            assertTrue(wake.containsMatchIn(text))
+            for (state in listOf(Status.WORKING, Status.IDLE, Status.DONE)) {
+                val source = pane("c1", "codex").copy(status = state)
+                val shown = markScreenNeedsYou(listOf(source), mapOf("c1" to text)).single()
+                assertEquals(Status.NEEDS_YOU, shown.status)
+                assertEquals(state, shown.sendStatus)
+            }
+        }
+        assertFalse(wake.containsMatchIn("$heading\n  Continue the build"))
+        assertNull(codexNeedsYouReason("    shift+← to answer"))
+        val clipped = open.replace("    2. Hold", "unreadable continuation")
+        val review = checkNotNull(CodexQueuedQuestion.detect(clipped))
+        assertTrue(review.codexQuestion && review.terminalReview && review.choices.isEmpty())
+        assertNull(CodexQueuedQuestion.revealRegion(clipped))
+        assertNull(CodexQueuedQuestion.detect(clipped + "\n› Ask Codex to do anything"))
+        val card = checkNotNull(detectPrompt(open, false, "codex"))
+        assertEquals("1 of 2", card.codexQueuePosition)
+        assertEquals("Should I publish after checking the previous signature?", card.question)
+        assertEquals("Verify and publish", card.choices.first().label)
+    }
+
     // ---- a change reads the list at once, with its promotion -------------------------------------
 
     @Test fun aStateChangeReadsTheListAtOnceAndPromotesTheClaudeQuestion() = runBlocking {

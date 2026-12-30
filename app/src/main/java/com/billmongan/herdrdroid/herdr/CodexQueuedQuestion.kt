@@ -97,6 +97,13 @@ internal object CodexQueuedQuestion {
                     q.copy(blocks = q.blocks + p.options.mapIndexed { n, o -> QBlock(QKind.TEXT, "${n + 1}. $o") })
                 })
         }
+        // Keep a live picker visible when a clipped row prevents a safe answer.
+        val footer = pickerFooter(rows, title)
+        if (footer != null && rows.drop(footer.last + 1).all { it.isBlank() }) {
+            val q = "Codex has a question open"
+            return Prompt(q, emptyList(), terminalReview = true, codexQuestion = true,
+                parts = questionParts(listOf(QLine(q), QLine("Open the terminal to read the full question."))))
+        }
         val count = (title + 1 until rows.size).firstOrNull { rows[it].isNotBlank() } ?: return null
         val m = COUNT.matchEntire(rows[count]) ?: return null
         if (count + 1 >= rows.size || !HINT.matches(rows[count + 1])) return null
