@@ -11505,15 +11505,21 @@ class AppViewModel internal constructor(
             }
         }
         seen.forEach { reconcileTerminalDismissal(serverId, serverLabel, it, client) }
+        // A live Muse screen can already show work while the server still reports blocked.
+        // Track that transition too, so the next dialog can alert even without a new server status.
+        fun alertStatus(p: Pane) = terminalAnswerStatus(p, serverId)
+            ?: p.goneOn?.takeIf { p.status == Status.NEEDS_YOU && p.agent.equals("muse", true) }
+            ?: p.status
         if (!watching) {
             alertOrigins.keys.removeAll { it.first == serverId }
             leftPanes.removeAll { it.first == serverId }
             lookAgain.keys.removeAll { it.first == serverId }
-            seen.forEach { lastStatus[serverId to it.id] = terminalAnswerStatus(it, serverId) ?: it.status }
+            seen.forEach { lastStatus[serverId to it.id] = alertStatus(it) }
             return
         }
         for (raw in seen) {
-            val p = terminalAnswerStatus(raw, serverId)?.let { raw.copy(status = it) } ?: raw
+            val status = alertStatus(raw)
+            val p = if (status == raw.status) raw else raw.copy(status = status)
             val key = serverId to p.id
             val before = lastStatus[key]
             lastStatus[key] = p.status

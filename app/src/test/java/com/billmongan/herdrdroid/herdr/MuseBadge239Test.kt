@@ -10,6 +10,23 @@ class MuseBadge239Test {
     private fun marked(text: String, pane: Pane = blocked) =
         markScreenNeedsYou(listOf(pane), mapOf(pane.id to text)).single()
 
+    @Test fun automaticCommandReviewIsWorkUntilAnActualMenuAppears() {
+        val progress = "◆ Reviewing approval request (59s · esc to interrupt)\n  shell command: git status"
+        val footer = "\n── ctrl+o to expand ────────────\n❯\n───────────────────────────────\n  muse-spark-1.3 · medium · /work · Launch overrides"
+        val width = footer.lines()[3].length
+        val wrapped = progress.substringBefore("git status").padEnd(progress.indexOf('\n') + 1 + width, 'x') + "\ncontinued"
+        for (text in listOf(progress, progress + footer, wrapped + footer, "◈ Reviewing approval request (2s)" + footer)) {
+            assertEquals(Status.WORKING, marked(text).goneOn)
+            assertEquals(Status.NEEDS_YOU, marked(text).sendStatus)
+            assertNull(detectPrompt(text, blocked = true, agent = "muse"))
+            assertNull(unreadWaitingCard("Muse", "muse", text))
+        }
+        val ask = progress + "\n" + screen("captures/hd2232-render/muse/two-q1.ansi")
+        assertNull(marked(ask).goneOn)
+        assertEquals(true, detectPrompt(ask, blocked = true, agent = "muse")?.museAsk)
+        assertNull(marked(progress + footer.replace("❯", "❯ draft")).goneOn)
+    }
+
     @Test fun toolWorkAndIdleComposerClearOnlyTheStaleBadge() {
         for ((path, status) in listOf("sim/working" to Status.WORKING, "live-1.4.24-busy/busy-empty" to Status.WORKING,
             "sim/idle" to Status.IDLE)) {

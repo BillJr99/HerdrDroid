@@ -35,8 +35,32 @@ private val MUSE_BOX_RULE = Regex("""^\s*─{8,}\s*$""")
 private val MUSE_EXPAND_RULE = Regex("""^── ctrl[+]o to expand ─{8,}$""")
 private fun museBoxTop(row: String) = MUSE_BOX_RULE.matches(row) || MUSE_EXPAND_RULE.matches(row.trim())
 
+private val MUSE_JUDGE = Regex("""◈ Reviewing approval request \((?:\d+m )?\d+s\)""")
+
+// Muse checks a command itself before it asks the user. During a redraw the input box
+// may not be visible yet. A later menu or a draft must never match this progress row.
+internal fun museReviewingCommand(screen: String): Boolean {
+    val plain = stripAnsi(screen)
+    if ("Reviewing approval request" !in plain) return false
+    val lines = plain.lines().filter(String::isNotBlank)
+    val rows = lines.map(String::trim)
+    val box = rows.size - 4
+    val boxed = box >= 1 && museBoxTop(rows[box]) && emptyMuseInput(rows[box + 1]) &&
+        MUSE_BOX_RULE.matches(rows[box + 2]) && rows.last().startsWith("muse-")
+    val end = if (boxed) box else rows.size
+    if (boxed && MUSE_JUDGE.matches(rows[end - 1])) return true
+    var command = end - 1
+    // A wrapped command fills the width of the composer rule before continuing.
+    if (boxed) while (command > 0 && !rows[command].startsWith("shell command: ") &&
+        lines[command - 1].trimEnd().length == rows[box + 2].length) command--
+    return command > 0 && rows[command].startsWith("shell command: ") &&
+        rows[command - 1].startsWith("◆ Reviewing approval request (") &&
+        rows[command - 1].endsWith(" · esc to interrupt)")
+}
+
 /** A real question can sit above the empty input box. Check for it before clearing a stale badge. */
 internal fun museWentOn(screen: String): Status? {
+    if (museReviewingCommand(screen)) return Status.WORKING
     val rows = stripAnsi(screen).lines().map(String::trim).filter(String::isNotEmpty)
     val box = rows.size - 4
     if (box < 0 || !museBoxTop(rows[box]) || !emptyMuseInput(rows[box + 1]) ||
