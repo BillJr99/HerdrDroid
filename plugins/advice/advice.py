@@ -388,6 +388,36 @@ def arrow_dialog(agent, lines):
         return lines[ask], choices, " ".join(body[:-2]), True
 
 
+def final_review(lines):
+    """Bind a complete Claude review to all its titles and answers, never just the button."""
+    rows = [s for s in lines if s]
+    if rows and rows[-1].startswith("Enter to select") and "Esc" in rows[-1]:
+        rows.pop()
+    if len(rows) < 4 or rows[-2] not in ("❯ 1. Submit answers", "› 1. Submit answers") or rows[-1] != "2. Cancel":
+        return None
+    bar = last(rows, r"^(?:←.*✔ Submit *→|Ask\s+.*✔\s+Submit)$")
+    if bar is None:
+        return None
+    body = rows[bar+1:-2]
+    if rows[bar].startswith("←"):
+        if (not body or body[0] != "Review your answers" or body[-1] != "Ready to submit your answers?"
+                or "☐" in rows[bar] or len(body) != 2 + 2 * rows[bar].count("☒")):
+            return None
+        if any(not q.startswith("● ") or not a.startswith("→ ") for q, a in zip(body[1:-1:2], body[2:-1:2])):
+            return None
+        answers = [q[2:] + " " + a for q, a in zip(body[1:-1:2], body[2:-1:2])]
+    else:
+        titles = [s.strip() for s in rows[bar][3:].split("✔")[:-1]]
+        if len(titles) != len(body) or any(not s.startswith(title + ":  ") for title, s in zip(titles, body)):
+            return None
+        answers = [title + ": " + s[len(title)+1:].strip() for title, s in zip(titles, body)]
+    review = "Review your answers\n" + "\n".join(answers)
+    if (not answers or len(review) > 2000 or CUT.search(review) or SENSITIVE.search(review)
+            or re.search(r"(?i)not answered|unanswered|⚠", review)):
+        return None
+    return review
+
+
 def dialog(p, rows):
     """Read one menu backwards from its controls. Never collect options from history."""
     agent = p["agent"].lower().split("-")[0]
@@ -490,9 +520,9 @@ def dialog(p, rows):
             if first is None:
                 return None
             return lines[title], [NUMBER.match(s)[1] for s in lines[first:] if NUMBER.match(s)], " ".join(lines[title+1:first]).strip(), True
-    if agent == "claude" and lines[-1] == "2. Cancel" and "Review your answers" in lines:
-        if len(lines) >= 2 and lines[-2].lstrip("❯ ") == "1. Submit answers":
-            return "Review your answers", ["Submit answers", "Cancel"], "", False
+    if agent == "claude" and any("1. Submit answers" in s for s in lines[-4:]):
+        summary = final_review(lines)
+        return (summary, ["Submit answers", "Cancel"], "", False) if summary else None
     if agent == "hermes":
         # The Dangerous Command box: title row, command row, then numbered options.
         if not blocked or telegram([p.get(k, "") for k in ("agent", "tab", "label")]):
@@ -955,15 +985,19 @@ def auto_key(pane, text, pick, cfg):
         if ask != "Do you want to proceed?" or pick not in ("Yes", "Yes, just once"):
             return None
     else:
-        # Recognize a small set of preferences. Never infer that an unknown action is harmless.
-        if (cfg.get("auto_answer_questions") is not True or command
-                or not re.fullmatch(r"(?i)(?:pick|select|choose|which|what) (?:a |the |your )?"
-                                    r"(?:colou?r|theme|language|file format|date format|time format|font|font size)"
-                                    r"(?: do you prefer| would you like)?[?]", ask)
-                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}", pick)
-                or re.search(r"(?i)\b(?:yes|no|ok|start|divide|delegate|always|session|other|type|change|mode|"
-                             r"allow|approve|grant|all|future|forever|custom|edit|text|apply|switch|skip|next|submit)\b", pick)):
-            return None
+        if agent == "claude" and options == ["Submit answers", "Cancel"] and ask.startswith("Review your answers\n"):
+            if cfg.get("auto_answer_questions") is not True or pick != "Submit answers" or command:
+                return None
+        else:
+            # Recognize a small set of preferences. Never infer that an unknown action is harmless.
+            if (cfg.get("auto_answer_questions") is not True or command
+                    or not re.fullmatch(r"(?i)(?:pick|select|choose|which|what) (?:a |the |your )?"
+                                        r"(?:colou?r|theme|language|file format|date format|time format|font|font size)"
+                                        r"(?: do you prefer| would you like)?[?]", ask)
+                    or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}", pick)
+                    or re.search(r"(?i)\b(?:yes|no|ok|start|divide|delegate|always|session|other|type|change|mode|"
+                                 r"allow|approve|grant|all|future|forever|custom|edit|text|apply|switch|skip|next|submit)\b", pick)):
+                return None
     # Reject repeated numbers, checkboxes, text fields and partial menus.
     numbered = [m.groups() for row in rows
                 if (m := re.fullmatch(r"[❯›>→⟩]?\s*([1-9])[.)]\s+(.+)", content(row)))]

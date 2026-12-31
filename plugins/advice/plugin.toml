@@ -18,7 +18,7 @@ check = "info"
 
 [[files]]
 path = "advice.py"
-sha256 = "7789f1ef10c4330adfe3bcc85a0503bd97b9fbe1968b187f179d40a640c2bc71"
+sha256 = "3c2dc7e7dfd8d0284949595ee6d88414b08e30be53ad19c813910dd6ac9192c0"
 
 [[files]]
 path = "private_panes.py"
@@ -30,7 +30,7 @@ sha256 = "d91589e7cb4cc8bb4294ea99ac3797b58da4652c70fda163ba35f1d96fd078f0"
 
 [[files]]
 path = "README.md"
-sha256 = "74eef3000421d05199902a7c984ccee93cd393549ffc99c299d4a796e8b30e8b"
+sha256 = "057139e18b14e84a4adca86278ebcb6ad2394f55a12239757f81a946ae2adacb"
 
 [[settings]]
 key = "coordinator-advice"
