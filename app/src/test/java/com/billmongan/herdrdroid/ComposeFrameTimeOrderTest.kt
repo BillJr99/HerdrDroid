@@ -7,7 +7,7 @@ import org.junit.runner.Request
 
 /**
  * The 2.2.0 test-order hazards as fixed sequences in one JVM and one Robolectric sandbox (see
- * IdleMainLooperRule and the README's "Test-order hazard"). Each runs a Compose test, then the test
+ * IdleMainLooperRule and `docs/tests.md` under "Test-order hazard"). Each runs a Compose test, then the test
  * that leaves Compose's main-thread dispatcher in a bad state, then ComposeFrameTimeFollowerTest.
  * A plain JUnit test, so it can run the three in this order whatever order Gradle picks.
  */
