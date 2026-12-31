@@ -46,6 +46,7 @@ AppViewModelKeptScreens.kt: return Glance(serverId, label, p, screen?.rows?.join
 AppViewModelKeptScreens.kt: val held = paneReader.screens.known(serverId).isNotEmpty()
 AppViewModelKeptScreens.kt: val k = paneReader.kept
 AppViewModelKeptScreens.kt: val screen = paneReader.screens.get(serverId, p)
+AppViewModelKeptScreens.kt: val question = withContext(Dispatchers.Default) { screen?.savedQuestion(p) }
 AppViewModelKeptScreens.kt: val screens = paneReader.screens.toKeep(sid)
 AppViewModelKeptScreens.kt: var glance by mutableStateOf<Glance?>(null)
 AppViewModelPaneReads.kt: internal fun AppViewModel.openCardText(paneId: String): String? =
@@ -144,8 +145,10 @@ AppViewModelSmallActions.kt: internal fun AppViewModel.wholeQuestionFor(serverId
 AppViewModelSmallActions.kt: val provingRows = if (screen == null) heldScreen(paneId) ?: return null
 AppViewModelSmallActions.kt: else screenHeight(serverId ?: return null, paneId)?.let { screen.trimEnd().lines().takeLast(it).joinToString("\n") } ?: screen
 AppViewModelSmallActions.kt: return com.billmongan.herdrdroid.herdr.wholeQuestion(provingRows, ask)
+WaitingPreview.kt: internal fun PaneScreen.savedQuestion(pane: Pane): Prompt? {
 WaitingPreview.kt: val raw = vm.chatStore?.loadScreens(server.id) ?: return@withContext emptyList()
 WaitingPreview.kt: val kept = KeptScreens.decode(raw, System.currentTimeMillis(), SystemClock.elapsedRealtime())
+WaitingPreview.kt: val prompt = screens[pane.id]?.savedQuestion(pane) ?: return@mapNotNull null
 StreamWatchdogIntegration.kt: val r = paneReader
 StreamWatchdog.kt: val streamWatches = paneReader.streamWatches
 StreamWatchdog.kt: val lock = paneReader.streamLocks.getOrPut(key) { kotlinx.coroutines.sync.Mutex() }
