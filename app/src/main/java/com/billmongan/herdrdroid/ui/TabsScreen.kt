@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.panePaceFor
 import com.billmongan.herdrdroid.quotaOffline
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.agentUseSummary
@@ -277,7 +278,7 @@ fun TabsScreen(vm: AppViewModel) {
                                 model?.let { Text(it, color = Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                                 val saved = vm.servers.firstOrNull { it.id == server.id }
                                 if (vm.showQuotas && saved?.paneQuotaCommand == server.paneQuotaCommand && saved != null) {
-                                    val usage = vm.quotaFor(server.id, p, false)
+                                    val usage = vm.panePaceFor(server.id, p, false)
                                     AgentQuota(com.billmongan.herdrdroid.herdr.shownPaneQuota(usage, p, model, vm.quotaOffline(server.id)), usage, model, vm.holdFor(server.id, p), p.agent, withServer = false)
                                 }
                             }
@@ -294,13 +295,14 @@ fun TabsScreen(vm: AppViewModel) {
             val card: @Composable (Pane) -> Unit = { p ->
                 var menu by remember { mutableStateOf(false) }
                 var useOpen by remember { mutableStateOf(false) }
+                val usage = vm.panePaceFor(here, p, true)
                 val pinned = Pins.isPinned(pins, here, p)
                 Box {
                     PaneCard(
                         p.copy(quotaHold = vm.holdFor(here, p)),
-                        vm.previews[p.id].orEmpty(), model = vm.modelLine(p.id), quota = vm.quotaFor(p),
+                        vm.previews[p.id].orEmpty(), model = vm.modelLine(p.id), quota = usage,
                         showQuotas = vm.showQuotas,
-                        paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(vm.quotaFor(p), p, vm.modelLine(p.id), vm.quotaOffline(here)),
+                        paneQuota = com.billmongan.herdrdroid.herdr.shownPaneQuota(usage, p, vm.modelLine(p.id), vm.quotaOffline(here)),
                         agentUse = p.agent?.let { vm.agentUseSummary(here, it, p.cwd) },
                         onUseTap = p.agent?.let { a -> {
                             vm.openContextParts(here, a, p.cwd, p.namedSession ?: p.sessionLog)

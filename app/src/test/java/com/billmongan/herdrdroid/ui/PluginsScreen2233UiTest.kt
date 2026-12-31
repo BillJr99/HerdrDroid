@@ -119,16 +119,27 @@ class PluginsScreen2233UiTest {
     }
 
     @Test fun anInstallShowsTheSettingsAndARemovalHidesThem() = rig {
-        open(); detail()
+        // Start on the detail page so the list cannot launch a competing check.
+        rule.showPluginPages(this, back = Screen.Home, plugin = AppPlugin.APPROVALS)
+        settled()
+        settled(b.server.id)
+        rule.onNodeWithTag("plugin-row-approvals-${a.server.id}").assertExists()
         rule.onNodeWithTag(setting).assertDoesNotExist()
         fun run(act: PluginAct) {
             val job = rule.runOnUiThread { checkNotNull(vm.pluginChecks.run(a.server.id, AppPlugin.APPROVALS, act)) }
             rule.waitUntil(10_000) { rule.runOnIdle { job.isCompleted } }
             rule.runOnIdle {
                 val work = checkNotNull(vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS))
-                assertTrue(work.text, !work.running && !work.failed)
+                assertTrue(work.text, !work.running && !work.failed && work.asks.isEmpty())
             }
             settled()
+            rule.runOnIdle {
+                val checks = vm.pluginChecks
+                val plugin = AppPlugin.APPROVALS
+                val state = checks.state(a.server.id, plugin)
+                assertEquals("After $act, state=$state", act == PluginAct.INSTALL,
+                    checks.shows(a.server.id, plugin) && !checks.off(a.server.id, plugin))
+            }
         }
         run(PluginAct.INSTALL)
         val notice = "approval-notice-${a.server.id}"

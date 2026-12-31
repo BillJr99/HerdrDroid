@@ -28,6 +28,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.cardGuardScreenMatches
 import com.billmongan.herdrdroid.herdr.cardOccupantDigest
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.questions.ADVICE_BUSY
 import com.billmongan.herdrdroid.questions.ADVICE_LATE
 import com.billmongan.herdrdroid.questions.AdviceMode
@@ -753,6 +754,98 @@ class Advice234Test {
         }
         rule.waitForIdle()
         rule.onNodeWithText("Coordinator recommends: $label").assertExists()
+        assertTrue(a.keys.isEmpty())
+    }
+
+    @Test fun identicalWordsGetSeparateRequestsButAnUnknownPaneDoesNot() = adviceRig {
+        for (id in listOf("Q-1", "Q-2", "Q-3")) {
+            a.ask(id, command = "list files", digest = "a".repeat(64))
+        }
+        a.ask("Q-4", tab = "gone")
+        look(); later()
+        val lines = a.prompts.flatMap { it.lines() }.filter { it.startsWith("{\"id\":") }
+        assertEquals(listOf("Q-1", "Q-2", "Q-3"), lines.map { JSONObject(it).getString("id") }.sorted())
+        val missing = vm.waiting.open().single { it.item.id == "Q-4" }
+        assertEquals(com.billmongan.herdrdroid.questions.ADVICE_UNSHARED, vm.waiting.batch.advice.note(missing))
+        assertTrue(a.keys.isEmpty())
+    }
+
+    private fun AdviceRig.startAdvicePlugin() {
+        vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
+        a.plugins.listWorks = true
+        a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.5.0", true, "/srv/advice")
+        a.plugins.script = { command, _ ->
+            JSONObject().put("ok", true).apply {
+                if (command == "info") put("id", "herdrdroid.advice").put("interface", 1)
+                    .put("running", true).put("last_round", System.currentTimeMillis() / 1000)
+            }
+        }
+        val service = vm.pluginChecks.recommendations
+        service.refresh(a.server.id, force = true)
+        settle { service.active(a.server.id) }
+        assertTrue(service.active(a.server.id))
+        assertTrue(a.prompts.isEmpty())
+    }
+
+    @Test fun workingClaudeQuestionInWordsGetsAdviceOnce() = adviceRig {
+        startAdvicePlugin()
+        a.worker.status = "working"
+        look()
+        val beans = checkNotNull(com.billmongan.herdrdroid.ui.TextQuestion.of(
+            "The beds are dug.\n\nShall I plant the beans now?\n\n1. Yes, plant them\n2. No, wait for rain"))
+        val pane = a.panes().single { it.id == "p1" }
+        vm.prose.note(a.server.id, pane, beans, null)
+        look(); later()
+        assertEquals(1, a.leadAnswers("plant the beans", "Yes, plant them"))
+        later()
+        assertEquals(listOf("Yes, plant them"), vm.questionAdvice(a.server.id, pane.id, beans)?.answers)
+        assertEquals(1, a.prompts.size)
+        assertTrue(a.keys.isEmpty())
+    }
+
+    @Test fun activePluginWithoutTimingReportsTheMissingStatus() = adviceRig {
+        startAdvicePlugin()
+        a.ask("Q-1")
+        look(); later()
+        assertTrue(vm.pluginChecks.recommendations.active(a.server.id))
+        val row = vm.waiting.open().single()
+        assertEquals(com.billmongan.herdrdroid.questions.ADVICE_UNTRACKED, vm.waiting.batch.advice.note(row))
+        assertTrue(a.keys.isEmpty())
+    }
+
+    @Test fun workingCodexQueueGetsOneNoticeEvenWithThePluginRunning() = adviceRig {
+        startAdvicePlugin()
+        val checkedWaiting = java.util.concurrent.atomic.AtomicBoolean()
+        a.plugins.raw = { command, _ ->
+            if (command == "waiting") checkedWaiting.set(true)
+            null
+        }
+        a.workerAgent = "codex"
+        a.worker.status = "working"
+        a.worker.frame = """
+            |? Which fruit should we plant?
+            |  • Apples
+            |  • Pears
+            |
+            |• Queued follow-up inputs
+            |  ? 1 question · 8s
+            |    shift+← to answer
+        """.trimMargin()
+        look(); later()
+        assertTrue(vm.pluginChecks.recommendations.active(a.server.id))
+        val prompt = checkNotNull(entry(a).prompt)
+        assertTrue(prompt.codexQueued)
+        val pane = checkNotNull(vm.paneOn(a.server.id, "p1"))
+        assertEquals(com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU, pane.status)
+        assertEquals(com.billmongan.herdrdroid.herdr.Status.WORKING, pane.sendStatus)
+        assertEquals(EntryState.READY, entry(a).state)
+        checkNotNull(vm.questionNote(a.server.id, "p1", prompt))
+        settle { a.prompts.isNotEmpty() }
+        assertEquals(1, a.leadAnswers("Which fruit", "Pears"))
+        later()
+        assertEquals(listOf("Pears"), vm.questionAdvice(a.server.id, "p1", prompt)?.answers)
+        assertEquals(1, a.prompts.size)
+        assertTrue("The scanner skips working panes", !checkedWaiting.get())
         assertTrue(a.keys.isEmpty())
     }
 

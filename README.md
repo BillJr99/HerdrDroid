@@ -1037,7 +1037,7 @@ Always asks right away, including for requests already open when you connect. Th
 
 **Questions in chat and Waiting on you (2.3.1).** If a question stays open for 20 seconds, the same setting lets the app ask about it. The coordinator gets the asking agent, the question and choices, a short excerpt from the message, and an id and digest. The app groups open questions, including the steps of a dialog it can read. It skips private servers and panes, Hermes, code and password prompts, and text it would redact.
 
-**Where the mark comes from (2.3.8).** The server plugin can ask about queue requests and ordinary questions while the phone is off. Since plugin 1.4.0 only a connected phone that can read the permission dialog asks about it. If no phone can read it, nobody asks automatically. The coordinator must save the file before replying in chat. If the turn ends without a file, tap **Ask again**. A late file can still mark an open card.
+**Where the mark comes from.** The plugin handles queued approvals and ordinary questions. The phone asks about confirmed questions while agents work and complete permission dialogs with plugin 1.4.0 or later. The coordinator must save its recommendation to a file. If it only replied in chat, tap **Ask again**. Late replies can still mark open cards.
 
 The phone checks both file formats against the open request and the coordinator named by the server at write time. When the question looks different across screens, the pane, question words and one exact choice must agree. A heading alone needs confirmation from the server that the recommendation belongs to this open permission. Without that confirmation, the full question, including the command, must match and the file must have been saved after the dialog opened. If the same command appears again word for word, the phone cannot distinguish a late file for the first request from one for the second without that confirmation. The phone explains rejected files on the card. A mark never sends an answer.
 
@@ -1451,7 +1451,7 @@ Edit the server, choose **SSH over WebSocket**, and fill in the address (it star
 
 Readings appear on each agent's card and the **Usage** screen, with no model call. The app reads limits automatically where it can do so without typing into a pane: CLI reports (Oh My Pi and Muse Code) and a visible footer (Mistral Vibe). Readings are shared across panes of the same agent on a server. Agents that require typing a command into a pane do not get automatic checks (the app never submits a command or starts a session to check usage); for those agents, a reading comes from their own usage command when you run it.
 
-**Sharing readings between servers.** Each server uses its own quota readings by default, and shows another server's, with that server's name, only when it has none (2.2.32). If you select another server under **Same accounts as**, this server uses the newer current reading for each agent from the two servers. The usage chart comes from the server that supplied that reading. The link works in one direction and never follows another link. Removing the other server cancels sharing. A shared reading expires at reset or after 48 hours.
+**Sharing readings between servers.** If a pane lacks a reading or its pace expires, the drawer and tabs can show the newest fresh pace for that agent on another saved server. The source name identifies whose usage you see. Its limits never hold this pane. Usable local pace takes priority. **Same accounts as** instead uses the newer current reading and chart for each shared agent. Links work one way, stop after one hop and end when you remove the source. Shared readings expire at reset or after 48 hours.
 
 **Which percent the servers list shows (2.2.18).** A reading can hold several windows at once: Claude's usage screen carries a "Current session" row, a weekly row for all models and per-model weekly rows, and Codex and Antigravity carry a 5-hour row beside the weekly one. The figure beside an agent in the servers list, the same one its card, its drawer row and the chat header show (2.2.20), is the highest of its *real* usage windows (weekly, daily, hourly, per-model, credits), never what one session spent and never a per-pane context gauge. Both of those are per pane rather than per account, so showing one would make two panes of the same account disagree; a pane that reports only a session or context figure shows no percent at all. The percent and the **Held** badge both use plan quota only: Claude's "Current session" row counts when it says when it resets, because on those plans it is the 5-hour limit (2.2.33). It then shows as **5h**, holds Claude at the threshold like the weekly limit, and drops out once its reset has passed. A "Current session" row with no reset is only what that session spent, so it counts toward neither. A context or token gauge never counts either.
 
@@ -1655,6 +1655,10 @@ To keep a new test class safe:
 - **The APK won't install over the old app.** It was signed with a different key. See [Installing](#installing).
 
 ## Version history
+
+### 2.3.21
+
+The phone requests advice while agents work. Approval cards explain missing status. Tabs and the drawer can show fresh pace from another server.
 
 ### 2.3.20
 
