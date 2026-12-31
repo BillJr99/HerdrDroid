@@ -4,6 +4,9 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.os.PowerManager
 import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.NO_CHANNEL
@@ -341,13 +344,72 @@ internal const val HELD_KEY_REFUSAL = "The key was held back until the live scre
 private const val HELD_KEY_WAIT_MS = 8_000L
 
 /**
- * A key pressed while the Terminal view still draws kept rows ([shown]). It waits for the first live frame, which the view
- * then shows, and goes only when that frame is the same screen; otherwise it is dropped and the pane says so.
+ * Whether a key pressed on the kept rows may go to [live]: neither screen shows a question, menu or approval, or both
+ * show the same one. The dialog's own rows decide it, so output the agent printed above it, or a clock or spinner that
+ * moved, does not hold the key; a different dialog, or one that was not there before, does.
  */
-internal fun AppViewModel.sendKeyOnceLive(paneId: String, shown: String, key: String) {
+internal fun heldKeyMatches(shown: String, live: String, agent: String?): Boolean {
+    val a = com.billmongan.herdrdroid.herdr.detectPrompt(shown, blocked = false, agent = agent)
+    val b = com.billmongan.herdrdroid.herdr.detectPrompt(live, blocked = false, agent = agent)
+    return when {
+        a == null && b == null -> true
+        a != null && b != null -> com.billmongan.herdrdroid.herdr.cardGuardScreen(live, b, agent) ==
+            com.billmongan.herdrdroid.herdr.cardGuardScreen(shown, a, agent)
+        else -> false
+    }
+}
+
+/** A key held back because the live screen changed under it: the line names it and offers it to the frame on screen now. */
+data class HeldKey(val serverId: String, val paneId: String, val key: String)
+var heldKeys by mutableStateOf<List<HeldKey>>(emptyList())
+    internal set
+
+internal fun AppViewModel.heldKeyFor(paneId: String): HeldKey? =
+    current?.id?.let { sid -> heldKeys.firstOrNull { it.serverId == sid && it.paneId == paneId } }
+
+internal fun AppViewModel.dismissHeldKey(paneId: String) {
     val sid = current?.id ?: return
-    // A cleared pane's one row could end both texts: the live frame must have every row of the screen that was shown.
-    val least = screenHeight(sid, paneId) ?: shown.lines().size
+    heldKeys = heldKeys.filterNot { it.serverId == sid && it.paneId == paneId }
+}
+
+/** Sends the held key once, to the frame on screen now. With no live frame the line stays and the button asks again. */
+internal fun AppViewModel.sendHeldKeyOnce(paneId: String) {
+    val sid = current?.id ?: return
+    val held = heldKeys.firstOrNull { it.serverId == sid && it.paneId == paneId } ?: return
+    val frame = terminalFrame(paneId) ?: return
+    heldKeys = heldKeys.filterNot { it === held }
+    sendTerminalKeys(paneId, frame, held.key)
+}
+
+/** Text held back because the live screen changed under it: the line offers it to the frame on screen now. */
+data class HeldText(val serverId: String, val paneId: String, val text: String)
+var heldTexts by mutableStateOf<List<HeldText>>(emptyList())
+    internal set
+
+internal fun AppViewModel.heldTextFor(paneId: String): HeldText? =
+    current?.id?.let { sid -> heldTexts.firstOrNull { it.serverId == sid && it.paneId == paneId } }
+
+internal fun AppViewModel.dismissHeldText(paneId: String) {
+    val sid = current?.id ?: return
+    heldTexts = heldTexts.filterNot { it.serverId == sid && it.paneId == paneId }
+}
+
+/** Pastes the held text once, to the frame on screen now. With no live frame the line stays and the button asks again. */
+internal fun AppViewModel.sendHeldTextOnce(paneId: String) {
+    val sid = current?.id ?: return
+    val held = heldTexts.firstOrNull { it.serverId == sid && it.paneId == paneId } ?: return
+    val frame = terminalFrame(paneId) ?: return
+    heldTexts = heldTexts.filterNot { it === held }
+    pasteTerminalText(paneId, frame, held.text)
+}
+
+/**
+ * Text pasted while the Terminal view still draws kept rows ([shown]). It waits for the first live frame like a key and
+ * goes when that frame has no dialog or the same one; otherwise the text is held ([HeldText]) and the draft stays.
+ */
+internal fun AppViewModel.pasteTextOnceLive(paneId: String, shown: String, text: String, direct: Boolean,
+    started: () -> Unit = {}, finished: () -> Unit = {}, delivered: () -> Unit = {}) {
+    val sid = current?.id ?: return
     viewModelScope.launch {
         paneReader.keys.withLock {
             val until = SystemClock.elapsedRealtime() + HELD_KEY_WAIT_MS
@@ -357,10 +419,41 @@ internal fun AppViewModel.sendKeyOnceLive(paneId: String, shown: String, key: St
                 if (terminalFrame(paneId) == null) delay(250)
             }
             val frame = terminalFrame(paneId)?.takeIf { here() }
-            if (frame != null && com.billmongan.herdrdroid.herdr.sameRows(shown, frame.text, least, frame.live.agent)) {
+            if (frame != null && heldKeyMatches(shown, frame.text, frame.live.agent)) {
+                clearInputRefusal(paneId)
+                started()
+                pasteTerminalText(paneId, frame, text, direct = direct, finished = finished, delivered = delivered)
+            } else {
+                heldTexts = heldTexts.filterNot { it.serverId == sid && it.paneId == paneId } +
+                    HeldText(sid, paneId, text)
+            }
+        }
+    }
+}
+
+/**
+ * A key pressed while the Terminal view still draws kept rows ([shown]). It waits for the first live frame, which the view
+ * then shows, and goes when that frame has no dialog or the same one; otherwise the key is held and the pane offers it to
+ * the frame now ([HeldKey]).
+ */
+internal fun AppViewModel.sendKeyOnceLive(paneId: String, shown: String, key: String) {
+    val sid = current?.id ?: return
+    viewModelScope.launch {
+        paneReader.keys.withLock {
+            val until = SystemClock.elapsedRealtime() + HELD_KEY_WAIT_MS
+            fun here() = current?.id == sid && (screen as? Screen.Agent)?.paneId == paneId && !locked
+            while (here() && terminalFrame(paneId) == null && SystemClock.elapsedRealtime() < until) {
+                readTerminalPane(paneId)
+                if (terminalFrame(paneId) == null) delay(250)
+            }
+            val frame = terminalFrame(paneId)?.takeIf { here() }
+            if (frame != null && heldKeyMatches(shown, frame.text, frame.live.agent)) {
                 clearInputRefusal(paneId)
                 sendTerminalKeys(paneId, frame, key)
-            } else noteInputRefusal(sid, paneId, HELD_KEY_REFUSAL)
+            } else {
+                heldKeys = heldKeys.filterNot { it.serverId == sid && it.paneId == paneId } +
+                    HeldKey(sid, paneId, key)
+            }
         }
     }
 }
