@@ -770,14 +770,15 @@ class Advice234Test {
         assertTrue(a.keys.isEmpty())
     }
 
-    private fun AdviceRig.startAdvicePlugin(keys: JSONObject = JSONObject(), times: JSONObject = JSONObject()) {
+    private fun AdviceRig.startAdvicePlugin(keys: JSONObject = JSONObject(), times: JSONObject = JSONObject(),
+                                            stalled: JSONObject = JSONObject()) {
         vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
         a.plugins.listWorks = true
-        a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.5.0", true, "/srv/advice")
+        a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.6.0", true, "/srv/advice")
         a.plugins.script = { command, _ ->
             JSONObject().put("ok", true).apply {
                 if (command == "info") put("id", "herdrdroid.advice").put("interface", 1)
-                    .put("version", "1.5.0").put("keys", keys).put("times", times)
+                    .put("version", "1.6.0").put("keys", keys).put("times", times).put("stalled", stalled)
                     .put("running", true).put("last_round", System.currentTimeMillis() / 1000)
             }
         }
@@ -809,6 +810,23 @@ class Advice234Test {
         assertEquals(0, a.leadAnswers("Q-asked", "no"))
         assertEquals(0, a.leadAnswers("Q-answered", "no"))
         assertTrue(a.keys.isEmpty())
+    }
+
+    @Test fun theStallLineNamesTheCoordinatorAndTheSeconds() = adviceRig {
+        question(a, menu)
+        look()
+        val prompt = checkNotNull(entry(a).prompt)
+        val source = "p1:" + prompt.question.trim().replace(Regex("""[\s\p{Z}]+"""), " ")
+        val hash = com.billmongan.herdrdroid.plugins.adviceHash(source)
+        // The look above already asked the lead once; the plugin takes over from a clean slate.
+        a.prompts.clear()
+        startAdvicePlugin(JSONObject().put(hash, hash),
+            JSONObject(), JSONObject().put(hash, JSONObject().put("reason", "busy").put("pane", "lead")
+                .put("since", System.currentTimeMillis() / 1000 - 65)))
+        assertTrue(vm.pluginChecks.recommendations.active(a.server.id))
+        val note = vm.questionNote(a.server.id, "p1", prompt)
+        assertTrue("the card says which coordinator and for how long, not the item's words: $note",
+            note?.matches(Regex("The lead is busy \\(\\d+ s\\)\\.")) == true)
     }
 
     @Test fun aTrackedApprovalStaysWithThePlugin() = adviceRig {

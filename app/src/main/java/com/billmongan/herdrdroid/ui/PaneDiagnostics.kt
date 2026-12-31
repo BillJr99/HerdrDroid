@@ -27,6 +27,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.questions.QuestionStage
+
+/** hd-waiting-speed-1231: one question-read stage time for Diagnostics, with no question text. */
+internal fun stageLine(stage: QuestionStage): String =
+    "${stage.paneId} · ${stage.readyMs / 1000}.${(stage.readyMs % 1000) / 100} s · " +
+        if (stage.viaStream) "streamed screen" else "pane read"
 
 /**
  * 2.2.15 (the user, 2026-12-04: "Debug bundle menus can go to settings screen with diagnostics instead"): the per-agent
@@ -100,6 +106,13 @@ internal fun PaneDiagnostics(vm: AppViewModel, back: Screen) {
     if (tools) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         OutlinedButton(enabled = paneId != null, modifier = Modifier.fillMaxWidth(), onClick = { exporting = true }) { Text("Export pane screen…") }
         OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { reads = true }) { Text("Pane reads…") }
+        // hd-waiting-speed-1231: how long each question took to become readable, so a complaint has numbers.
+        val stages = vm.questionsFeed.stages()
+        if (stages.isNotEmpty()) {
+            Text("Question read stages", color = Palette.Muted, fontSize = 12.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            stages.takeLast(8).forEach { Text(stageLine(it), color = Palette.Muted, fontSize = 12.sp) }
+        }
     }
     note?.let { Text(it, color = Palette.Blue, fontSize = 13.sp) }
     if (exporting && paneId != null) PaneScreenExportHost(vm, paneId) { exporting = false }

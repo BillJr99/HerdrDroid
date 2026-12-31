@@ -17,6 +17,19 @@ class ServerAdvice235Test {
         assertEquals("Recommendation on its way (coordinator asked 20 s ago)", com.billmongan.herdrdroid.plugins.adviceProgress(100, 120))
     }
 
+    /** hd-waiting-speed-1231: the stall line is the plugin's reason and elapsed seconds, never the item's text. */
+    @Test fun aStallSaysTheReasonAndTheElapsedSeconds() {
+        assertEquals("The lead is in its own menu (75 s).",
+            com.billmongan.herdrdroid.plugins.stalledLine(
+                JSONObject().put("reason", "menu").put("pane", "lead").put("since", 1000L), 1075L))
+        assertEquals("The lead is busy (60 s).",
+            com.billmongan.herdrdroid.plugins.stalledLine(
+                JSONObject().put("reason", "busy").put("pane", "lead").put("since", 1000L), 1060L))
+        assertEquals("No coordinator can take this yet (90 s).",
+            com.billmongan.herdrdroid.plugins.stalledLine(
+                JSONObject().put("reason", "none").put("pane", "").put("since", 1000L), 1090L))
+    }
+
     private val pane = Pane("p", "t", "w", "agent", Status.NEEDS_YOU, "", "", tabLabel = "worker")
     private val q = AdviceQuestion("local", "localhash", pane, "Which color?", listOf("Red", "Blue"), "")
     private val digest = "a".repeat(64)

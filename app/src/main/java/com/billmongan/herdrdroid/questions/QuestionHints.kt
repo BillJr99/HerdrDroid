@@ -272,6 +272,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
             awaited[server].orEmpty().none(matches) && backup(server, lead, probes[server]) == null) return ADVICE_OWN
         known[server].orEmpty().firstOrNull(matches)?.let { q ->
             rejected[server]?.get(q.key)?.let { return it }
+            vm.pluginChecks.recommendations.stalled(server, q.sourceKey)?.let { return it }
             if (q.permission && !vm.pluginChecks.recommendations.permissions(server))
                 return if (vm.pluginChecks.recommendations.outdated(server)) ADVICE_PLUGIN else ADVICE_CHECKING
             if (!q.phoneOnly() && !q.missed() && vm.pluginChecks.recommendations.active(server)) {
