@@ -1217,4 +1217,43 @@ class QueueDefault2220Test {
         rule.runOnUiThread { state("queued", vm.queued.map { it.copy(sending = true, sendingSince = System.currentTimeMillis()) }) }
         assertFalse(vm.terminalLaneClear("fixture", "p1"))
     }
+
+    /** R247: an ordinary Queue-menu send behind an open question types nothing, waits, then goes exactly once when it closes. */
+    @Test fun anOrdinarySendBehindAQuestionGoesExactlyOnceWhenItCloses() = screen(status = Status.NEEDS_YOU, frame = question) {
+        send("after the question")
+        assertEquals(listOf("after the question"), vm.queued.map { it.text })
+        rule.onNodeWithText("Waiting").assertExists()
+        passes()
+        assertTrue("never typed into the question: $writes", writes.isEmpty())
+        becomes(Status.IDLE)
+        until("sent after the question") { prompts().isNotEmpty() }
+        passes()
+        assertEquals(listOf("prompt:after the question"), writes)
+        assertTrue(vm.queued.isEmpty())
+    }
+
+    /** A background drawer and a question open together hold the send until both are closed, not just one. */
+    @Test fun anOrdinarySendBehindAPanelAndAQuestionWaitsUntilBothClose() {
+        val panel = "Press ctrl+b to move running work to the background\nSubagents     Shell     Terminals\n" +
+            "No background work\nesc     show inactive ctrl+a tabs"
+        val question = res("/captures/hd2219/opencode/251-permission-wide.ansi")
+        screen(agent = "opencode", status = Status.IDLE, frame = question + "\n" + panel) {
+            send("after the panel and the question")
+            assertEquals(listOf("after the panel and the question"), vm.queued.map { it.text })
+            rule.onNodeWithText("Waiting").assertExists()
+            passes()
+            assertTrue("typed while the panel and the question were open: $writes", writes.isEmpty())
+            // Closing only the panel leaves the question: the message stays queued.
+            becomes(Status.IDLE, frame = question)
+            passes()
+            assertEquals(listOf("after the panel and the question"), vm.queued.map { it.text })
+            assertTrue("typed while the question was still open: $writes", writes.isEmpty())
+            // Closing the question too lets it go once, and a second pass adds nothing.
+            becomes(Status.IDLE)
+            until("sent after both closed") { prompts().isNotEmpty() }
+            passes()
+            assertEquals(listOf("prompt:after the panel and the question"), writes)
+            assertTrue(vm.queued.isEmpty())
+        }
+    }
 }
