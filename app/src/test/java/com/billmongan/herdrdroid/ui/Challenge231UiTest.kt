@@ -164,6 +164,26 @@ class Challenge231UiTest {
         rule.onNodeWithTag("review-refused").assertTextContains(OCCUPANT_REFUSAL)
     }
 
+    @Test fun sendBackQueuesOnlyTheUnmetPointOnceForTheOriginalAgent() {
+        val author = pane("p1", "claude", Status.WORKING)
+        val v = vm(author, pane("p2", "codex"))
+        rule.runOnIdle {
+            val work = checkNotNull(DoneWhen.sent(message, author, 500, during = false))
+            val reply = "CHECK abc\n1. met: tests passed\n2. not met: missing example"
+            v.keepDoneWhen("p1", work.copy(challenge = Challenge("abc", "p2", "codex", "Codex", "t-p2", 2_000, work.live, reply)))
+        }
+        show(v)
+        rule.onNodeWithTag("challenge-back").performScrollTo().performClick()
+        rule.runOnIdle { assertTrue(v.sent().isEmpty()) }
+        rule.onNodeWithTag("challenge-send").performClick()
+        rule.runOnIdle {
+            val (to, text) = v.sent().single()
+            assertEquals("p1", to)
+            assertEquals("1. README is right\n> missing example", text.substringAfter("\n\n"))
+            assertEquals(Screen.Agent("p1"), v.screen)
+        }
+    }
+
     @Test fun criteriaWrittenAfterTheWorkSaySo() {
         val v = vm(pane("p1", "claude"), pane("p2", "codex"))
         show(v)

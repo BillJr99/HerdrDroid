@@ -42,6 +42,15 @@ class AttachUpload227Test {
         assertEquals("released after", 0, ssh.sendsRunning)
     }
 
+    @Test fun anAttachmentCannotChooseAnotherFolderThroughItsName() = runBlocking {
+        val seam = Seam()
+        seam.ssh = HerdrSsh("fixture.invalid", 1, "u", Credentials(null, null), null, { null })
+        val result = Herdr(seam.ssh, "herdr", Backend.TUI, null, seam).uploadVerified("../other/notes.txt", text)
+        assertEquals("/home/u/.herdrdroid/inbox", result.path.substringBeforeLast('/'))
+        assertTrue(result.path.endsWith("notes.txt"))
+        assertEquals(1, seam.counted.size)
+    }
+
     @Test fun theCommandChecksTheSizeBeforeTheFinalName() {
         val c = inboxUploadCommand(".herdrdroid/inbox/x.txt", 42)
         assertTrue(c.indexOf("-eq 42 ]") in 0 until c.indexOf("mv -n"))
