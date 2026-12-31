@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.questions
 
+import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.herdr.sameOmpBox
 import com.billmongan.herdrdroid.herdr.keepOmpCommand
 
@@ -281,7 +282,7 @@ class QuestionsAggregator internal constructor(
             old.source.connection !== source.connection || old.source.current != source.current ||
             (source.candidate && !old.source.candidate && read?.prompt == null)) return
         val now = clock()
-        byKey[key] = when {
+        val next = when {
             // The read itself failed: keep a question shown, try again next time; a pane never read says so.
             read == null -> if (old.state == EntryState.READING) old.copy(state = EntryState.UNREAD, readAt = now, note = READ_FAILED_NOTE)
                 else if (old.state == EntryState.READY) old
@@ -347,6 +348,10 @@ class QuestionsAggregator internal constructor(
                 }
             }
         }
+        byKey[key] = next
+        // hd-waiting-speed-1231: the stage time, so the next complaint has numbers. No question text.
+        if (next.state == EntryState.READY && old.state != EntryState.READY)
+            DiagLog.log("question", "card ready in ${now - old.since} ms", source.serverId)
     }
 
     /** The entries due a read: not held, not answered, and not read in the last [rereadMs]. */

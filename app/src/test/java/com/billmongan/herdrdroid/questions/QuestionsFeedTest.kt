@@ -357,4 +357,21 @@ class QuestionsFeedTest {
         assertEquals("Run it?", calls[2].first.single().prompt?.question)
         assertEquals("Delete it?", calls[2].second.single().prompt?.question)
     }
+
+    @Test fun aStreamedScreenShowsAWholeQuestionWithoutTheSshRead() = runBlocking {
+        val source = src("open", "p1").copy(connection = Any())
+        var reads = 0
+        val feed = QuestionsFeed(this, { listOf(source) }, { reads++; null }, { false },
+            streamedTarget = { Any() }) { now }
+        try {
+            feed.show()
+            feed.refreshNow()
+            assertEquals(EntryState.UNREAD, feed.entries.single().state)
+            feed.streamed(source.key, source.pane, prompt("Continue?", "Yes"))
+            assertEquals(EntryState.READY, feed.entries.single().state)
+            assertEquals(1, reads)
+        } finally {
+            feed.hide()
+        }
+    }
 }

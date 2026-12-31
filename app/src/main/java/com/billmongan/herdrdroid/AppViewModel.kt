@@ -8004,6 +8004,7 @@ class AppViewModel internal constructor(
         read = { src -> forWaiting(src, readQuestionSource(src)).also { if (it != null) waiting.preview.checked(src.key) } },
         cached = { src -> forWaiting(src, cachedQuestionRead(src)) },
         dropCached = { key -> cardCache.dropKey(key) },
+        streamedTarget = { src -> questionTargetFor(src) },
         inFlight = { answerInFlight(it.serverId, it.pane.id) },
         onPublished = { previous, next ->
             invalidateQuestionsCarry(previous, next)

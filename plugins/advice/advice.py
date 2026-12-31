@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import pwd
 import re
+import select
+import socket
 import stat
 import shlex
 import subprocess
@@ -70,6 +72,66 @@ def save(name, data):
     with tempfile.NamedTemporaryFile(dir=STATE, delete=False) as f:
         f.write(json.dumps(data, separators=(",", ":")).encode())
     os.replace(f.name, STATE / name)
+
+
+HERDR_SOCK = os.environ.get("HERDR_SOCKET_PATH") or os.path.join(
+    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "herdr", "herdr.sock")
+
+
+class Turns:
+    """hd-waiting-speed-1231: rests between rounds, but wakes when herdr says an agent's status turned,
+    instead of sleeping a fixed 3-4 s (the worker's own scan is 30-60 ms). An older herdr without the
+    event socket just sleeps."""
+
+    def __init__(self):
+        self.panes = None
+        self.events = None
+
+    def subscribe(self, panes):
+        self.close()
+        self.panes = panes
+        s = socket.socket(socket.AF_UNIX)
+        try:
+            s.settimeout(5)
+            s.connect(HERDR_SOCK)
+            s.sendall((json.dumps({"id": "herdrdroid-advice-turns", "method": "events.subscribe", "params": {"subscriptions": [
+                {"type": "pane.agent_status_changed", "pane_id": i} for i in sorted(panes)]}}) + "\n").encode())
+            first = b""
+            while not first.endswith(b"\n"):
+                d = s.recv(1 << 16)
+                if not d:
+                    raise OSError("closed")
+                first += d
+            if b'"error"' in first.split(b"\n")[0]:
+                raise OSError("no events")
+            self.events = s
+        except OSError:
+            s.close()
+
+    def close(self):
+        if self.events:
+            self.events.close()
+        self.events = None
+
+    def rest(self, panes, seconds):
+        if not panes:
+            time.sleep(seconds)
+            return
+        wait = seconds
+        if panes != self.panes:
+            self.subscribe(panes)
+            wait = 0  # what turned while it was asking is seen now
+        if not self.events:
+            time.sleep(wait)
+        elif select.select([self.events], [], [], wait)[0]:
+            try:
+                told = self.events.recv(1 << 16)
+            except OSError:
+                told = b""
+            if not told:  # herdr ended it: asked for again after a whole tick
+                self.close()
+                self.panes = None
+            time.sleep(0.05 if told else seconds)
 
 
 def tool(*names, pattern=None):
@@ -1328,6 +1390,8 @@ class Worker:
         self.words = {}
         self.refused = {}
         self.wait_for = None
+        self.panes = {}
+        self.turns = Turns()
         self.counts = {"requests": 0, "questions": 0, "notices": 0}
 
     @staticmethod
@@ -1637,6 +1701,7 @@ class Worker:
             return
         setup = read(Path(os.path.realpath(STARTUP)))
         panes = snapshot(self.herdr)
+        self.panes = panes
         # An unreadable private list stops the round and names itself on the status card.
         self.private_error = "" if private_lists() is not None else PRIVATE_UNREADABLE
         self.refresh_queue(now, any(p["agent_status"] == "working" for p in panes.values()))
@@ -1692,14 +1757,8 @@ class Worker:
     def wait(self):
         due = min((times[0] for times in self.rechecks.values() if times), default=time.time()+5)
         pause = max(.1, min(4 if self.priority else 3 if self.since is not None else 5, due-time.time()))
-        if self.wait_for and pause >= 3:
-            try:
-                call(self.herdr, "agent", "wait", self.wait_for, "--until", "blocked", "--until", "done",
-                     "--until", "idle", "--timeout", "3000", timeout=4)
-                return
-            except (OSError, subprocess.SubprocessError):
-                pause = 1
-        time.sleep(pause)
+        # hd-waiting-speed-1231: wake on a pane's status turn, not on the next fixed round.
+        self.turns.rest(self.panes, pause)
 
 
 def lock():

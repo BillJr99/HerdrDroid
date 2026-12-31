@@ -38,6 +38,8 @@ class QuestionsFeed(
     private val cached: (QuestionSource) -> QuestionRead? = { null },
     /** 2.2.22: forgets the kept card for a `server|pane` key when a fresh read is explicitly asked for. */
     private val dropCached: (String) -> Unit = {},
+    /** hd-waiting-speed-1231: the answer target for a streamed screen's question, so it can show without the SSH read. */
+    private val streamedTarget: (QuestionSource) -> Any? = { null },
     clock: () -> Long = System::currentTimeMillis,
 ) {
     private val clock = clock
@@ -95,10 +97,23 @@ class QuestionsFeed(
     internal fun streamed(key: String, pane: Pane, prompt: Prompt) {
         if (!visible) return
         syncHolds()
-        if (aggregator.changedOnScreen(key, pane, prompt)) {
-            publish()
-            poke()
+        val old = aggregator.entry(key)
+        if (old != null && old.state == EntryState.READY) {
+            if (aggregator.changedOnScreen(key, pane, prompt)) {
+                publish()
+                poke()
+            }
+            return
         }
+        // hd-waiting-speed-1231: the stream already proved the whole question (the caller only sends a
+        // complete one). Show it now, with the target bound as a live read would, instead of waiting for the
+        // SSH read and the 5 s reread. A half-read question never reaches here.
+        if (old != null && old.state != EntryState.READING && old.state != EntryState.UNREAD) return
+        if (key in pressHolds || key in typingHolds) return
+        val src = sources().firstOrNull { it.key == key } ?: return
+        if (old != null && !sameOccupant(old.source.pane, pane)) return
+        aggregator.applyRead(src, QuestionRead(prompt, streamedTarget(src)))
+        publish()
     }
 
     /** Something changed (a pane's state, an answer sent) or Refresh was tapped: a round now, through the loop's one conflated wake. */

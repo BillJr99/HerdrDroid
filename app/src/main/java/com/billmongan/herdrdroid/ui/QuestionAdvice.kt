@@ -208,6 +208,13 @@ internal fun AdviceNote(note: @Composable () -> String?, tag: String, again: (()
 internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>, agentPick: String? = null, note: (@Composable () -> String?)? = null, onSend: (() -> Unit)? = null, sending: Boolean = false, card: Any? = null) {
     if (advice == null) {
         val source = LocalQuestionAdvice.current
+        // hd-waiting-speed-1231: the asking agent's own "(Recommended)" mark shows at once, no round trip.
+        val agentOwn = agentPick ?: recommendedOf(choices)
+        if (agentOwn != null) {
+            Column(Modifier.fillMaxWidth().polite()) {
+                Text("Agent recommends: ${inertLine(agentOwn.withoutRecommendation())}", color = Palette.Muted, fontSize = 13.sp)
+            }
+        }
         note?.let { AdviceNote(it, "question-advice", card?.let { c -> { source?.again?.invoke(c); Unit } }) { source?.onSettings?.invoke() } }
         return
     }
