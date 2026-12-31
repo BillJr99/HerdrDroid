@@ -7799,11 +7799,10 @@ class AppViewModel internal constructor(
         sessions().filterNot { it.pane.isProbe }.mapNotNull {
             val waiting = it.waitsOnTerminal()
             // An asynchronous question can still be queued after Codex finishes the turn.
-            val finishedCodex = it.pane.agent.equals("codex", true) &&
-                (it.status == Status.DONE || it.status == Status.IDLE)
+            val queuedCodex = it.pane.agent.equals("codex", true) && it.status != Status.WORKING
             val checkingMuse = it.pane.agent.equals("muse", true) && it.pane.status == Status.NEEDS_YOU &&
                 it.pane.goneOn == null && it.status == Status.WORKING
-            val candidate = !waiting && (finishedCodex || checkingMuse ||
+            val candidate = !waiting && (queuedCodex || checkingMuse ||
                 it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS)
             if (!waiting && !candidate) null
             else com.billmongan.herdrdroid.questions.QuestionSource(it.server.id, it.server.label, it.current, it.pane, candidate = candidate,
@@ -7876,7 +7875,7 @@ class AppViewModel internal constructor(
                         ?: if (blocked) detectPrompt(parseText, true, agent, version) else null
                     else -> HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, agent, version), fresh)
                 }
-                if (src.candidate && agent == "codex" && (fresh.status == Status.DONE || fresh.status == Status.IDLE) &&
+                if (src.candidate && agent == "codex" && fresh.status in setOf(Status.DONE, Status.IDLE, Status.UNKNOWN) &&
                     parsed?.codexQuestion != true) return QuestionRead(null, null)
                 val longAsk = claude && com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(plain)
                 if (claude) trackClaudeAsk(src.serverId, pane.id, longAsk)

@@ -227,6 +227,16 @@ class WaitingOnYou2233Test {
             parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, "git push origin demo"))))
         vm.cardCache.put(a.server.id, CachedCard(asking, card, "", android.os.SystemClock.elapsedRealtime()))
         assertEquals(0, vm.waiting.open().size)
+        assertEquals("Chat cache alone cannot replace an inbox approval", "Q-1",
+            vm.waiting.listed(inbox = true).single().item.id)
+        val src = vm.questionSources().single { it.serverId == a.server.id && it.pane.id == asking.id }
+        val feed = vm.questionsFeed
+        feed.aggregator.update(listOf(src))
+        feed.aggregator.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(card, Any()))
+        feed.publish()
+        assertTrue("The live card covers the request", vm.waiting.listed(inbox = true).isEmpty())
+        feed.hide()
+        assertTrue(a.decided.isEmpty())
         vm.cardCache.drop(a.server.id, "p1")
         assertEquals("the card is gone and the request still open: it must not be lost", 1, vm.waiting.open().size)
     }

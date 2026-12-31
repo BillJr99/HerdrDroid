@@ -441,9 +441,17 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
 
     // ---- what is listed ----
 
-    private fun cards(): List<ShownCard> =
-        vm.visibleQuestions().mapNotNull { e -> e.prompt?.takeIf { e.state == EntryState.READY }?.let { ShownCard(e.source.serverId, e.source.pane, it) } } +
-            vm.sessions().mapNotNull { s -> vm.cardCache.get(s.server.id, s.pane.id, s.pane)?.let { ShownCard(s.server.id, s.pane, it.prompt) } }
+    private fun cards(inbox: Boolean): List<ShownCard> {
+        val live = vm.visibleQuestions().mapNotNull { e ->
+            e.prompt?.takeIf { e.state == EntryState.READY && !vm.questionsFeed.checking(e.key) }
+                ?.let { ShownCard(e.source.serverId, e.source.pane, it) }
+        }
+        // A cached Chat card may be absent from Waiting or still awaiting a live check.
+        if (inbox) return live
+        return live + vm.sessions().mapNotNull { s ->
+            vm.cardCache.get(s.server.id, s.pane.id, s.pane)?.let { ShownCard(s.server.id, s.pane, it.prompt) }
+        }
+    }
 
     /** The rows of [serverId] came over the connection it has now. */
     fun fresh(serverId: String): Boolean =
@@ -456,11 +464,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     /** The requests to decide, without those a card on a pane's screen already asks: one that surely is that pane's. */
     fun open(): List<AskRow> = listed().filter { fresh(it.serverId) }
     /** [open], and the last known ones of a server that can't be asked now. */
-    fun listed(): List<AskRow> {
+    fun listed(inbox: Boolean = vm.questionsFeed.visible): List<AskRow> {
         val all = rows.values.flatten()
         if (vm.locked || all.isEmpty()) return emptyList()
         val now = System.currentTimeMillis()
-        val cards = cards()
+        val cards = cards(inbox)
         val sessions = vm.sessions()
         fun surely(r: AskRow, card: ShownCard) = r.item.tab == card.pane.id || sessions.count { it.server.id == r.serverId && r.item.namesPane(it.pane) } <= 1
         return all.filter { r -> !r.expired(now) && cards.none { r.shownAs(it) && surely(r, it) } }

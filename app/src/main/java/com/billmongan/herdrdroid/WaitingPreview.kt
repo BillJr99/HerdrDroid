@@ -99,7 +99,12 @@ internal class WaitingPreview(private val vm: AppViewModel) {
             val cached = vm.cardCache.get(source.serverId, pane.id, pane)
                 ?: vm.cardCache.queuedPreview(source.serverId, pane)
             val restored = disk[source.key]?.takeIf { QuestionsAggregator.sameOccupant(it.source.pane, pane) }
-            val prompt = cached?.prompt ?: restored?.prompt ?: continue
+            val prompt = cached?.prompt ?: restored?.prompt
+            if (prompt == null) {
+                if (!source.candidate && !pane.agent.equals("muse", true))
+                    shown.putIfAbsent(source.key, QuestionEntry(source, EntryState.READING, now))
+                continue
+            }
             if (vm.forWaiting(source, QuestionRead(prompt, null))?.prompt == null) continue
             shown[source.key] = QuestionEntry(source, EntryState.READING, old?.since ?: restored?.since ?: now, prompt)
         }

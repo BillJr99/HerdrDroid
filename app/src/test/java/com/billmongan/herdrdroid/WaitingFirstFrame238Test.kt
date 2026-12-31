@@ -40,6 +40,10 @@ class WaitingFirstFrame238Test {
             assertTrue(preview.terminalReview)
             assertTrue(preview.choices.isEmpty())
             assertNull(row.target)
+            rig.state("panes", listOf(pane.copy(status = Status.UNKNOWN)))
+            val unknown = vm.visibleInboxQuestions().single { it.key == row.key }
+            assertEquals(prompt.question, unknown.prompt?.question)
+            assertNull(unknown.target)
             rig.state("panes", listOf(pane.copy(terminalId = "replacement")))
             assertTrue(vm.visibleInboxQuestions().none { it.key == row.key })
             vm.cardCache.drop(server, pane.id)
@@ -64,6 +68,19 @@ class WaitingFirstFrame238Test {
         assertEquals(next, cache.get("s", pane.id, pane)?.prompt)
         now += 8_001L
         assertFalse(cache.answeredQueue("s", pane, q))
+    }
+
+    @Test fun blockedPaneWithoutTextHasAReadOnlyRowBeforeTheFirstRead() {
+        val rig = AskRig()
+        try {
+            val pane = rig.a.pane().copy(status = Status.NEEDS_YOU)
+            rig.state("panes", listOf(pane))
+            val row = rig.vm.visibleInboxQuestions().single { it.source.pane.id == pane.id }
+            assertEquals(EntryState.READING, row.state)
+            assertNull(row.prompt)
+            assertNull(row.target)
+            assertEquals(1, rig.vm.serverWaitingCount(rig.a.server.id))
+        } finally { rig.close() }
     }
 
     @Test fun slowServerFirstFrame() {
@@ -144,7 +161,10 @@ class WaitingFirstFrame238Test {
             assertNotNull(vm.markdownExport)
             rig.state("current", rig.a.server)
             rig.state("panes", listOf(panes.first().copy(terminalId = "new")))
-            assertTrue(vm.visibleInboxQuestions().isEmpty())
+            val replacement = vm.visibleInboxQuestions().single()
+            assertEquals("new", replacement.source.pane.terminalId)
+            assertNull(replacement.prompt)
+            assertNull(replacement.target)
             vm.refreshAppLock(true)
             assertNull(vm.markdownExport)
             rig.state("current", null)
@@ -168,11 +188,17 @@ class WaitingFirstFrame238Test {
             rig.state("current", rig.b.server)
             rig.state("panes", listOf(rig.b.pane().copy(status = Status.NEEDS_YOU)))
             val switched = vm.visibleInboxQuestions()
-            assertEquals(10, switched.size)
-            assertTrue(switched.all { !it.source.current && it.source.serverId == rig.a.server.id && it.target == null })
+            assertEquals(11, switched.size)
+            val restored = switched.filterNot { it.source.current }
+            assertEquals(10, restored.size)
+            assertTrue(restored.all { it.source.serverId == rig.a.server.id && it.prompt == prompt && it.target == null })
+            assertNull(switched.single { it.source.current }.prompt)
             rig.state("serverPanes", mapOf(rig.a.server.id to listOf(
                 panes[0].copy(status = Status.IDLE), panes[1].copy(terminalId = "other"))))
-            assertTrue(vm.visibleInboxQuestions().isEmpty())
+            val unread = vm.visibleInboxQuestions()
+            assertEquals(2, unread.size)
+            assertTrue(unread.all { it.state == EntryState.READING && it.prompt == null && it.target == null })
+            assertEquals(setOf("other", rig.b.pane().terminalId), unread.map { it.source.pane.terminalId }.toSet())
         } finally { rig.close() }
     }
 
