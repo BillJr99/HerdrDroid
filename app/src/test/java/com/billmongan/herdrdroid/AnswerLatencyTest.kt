@@ -32,12 +32,19 @@ class AnswerLatencyTest {
                     written = elapsedRealtime()
                     if (change) screen.replace("ls -1", "ls -2") else screen
                 }
-                roundTrip = { advance(rtt) }
-                vm.giveCardAnswer("p1", vm.pane("p1"), card, AnswerAct.Pick(choice), choice.label)
-                val sending = vm.heldAnswer("fixture", "p1")
-                assertNotNull(sending)
+                var sending = -1L
+                roundTrip = {
+                    if (sending < 0 && vm.heldAnswer("fixture", "p1")?.phase == AnswerPhase.SENDING)
+                        sending = elapsedRealtime()
+                    advance(rtt)
+                }
+                var confirmed = -1L
+                vm.giveAnswer(HeldAnswer("fixture", checkNotNull(vm.pane("p1")), card, AnswerAct.Pick(choice),
+                    choice.label, delivered = { confirmed = elapsedRealtime() }))
+                assertTrue("timely sending state", sending in tap until tap+100)
                 drainUntil { !vm.answerInFlight("p1") && vm.heldAnswer("fixture", "p1")?.phase != AnswerPhase.SENDING }
-                val end = elapsedRealtime()
+                val end = if (change) confirmed else elapsedRealtime()
+                assertTrue("result follows write", end >= written && written >= tap)
                 assertEquals(listOf("enter"), sent)
                 val budget = if (!change) 2500L else if (rtt == 60L) 1000L else 2500L
                 val times = "permission rtt=$rtt changed=$change tapToWrite=${written-tap} writeToResult=${end-written}"

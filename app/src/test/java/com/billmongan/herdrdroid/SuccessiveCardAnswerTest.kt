@@ -4802,13 +4802,18 @@ class SuccessiveCardAnswerTest {
         var noChannelFor: String? = null
 
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            // Commands within one host-side check share one round trip.
+            roundTrip()
+            return executeOnHost(command, timeoutSeconds, expectedConnection)
+        }
+
+        private suspend fun executeOnHost(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             if ("fcntl.flock" in command && "hashlib.sha256(screen)" in command) {
                 // The fake host runs the locked command against the live fake pane.
                 val inner = command.substringAfter(" 'p1' '").dropLast(1).replace("'\"'\"'", "'")
-                return immediate(inner, timeoutSeconds, expectedConnection)
+                return executeOnHost(inner, timeoutSeconds, expectedConnection)
             }
             // 2.2.33: the app reads each server's approval queue by itself; this computer has no such tool.
-            roundTrip()
             if (" ask-queue " in command) return ExecResult(127, "", "")
             if (expectedConnection != null) assertSame(connection, expectedConnection)
             if (noChannelFor?.let { it in command } == true) {
@@ -4831,7 +4836,7 @@ class SuccessiveCardAnswerTest {
                     com.billmongan.herdrdroid.herdr.draftRegionArgs(screen, region) == args
                 if (!same || refuseDraftChecks-- > 0) return ExecResult(com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK, "")
                 val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
-                val result = immediate(send, timeoutSeconds, expectedConnection)
+                val result = executeOnHost(send, timeoutSeconds, expectedConnection)
                 return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
             }
             // 2.2.19: a message's occupant check, as the computer runs it: refused when another agent has the pane now.
@@ -4839,7 +4844,7 @@ class SuccessiveCardAnswerTest {
                 beforeCheck?.invoke()
                 if (com.billmongan.herdrdroid.herdr.cardOccupantDigest(org.json.JSONObject(pane)) != m.groupValues[1])
                     return ExecResult(com.billmongan.herdrdroid.herdr.OCCUPANT_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.OCCUPANT_REFUSED_MARK + "\n", "")
-                val result = immediate(m.groupValues[2], timeoutSeconds, expectedConnection)
+                val result = executeOnHost(m.groupValues[2], timeoutSeconds, expectedConnection)
                 return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
             }
             if ("hashlib.sha256(screen)" !in command && Regex("""'p1' '[0-9a-f]{64}' '-'""").containsMatchIn(command) &&
@@ -4847,7 +4852,7 @@ class SuccessiveCardAnswerTest {
                 command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ").startsWith("'/fixture/herdr' 'pane' 'send-")) {
                 if (refuseNextOccupantCheck) { refuseNextOccupantCheck = false; return ExecResult(1, "", "fixture: occupant changed") }
                 val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
-                val result = immediate(send, timeoutSeconds, expectedConnection)
+                val result = executeOnHost(send, timeoutSeconds, expectedConnection)
                 return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
             }
             if ("hashlib.sha256(screen)" in command) {
@@ -4859,7 +4864,7 @@ class SuccessiveCardAnswerTest {
                 if (now != occupant || visible != digest || refuseDraftChecks-- > 0)
                     return ExecResult(com.billmongan.herdrdroid.herdr.CARD_CHANGED_EXIT, com.billmongan.herdrdroid.herdr.CARD_REFUSED_MARK, "")
                 val send = command.substringAfter(" && echo ${com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK} && ")
-                val result = immediate(send, timeoutSeconds, expectedConnection)
+                val result = executeOnHost(send, timeoutSeconds, expectedConnection)
                 return result.copy(out = com.billmongan.herdrdroid.herdr.OCCUPANT_PASSED_MARK + "\n" + result.out)
             }
             // 2.2.7: the check before a card's keys, run here as the computer would: against the
@@ -4881,7 +4886,7 @@ class SuccessiveCardAnswerTest {
                 var echoed = ""
                 for (part in m.groupValues[3].split(" && ")) {
                     if (part.startsWith("echo ")) { echoed += part.removePrefix("echo ") + "\n"; continue }
-                    last = immediate(part, timeoutSeconds, expectedConnection); if (last.exit != 0) break
+                    last = executeOnHost(part, timeoutSeconds, expectedConnection); if (last.exit != 0) break
                 }
                 return last.copy(out = mark + echoed + last.out)
             }
