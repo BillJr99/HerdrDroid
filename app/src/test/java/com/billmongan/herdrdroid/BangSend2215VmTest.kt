@@ -21,6 +21,7 @@ import com.billmongan.herdrdroid.questions.waitingBangCard
 import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.dismissBangCard
 import com.billmongan.herdrdroid.questions.readBangCards
+import com.billmongan.herdrdroid.questions.stopBangSteps
 import com.billmongan.herdrdroid.questions.runBangCommand
 import com.billmongan.herdrdroid.questions.runChosen
 import com.billmongan.herdrdroid.questions.runTypedBangCommand
@@ -128,6 +129,33 @@ class BangSend2215VmTest {
         assertEquals(1, writes().size)
     }
 
+    @Test fun queuedRowsSurviveLosingTheCardStateWithoutAnotherSend() = fixture("claude", claudeScreen()) {
+        link(Link.OFFLINE)
+        read(askMake)
+        val card = vm.bangCardsShown().single()
+        vm.runBangCommand(card)
+        val row = vm.queued.single()
+        assertTrue(vm.bangCardsShown(includeReceipts = true).isEmpty())
+        assertTrue(vm.bangRun(card).note.orEmpty().contains("connected"))
+        vm.bangCards.put(card, null)
+        read(askMake)
+        assertEquals(row.id, vm.bangRun(card).rowId)
+        vm.runBangCommand(card)
+        assertEquals(row.id, vm.queued.single().id)
+        assertTrue(writes().isEmpty())
+    }
+
+    @Test fun aLockedTabWaitsForUnlockAndCancelRestoresRun() = fixture("pi", "idle") {
+        val card = card("Please run `pwd`")
+        state("locked", true)
+        vm.runBangCommand(card)
+        assertTrue(vm.bangCardsShown(includeReceipts = true).isEmpty())
+        assertTrue(vm.bangRun(card).note.orEmpty().contains("unlock"))
+        vm.stopBangSteps(card)
+        assertEquals(listOf(card), vm.bangCardsShown())
+        assertTrue(inputs.isEmpty())
+    }
+
     @Test fun aWorkingAgentQueuesTheCommandWithoutAWarning() = fixture("claude", claudeScreen()) {
         val card = card(example)
         agentStatus = "working"
@@ -139,7 +167,7 @@ class BangSend2215VmTest {
         setPaneStatus(Status.WORKING)
         // 2.2.33: the card says that the command waits, and no longer counts as waiting for you. A second tap neither
         // queues nor writes it again.
-        assertEquals("the Questions view says how it stands", listOf(card), vm.bangCardsShown())
+        assertTrue(vm.bangCardsShown(includeReceipts = true).isEmpty())
         assertEquals("the badge drops it", 0, vm.bangCardsWaiting())
         assertFalse("Agents clears the queued request", vm.waitingBangCard("bang", pane))
         assertEquals("the Chat too", listOf(card), vm.bangCardsInPane(pane))

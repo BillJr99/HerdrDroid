@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -49,15 +48,42 @@ class RunCard2220UiTest {
     private fun card(command: String, agent: String = "claude") =
         BangCard("s", Pane("p1", "tab", "w1", agent, Status.IDLE, "", "/work/app"), BangCommands.find("`! $command`").single(), 1)
 
-    @Test fun eachStateIsSaidOnTheCardAndNoButtonMoves() {
+    @Test fun runCollapsesImmediatelyAndCancelRestoresTheProposal() {
+        var run by mutableStateOf(BangRun(BangState.READY))
+        rule.setContent {
+            BangCommandCard(card("make test"), run, { run = BangRun(BangState.QUEUED, rowId = 1, note = "Waiting for the turn") },
+                {}, {}, onStop = { run = BangRun(BangState.READY) })
+        }
+        rule.onNodeWithTag("bang-run").performClick()
+        for (state in listOf(BangState.QUEUED, BangState.SENDING)) {
+            rule.runOnIdle { run = run.copy(state = state) }
+            for (tag in listOf("bang-run", "bang-copy", "bang-card")) rule.onNodeWithTag(tag).assertDoesNotExist()
+            rule.onNodeWithText("! make test").assertExists()
+            rule.onNodeWithTag("bang-stop").assertExists()
+        }
+        rule.runOnIdle { run = run.copy(state = BangState.QUEUED) }
+        rule.onNodeWithText("Waiting for the turn").assertExists()
+        rule.onNodeWithTag("bang-stop").performClick()
+        rule.onNodeWithTag("bang-run").assertIsEnabled()
+    }
+
+    @Test fun aGroupShowsOnlyTheCurrentCommandAndPosition() {
+        val request = BangCommands.find("Please run these yourself:\n\n```\n! echo one\necho two\necho three\necho four\necho five\n```").single()
+        rule.setContent {
+            BangCommandCard(card("pwd").copy(request = request), BangRun(BangState.QUEUED, rowId = 2, sent = 1), {}, {}, {})
+        }
+        rule.onNodeWithText("2 of 5", substring = true).assertExists()
+        rule.onNodeWithText("! echo two").assertExists()
+        rule.onNodeWithText("Cancel").assertExists()
+    }
+
+    @Test fun failedAndUncertainCommandsRestoreTheCardWithTheirReason() {
         var run by mutableStateOf(BangRun(BangState.READY))
         rule.setContent { BangCommandCard(card("make test"), run, {}, {}, {}) }
         val place = rule.onNodeWithTag("bang-run").getUnclippedBoundsInRoot().let { it.top to it.left }
         val dismiss = rule.onNodeWithTag("bang-dismiss").getUnclippedBoundsInRoot().let { it.top to it.left }
         rule.onNodeWithTag("bang-where").assertTextEquals("Folder /work/app · runs in Claude's own shell (! in its input box)")
         for ((state, says) in listOf(
-            BangRun(BangState.QUEUED, rowId = 1) to "Waiting for Claude to be ready. It runs by itself.",
-            BangRun(BangState.SENDING, rowId = 1) to "Sending…",
             BangRun(BangState.FAILED, note = "Not run: no shell.") to "Not run: no shell.",
             BangRun(BangState.MAYBE, note = "It may have run.") to "It may have run.",
         )) {
@@ -66,7 +92,6 @@ class RunCard2220UiTest {
             assertEquals("$state", place, rule.onNodeWithTag("bang-run").getUnclippedBoundsInRoot().let { it.top to it.left })
             assertEquals("$state", dismiss, rule.onNodeWithTag("bang-dismiss").getUnclippedBoundsInRoot().let { it.top to it.left })
             if (state.state == BangState.FAILED || state.state == BangState.MAYBE) rule.onNodeWithTag("bang-run").assertIsEnabled()
-            else rule.onNodeWithTag("bang-run").assertIsNotEnabled()
         }
     }
 
