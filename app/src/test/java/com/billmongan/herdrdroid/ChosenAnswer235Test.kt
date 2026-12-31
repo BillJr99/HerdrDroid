@@ -76,6 +76,8 @@ class ChosenAnswer235Test {
         val label = w.question.choices.first().label
         assertEquals("1. Open report ($url)" to "", out(w, label, screen(drawn)))
         assertEquals(null to ProseQuestions.CHANGED, out(w, label, screen(drawn.replace(url, "$url/other"))))
+        assertEquals(null to ProseQuestions.CHANGED, out(w, label, screen(logged.replaceFirst(url, "$url/other"))))
+        assertEquals(null to ProseQuestions.CHANGED, out(w, label, screen(logged.replace("Open [report]($url)", "Open [report]($url/other)"))))
         assertEquals(null to ProseQuestions.CHANGED, out(w, label, screen(drawn.replace("Open report", "Delete report"))))
     }
 

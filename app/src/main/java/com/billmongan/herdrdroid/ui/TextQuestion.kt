@@ -492,6 +492,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
 
         /** 2.3.5: the same answer, as far as its words go. */
         internal fun sameWords(a: String, b: String): Boolean {
+            if (differentDestinations(a, b)) return false
             if (evened(a) == evened(b)) return true
             // A rendered link may print its URL after its label. Compare the full URL too.
             fun expanded(text: String) = LINK.replace(text) { it.groupValues[1] + it.value.substringAfter(']') }
@@ -521,6 +522,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
          * It may have more in front only when the card itself was read from such a cut screen.
          */
         private fun sameParagraph(q: TextQuestion, now: TextQuestion): Boolean {
+            if (differentDestinations(paragraphOf(q), paragraphOf(now))) return false
             val fresh = plain(paragraphOf(now), q)
             return fresh in plain(q.message, q) || q.clipped && fresh.endsWith(plain(paragraphOf(q), q))
         }
@@ -531,6 +533,14 @@ internal data class TextQuestion(val message: String, val question: String, val 
         private val LINE_START = Regex("""(?m)^\s*(?:[-*+•●⏺]|#+|>+)\s+""")
         private const val DRAWN = "|│┃<>\\"
         private val ADDRESS = Regex("""\(https?://[^)]*\)""")
+
+        // A renderer can omit addresses. When both readings show them, they must agree in order.
+        private fun differentDestinations(a: String, b: String): Boolean {
+            if ("(http" !in a || "(http" !in b) return false
+            val first = ADDRESS.findAll(a).map { it.value }.toList()
+            val second = ADDRESS.findAll(b).map { it.value }.toList()
+            return first.isNotEmpty() && second.isNotEmpty() && first != second
+        }
 
         /** 2.3.5: you wrote after the message that asks [q]. */
         internal fun answeredInLog(items: List<Item>, q: TextQuestion): Boolean =
