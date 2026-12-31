@@ -818,6 +818,8 @@ class Advice234Test {
         val prompt = checkNotNull(entry(a).prompt)
         val source = "p1:" + prompt.question.trim().replace(Regex("""[\s\p{Z}]+"""), " ")
         val hash = com.billmongan.herdrdroid.plugins.adviceHash(source)
+        // The look above already asked the lead once; the plugin takes over from a clean slate.
+        a.prompts.clear()
         startAdvicePlugin(JSONObject().put(hash, hash),
             JSONObject(), JSONObject().put(hash, JSONObject().put("reason", "busy").put("pane", "lead")
                 .put("since", System.currentTimeMillis() / 1000 - 65)))
