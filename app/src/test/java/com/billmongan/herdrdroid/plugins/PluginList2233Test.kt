@@ -84,7 +84,8 @@ class PluginList2233Test {
 
     /** Paths in the code that are only read, or belong to another program. A path that the app or a plugin writes goes in the README. */
     private val onlyRead = setOf(
-        ".claude/sessions/", ".freehand", ".omp/agent", ".kiro/sessions/cli/", ".hermes/scripts/subscription_quota_entrypoint.py",
+        ".claude/projects", ".claude/sessions/", ".codex/sessions", ".freehand", ".gemini/antigravity-cli/sessions",
+        ".local/share/opencode/sessions", ".omp/agent", ".omp/agent/sessions", ".kiro/sessions/cli/", ".hermes/scripts/subscription_quota_entrypoint.py",
         ".local", ".local/bin", ".local/bin/", ".local/bin/ask-queue", ".local/bin/hc", ".local/bin/herdr", ".local/bin/hermes", "bin", "bin/", "bin/ask-queue",
         ".local/share/muse/session-index.db", ".local/share/muse/sessions/", ".local/state", ".local/state/herdr-core/default/default.sock",
         ".local/state/herdrdroid/context-use.json", ".local/share/herdrdroid/provider-usage.json", "agents", "agents/omp", "agents/tasks/pane-cooldown.json",
