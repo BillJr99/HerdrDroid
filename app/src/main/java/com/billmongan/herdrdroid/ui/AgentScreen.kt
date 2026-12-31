@@ -576,7 +576,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     fun chatHasCard() = commandScreen != null || prompt != null || rawAnswerWanted || promptLike ||
         isHermes && vm.hermesGatewayPrompts.isNotEmpty() || pane != null && (vm.bangCardsInPane(pane).isNotEmpty() || vm.waiting.chat.rows(vm.current?.id.orEmpty(), pane).isNotEmpty())
     // Even a single digit without Enter can select an answer.
-    fun mayPaste(text: String) = directTerminalText(text, questionOpen || status == Status.NEEDS_YOU || chatHasCard())
+    fun mayPaste(text: String) = directTerminalText(text, questionOpen || status == Status.NEEDS_YOU ||
+        vm.pane(paneId)?.status == Status.NEEDS_YOU || vm.terminalReadProblem != null || chatHasCard())
     fun send(steer: Boolean = false, pasteOnly: Boolean = false) {
         if (draftServer != vm.current?.id) return
         if (!fullTerminal && answerDraft == null && message != normalMessage) return
@@ -592,7 +593,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             if (pasteOnly || !questionOpen && (usageBlocksInput || backgroundDrawer)) {
                 if (heldRows != null) { vm.current?.id?.let { vm.noteInputRefusal(it, paneId, com.billmongan.herdrdroid.HELD_KEY_REFUSAL) }; return }
                 pastingTerminal = true
-                vm.pasteTerminalText(paneId, terminalFrame, text, finished = { pastingTerminal = false }) {
+                vm.pasteTerminalText(paneId, terminalFrame, text, direct = pasteOnly, finished = { pastingTerminal = false }) {
                     if (terminalDraft == text) terminalDraft = ""
                 }
                 follow.reopen()

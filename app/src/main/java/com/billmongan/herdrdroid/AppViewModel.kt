@@ -7207,10 +7207,14 @@ class AppViewModel internal constructor(
 
     /** Paste literal text. Enter is a separate, explicit terminal action. */
     internal fun pasteTerminalText(paneId: String, frame: TerminalFrame?, text: String,
-        finished: () -> Unit = {}, delivered: () -> Unit = {},
+        finished: () -> Unit = {}, direct: Boolean = false, delivered: () -> Unit = {},
     ) {
         if (text.isEmpty()) { finished(); return }
-        sendTerminalInput(paneId, frame, delivered, finished, typing = true) { h, live, connection, current ->
+        // A new dialog can replace the composer without changing the pane occupant.
+        sendTerminalInput(paneId, frame, delivered, finished, typing = true, revoked = {
+            direct && (frame == null || terminalReadProblem != null || terminalFrame(paneId)?.text != frame.text ||
+                pane(paneId)?.status == Status.NEEDS_YOU)
+        }) { h, live, connection, current ->
             h.pasteTerminalText(live, text, connection, current)
             answeredByKeys(paneId, listOf(text)) // a digit can be the answer
         }
