@@ -36,7 +36,11 @@ import com.billmongan.herdrdroid.tickDisplay
 import com.billmongan.herdrdroid.giveCardAnswer
 import com.billmongan.herdrdroid.giveTypedAnswer
 import com.billmongan.herdrdroid.heldCard
+import com.billmongan.herdrdroid.dismissHeldKey
+import com.billmongan.herdrdroid.dismissHeldText
+import com.billmongan.herdrdroid.heldKeyFor
 import com.billmongan.herdrdroid.heldRowsAreOld
+import com.billmongan.herdrdroid.heldTextFor
 import com.billmongan.herdrdroid.heldRowsMark
 import com.billmongan.herdrdroid.instantCard
 import com.billmongan.herdrdroid.herdr.displayChoiceLabel
@@ -47,6 +51,9 @@ import com.billmongan.herdrdroid.structuredCheckingCard
 import com.billmongan.herdrdroid.questionState
 import com.billmongan.herdrdroid.rowsSeenAbove
 import com.billmongan.herdrdroid.sentNoteFor
+import com.billmongan.herdrdroid.pasteTextOnceLive
+import com.billmongan.herdrdroid.sendHeldKeyOnce
+import com.billmongan.herdrdroid.sendHeldTextOnce
 import com.billmongan.herdrdroid.sendKeyOnceLive
 import com.billmongan.herdrdroid.herdr.Checkpoints
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
@@ -592,7 +599,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // drawer, which take raw keys, still get the text pasted as at the keyboard.
             if (pasteOnly && (terminalFrame == null || !mayPaste(text))) return
             if (pasteOnly || !questionOpen && (usageBlocksInput || backgroundDrawer)) {
-                if (heldRows != null) { vm.current?.id?.let { vm.noteInputRefusal(it, paneId, com.billmongan.herdrdroid.HELD_KEY_REFUSAL) }; return }
+                // A paste waits for the live frame like a key (never refused at once); the draft stays until it goes.
+                if (heldRows != null) {
+                    vm.pasteTextOnceLive(paneId, heldRows, text, direct = pasteOnly,
+                        started = { pastingTerminal = true },
+                        finished = { pastingTerminal = false }) {
+                        if (terminalDraft == text) terminalDraft = ""
+                    }
+                    follow.reopen()
+                    return
+                }
                 pastingTerminal = true
                 vm.pasteTerminalText(paneId, terminalFrame, text, direct = pasteOnly, finished = { pastingTerminal = false }) {
                     if (terminalDraft == text) terminalDraft = ""
@@ -1169,6 +1185,23 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             ?.let { notice ->
                 ErrorBanner(notice) { vm.closeSendNotice(paneId) }
             }
+        // A key held back because the live screen changed under it: the line names it and offers it to the frame now.
+        vm.heldKeyFor(paneId)?.takeUnless { pane?.isProbe == true }?.let { held ->
+            ErrorBanner(
+                "The ${held.key} key was held back: the screen changed. It has not been sent.",
+                secondLabel = "Send ${held.key}",
+                onSecond = { vm.sendHeldKeyOnce(paneId) },
+                onAction = { vm.dismissHeldKey(paneId) },
+            )
+        }
+        vm.heldTextFor(paneId)?.takeUnless { pane?.isProbe == true }?.let { held ->
+            ErrorBanner(
+                "The text was held back: the screen changed. It has not been sent.",
+                secondLabel = "Paste",
+                onSecond = { vm.sendHeldTextOnce(paneId) },
+                onAction = { vm.dismissHeldText(paneId) },
+            )
+        }
         val saved = remember(paneId, vm.current?.id, vm.savedDraftRevision) { vm.savedPaneDraft(paneId) }
         if (saved != null) {
             val clipboard = LocalClipboardManager.current

@@ -14,6 +14,7 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneNews
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -84,6 +85,7 @@ class HeldRows2220UiTest {
         }
     }
 
+    private fun res(path: String) = checkNotNull(javaClass.getResource(path)) { path }.readText().replace("\r", "").trimEnd()
     private fun count(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size
     private fun until(what: String, done: () -> Boolean) {
         val end = System.currentTimeMillis() + 10_000
@@ -121,16 +123,69 @@ class HeldRows2220UiTest {
         assertNull(vm.sendNoticeFor("p1"))
     }
 
-    @Test fun aKeyIsHeldBackAndSaidSoWhenTheScreenIsAnother() {
+    @Test fun aKeyIsHeldBackAndOfferedWhenADialogAppears() {
         show(terminal = true)
         rule.runOnUiThread {
             vm.sendKeyOnceLive("p1", "row one\nrow two", "enter")
-            pane.screen = "Delete everything?\n1. Yes"
+            pane.screen = res("/screens/codex/sim/question.ansi")
             pane.open.complete(Unit)
         }
-        until("the note") { vm.sendNoticeFor("p1") == HELD_KEY_REFUSAL }
+        until("the key is held") { vm.heldKeyFor("p1")?.key == "enter" }
         assertTrue("${pane.writes}", pane.writes.isEmpty())
-        assertFalse("it must not bring up the raw keys", ChatFallback.isRefusal(HELD_KEY_REFUSAL))
+        assertTrue(count("The enter key was held back") >= 1)
+        assertTrue(count("Send enter") >= 1)
+    }
+
+    /** hd-held-key-1231: the live frame differs only by output the agent printed above, or a clock that moved. */
+    @Test fun aKeyGoesWhenOnlyMoreOutputOrAClockMoved() {
+        show(terminal = true)
+        rule.runOnUiThread {
+            vm.sendKeyOnceLive("p1", "row one\nrow two", "down")
+            pane.screen = "row one\nrow two\nthe agent printed more"
+            pane.open.complete(Unit)
+        }
+        until("the key goes") { pane.writes.any { "'send-keys'" in it } }
+        assertNull(vm.heldKeyFor("p1"))
+    }
+
+    /** hd-held-key-1231 M2: the Send button checks the live frame at the tap, not only when the banner was drawn. */
+    @Test fun theSendButtonReChecksTheFrameBeforeSending() {
+        val shown = stripAnsi(res("/screens/codex/sim/question.ansi"))
+        val other = stripAnsi(res("/screens/codex/sim/approval.ansi"))
+        val changed = shown.replace("Cat", "Dog")
+        show(terminal = true)
+        rule.runOnUiThread {
+            vm.sendKeyOnceLive("p1", shown, "enter")
+            pane.screen = other
+            pane.open.complete(Unit)
+        }
+        until("the key is held") { vm.heldKeyFor("p1")?.key == "enter" }
+        assertTrue("${pane.writes}", pane.writes.isEmpty())
+        // A different dialog appears after the banner is drawn.
+        rule.runOnUiThread { pane.screen = changed }
+        kotlinx.coroutines.runBlocking { vm.readTerminalPane("p1") }
+        assertEquals(changed, vm.terminalFrame("p1")?.text)
+        rule.onNodeWithText("Send enter").performClick()
+        repeat(20) { rule.mainClock.advanceTimeBy(100); Thread.sleep(10) }
+        assertTrue("sent on a changed frame: ${pane.writes}", pane.writes.none { "'send-keys'" in it })
+        assertEquals("enter", vm.heldKeyFor("p1")?.key)
+        // The frame the banner was drawn for comes back: the same tap now sends it.
+        rule.runOnUiThread { pane.screen = other }
+        kotlinx.coroutines.runBlocking { vm.readTerminalPane("p1") }
+        assertEquals(other, vm.terminalFrame("p1")?.text)
+        rule.onNodeWithText("Send enter").performClick()
+        until("the key goes") { pane.writes.any { "'send-keys'" in it } }
+        assertNull(vm.heldKeyFor("p1"))
+    }
+
+    /** hd-held-key-1231: no live frame in 8 s still says so, with the same button, not silence. */
+    @Test fun aKeyIsHeldWithALineWhenNoLiveFrameComes() {
+        show(terminal = true)
+        rule.runOnUiThread { vm.sendKeyOnceLive("p1", "row one\nrow two", "enter") }
+        until("the key is held") { vm.heldKeyFor("p1")?.key == "enter" }
+        assertTrue(count("The enter key was held back") >= 1)
+        assertTrue(count("Send enter") >= 1)
+        assertTrue("${pane.writes}", pane.writes.isEmpty())
     }
 
     // 2.2.32 (the user: chat rendering first, not the terminal view): the kept rows no longer stand in for a chat.
