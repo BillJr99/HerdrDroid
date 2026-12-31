@@ -1657,7 +1657,7 @@ To keep a new test class safe:
 
 ### 2.3.23
 
-A key or paste pressed while the Terminal view still draws the rows it kept now waits for the live screen. It goes when neither screen shows a question, or both show the same one, so output the agent printed above it, or a clock or spinner that moved, no longer holds it. When the screen really changed, the line names the key and offers a button that sends it once to the frame on screen now.
+A key or paste pressed while the Terminal view draws kept rows waits for the live screen, and goes when neither screen shows a question or both show the same one. If the screen changed, the line names the key and offers a Send button.
 
 ### 2.3.22
 
