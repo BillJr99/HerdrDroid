@@ -267,9 +267,18 @@ class WaitingOnYou2233Test {
             parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, "git push origin demo"))))
         vm.cardCache.put(a.server.id, CachedCard(other, card, "", android.os.SystemClock.elapsedRealtime()))
         assertEquals(1, read().size)
-        // A request that names the pane itself is that pane's.
+        assertEquals("Q-1", vm.waiting.listed(inbox = false).single().item.id)
+        // Only Chat can use a cached match when the request names this pane.
         a.ask("Q-1", command = "git push origin demo", tab = "p2")
-        assertEquals(0, read().size)
+        assertEquals("Q-1", read().single().item.id)
+        assertTrue(vm.waiting.listed(inbox = false).isEmpty())
+        val src = vm.questionSources().single { it.serverId == a.server.id && it.pane.id == other.id }
+        val feed = vm.questionsFeed
+        feed.aggregator.update(listOf(src))
+        feed.aggregator.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(card, Any()))
+        feed.publish()
+        assertTrue("A live match covers the named pane's request", vm.waiting.open().isEmpty())
+        assertTrue(a.decided.isEmpty())
     }
 
     // ---- after a yes ----
