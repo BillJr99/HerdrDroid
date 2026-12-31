@@ -464,7 +464,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     /** The requests to decide, without those a card on a pane's screen already asks: one that surely is that pane's. */
     fun open(): List<AskRow> = listed().filter { fresh(it.serverId) }
     /** [open], and the last known ones of a server that can't be asked now. */
-    fun listed(inbox: Boolean = vm.questionsFeed.visible): List<AskRow> {
+    fun listed(inbox: Boolean = true): List<AskRow> {
         val all = rows.values.flatten()
         if (vm.locked || all.isEmpty()) return emptyList()
         val now = System.currentTimeMillis()

@@ -73,11 +73,11 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
      */
     fun rows(serverId: String, pane: Pane, text: String = ""): List<AskRow> {
         val all = namesQueueList(text)
-        return waiting.listed().filter { it.serverId == serverId && (all || it.item.namesPane(pane) || it.item.namedIn(text)) }
+        return waiting.listed(inbox = false).filter { it.serverId == serverId && (all || it.item.namesPane(pane) || it.item.namedIn(text)) }
             .sortedWith(compareBy({ it.item.created }, { it.item.id }))
     }
     /** How many wait on [serverId] besides those in [shown]. */
-    fun others(serverId: String, shown: List<AskRow>): Int = waiting.listed().count { it.serverId == serverId && it !in shown }
+    fun others(serverId: String, shown: List<AskRow>): Int = waiting.listed(inbox = false).count { it.serverId == serverId && it !in shown }
     /** What came of [pane]'s requests, and of those in [shown] (note keys), which its chat had too. */
     fun done(serverId: String, pane: Pane, shown: Set<String> = emptySet()): List<AskDone> =
         if (vm.locked) emptyList() else done.values.filter { it.row.serverId == serverId && (it.row.item.namesPane(pane) || it.row.noteKey in shown) }.sortedBy { it.row.item.id }

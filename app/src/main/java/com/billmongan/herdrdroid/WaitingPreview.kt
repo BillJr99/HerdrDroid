@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.PaneScreen
+import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
@@ -13,6 +16,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** A saved Codex queue can outlive the turn that asked the question. */
+internal fun PaneScreen.savedQuestion(pane: Pane): Prompt? {
+    if (pane.isProbe || !fits(pane)) return null
+    val blocked = listedStatus == Status.NEEDS_YOU
+    val codex = pane.agent.equals("codex", true)
+    if (!blocked && !codex) return null
+    val text = viewport?.joinToString("\n") ?: return null
+    val prompt = runCatching { detectPrompt(sanitizeLivePaneText(text), blocked, pane.agent, null) }
+        .getOrNull() ?: return null
+    return prompt.takeIf {
+        blocked && it.choices.isNotEmpty() || codex && it.codexQuestion && (it.codexQueued || it.terminalReview)
+    }
+}
 
 /** Display only. A sealed screen must never become a live card, an answer target or a timed default. */
 internal class WaitingPreview(private val vm: AppViewModel) {
@@ -69,12 +86,7 @@ internal class WaitingPreview(private val vm: AppViewModel) {
     private fun previews(id: String, label: String, kept: KeptPanes): List<QuestionEntry> {
         val screens = kept.screens.associateBy { it.pane }
         return kept.panes.mapNotNull { pane ->
-            val screen = screens[pane.id]?.takeIf { it.fits(pane) && it.listedStatus == Status.NEEDS_YOU }
-                ?: return@mapNotNull null
-            if (pane.isProbe) return@mapNotNull null
-            val text = screen.viewport?.joinToString("\n") ?: return@mapNotNull null
-            val prompt = runCatching { detectPrompt(sanitizeLivePaneText(text), true, pane.agent, null) }
-                .getOrNull()?.takeIf { it.choices.isNotEmpty() } ?: return@mapNotNull null
+            val prompt = screens[pane.id]?.savedQuestion(pane) ?: return@mapNotNull null
             QuestionEntry(QuestionSource(id, label, false, pane), EntryState.READING, kept.savedAt, prompt)
         }
     }
