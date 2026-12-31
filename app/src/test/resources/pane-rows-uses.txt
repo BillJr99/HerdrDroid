@@ -83,7 +83,8 @@ ui/AgentScreen.kt: else vm.questionCardFor(paneId, vm.cardParse(paneId, screenTe
 ui/AgentScreen.kt: if (!cardPlace.fills && (!termFollow || cardPlace.owner != null && !cardPlace.whole) && scrollingScreenText.isNotBlank()) {
 ui/AgentScreen.kt: if (!live && vm.paneReadProblem == null) PaneWholeQuestion(vm, paneId, screenText)
 ui/AgentScreen.kt: if (heldRows != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
-ui/AgentScreen.kt: if (heldRows != null) { vm.current?.id?.let { vm.noteInputRefusal(it, paneId, com.billmongan.herdrdroid.HELD_KEY_REFUSAL) }; return }
+ui/AgentScreen.kt: if (heldRows != null) {
+ui/AgentScreen.kt: vm.pasteTextOnceLive(paneId, heldRows, text, direct = pasteOnly,
 ui/AgentScreen.kt: if (onOlder != null) TerminalHistoryTop(sb, history?.loading == true, history?.problem, onOlder, seen = seenAbove.isNotEmpty())
 ui/AgentScreen.kt: if (pane.agent == "claude" && questionCard == null && !vm.goesBehind(pane) && (steer || !vm.sendWaits(pane)) && (openingPreview != null || vm.hasPendingQuestion(pane))) {
 ui/AgentScreen.kt: if (structured && chatAgentName == "grok" && openingPreview == null && screenText.isNotBlank()) vm.noteScreenClocks(paneId, screenText)

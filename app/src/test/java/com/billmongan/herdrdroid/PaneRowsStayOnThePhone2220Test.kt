@@ -40,15 +40,14 @@ class PaneRowsStayOnThePhone2220Test {
         val drawn = uses(Regex("""\bheldRows\b"""))
         val sends = Regex("""\b(send|queue|paste|share|relay|attach|persist|note|copy)\w*\(""", RegexOption.IGNORE_CASE)
         // The three that name a sender give it the rows only to compare them with the live screen, or send nothing and say so.
-        val compared = Regex("""vm\.sendKeyOnceLive\(paneId, heldRows, |vm\.noteInputRefusal\(it, paneId, com\.billmongan\.herdrdroid\.HELD_KEY_REFUSAL\)""")
+        val compared = Regex("""vm\.sendKeyOnceLive\(paneId, heldRows, |vm\.pasteTextOnceLive\(paneId, heldRows, """)
         assertEquals(emptyList<String>(), drawn.filter { sends.containsMatchIn(it) && !compared.containsMatchIn(it) })
         // The only text a key pressed on them can send is the key, after a live frame.
         val store = File(root, "AppViewModelPaneStream.kt").readText().substringAfter("fun AppViewModel.sendKeyOnceLive(").substringBefore("\n}\n")
         assertEquals(listOf("sendTerminalKeys(paneId, frame, key)"), Regex("""\bsend\w*\([^)]*\)""").findAll(store).map { it.value }.toList())
         val uses = store.substringAfter("{").lines().map(String::trim).filter { "shown" in it && !it.startsWith("//") }
         assertEquals("counted and compared, nothing else", listOf(
-            "val least = screenHeight(sid, paneId) ?: shown.lines().size",
-            "if (frame != null && com.billmongan.herdrdroid.herdr.sameRows(shown, frame.text, least, frame.live.agent)) {",
+            "if (frame != null && heldKeyMatches(shown, frame.text, frame.live.agent, versionFor(sid, frame.live.agent))) {",
         ), uses)
         assertTrue(drawn.all { it.startsWith("ui/AgentScreen.kt: ") })
         // What the app saves about a screen comes from a live read, never from the rows kept before it.
