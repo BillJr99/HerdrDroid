@@ -1,6 +1,15 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.ui.DarkPalette
+import com.billmongan.herdrdroid.ui.LightPalette
+import com.billmongan.herdrdroid.ui.MarkdownText
+import com.billmongan.herdrdroid.ui.ReadingFont
+import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
@@ -25,6 +34,44 @@ class Settings2216UiTest {
     private var vm: AppViewModel? = null
 
     @After fun close() { vm?.let { v -> rule.runOnUiThread { v.clearForTest() } } }
+
+    @Test fun lightAndDarkPalettesSurviveReopeningIndependently() {
+        rule.runOnUiThread {
+            val first = AppViewModel(app).also { it.holdReconnectForTest(); vm = it }
+            val light = LightPalette.entries.first { it != LightPalette.STANDARD }
+            val dark = DarkPalette.entries.first { it != DarkPalette.STANDARD }
+            first.chooseLightPalette(light)
+            first.chooseDarkPalette(dark)
+            first.clearForTest()
+            val next = AppViewModel(app).also { it.holdReconnectForTest(); vm = it }
+            assertEquals(light, next.lightPalette)
+            assertEquals(dark, next.darkPalette)
+            next.chooseLightPalette(LightPalette.STANDARD)
+            assertEquals(dark, next.darkPalette)
+        }
+    }
+
+    @Test fun changingTheReadingFaceAndSizeLeavesCodeAndTableCellsMonospaced() {
+        val v = rule.runOnUiThread { AppViewModel(app).also { it.holdReconnectForTest() } }.also { vm = it }
+        val size = androidx.compose.runtime.mutableStateOf(13f)
+        val sample = "Prose\n\n```\nfixedCode\n```\n\n| Key | Value |\n| --- | --- |\n| cell | 7 |"
+        rule.setContent { MarkdownText(sample, size.value, v.readingFont.family) }
+        fun style(text: String): androidx.compose.ui.text.TextStyle {
+            val results = mutableListOf<TextLayoutResult>()
+            rule.onNodeWithText(text, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            return results.single().layoutInput.style
+        }
+        assertEquals(13.sp, style("Prose").fontSize)
+        rule.runOnUiThread {
+            v.chooseReadingFont(ReadingFont.SERIF)
+            size.value = 18f
+        }
+        assertEquals(18.sp, style("Prose").fontSize)
+        assertEquals(ReadingFont.SERIF.family, style("Prose").fontFamily)
+        assertEquals(ReadingFont.MONO.family, style("fixedCode").fontFamily)
+        assertEquals(ReadingFont.MONO.family, style("cell").fontFamily)
+    }
 
     @Test fun settingsHasNoUsageLimitsSectionAndNoCoordinatorControls() {
         com.billmongan.herdrdroid.cogload.CogloadPrefs.setQuiet(app, false)
