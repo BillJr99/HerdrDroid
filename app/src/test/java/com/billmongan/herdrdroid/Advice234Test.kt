@@ -774,8 +774,12 @@ class Advice234Test {
         vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
         a.plugins.listWorks = true
         a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.5.0", true, "/srv/advice")
-        a.plugins.script = { _, _ -> JSONObject().put("ok", true).put("interface", 1)
-            .put("running", true).put("last_round", System.currentTimeMillis() / 1000) }
+        a.plugins.script = { command, _ ->
+            JSONObject().put("ok", true).apply {
+                if (command == "info") put("id", "herdrdroid.advice").put("interface", 1)
+                    .put("running", true).put("last_round", System.currentTimeMillis() / 1000)
+            }
+        }
         val service = vm.pluginChecks.recommendations
         service.refresh(a.server.id, force = true)
         settle { service.active(a.server.id) }
