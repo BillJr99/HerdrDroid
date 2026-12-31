@@ -120,7 +120,8 @@ class Turns:
         wait = seconds
         if panes != self.panes:
             self.subscribe(panes)
-            wait = 0  # what turned while it was asking is seen now
+            # What turned while it was asking is seen now; if the socket is absent, sleep the round.
+            wait = 0 if self.events else seconds
         if not self.events:
             time.sleep(wait)
         elif select.select([self.events], [], [], wait)[0]:
