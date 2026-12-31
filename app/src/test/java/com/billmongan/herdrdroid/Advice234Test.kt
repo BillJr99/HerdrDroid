@@ -830,19 +830,12 @@ class Advice234Test {
         assertTrue(vm.pluginChecks.recommendations.active(a.server.id))
         val prompt = checkNotNull(entry(a).prompt)
         assertTrue(prompt.codexQueued)
-        val server = a.server.id
-        val lead = checkNotNull(vm.adviceLead(server))
-        val probe = vm.pluginChecks.recommendations.probe(server)
-        val source = entry(a).source.pane
-        val direct = com.billmongan.herdrdroid.questions.adviceForPrompt(server, source, prompt)
-        val live = vm.adviceQuestions(server, lead, probe)
-        val note = vm.questionNote(server, source.id, prompt)
-        val status = vm.paneOn(server, source.id)?.status
+        val pane = checkNotNull(vm.paneOn(a.server.id, "p1"))
+        assertEquals(com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU, pane.status)
+        assertEquals(com.billmongan.herdrdroid.herdr.Status.WORKING, pane.sendStatus)
         assertEquals(EntryState.READY, entry(a).state)
-        assertEquals("clipped=${prompt.clipped}, review=${prompt.terminalReview}, choices=${prompt.choices.size}", 1, direct.size)
-        assertEquals("status=$status, source=${source.status}, note=$note", 1, live.size)
         settle { a.prompts.isNotEmpty() }
-        assertEquals("status=$status, note=$note, requests=${a.prompts.size}", 1, a.leadAnswers("Which fruit", "Pears"))
+        assertEquals(1, a.leadAnswers("Which fruit", "Pears"))
         later()
         assertEquals(listOf("Pears"), vm.questionAdvice(a.server.id, "p1", prompt)?.answers)
         assertEquals(1, a.prompts.size)

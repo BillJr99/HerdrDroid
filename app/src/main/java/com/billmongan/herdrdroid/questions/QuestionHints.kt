@@ -182,9 +182,9 @@ internal fun readQuestionHints(
 internal class QuestionHints(private val vm: AppViewModel) {
     private val turns = AdviceTurns()
 
-    // The server scanner skips working panes. Only use questions already confirmed by the phone.
+    // The scanner skips working panes even when the phone displays a confirmed question as Needs You.
     private fun AdviceQuestion.phoneOnly() = permission ||
-        vm.paneOn(serverId, pane.id)?.status == com.billmongan.herdrdroid.herdr.Status.WORKING
+        vm.paneOn(serverId, pane.id)?.sendStatus == com.billmongan.herdrdroid.herdr.Status.WORKING
 
     fun askAgain(server: String, matches: (AdviceQuestion) -> Boolean) {
         val q = known[server].orEmpty().singleOrNull(matches) ?: return
