@@ -6,7 +6,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Keeps the test-order hazard from coming back (see IdleMainLooperRule and the README's
+ * Keeps the test-order hazard from coming back (see IdleMainLooperRule and `docs/tests.md` under
  * "Test-order hazard"). Every Robolectric test class shares one Compose main-thread dispatcher with
  * the rest of the JVM, so each one must reset and drain it:
  *
