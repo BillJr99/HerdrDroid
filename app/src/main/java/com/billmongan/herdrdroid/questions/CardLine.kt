@@ -206,7 +206,7 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
         for (step in 1..slots.size) {
             val candidate = slots[(at + step) % slots.size]
             if (candidate == from) break
-            if (items[candidate]?.openable == true) return candidate.also { open(it) }
+            if (items[candidate]?.openable == true) return items[candidate].also { open(candidate) }
         }
         return null
     }
@@ -227,7 +227,7 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
             // A lone card cannot be put behind anything, so skipping it opens it again.
             ?: from
         openId = null
-        return next.also { open(it) }
+        return items[next].also { open(next) }
     }
 
     /** Answers the open card. It waits in [CardState.ANSWERED] for the one Send, and the next card opens. */
@@ -239,7 +239,7 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
             val at = slots.indexOf(identity)
             val next = slots.drop(at + 1).firstOrNull { items[it]?.openable == true }
                 ?: slots.firstOrNull { items[it]?.openable == true && it != identity }
-            return next?.also { open(it) }
+            return next?.let { items[it].also { open(it) } }
         }
         return it
     }
