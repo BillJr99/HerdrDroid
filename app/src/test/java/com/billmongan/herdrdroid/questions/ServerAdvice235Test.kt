@@ -50,7 +50,8 @@ class ServerAdvice235Test {
 
     /** hd-advice-coverage-1231 point 7: worker prose file (no options) fills phone prose card with Yes/No options. */
     @Test fun workerProseFileFillsPhoneProseCard() {
-        val prose = AdviceQuestion("227ed051" + "0".repeat(24), "b".repeat(64), pane, "Push now?", listOf("Yes", "No"), "", isProse = true)
+        val prose = AdviceQuestion("227ed051" + "0".repeat(24), "b".repeat(64), pane, "Push now?", listOf("Yes", "No"), "",
+            prose = com.billmongan.herdrdroid.ui.TextQuestion("Push now?", "Push now?", emptyList()))
         val reply = readQuestionHints(
             "coordinator/$id " + JSONObject().put("v", 2).put("id", id).put("digest", digest).put("pane", "p")
                 .put("question", "Push now?").put("answer", "yes").put("reason", "CI is green.").put("by", "lead"),
