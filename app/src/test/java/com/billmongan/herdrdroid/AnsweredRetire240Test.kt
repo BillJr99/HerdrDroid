@@ -35,7 +35,7 @@ class AnsweredRetire240Test {
             rig.a.ask("Q-1")
             rig.read()
             rig.send(rig.row("Q-1") to true)
-            assertEquals(emptyList(), rig.vm.waiting.open().map { it.item.id })
+            assertEquals(emptyList<String>(), rig.vm.waiting.open().map { it.item.id })
         } finally {
             rig.close()
         }
