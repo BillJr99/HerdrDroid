@@ -777,6 +777,7 @@ class Advice234Test {
         a.plugins.script = { command, _ ->
             JSONObject().put("ok", true).apply {
                 if (command == "info") put("id", "herdrdroid.advice").put("interface", 1)
+                    .put("version", "1.5.0").put("keys", JSONObject())
                     .put("running", true).put("last_round", System.currentTimeMillis() / 1000)
             }
         }
@@ -785,6 +786,25 @@ class Advice234Test {
         settle { service.active(a.server.id) }
         assertTrue(service.active(a.server.id))
         assertTrue(a.prompts.isEmpty())
+    }
+
+    @Test fun fourUntrackedCardsGetAdviceOnceWithoutReopeningOrAnswering() = adviceRig {
+        startAdvicePlugin()
+        question(a, menu)
+        for (id in 1..3) a.ask("Q-$id")
+        look()
+        assertEquals(3, vm.waiting.open().size)
+        assertTrue(a.prompts.isEmpty())
+        later(35)
+        settle { a.prompts.size >= 2 }
+        assertTrue(vm.pluginChecks.recommendations.active(a.server.id))
+        assertEquals(1, a.leadAnswers("Which cleanup", "Keep everything"))
+        for (id in 1..3) assertEquals(1, a.leadAnswers("Q-$id", "no"))
+        later(2); later(2)
+        assertEquals("Keep everything", vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt))?.answer)
+        assertEquals(3, vm.waiting.open().count { vm.waiting.hintOf(it)?.coordinator == true })
+        assertEquals(2, a.prompts.size)
+        assertTrue(a.keys.isEmpty())
     }
 
     @Test fun workingClaudeQuestionInWordsGetsAdviceOnce() = adviceRig {
