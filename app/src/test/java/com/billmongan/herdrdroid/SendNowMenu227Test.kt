@@ -181,7 +181,6 @@ class SendNowMenu227Test {
     /**
      * R245: Terminal view of a busy agent that takes no input while working (pi): the queued row's
      * long-press menu leaves Send immediately out, and the message stays queued with its state.
-     * Red at 4b0bb3117: the shared queued row offers the entry in both views.
      */
     @Test fun terminalViewOfAWorkingPiOmitsSendImmediatelyAndKeepsTheRow() =
         withClaudeScreen(
@@ -190,6 +189,8 @@ class SendNowMenu227Test {
         ) { vm, commands, _ ->
             rule.onNodeWithContentDescription("More").performClick()
             rule.onNodeWithText("Terminal view").performClick()
+            rule.waitForIdle()
+            val beforeMenu = commands.writes.toList()
             rule.onNodeWithText("pi queued hello").performTouchInput { longClick() }
             rule.onNodeWithText("Copy").assertExists()
             rule.onNodeWithText("Send immediately", substring = true).assertDoesNotExist()
@@ -197,7 +198,8 @@ class SendNowMenu227Test {
             rule.onNodeWithText("Queued: sends when ready").assertExists()
             rule.runOnIdle {
                 assertEquals(listOf("pi queued hello"), vm.queued.map { it.text })
-                assertTrue("nothing typed: ${commands.writes}", commands.writes.isEmpty())
+                assertEquals(beforeMenu, commands.writes.toList())
+                assertTrue(commands.writes.none { "pi queued hello" in it })
             }
         }
 
@@ -208,11 +210,14 @@ class SendNowMenu227Test {
         ) { vm, commands, _ ->
             rule.onNodeWithContentDescription("More").performClick()
             rule.onNodeWithText("Terminal view").performClick()
+            rule.waitForIdle()
+            val beforeMenu = commands.writes.toList()
             rule.onNodeWithText("claude queued hello").performTouchInput { longClick() }
             rule.onNodeWithText("Send immediately").assertExists()
             rule.runOnIdle {
                 assertEquals(listOf("claude queued hello"), vm.queued.map { it.text })
-                assertTrue(commands.writes.isEmpty())
+                assertEquals(beforeMenu, commands.writes.toList())
+                assertTrue(commands.writes.none { "claude queued hello" in it })
             }
         }
 

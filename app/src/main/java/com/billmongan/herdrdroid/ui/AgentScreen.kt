@@ -1367,7 +1367,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         onRemove = { if (vm.cancelQueued(q)) removed = q.text.takeIf { editable } },
                         sendLabel = if (!overdue && backgroundSupport(pane?.agent, pane?.agentName ?: "") == null)
                             "Send immediately (background running tasks)" else label,
-                        onSend = sendRow,
+                        onSend = if (inChat || immediate || overdue) sendRow else null,
                         questionHint = questionOpen,
                     )
                 }
