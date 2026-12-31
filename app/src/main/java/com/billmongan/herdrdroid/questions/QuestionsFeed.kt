@@ -111,7 +111,7 @@ class QuestionsFeed(
         if (old != null && old.state != EntryState.READING && old.state != EntryState.UNREAD) return
         if (key in pressHolds || key in typingHolds) return
         val src = sources().firstOrNull { it.key == key } ?: return
-        if (old != null && !sameOccupant(old.source.pane, pane)) return
+        if (old != null && !QuestionsAggregator.sameOccupant(old.source.pane, pane)) return
         aggregator.applyRead(src, QuestionRead(prompt, streamedTarget(src)))
         publish()
     }
