@@ -34,6 +34,7 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
     private fun key(server: String, pane: String) = "$server|$pane"
 
     fun put(server: String, card: CachedCard) {
+        if (card.prompt.codexQueued && answeredQueue(server, card.pane, card.prompt)) return
         if (cards.size >= MAX) cards.minByOrNull { it.value.at }?.let { cards.remove(it.key) }
         val prompt = if (card.prompt.ompApproval)
             card.prompt.keepOmpCommand(get(server, card.pane.id, card.pane)?.prompt) else card.prompt
@@ -65,14 +66,32 @@ internal class CardCache(private val clock: () -> Long = android.os.SystemClock:
     private fun CachedCard.canPreview(now: Pane) = prompt.codexQueued &&
         now.sameCardOccupant(pane)
 
+    private val answered = mutableStateMapOf<String, CachedCard>()
+
+    fun answeredQueue(server: String, pane: Pane, prompt: Prompt): Boolean {
+        val last = answered[key(server, pane.id)] ?: return false
+        return clock() - last.at < 8_000L && last.canPreview(pane) &&
+            CodexQueuedQuestion.answerFits(last.prompt, prompt)
+    }
+
+    fun dropAnsweredQueue(server: String, pane: Pane, answered: Prompt) {
+        this.answered.entries.removeAll { clock() - it.value.at >= 8_000L }
+        this.answered[key(server, pane.id)] = CachedCard(pane, answered, "", clock())
+        val card = cards[key(server, pane.id)] ?: return
+        if (card.canPreview(pane) && CodexQueuedQuestion.answerFits(answered, card.prompt)) drop(server, pane.id)
+    }
+
     fun drop(server: String, pane: String) { cards.remove(key(server, pane)) }
 
     /** Drops the card kept under a `server|pane` [key], as the Questions feed's explicit re-read asks. */
     fun dropKey(key: String) { cards.remove(key) }
 
-    fun dropServer(server: String) { cards.keys.filter { it.startsWith("$server|") }.forEach(cards::remove) }
+    fun dropServer(server: String) {
+        cards.keys.filter { it.startsWith("$server|") }.forEach(cards::remove)
+        answered.keys.filter { it.startsWith("$server|") }.forEach(answered::remove)
+    }
 
-    fun clear() = cards.clear()
+    fun clear() { cards.clear(); answered.clear() }
 
     /** A fresh pane list: an agent that stopped waiting, was replaced or (in a [complete] list) is gone takes its card with it. */
     fun listed(server: String, panes: List<Pane>, complete: Boolean) {

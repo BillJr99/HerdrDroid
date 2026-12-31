@@ -105,10 +105,12 @@ jobs:
             # GitHub refuses the workflow token a tag on some old commits (403 "Resource not accessible by
             # integration" on the commit that imported 0.6.0 and later APKs, 2026-11-15); fall back to
             # this run's commit, which still carries the same committed APK.
-            gh release create "v$v" "${assets[@]}" --target "$target" \
-              --title "HerdrDroid $v" --notes "$notes" --latest=$latest \
-              || { [ "$target" != "$GITHUB_SHA" ] && echo "tag on $target refused; using $GITHUB_SHA" && \
-                   gh release create "v$v" "${assets[@]}" --target "$GITHUB_SHA" \
-                     --title "HerdrDroid $v" --notes "$notes" --latest=$latest; }
+            if ! gh release create "v$v" "${assets[@]}" --target "$target" \
+              --title "HerdrDroid $v" --notes "$notes" --latest=$latest; then
+              if [ "$target" = "$GITHUB_SHA" ]; then exit 1; fi
+              echo "tag on $target refused; using $GITHUB_SHA"
+              gh release create "v$v" "${assets[@]}" --target "$GITHUB_SHA" \
+                --title "HerdrDroid $v" --notes "$notes" --latest=$latest
+            fi
             echo "released v$v with ${#patch_assets[@]} patch asset(s) (latest=$latest)"
           done

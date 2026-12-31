@@ -52,6 +52,40 @@ class LoginCard2213UiTest {
         )
     }
 
+    @Test fun pasteOnlyAcceptsTextWithoutTerminalControlKeys() {
+        assertTrue(directTerminalText("type this without Enter", blocked = false))
+        for (value in listOf("", "one\ntwo", "one\r", "\u001b[A", "a\tb", "a\u2028b", "a\u2029b")) {
+            assertTrue(!directTerminalText(value, blocked = false))
+        }
+    }
+
+    @Test fun terminalPasteCannotChooseAnAnswerWithoutEnter() {
+        for (value in listOf("1", "0", "y", "n", "ordinary text")) {
+            assertTrue(directTerminalText(value, blocked = false))
+            assertTrue(!directTerminalText(value, blocked = true))
+        }
+    }
+
+    @Test fun terminalUsesTheGuardedPasteFieldOnlyDuringSignIn() {
+        val shot = File(golden, "claude/login-paste-back.screen.txt").readText()
+        val login = checkNotNull(terminalLogin("claude", shot, false))
+        assertTrue(!login.displayOnly)
+        assertTrue(checkNotNull(terminalLogin("claude", shot, true)).displayOnly)
+        assertNull(terminalLogin("claude", shot + "\nLogin successful.\n", false))
+        assertNull(terminalLogin("claude", "ordinary chat", false))
+        assertNull(terminalLogin("codex", File(golden, "codex/login-device-code.screen.txt").readText(), false))
+        var complete: ((AppViewModel.LoginResult) -> Unit)? = null
+        var sends = 0
+        rule.setContent {
+            LoginCard(login, "Claude", {}, { _, _, _ -> }, { _, done -> sends++; complete = done }, {}, {})
+        }
+        rule.onNodeWithTag("login-code-field").performTextInput("sample-only")
+        rule.onNodeWithTag("login-send-code").performClick().assertIsNotEnabled()
+        rule.runOnIdle { checkNotNull(complete)(AppViewModel.LoginResult.SENT) }
+        rule.onNodeWithTag("login-send-code").assertIsNotEnabled()
+        assertEquals(1, sends)
+    }
+
     @Test fun pasteBackCardOpensTheLinkSendsTheCodeAndClearsTheField() {
         val calls = Calls()
         show("claude", "claude/login-paste-back.screen.txt", calls)

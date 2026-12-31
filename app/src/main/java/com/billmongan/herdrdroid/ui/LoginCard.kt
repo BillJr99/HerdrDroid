@@ -60,6 +60,7 @@ internal fun LoginCard(
     var code by remember(identity) { mutableStateOf("") }
     var shown by remember(identity) { mutableStateOf(false) }
     var problem by remember(identity) { mutableStateOf<String?>(null) }
+    var submitting by remember(identity) { mutableStateOf(false) }
     Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, border = BorderStroke(1.5.dp, Palette.Blue),
         modifier = Modifier.fillMaxWidth().testTag("login-card")) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -95,7 +96,7 @@ internal fun LoginCard(
             }
             if (prompt.flow == LoginFlow.PASTE_BACK && !prompt.displayOnly) {
                 OutlinedTextField(
-                    value = code, onValueChange = { code = it; problem = null },
+                    enabled = !submitting, value = code, onValueChange = { code = it; problem = null },
                     label = { Text("Paste code") }, singleLine = true,
                     visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password),
@@ -104,8 +105,11 @@ internal fun LoginCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
-                            val sending = code
-                            onSendCode(sending) { result ->
+                            if (submitting) return@Button
+                            submitting = true
+                            shown = false
+                            onSendCode(code) { result ->
+                                submitting = false
                                 when (result) {
                                     // Typed, or maybe typed: the code leaves this screen either way.
                                     AppViewModel.LoginResult.SENT, AppViewModel.LoginResult.MAYBE_SENT -> { code = ""; problem = null }
@@ -114,9 +118,9 @@ internal fun LoginCard(
                                 }
                             }
                         },
-                        enabled = com.billmongan.herdrdroid.herdr.loginCodeIsSendable(code),
+                        enabled = !submitting && com.billmongan.herdrdroid.herdr.loginCodeIsSendable(code),
                         modifier = Modifier.testTag("login-send-code"),
-                    ) { Text("Send") }
+                    ) { Text(if (submitting) "Sending…" else "Send") }
                     TextButton(onClick = { shown = !shown }) { Text(if (shown) "Hide code" else "Show code") }
                 }
             }
@@ -142,12 +146,21 @@ internal fun PaneLoginCard(
     vm: AppViewModel, paneId: String, agent: String?, agentName: String, screenText: String,
     status: com.billmongan.herdrdroid.herdr.Status,
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     if (vm.paneReadProblem != null) return
     val working = status == com.billmongan.herdrdroid.herdr.Status.WORKING
     val prompt = remember(screenText, agent, working) {
         com.billmongan.herdrdroid.herdr.loginForCard(agent, screenText, working)
     } ?: return
+    PaneLoginForm(vm, paneId, agentName, prompt)
+}
+
+/** Only a live paste-back flow replaces the normal Terminal composer. */
+internal fun terminalLogin(agent: String?, text: String, working: Boolean): LoginPrompt? =
+    com.billmongan.herdrdroid.herdr.loginForCard(agent, text, working)?.takeIf { it.flow == LoginFlow.PASTE_BACK }
+
+@Composable
+internal fun PaneLoginForm(vm: AppViewModel, paneId: String, agentName: String, prompt: LoginPrompt) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var notice by remember(prompt.harness, prompt.flow, prompt.authKey, prompt.deviceCode) { mutableStateOf<String?>(null) }
     fun finished(result: AppViewModel.LoginResult) {
         notice = when (result) {
@@ -166,7 +179,16 @@ internal fun PaneLoginCard(
             val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
             runCatching { clipboard?.setPrimaryClip(loginClip(label, text, sensitive)) }
         },
-        onSendCode = { code, done -> vm.runLoginAction(paneId, Herdr.LoginAction.CODE, prompt, code) { r -> finished(r); done(r) } },
+        onSendCode = { code, done ->
+            vm.runLoginAction(paneId, Herdr.LoginAction.CODE, prompt, code) { result ->
+                when (result) {
+                    AppViewModel.LoginResult.SENT -> notice = "Code sent. Waiting for the sign-in screen to update."
+                    AppViewModel.LoginResult.MAYBE_SENT -> notice = "Check the sign-in screen before sending again."
+                    else -> finished(result)
+                }
+                done(result)
+            }
+        },
         onRunLogin = { vm.runLoginAction(paneId, Herdr.LoginAction.COMMAND, prompt, null, ::finished) },
         onCancel = { vm.runLoginAction(paneId, Herdr.LoginAction.CANCEL, prompt, null, ::finished) },
         notice = notice,

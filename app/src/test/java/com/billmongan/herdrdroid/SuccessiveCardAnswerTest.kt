@@ -831,6 +831,29 @@ class SuccessiveCardAnswerTest {
 
     private fun robustClaude(name: String) = res("/screens/claude/captured-2214-robust/$name.ansi")
 
+    @Test fun directPasteTypesOnceIntoAnUnchangedComposer() = fixture("claude", robustClaude("after-cancel")) {
+        status(Status.IDLE)
+        val terminal = readTerminal()
+        var pasted = false
+        vm.pasteTerminalText("p1", terminal, "Draft", direct = true) { pasted = true }
+        drainUntil { pasted }
+        assertEquals(listOf("text:Draft"), sent)
+    }
+
+    @Test fun directPasteStopsWhenAQuestionReplacesTheComposer() = fixture("claude", robustClaude("after-cancel")) {
+        status(Status.IDLE)
+        val old = readTerminal()
+        frame = robustClaude("first")
+        assertTrue(old.text != readTerminal().text)
+        status(Status.IDLE)
+        var finished = false
+        vm.pasteTerminalText("p1", old, "1", finished = { finished = true }, direct = true) {
+            error("Stale paste delivered")
+        }
+        assertTrue(finished)
+        assertTrue(sent.isEmpty())
+    }
+
     @Test fun terminalPasteWhileClaudeQuestionIsOpenDoesNotPressEnter() = fixture("claude", robustClaude("first")) {
         val terminal = readTerminal()
         frame = robustClaude("revisit-focused")

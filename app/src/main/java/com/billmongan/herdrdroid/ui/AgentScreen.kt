@@ -572,7 +572,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     LaunchedEffect(paneId, rawArmed, status, prompt == null, promptLike) {
         if (rawArmed && status != Status.NEEDS_YOU && prompt == null && !promptLike) vm.disarmRawAnswer(paneId)
     }
-    fun send(steer: Boolean = false) {
+    // A question, or any other card, waits in Chat, also one that could be read only after the way here.
+    fun chatHasCard() = commandScreen != null || prompt != null || rawAnswerWanted || promptLike ||
+        isHermes && vm.hermesGatewayPrompts.isNotEmpty() || pane != null && (vm.bangCardsInPane(pane).isNotEmpty() || vm.waiting.chat.rows(vm.current?.id.orEmpty(), pane).isNotEmpty())
+    // Even a single digit without Enter can select an answer.
+    fun mayPaste(text: String) = directTerminalText(text, questionOpen || status == Status.NEEDS_YOU ||
+        vm.pane(paneId)?.status == Status.NEEDS_YOU || vm.terminalReadProblem != null || chatHasCard())
+    fun send(steer: Boolean = false, pasteOnly: Boolean = false) {
         if (draftServer != vm.current?.id) return
         if (!fullTerminal && answerDraft == null && message != normalMessage) return
         if (fullTerminal) {
@@ -583,10 +589,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // through the Chat view's own route ([AppViewModel.sendComposerText]: the agent's typing, Enter and
             // read-back, held for a dialog on its fresh read). Only a usage panel or OpenCode's background
             // drawer, which take raw keys, still get the text pasted as at the keyboard.
-            if (!questionOpen && (usageBlocksInput || backgroundDrawer)) {
+            if (pasteOnly && (terminalFrame == null || !mayPaste(text))) return
+            if (pasteOnly || !questionOpen && (usageBlocksInput || backgroundDrawer)) {
                 if (heldRows != null) { vm.current?.id?.let { vm.noteInputRefusal(it, paneId, com.billmongan.herdrdroid.HELD_KEY_REFUSAL) }; return }
                 pastingTerminal = true
-                vm.pasteTerminalText(paneId, terminalFrame, text, finished = { pastingTerminal = false }) {
+                vm.pasteTerminalText(paneId, terminalFrame, text, direct = pasteOnly, finished = { pastingTerminal = false }) {
                     if (terminalDraft == text) terminalDraft = ""
                 }
                 follow.reopen()
@@ -1577,17 +1584,23 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // 2.2.20: an answer that waits, or was dropped, is said here in one line whatever the terminal shows.
             // 2.2.33: no question card here: "Back to chat" below leads to it.
             if (fullTerminal) vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) }
-            if (fullTerminal) {
+            val signIn = if (fullTerminal && terminalFrame != null && vm.terminalReadProblem == null &&
+                !usageBlocksInput && !backgroundDrawer) {
+                remember(terminalFrame.text, terminalFrame.live.agent, status) {
+                    terminalLogin(terminalFrame.live.agent, terminalFrame.text, status == Status.WORKING)
+                }
+            } else null
+            if (fullTerminal && signIn == null) {
                 val found = remember(terminalFrame?.text) { screenLinks(terminalFrame?.text.orEmpty()) }
-                // A question, or any other card, waits in Chat, also one that could be read only after the way here.
-                val chatWaits = commandScreen != null || prompt != null || rawAnswerWanted || promptLike ||
-                    isHermes && vm.hermesGatewayPrompts.isNotEmpty() || pane != null && (vm.bangCardsInPane(pane).isNotEmpty() || vm.waiting.chat.rows(vm.current?.id.orEmpty(), pane).isNotEmpty())
-                if (chatWaits || found.urls.isNotEmpty() || found.codes.isNotEmpty()) {
+                val chatWaits = chatHasCard()
+                val offerPaste = terminalFrame != null && !pastingTerminal && mayPaste(terminalDraft)
+                if (offerPaste || chatWaits || found.urls.isNotEmpty() || found.codes.isNotEmpty()) {
                     val clipboard = LocalClipboardManager.current
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (offerPaste) ComposerChip("Paste into Terminal", false) { send(pasteOnly = true) }
                         // With a question open, its card is one tap away.
                         if (chatWaits) ComposerChip("Back to chat", false) { fullTerminal = false; vm.pickTerminal(paneId, false) }
                         commandScreen?.let { c ->
@@ -1632,7 +1645,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             if (pane != null && (typingAnswer || message.isNotBlank())) {
                 vm.current?.let { server -> ReplyDestination(pane.tabName, server.label, replying = typingAnswer) }
             }
-            if (typingAnswer && answerDraft != null) {
+            if (signIn != null) {
+                Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+                    PaneLoginForm(vm, paneId, pane?.agentName ?: "the agent", signIn)
+                }
+            } else if (typingAnswer && answerDraft != null) {
                 ChatTypedAnswerBar(
                     draft = answerDraft,
                     sending = vm.answerInFlight(paneId),
@@ -3577,6 +3594,9 @@ internal fun runningPill(w: com.billmongan.herdrdroid.herdr.WorkInfo, agent: Str
     }
     return if (done > 0) RunningPill("$done done", "Nothing running, $done finished", false) else null
 }
+
+internal fun directTerminalText(text: String, blocked: Boolean) =
+    !blocked && text.isNotBlank() && text.none { it.isISOControl() || it == '\u2028' || it == '\u2029' }
 
 /** 2.2.7: the message box's text as a property backed by the view model's draft for this pane. */
 internal class ComposerDraftBox(private val vm: AppViewModel, private val paneId: String) {

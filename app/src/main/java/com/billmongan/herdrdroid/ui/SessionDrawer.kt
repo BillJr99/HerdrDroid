@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billmongan.herdrdroid.panePaceFor
 import com.billmongan.herdrdroid.quotaOffline
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.sendRemotePromptUntil
@@ -178,7 +179,7 @@ fun SessionDrawer(vm: AppViewModel, opening: Boolean = true, clock: () -> Long =
             val row: @Composable (AppViewModel.Session) -> Unit = { s ->
                 SessionRow(
                     vm, s, marked = coordinators[s.server.id] == s.pane.id, open = s.current && s.pane.id == openId, model = vm.modelFor(s.server.id, s.pane.id),
-                    quota = vm.quotaFor(s.server.id, s.pane, s.current),
+                    quota = vm.panePaceFor(s.server.id, s.pane, s.current),
                     lastActivity = vm.lastActivityText(s.server.id, s.pane, activityNowMs, shownStatus = s.status),
                     warningCount = vm.warningFor(s.pane, s.server.id), draft = s.paneDraft,
                     chatDraft = s.pending,
