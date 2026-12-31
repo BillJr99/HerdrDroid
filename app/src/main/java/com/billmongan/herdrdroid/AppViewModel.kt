@@ -12784,16 +12784,11 @@ class AppViewModel internal constructor(
         return OpenCodeSendRead(fresh, connection, text).takeIf { text.isNotBlank() && sameTarget() }
     }
 
-    /**
-     * 2.2.8 (Codex's review 1): a message queued behind a question goes only to the occupant it was
-     * queued for. When another agent or session holds the pane now, it leaves the queue and goes back
-     * to the message box, with a note, and is never sent to the new occupant. True when it was moved.
-     */
+    /** Return true when a change of recipient sends the row back to drafts or holds a split. */
     internal fun occupantChanged(q: QueuedPrompt, now: Pane): Boolean {
         val bound = q.occupant ?: return false
         if (bound.sameCardOccupant(now)) return false
-        // A running job can change the foreground folder without replacing the agent.
-        // Only an ordinary message can follow it. Keep every other identity field pinned.
+        // Only ordinary messages can follow the same session to a new folder.
         if (!q.command && q.report == null && q.splitLabel == null && !q.steerWhenReady &&
             !bound.agent.isNullOrBlank() && !bound.sessionId.isNullOrBlank() &&
             bound.copy(cwd = now.cwd).sameCardOccupant(now)) return false
@@ -13360,8 +13355,7 @@ class AppViewModel internal constructor(
         if (occupantChanged(now, target)) return
         markSending(now.id)
         updateQueued(now.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = false, note = null) }
-        // Bind the write to the folder just checked. The fresh server read and final
-        // occupant check must still match this entire snapshot before any text goes out.
+        // The server must still match this folder and occupant at delivery.
         val bound = if (now.report == null) now.bound()?.copy(occupant = target) else now.bound()?.copy(
             admitted = { crashDelivery.permits(now, target) },
             onDenied = {
