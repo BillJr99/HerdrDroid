@@ -557,10 +557,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun busy(row: AskRow): Boolean = deciding[row.noteKey] == true
     /** A decision the tool recorded retires its row at once; the next read confirms it (a row the server still holds comes back). */
     fun retireDecided(row: AskRow) {
-        val current = rows[row.serverId] ?: return
+        val current = rows[row.serverId].orEmpty()
+        if (current.any { it.noteKey == row.noteKey && it.key != row.key }) return
         val remaining = current.filterNot { it.key == row.key }
-        if (remaining.size == current.size) return
-        rows = rows + (row.serverId to remaining)
+        if (remaining.size != current.size) rows = rows + (row.serverId to remaining)
+        // A concurrent refresh can remove the row before this decision reaches Chat.
         dropMatchingCard(row, remaining)
     }
 
@@ -728,7 +729,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         })
         if (exit == MASKED_EXIT) masked[row.key] = true
         if (exit == 0 || exit == ALREADY_EXIT) {
-            rows = rows + (row.serverId to rows[row.serverId].orEmpty().filterNot { it.key == row.key })
+            retireDecided(row)
             notes.remove(row.noteKey)
             chat.finish(row, if (mine) words else text, approve)
             if (mine && approve) chat.follow(row)

@@ -11578,7 +11578,7 @@ class AppViewModel internal constructor(
             if (onScreen) continue
             when {
                 p.status == Status.NEEDS_YOU -> alertJobs.put(key, viewModelScope.launch {
-                    if (p.agent.equals("muse", true) && cardCache.get(serverId, p.id, p) == null) {
+                    if (p.agent.equals("muse", true)) {
                         delay(com.billmongan.herdrdroid.questions.QuestionsAggregator.SETTLE_MS)
                         if (museWaits[key]?.first?.sameCardOccupant(p) != true) return@launch
                     }
@@ -14389,8 +14389,10 @@ class AppViewModel internal constructor(
         if (p.status == Status.NEEDS_YOU) (if (p.openCodeStaleBlock) Status.IDLE else p.goneOn)?.let { return it }
         // A short Muse tool review reports blocked. Keep reading for real menus during the grace period.
         if (serverId != null && p.status == Status.NEEDS_YOU && p.agent.equals("muse", true) &&
-            museWaits[serverId to p.id]?.let { !it.second && it.first.sameCardOccupant(p) } == true &&
-            cardCache.get(serverId, p.id, p) == null) return Status.WORKING
+            museWaits[serverId to p.id]?.let { it.second && it.first.sameCardOccupant(p) } != true &&
+            questionsFeed.entries.none { it.state == com.billmongan.herdrdroid.questions.EntryState.READY &&
+                it.source.serverId == serverId && it.source.pane.id == p.id && it.source.pane.sameCardOccupant(p) }
+        ) return Status.WORKING
         val here = serverId == current?.id
         if (here && requiresLivePiQuestion(p) && currentPiQuestion(p) != null) return Status.NEEDS_YOU
         if (here && p.status == Status.NEEDS_YOU && hermesState != Status.NEEDS_YOU) {

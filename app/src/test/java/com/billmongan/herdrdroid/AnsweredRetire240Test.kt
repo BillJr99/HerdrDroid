@@ -65,6 +65,7 @@ class AnsweredRetire240Test {
             val row = rig.read().single()
             val card = Prompt("Run this?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)),
                 parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, command))))
+            assertEquals(pane, rig.vm.waiting.chat.paneFor(row))
             val cache = rig.vm.cardCache
             cache.put(row.serverId, CachedCard(pane, card, "", android.os.SystemClock.elapsedRealtime()))
             assertTrue(cache.get(row.serverId, pane.id, pane) != null)

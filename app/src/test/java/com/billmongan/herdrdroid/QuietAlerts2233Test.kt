@@ -66,6 +66,23 @@ class QuietAlerts2233Test {
         idle()
     }
 
+    @Test fun cachedMuseMenuCannotConfirmANewBriefBlock() {
+        val blocked = pane.copy(agent = "muse", status = Status.NEEDS_YOU)
+        val working = blocked.copy(status = Status.WORKING)
+        poll(working)
+        val old = com.billmongan.herdrdroid.herdr.Prompt("Previous menu", emptyList())
+        vm.cardCache.put(server.id, CachedCard(blocked, old, "", android.os.SystemClock.elapsedRealtime()))
+        assertEquals(Status.WORKING, vm.shownStatus(blocked, server.id))
+        poll(blocked)
+        assertTrue(vm.questionSources().any { it.pane.id == pane.id && it.candidate })
+        assertEquals(0, vm.openQuestionCount())
+        assertTrue(vm.visibleInboxQuestions().none { it.source.pane.id == pane.id })
+        poll(working)
+        settle()
+        assertFalse(Notify.isShowing(app, server.id, pane.id))
+        assertEquals(0, vm.serverWaitingCount(server.id))
+    }
+
     @Test fun aBriefMuseBlockWithoutAnOpenFeedNeverRaisesTheBadge() {
         val blocked = pane.copy(agent = "muse", status = Status.NEEDS_YOU)
         poll(blocked.copy(status = Status.WORKING))

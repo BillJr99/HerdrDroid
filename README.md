@@ -1657,7 +1657,7 @@ To keep a new test class safe:
 
 ### 2.3.22
 
-Waiting on you shows approvals before recommendations arrive, reads servers independently and removes answered cards. Checkboxes and unfinished steps stay visible. Queued messages follow folder changes within a session. Review your answers before tapping Submit.
+Waiting on you shows approvals before recommendations arrive, reads servers independently and removes answered cards. Checkboxes and unfinished steps stay visible. A saved Muse menu no longer triggers a new alert during a brief tool check. Queued messages follow folder changes within a session. Review your answers before tapping Submit.
 
 ### 2.3.21
 

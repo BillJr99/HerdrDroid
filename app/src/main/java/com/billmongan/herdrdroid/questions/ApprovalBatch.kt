@@ -276,8 +276,6 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     private fun keep(came: List<AskResult>) = came.forEach { r ->
         val end = ends.remove(r.row.noteKey)
         end?.invoke(r.done)
-        // A recorded decision retires its row at once; the next read confirms it.
-        if (r.done) waiting.retireDecided(r.row)
         results.removeAll { it.row.noteKey == r.row.noteKey }
         // The one line of "Answer as recommended" counts those that went; what did not stays to be read.
         if (end == null || !r.done) results += r
