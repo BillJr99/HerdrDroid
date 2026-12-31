@@ -362,7 +362,7 @@ internal fun heldKeyMatches(shown: String, live: String, agent: String?, version
 }
 
 /** A key held back because the live screen changed under it: the line names it and offers it to the frame on screen now. */
-data class HeldKey(val serverId: String, val paneId: String, val key: String, val shown: String)
+data class HeldKey(val serverId: String, val paneId: String, val key: String, val live: String)
 var heldKeys by mutableStateOf<List<HeldKey>>(emptyList())
     internal set
 
@@ -374,19 +374,19 @@ internal fun AppViewModel.dismissHeldKey(paneId: String) {
     heldKeys = heldKeys.filterNot { it.serverId == sid && it.paneId == paneId }
 }
 
-/** Sends the held key once, to the frame on screen now. With no live frame the line stays and the button asks again. */
+/** Sends the held key once, to the frame the banner was drawn for. With no live frame, or one that changed again, the line stays. */
 internal fun AppViewModel.sendHeldKeyOnce(paneId: String) {
     val sid = current?.id ?: return
     val held = heldKeys.firstOrNull { it.serverId == sid && it.paneId == paneId } ?: return
     val frame = terminalFrame(paneId) ?: return
-    // The frame is re-checked here, not only when the banner was drawn: a dialog that appears after it asks again.
-    if (!heldKeyMatches(held.shown, frame.text, frame.live.agent, versionFor(sid, frame.live.agent))) return
+    // The frame is re-checked here against the one the banner was drawn for: a dialog that appears after it asks again.
+    if (!heldKeyMatches(held.live, frame.text, frame.live.agent, versionFor(sid, frame.live.agent))) return
     heldKeys = heldKeys.filterNot { it === held }
     sendTerminalKeys(paneId, frame, held.key)
 }
 
 /** Text held back because the live screen changed under it: the line offers it to the frame on screen now. */
-data class HeldText(val serverId: String, val paneId: String, val text: String, val shown: String)
+data class HeldText(val serverId: String, val paneId: String, val text: String, val live: String)
 var heldTexts by mutableStateOf<List<HeldText>>(emptyList())
     internal set
 
@@ -398,13 +398,13 @@ internal fun AppViewModel.dismissHeldText(paneId: String) {
     heldTexts = heldTexts.filterNot { it.serverId == sid && it.paneId == paneId }
 }
 
-/** Pastes the held text once, to the frame on screen now. With no live frame the line stays and the button asks again. */
+/** Pastes the held text once, to the frame the banner was drawn for. With no live frame, or one that changed again, the line stays. */
 internal fun AppViewModel.sendHeldTextOnce(paneId: String) {
     val sid = current?.id ?: return
     val held = heldTexts.firstOrNull { it.serverId == sid && it.paneId == paneId } ?: return
     val frame = terminalFrame(paneId) ?: return
-    // The frame is re-checked here, not only when the banner was drawn: a dialog that appears after it asks again.
-    if (!heldKeyMatches(held.shown, frame.text, frame.live.agent, versionFor(sid, frame.live.agent))) return
+    // The frame is re-checked here against the one the banner was drawn for: a dialog that appears after it asks again.
+    if (!heldKeyMatches(held.live, frame.text, frame.live.agent, versionFor(sid, frame.live.agent))) return
     heldTexts = heldTexts.filterNot { it === held }
     pasteTerminalText(paneId, frame, held.text)
 }
@@ -431,7 +431,7 @@ internal fun AppViewModel.pasteTextOnceLive(paneId: String, shown: String, text:
                 pasteTerminalText(paneId, frame, text, direct = direct, finished = finished, delivered = delivered)
             } else {
                 heldTexts = heldTexts.filterNot { it.serverId == sid && it.paneId == paneId } +
-                    HeldText(sid, paneId, text, shown)
+                    HeldText(sid, paneId, text, frame.text)
             }
         }
     }
@@ -458,7 +458,7 @@ internal fun AppViewModel.sendKeyOnceLive(paneId: String, shown: String, key: St
                 sendTerminalKeys(paneId, frame, key)
             } else {
                 heldKeys = heldKeys.filterNot { it.serverId == sid && it.paneId == paneId } +
-                    HeldKey(sid, paneId, key, shown)
+                    HeldKey(sid, paneId, key, frame.text)
             }
         }
     }
