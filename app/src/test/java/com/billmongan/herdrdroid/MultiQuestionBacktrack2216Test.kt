@@ -39,6 +39,18 @@ import org.robolectric.Shadows.shadowOf
 
 @RunWith(AndroidJUnit4::class)
 class MultiQuestionBacktrack2216Test {
+    @Test fun submitReviewsMatchTheWorker() {
+        val pane = Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/fixture", terminalId = "t1")
+        val cases = org.json.JSONArray(checkNotNull(javaClass.getResource("/submit-reviews-2322.json")).readText())
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i)
+            val prompt = checkNotNull(detectPrompt(case.getString("screen"), true, "claude"))
+            val advice = com.billmongan.herdrdroid.questions.adviceForPrompt("server", pane, prompt).single()
+            assertEquals(case.getString("question"), advice.question)
+            assertEquals(listOf("Submit answers", "Cancel"), advice.options)
+        }
+    }
+
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
     private fun twoQuestionScreen(
@@ -304,8 +316,7 @@ class MultiQuestionBacktrack2216Test {
         assertEquals(2, q1Sel)
     }
 
-    /** 2.3.0: one tap for each question, and the last one submits: the review step is not a tap of its own. */
-    @Test fun answeringTheLastQuestionSubmitsWithNoTapOfItsOwn() = fixture {
+    @Test fun answeringTheLastQuestionLeavesTheReviewOpen() = fixture {
         var tab = 1
         var q2Done = false
         fun syncScreens() {
@@ -318,13 +329,19 @@ class MultiQuestionBacktrack2216Test {
         val entry = vm.questionsFeed.entries.single()
         val prompt = checkNotNull(entry.prompt)
         vm.giveAnswer(HeldAnswer(entry.source.serverId, entry.source.pane, prompt, AnswerAct.Pick(prompt.choices.first()), "Staged", fromQuestions = true))
-        // The reads take real time on their own threads, and each look must have one: the fake clock alone outruns them.
-        repeat(600) { if (sent.size < 2) { shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(10) } }
         settle()
-        val now = vm.questionsFeed.entries.singleOrNull()
-        assertEquals("held ${vm.heldAnswer(entry.source.serverId, entry.source.pane.id)?.run { "$phase $note" }}; notice ${vm.notice}; " +
-            "asked ${prompt.shownParts().tabs}; entry ${now?.state} ${now?.prompt?.shownParts()?.tabs} ${now?.prompt?.choices?.map { it.label }}",
-            listOf("enter", "enter"), sent)
+        runBlocking { vm.questionsFeed.refreshNow() }
+        settle()
+        val review = checkNotNull(vm.questionsFeed.entries.single().prompt)
+        assertTrue(review.shownParts().tabs.any { it.submit && it.current })
+        assertEquals(listOf("enter"), sent)
+        val advice = com.billmongan.herdrdroid.questions.adviceForPrompt(entry.source.serverId, entry.source.pane, review).single()
+        assertEquals(listOf("Submit answers", "Cancel"), advice.options)
+        assertTrue(advice.question.contains("SQLite") && advice.question.contains("Staged"))
+        val submit = review.choices.single { it.label == "Submit answers" }
+        vm.giveAnswer(HeldAnswer(entry.source.serverId, entry.source.pane, review, AnswerAct.Pick(submit), submit.label, fromQuestions = true))
+        settle()
+        assertEquals(listOf("enter", "enter"), sent)
     }
 
     @Test fun questionsViewMoveToQuestionBacktracksAndRefreshesEntry() = fixture {

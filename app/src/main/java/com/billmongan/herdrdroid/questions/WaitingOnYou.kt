@@ -294,10 +294,17 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         if (!vm.locked) vm.viewModelScope.launch { keptAdvice.load() }
         if (job?.isActive == true) return
         job = vm.viewModelScope.launch {
+            val reading = mutableSetOf<String>()
             while (isActive) {
                 val woken = withTimeoutOrNull(if (vm.inFront || vm.watching) OPEN_MS else QUIET_MS) { wake.receive() } != null
                 if (vm.locked) chat.closeTerminal()
-                if (if (vm.locked) vm.watching else vm.inFront || vm.watching) round(all = woken || shown)
+                if (if (vm.locked) vm.watching else vm.inFront || vm.watching) {
+                    val all = woken || shown
+                    // A slow server keeps its own place. The next wake can still refresh every other server.
+                    for (server in vm.servers) if (reading.add(server.id)) launch {
+                        try { round(all, server.id) } finally { reading.remove(server.id) }
+                    }
+                }
             }
         }
     }
@@ -307,13 +314,17 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun poke() { wake.trySend(Unit) }
 
     /** One look at every connected server. A server that is offline, or has no such tool, simply has no rows. */
-    suspend fun round(all: Boolean = true) {
+    suspend fun round(all: Boolean = true, only: String? = null) {
         val servers = vm.servers
         // Alerts go by what is known of the lock, which is 10 seconds old at most.
         com.billmongan.herdrdroid.store.KeyWorker.off { com.billmongan.herdrdroid.store.Vaults.locked() }
         // An offline server's rows stay for its chats, where a tap waits for the connection; [open] leaves them out.
         rows = rows.filterKeys { id -> servers.any { it.id == id } }
-        coroutineScope { servers.map { s -> async { read(s.id, s.label, all, withHints = true) } }.awaitAll() }
+        coroutineScope {
+            servers.filter { only == null || it.id == only }.map { s ->
+                async { read(s.id, s.label, all, withHints = true) }
+            }.awaitAll()
+        }
         val keys = rows.values.flatten().map { it.key }.toSet()
         batch.tidy(keys)
         hints.keys.filter { it !in keys }.forEach(hints::remove)
@@ -353,13 +364,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             r = ask()
         }
         val list = r.list()
-        val invalid = mutableSetOf<String>()
-        val suggested = if (list == null || !withHints || vm.locked) null else
-            try { client.askHints(connection, list.items) { invalid.add(it) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         if (vm.pluginChecks.off(serverId, AppPlugin.APPROVAL_QUEUE)) return
-        // The list never waits for this. Until it is known, and after a read that failed, no coordinator hint shows.
-        if (suggested?.values?.any { it.coordinator } == true && !vm.locked && vm.coordinatorAdviceEnabled(serverId))
-            vm.pluginChecks.recommendations.refreshPrivacy(serverId, client, connection)
         // A decision went out meanwhile: this list may still have its row.
         if (began != visit || asOf != (decisions[serverId] ?: 0)) return poke()
         val live = vm.serverLive(serverId) && vm.clientFor(serverId)?.connectionIdentity === connection
@@ -370,6 +375,37 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         // A read that failed says nothing about the requests.
         if (r == null || !live || fresh == null && r.exit != NO_ASK_QUEUE) return
         val before = rows[serverId].orEmpty()
+        rows = if (fresh == null) rows - serverId else rows + (serverId to fresh)
+        // hd238-waiting-has-queue: an expired request gets one quiet line, kept until dismissed.
+        val nowMs = System.currentTimeMillis()
+        for (list in rows.values) for (r in list) if (r.expired(nowMs)) sayRanOut(r) else ranOut.remove(r.noteKey)
+        for (id in fresh.orEmpty().map { it.item.id }) elsewhereDecided.remove(serverId to id)
+        for (old in before) {
+            val now = fresh?.firstOrNull { it.item.id == old.item.id }
+            if (now != null && now.key != old.key) { if (sameRequest(old.item, now.item)) batch.moved(old, now) else note(now, changed(old)) }
+            else if (now == null) list?.decided?.get(old.item.id)?.let { d ->
+                elsewhereDecided[old.serverId to old.item.id] = d
+                chat.endedElsewhere(old, d)
+                dropPaneCardFor(old, fresh, d)
+            } else if (now == null && old.expired(System.currentTimeMillis())) {
+                // hd238-waiting-has-queue: an unanswered request that ran out of time gets one quiet line.
+                sayRanOut(old)
+            }
+        }
+        if (fresh != null) for (row in fresh) if (!row.expired(System.currentTimeMillis())) ranOut.remove(row.noteKey)
+        chat.release(serverId, list?.decided.orEmpty())
+        chat.alert(serverId, label, open().filter { it.serverId == serverId })
+        // Show rows as soon as their queue replies. Optional advice must not delay them.
+        val invalid = mutableSetOf<String>()
+        val suggested = if (list == null || !withHints || vm.locked) null else
+            try { client.askHints(connection, list.items) { invalid.add(it) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (vm.pluginChecks.off(serverId, AppPlugin.APPROVAL_QUEUE)) return
+        // The list never waits for this. Until it is known, and after a read that failed, no coordinator hint shows.
+        if (suggested?.values?.any { it.coordinator } == true && !vm.locked && vm.coordinatorAdviceEnabled(serverId))
+            vm.pluginChecks.recommendations.refreshPrivacy(serverId, client, connection)
+        if (visit != began || (decisions[serverId] ?: 0) != asOf) return poke()
+        if (vm.locked || !vm.serverLive(serverId) || vm.clientFor(serverId)?.connectionIdentity !== connection ||
+            rows[serverId] != fresh) return
         if (suggested != null) for (row in fresh.orEmpty()) {
             val first = if (vm.coordinatorAdvice(serverId) == AdviceMode.ALWAYS) hints[row.key] ?: keptAdvice.request(row) else null
             val received = suggested[row.item.id]
@@ -389,27 +425,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
                 com.billmongan.herdrdroid.diag.DiagLog.log("advice", "${row.item.id} $issue", serverId)
             if (hint == null) hints.remove(row.key) else hints[row.key] = hint
         }
-        rows = if (fresh == null) rows - serverId else rows + (serverId to fresh)
-        // hd238-waiting-has-queue: an expired request gets one quiet line, kept until dismissed.
-        val nowMs = System.currentTimeMillis()
-        for (list in rows.values) for (r in list) if (r.expired(nowMs)) sayRanOut(r) else ranOut.remove(r.noteKey)
         if (suggested != null) keptAdvice.requests(fresh.orEmpty(), hints)
-        for (id in fresh.orEmpty().map { it.item.id }) elsewhereDecided.remove(serverId to id)
-        for (old in before) {
-            val now = fresh?.firstOrNull { it.item.id == old.item.id }
-            if (now != null && now.key != old.key) { if (sameRequest(old.item, now.item)) batch.moved(old, now) else note(now, changed(old)) }
-            else if (now == null) list?.decided?.get(old.item.id)?.let { d ->
-                elsewhereDecided[old.serverId to old.item.id] = d
-                chat.endedElsewhere(old, d)
-                dropPaneCardFor(old, fresh, d)
-            } else if (now == null && old.expired(System.currentTimeMillis())) {
-                // hd238-waiting-has-queue: an unanswered request that ran out of time gets one quiet line.
-                sayRanOut(old)
-            }
-        }
-        if (fresh != null) for (row in fresh) if (!row.expired(System.currentTimeMillis())) ranOut.remove(row.noteKey)
-        chat.release(serverId, list?.decided.orEmpty())
-        chat.alert(serverId, label, open().filter { it.serverId == serverId })
     }
 
     /**
@@ -418,10 +434,14 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
      */
     private fun dropPaneCardFor(row: AskRow, fresh: List<AskRow>?, decided: AskDecided) {
         if (!shouldDropResolvedCard(fresh.orEmpty().map { it.item }, row.item.id, decided)) return
+        dropMatchingCard(row, fresh.orEmpty())
+    }
+
+    private fun dropMatchingCard(row: AskRow, fresh: List<AskRow>) {
         val pane = chat.paneFor(row) ?: return
         val card = vm.cardCache.get(row.serverId, pane.id, pane) ?: return
         // The agent may have gone on and ask something else by now: only this request's own card goes.
-        if (!endsCard(row, fresh.orEmpty(), ShownCard(row.serverId, pane, card.prompt))) return
+        if (!endsCard(row, fresh, ShownCard(row.serverId, pane, card.prompt))) return
         vm.cardCache.drop(row.serverId, pane.id)
         vm.questionsFeed.poke()
     }
@@ -535,6 +555,15 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun hidden(row: AskRow): Boolean = row.item.masked || row.key in masked
     fun noteOf(row: AskRow): String? = notes[row.noteKey]
     fun busy(row: AskRow): Boolean = deciding[row.noteKey] == true
+    /** A decision the tool recorded retires its row at once; the next read confirms it (a row the server still holds comes back). */
+    fun retireDecided(row: AskRow) {
+        val current = rows[row.serverId].orEmpty()
+        if (current.any { it.noteKey == row.noteKey && it.key != row.key }) return
+        val remaining = current.filterNot { it.key == row.key }
+        if (remaining.size != current.size) rows = rows + (row.serverId to remaining)
+        // A concurrent refresh can remove the row before this decision reaches Chat.
+        dropMatchingCard(row, remaining)
+    }
 
     /** [askLine] for a pane of [serverId], from this connection's own read of the queue. */
     fun lineOf(serverId: String, pane: Pane, panes: List<Pane>): String? = rows[serverId].orEmpty().let { all ->
@@ -700,7 +729,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         })
         if (exit == MASKED_EXIT) masked[row.key] = true
         if (exit == 0 || exit == ALREADY_EXIT) {
-            rows = rows + (row.serverId to rows[row.serverId].orEmpty().filterNot { it.key == row.key })
+            retireDecided(row)
             notes.remove(row.noteKey)
             chat.finish(row, if (mine) words else text, approve)
             if (mine && approve) chat.follow(row)

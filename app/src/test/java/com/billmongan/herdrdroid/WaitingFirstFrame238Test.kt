@@ -83,6 +83,59 @@ class WaitingFirstFrame238Test {
         } finally { rig.close() }
     }
 
+    @Test fun returningShowsTheSameQuestionWithoutRestoringAnAnswerTarget() {
+        val rig = AskRig()
+        try {
+            val vm = rig.vm
+            val pane = rig.a.pane().copy(status = Status.NEEDS_YOU)
+            rig.state("panes", listOf(pane))
+            val src = QuestionSource(rig.a.server.id, rig.a.server.label, true, pane, connection = rig.a.connection)
+            val prompt = Prompt("Which file?", listOf(Choice("First", "1", false)), claudeAsk = true)
+            val feed = vm.questionsFeed
+            feed.aggregator.update(listOf(src))
+            feed.aggregator.applyRead(src, QuestionRead(prompt, Any()))
+            feed.publish()
+            feed.hide()
+            val start = SystemClock.elapsedRealtime()
+            val row = vm.visibleInboxQuestions().single { it.key == src.key }
+            assertEquals(0L, SystemClock.elapsedRealtime() - start)
+            assertEquals(prompt, row.prompt)
+            assertEquals(EntryState.READING, row.state)
+            assertNull(row.target)
+            rig.state("panes", listOf(pane.copy(terminalId = "replacement")))
+            assertTrue(vm.visibleInboxQuestions().none { it.prompt == prompt })
+        } finally { rig.close() }
+    }
+
+    @Test fun fourApprovalsAppearBeforeRecommendationsOrASlowPeerReturn() {
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fun side(id: String, waitOn: String) = object : AskSide(id) {
+            override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): com.billmongan.herdrdroid.ssh.ExecResult {
+                if (waitOn in command) {
+                    if (waitOn == " suggestions ") started.complete(Unit)
+                    release.await()
+                }
+                return super.immediate(command, timeoutSeconds, expectedConnection)
+            }
+        }
+        val rig = AskRig(side("fixture-a", " suggestions "), side("fixture-b", " ask-queue "))
+        try {
+            for (i in 1..4) rig.a.ask("Q-$i")
+            kotlinx.coroutines.runBlocking {
+                val read = launch { rig.vm.waiting.round() }
+                try {
+                    kotlinx.coroutines.withTimeout(5000) { started.await() }
+                    assertEquals(4, rig.vm.waiting.open().size)
+                    val chat = rig.vm.waiting.chat
+                    val alerts = chat.javaClass.getDeclaredField("alerted").apply { isAccessible = true }.get(chat) as Map<*, *>
+                    assertEquals(4, (alerts[rig.a.server.id] as Set<*>).size)
+                    assertFalse(read.isCompleted)
+                } finally { release.complete(Unit) }
+            }
+        } finally { release.complete(Unit); rig.close() }
+    }
+
     @Test fun slowServerFirstFrame() {
         val rig = AskRig()
         try {

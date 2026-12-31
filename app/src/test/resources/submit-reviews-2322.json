@@ -1,0 +1,10 @@
+[
+  {
+    "screen": "─────────────────────────────────────────────────────────────────\n←  ☒ Storage  ☒ Rollout  ✔ Submit  →\n\nReview your answers\n\n │ ● Which storage should\n │   the project use?\n   → SQLite\n │ ● Rollout\n   → Staged, Canary\n\n❯ 1. Submit answers\n  2. Cancel",
+    "question": "Review your answers\nWhich storage should the project use? → SQLite\nRollout → Staged, Canary"
+  },
+  {
+    "screen": "─────────────────────────────────────────────────────────────────\n  Ask  Storage ✔   Rollout ✔   Submit\n\n  Storage:  SQLite\n  Rollout:  Staged, Canary\n\n❯ 1. Submit answers\n  2. Cancel\n\n  ←/→ to switch · enter to select · esc to cancel",
+    "question": "Review your answers\nStorage: SQLite\nRollout: Staged, Canary"
+  }
+]

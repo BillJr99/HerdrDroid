@@ -656,7 +656,7 @@ class Advice234Test {
         question(a, menu); a.ask("Q-1"); a.ask("Q-2")
         look(); rule.waitForIdle()
         answerAll("0 of 3 ready").assertIsNotEnabled()
-        rule.onNodeWithTag("recommended-advice").assertTextContains(ADVICE_SOON)
+        rule.onNodeWithTag("recommended-advice").assertTextContains(ADVICE_WAITING)
         val before = rule.onNodeWithTag("answer-coordinator").getUnclippedBoundsInRoot()
         later(); later(); rule.waitForIdle()
         rule.onNodeWithTag("recommended-advice").assertTextContains(ADVICE_WAITING)
@@ -770,13 +770,14 @@ class Advice234Test {
         assertTrue(a.keys.isEmpty())
     }
 
-    private fun AdviceRig.startAdvicePlugin() {
+    private fun AdviceRig.startAdvicePlugin(keys: JSONObject = JSONObject(), times: JSONObject = JSONObject()) {
         vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
         a.plugins.listWorks = true
         a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.5.0", true, "/srv/advice")
         a.plugins.script = { command, _ ->
             JSONObject().put("ok", true).apply {
                 if (command == "info") put("id", "herdrdroid.advice").put("interface", 1)
+                    .put("version", "1.5.0").put("keys", keys).put("times", times)
                     .put("running", true).put("last_round", System.currentTimeMillis() / 1000)
             }
         }
@@ -785,6 +786,60 @@ class Advice234Test {
         settle { service.active(a.server.id) }
         assertTrue(service.active(a.server.id))
         assertTrue(a.prompts.isEmpty())
+    }
+
+    @Test fun thePhoneTakesOverOnlyRequestsTheWorkerNeverSent() = adviceRig {
+        val keys = JSONObject()
+        val times = JSONObject()
+        val now = System.currentTimeMillis() / 1000
+        for (id in listOf("Q-stalled", "Q-asked", "Q-answered")) {
+            a.ask(id)
+            val source = id + ":" + a.items.getValue(id).getString("digest")
+            val hash = com.billmongan.herdrdroid.plugins.adviceHash(source)
+            keys.put(hash, hash)
+            times.put(hash, JSONArray().put(now).put(if (id == "Q-asked") now else 0L)
+                .put(if (id == "Q-answered") now else 0L))
+        }
+        startAdvicePlugin(keys, times)
+        look(); later(35)
+        assertTrue(a.prompts.isEmpty())
+        later(30); later(1)
+        settle { a.prompts.isNotEmpty() }
+        assertEquals(1, a.leadAnswers("Q-stalled", "no"))
+        assertEquals(0, a.leadAnswers("Q-asked", "no"))
+        assertEquals(0, a.leadAnswers("Q-answered", "no"))
+        assertTrue(a.keys.isEmpty())
+    }
+
+    @Test fun aTrackedApprovalStaysWithThePlugin() = adviceRig {
+        a.ask("Q-1")
+        val source = "Q-1:" + a.items.getValue("Q-1").getString("digest")
+        val hash = com.billmongan.herdrdroid.plugins.adviceHash(source)
+        startAdvicePlugin(JSONObject().put(hash, hash))
+        look(); later(35); later(1)
+        assertEquals("Q-1", vm.waiting.open().single().item.id)
+        assertTrue(vm.pluginChecks.recommendations.active(a.server.id))
+        assertTrue(a.prompts.isEmpty())
+        assertTrue(a.keys.isEmpty())
+    }
+
+    @Test fun fourUntrackedCardsGetAdviceOnceWithoutReopeningOrAnswering() = adviceRig {
+        startAdvicePlugin()
+        question(a, menu)
+        for (id in 1..3) a.ask("Q-$id")
+        look()
+        assertEquals(3, vm.waiting.open().size)
+        assertTrue(a.prompts.isEmpty())
+        later(35); later(1)
+        settle { a.prompts.size >= 2 }
+        assertTrue(vm.pluginChecks.recommendations.active(a.server.id))
+        assertEquals(1, a.leadAnswers("Which cleanup", "Keep everything"))
+        for (id in 1..3) assertEquals(1, a.leadAnswers("Q-$id", "no"))
+        later(2); later(2)
+        assertEquals("Keep everything", vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt))?.answer)
+        assertEquals(3, vm.waiting.open().count { vm.waiting.hintOf(it)?.coordinator == true })
+        assertEquals(2, a.prompts.size)
+        assertTrue(a.keys.isEmpty())
     }
 
     @Test fun workingClaudeQuestionInWordsGetsAdviceOnce() = adviceRig {
@@ -873,7 +928,7 @@ class Advice234Test {
         } }
         question(a, menu); look()
         asked = checkNotNull(entry(a).prompt).question
-        assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        assertEquals(ADVICE_WAITING, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
         // The same card in the same minute pulls nothing again.
         vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))
         settle { vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt)) != null }
@@ -896,10 +951,10 @@ class Advice234Test {
             "```json\n" + JSONObject().put("id", pid).put("pane", "p1").put("question", asked).put("digest", "a".repeat(64)) + "\n```" else null }
         question(a, menu); look()
         asked = checkNotNull(entry(a).prompt).question
-        assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        assertEquals(ADVICE_WAITING, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
         // Let the pull run, but do not idle far enough to make the question late.
         repeat(3) { ask.idle(); Thread.sleep(20) }
-        assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        assertEquals(ADVICE_WAITING, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
     }
 
     /** Bill 2026-12-26: "It shouldn't say on the way except for that brief moment when it is considering." Sixty seconds, not five minutes; after that the card says who holds it and still asks once more. */
@@ -1006,9 +1061,9 @@ class Advice234Test {
         val (other, own) = vm.waiting.open().sortedBy { it.item.id }
         fun note() = vm.waiting.batch.advice.note(other)
         val p = checkNotNull(entry(a).prompt)
-        assertEquals(ADVICE_SOON, note())
-        assertEquals("what stops one does not hide what the others wait for", ADVICE_SOON, vm.recommendations().note)
-        assertEquals(ADVICE_SOON, vm.waiting.batch.advice.note(own))
+        assertEquals(ADVICE_WAITING, note())
+        assertEquals("what stops one does not hide what the others wait for", ADVICE_WAITING, vm.recommendations().note)
+        assertEquals(ADVICE_WAITING, vm.waiting.batch.advice.note(own))
         assertNotNull(vm.questionAdvice(a.server.id, "p9", p))
         assertNull(vm.questionNote(a.server.id, "p9", p))
         val unmarked = p.copy(choices = p.choices.map { it.copy(label = it.label.replace("(Recommended)", "")) })
@@ -1116,7 +1171,7 @@ class Advice234Test {
         rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { WithQuestionAdvice(vm, a.server.id, "p1") {
             PromptCard(p, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
         } } }
-        rule.onNodeWithTag("question-advice").assertTextContains(ADVICE_SOON)
+        rule.onNodeWithTag("question-advice").assertTextContains(ADVICE_WAITING)
         later(); rule.waitForIdle()
         rule.onNodeWithTag("question-advice").assertTextContains(ADVICE_WAITING)
     }

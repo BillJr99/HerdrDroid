@@ -159,6 +159,20 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     }
     fun active(server: String) = status(server)?.info?.let { adviceActive(it, System.currentTimeMillis() / 1000) } == true
     fun handles(server: String) = active(server) || status(server) == null && busy(server)
+    /** Give the scanner several rounds. Only take over a card missing from a newer inventory. */
+    fun missed(server: String, source: String, since: Long?): Boolean {
+        val check = status(server) ?: return false
+        if (since == null || check.at - since < 30_000L || !active(server) || server in errors ||
+            vm.coordinatorAdvice(server) != AdviceMode.ALWAYS) return false
+        val keys = check.info?.optJSONObject("keys") ?: return false
+        val hash = adviceHash(source)
+        if (!keys.has(hash)) return true
+        val id = keys.optString(hash)
+        val times = check.info.optJSONObject("times")?.optJSONArray(id) ?: return false
+        return check.at - since >= 60_000L && times.optLong(1, -1) == 0L && times.optLong(2, -1) == 0L &&
+            check.info.optJSONObject("chat_only")?.has(id) != true
+    }
+
     fun line(server: String): String = errors[server] ?: when {
         active(server) -> "Running. " + status(server)?.info?.optString("last_error").orEmpty()
         running(server) -> "Running. Waiting for a recent check."
@@ -468,10 +482,17 @@ internal class ServerAdvice(private val vm: AppViewModel) {
 internal fun adviceHash(value: String) = com.billmongan.herdrdroid.herdr.sha256Hex(value.toByteArray())
 
 internal fun adviceProgress(asked: Long, now: Long): String =
-    if (asked <= 0) "Recommendation on its way"
+    if (asked <= 0) com.billmongan.herdrdroid.questions.ADVICE_SOON
     else "Recommendation on its way (coordinator asked ${(now - asked).coerceAtLeast(0)} s ago)"
 
 private fun logAdvice(old: JSONObject?, info: JSONObject, server: String) {
+    val counts = info.optJSONObject("counts")
+    if (counts != null && (counts.toString() != old?.optJSONObject("counts")?.toString() ||
+            info.optString("list_error") != old?.optString("list_error"))) {
+        val fields = listOf("working", "phone_permissions", "blocked_unread", "excluded", "invalid_rows", "no_queue",
+            "list_failed", "messaging", "unresolved", "invalid_name", "excluded_source", "excluded_request")
+        com.billmongan.herdrdroid.diag.DiagLog.log("advice", "server list_error=${info.optString("list_error").isNotEmpty()} " + fields.joinToString(" ") { "$it=${counts.optInt(it)}" }, server)
+    }
     val times = info.optJSONObject("times") ?: return
     val previous = old?.optJSONObject("times")
     val elapsed = mutableListOf<Long>()
@@ -484,7 +505,7 @@ private fun logAdvice(old: JSONObject?, info: JSONObject, server: String) {
         if (answered >= seen && seen > 0) elapsed += answered - seen
         if (previous?.optJSONArray(key)?.toString() == t.toString()) continue
         changed = true
-        com.billmongan.herdrdroid.diag.DiagLog.log("advice", "seen=$seen asked=$asked answered=$answered", server)
+        com.billmongan.herdrdroid.diag.DiagLog.log("advice", "server seen=$seen asked=$asked answered=$answered", server)
     }
     if (changed && elapsed.isNotEmpty()) {
         elapsed.sort()

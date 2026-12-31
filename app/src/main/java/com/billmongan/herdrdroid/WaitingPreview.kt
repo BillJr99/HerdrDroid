@@ -108,12 +108,14 @@ internal class WaitingPreview(private val vm: AppViewModel) {
                 else if (old.state != EntryState.READING || old.readAt > 0) continue
             }
             val pane = source.pane
+            // A saved Muse menu cannot confirm a new wait between tool calls.
+            if (pane.agent.equals("muse", true)) continue
             val cached = vm.cardCache.get(source.serverId, pane.id, pane)
                 ?: vm.cardCache.queuedPreview(source.serverId, pane)
             val restored = disk[source.key]?.takeIf { QuestionsAggregator.sameOccupant(it.source.pane, pane) }
-            val prompt = cached?.prompt ?: restored?.prompt
+            val prompt = cached?.prompt ?: vm.questionsFeed.aggregator.previous(source) ?: restored?.prompt
             if (prompt == null) {
-                if (!source.candidate && !pane.agent.equals("muse", true))
+                if (!source.candidate)
                     shown.putIfAbsent(source.key, QuestionEntry(source, EntryState.READING, now))
                 continue
             }
@@ -121,6 +123,7 @@ internal class WaitingPreview(private val vm: AppViewModel) {
             shown[source.key] = QuestionEntry(source, EntryState.READING, old?.since ?: restored?.since ?: now, prompt)
         }
         for (entry in saved) {
+            if (entry.source.pane.agent.equals("muse", true)) continue
             val id = entry.source.serverId
             if (id in vm.deletedServers || vm.servers.none { it.id == id }) continue
             if (vm.current?.id == id && (vm.panesComplete || vm.panes.isNotEmpty()) ||

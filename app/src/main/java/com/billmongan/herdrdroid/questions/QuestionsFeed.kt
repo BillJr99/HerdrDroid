@@ -107,6 +107,16 @@ class QuestionsFeed(
     /** Marks [key] immediately due and wakes the feed (e.g. after an explicit tall-Ask scan). */
     fun reread(key: String) { dropCached(key); aggregator.reread(key); poke() }
 
+    /** Keep the same question visible, but only a read started after this step can enable another answer. */
+    internal fun afterStep(key: String, generation: Long) {
+        val entry = aggregator.entry(key) ?: return
+        if (entry.generation != generation || entry.state != EntryState.READY) return
+        dropCached(key)
+        aggregator.reread(key, disableAnswers = true)
+        publish()
+        poke()
+    }
+
     /** A final check at the tap found the question closed. Supersede older reads without retiring its successor. */
     internal fun answered(key: String, generation: Long) {
         val entry = aggregator.entry(key) ?: return

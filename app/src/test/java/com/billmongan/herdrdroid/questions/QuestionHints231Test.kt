@@ -16,6 +16,17 @@ class QuestionHints231Test {
         "coordinator/${q.id} " + JSONObject().put("v", 1).put("id", q.id).put("digest", q.digest)
             .put("answer", value).put("reason", reason).put("by", "lead")
 
+    @Test fun aPreviousPhoneIdRequiresTheSameQuestionAndDigest() {
+        val old = JSONObject(reply(first, "Blue").substringAfter(' '))
+            .put("pane", worker.id).put("question", first.question)
+        val reopened = first.copy(id = other.id)
+        fun read(q: AdviceQuestion) = readQuestionHints("coordinator/${first.id} $old", listOf(q), "lead")[q]
+        assertEquals("Blue", read(reopened)?.answer)
+        assertNull(read(reopened.copy(digest = other.digest)))
+        assertNull(read(reopened.copy(question = other.question)))
+        assertNull(read(reopened.copy(pane = worker.copy(id = "replacement"))))
+    }
+
     @Test fun coordinatorCannotRecommendAnAnswerToItsOwnDialog() {
         val own = first.copy(pane = worker.copy(tabLabel = "lead"))
         val lead = CoordinatorFile(name = "lead", paneId = own.pane.id)
