@@ -25,6 +25,14 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.22",
+        listOf(
+            WhatsNewItem("See pending approvals while the app checks Chat cards.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("See which panes need you before their questions load.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Keep queued messages with the same agent session when it changes folders."),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.21",
         listOf(
             WhatsNewItem("Get recommendations while the agent keeps working.", WhatsNewTarget.ADVICE),
@@ -39,14 +47,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Use the masked sign-in field in Terminal or Chat."),
             WhatsNewItem("Read queued questions while Waiting on you checks the pane.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Brief Muse tool checks no longer count as unanswered questions.", WhatsNewTarget.QUESTIONS),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.19",
-        listOf(
-            WhatsNewItem("Keep reading queued Codex questions while the server reconnects.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Muse’s automatic command checks no longer appear as questions.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("See when Claude’s usage is too old to show your pace.", WhatsNewTarget.USAGE),
         ),
     ),
 )

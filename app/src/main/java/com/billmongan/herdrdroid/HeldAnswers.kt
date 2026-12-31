@@ -231,11 +231,19 @@ internal fun AppViewModel.submittingCard(server: String?, pane: Pane?, prompt: P
     val a = heldAnswer(server, pane.id) ?: return false
     if (a.phase != AnswerPhase.SENDING || !a.pane.sameCardOccupant(pane) ||
         (a.prompt != prompt && !sameAsk(a.prompt, prompt))) return false
-    return when (val act = a.act) {
-        is AnswerAct.Key -> act.key == "esc"
-        is AnswerAct.Typed -> true
-        is AnswerAct.Pick -> !com.billmongan.herdrdroid.herdr.isCheckbox(act.choice.label) &&
-            act.choice != prompt.claudeCheckboxAction && act.choice.label != "Show full command"
+    return a.endsDialog()
+}
+
+/** A tick, navigation or an intermediate choice leaves the form on screen. */
+private fun HeldAnswer.endsDialog(): Boolean {
+    val tabs = prompt.shownParts().tabs
+    if (tabs.size > 1 && tabs.none { it.current && it.submit }) return false
+    return when (val action = act) {
+        is AnswerAct.Key -> false
+        is AnswerAct.Typed -> !addsUp(prompt)
+        is AnswerAct.Pick -> prompt.isTickSubmit(action.choice) ||
+            !addsUp(prompt) && !com.billmongan.herdrdroid.herdr.isCheckbox(action.choice.label) &&
+                action.choice.label != "Show full command"
     }
 }
 
@@ -440,6 +448,14 @@ private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
     a.end(went)
     val key = a.server to a.pane.id
     if (heldAnswers[key] === a) heldAnswers.remove(key)
+    if (went) finishQuestion(a)
+}
+
+internal fun AppViewModel.finishQuestion(a: HeldAnswer) {
+    val generation = a.questionGeneration ?: return
+    val key = "${a.server}|${a.pane.id}"
+    if (a.endsDialog()) questionsFeed.answered(key, generation)
+    else questionsFeed.afterStep(key, generation)
 }
 
 /** Says in the log why [a] stopped, and has the list read its pane again at once, so the card shows the question as it is now. */
@@ -659,39 +675,6 @@ internal suspend fun AppViewModel.attempt(a: HeldAnswer, target: AppViewModel.Ca
     return t
 }
 
-/** Whether [a] answers the only question of several that is still open. A step with ticks keeps its own Submit. */
-private fun answersTheLast(a: HeldAnswer): Boolean {
-    if (a.act is AnswerAct.Key || addsUp(a.prompt)) return false
-    val tabs = a.prompt.shownParts().tabs
-    return tabs.any { it.submit } && tabs.filter { !it.submit && !it.done }.singleOrNull()?.current == true
-}
-
-/**
- * 2.3.0 (the user: one tap for each question): the last answer of several submits them all, once the review step is on
- * the screen. It is a tap on that card like any other, with every check; a screen that shows something else gets none.
- */
-private suspend fun AppViewModel.submitAfter(a: HeldAnswer) {
-    val titles = a.prompt.shownParts().tabs.map { it.title }
-    repeat(SUBMIT_LOOKS) {
-        heldAnswerPause(HELD_LOOK_MS)
-        // Another tap since: the user is at it.
-        if (locked || heldAnswer(a.server, a.pane.id) != null) return
-        // The list reads on its own turns; this waits for one that began after the answer, so a slow server costs no look.
-        if (a.fromQuestions) { questionsFeed.reread("${a.server}|${a.pane.id}"); questionsFeed.refreshAfter() }
-        else readAfter(a.server, a.pane.id)
-        val card = (if (a.fromQuestions) questionsFeed.aggregator.entry("${a.server}|${a.pane.id}")?.prompt
-            else cardCache.get(a.server, a.pane.id, null)?.prompt) ?: return@repeat
-        val tabs = card.shownParts().tabs
-        if (tabs.isNotEmpty() && tabs.map { it.title } != titles) return
-        if (tabs.none { it.submit && it.current } || tabs.any { !it.submit && !it.done } ||
-            com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(card)) return@repeat
-        val submit = card.choices.singleOrNull { it.label == "Submit answers" } ?: return
-        return giveAnswer(HeldAnswer(a.server, a.pane, card, AnswerAct.Pick(submit), submit.label, a.fromQuestions, a.feedback))
-    }
-}
-
-private const val SUBMIT_LOOKS = 10
-
 /** Something was typed, or may have been: the answer is spent, whatever came after. */
 private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
     waiting.preview.checked("${a.server}|${a.pane.id}")
@@ -700,7 +683,6 @@ private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
     if (said == null || said.startsWith("Sent ") || t.delivered && !unsure(said)) {
         forget(a, went = true)
         said?.let(::flash)
-        if (answersTheLast(a)) viewModelScope.launch { submitAfter(a) }
         return
     }
     a.mayHaveGone = true
@@ -710,7 +692,6 @@ private suspend fun AppViewModel.sent(a: HeldAnswer, t: AnswerAttempt) {
     if (still == false) {
         if (!t.delivered && a.act is AnswerAct.Typed) a.notifyDelivered()
         forget(a, went = true)
-        if (answersTheLast(a)) viewModelScope.launch { submitAfter(a) }
         return
     }
     drop(a, if (still == true) com.billmongan.herdrdroid.herdr.submitUnsureNote(a.pane.agentName.ifBlank { "the agent" })

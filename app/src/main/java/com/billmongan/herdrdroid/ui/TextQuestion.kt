@@ -491,7 +491,13 @@ internal data class TextQuestion(val message: String, val question: String, val 
         private val MARKS = Regex("""(?<![\p{L}\p{N}*_~`])[*_~`]+(?=\S)|(?<=\S)[*_~`]+(?![\p{L}\p{N}*_~`])""")
 
         /** 2.3.5: the same answer, as far as its words go. */
-        internal fun sameWords(a: String, b: String): Boolean = evened(a) == evened(b)
+        internal fun sameWords(a: String, b: String): Boolean {
+            if (differentDestinations(a, b)) return false
+            if (evened(a) == evened(b)) return true
+            // A rendered link may print its URL after its label. Compare the full URL too.
+            fun expanded(text: String) = LINK.replace(text) { it.groupValues[1] + it.value.substringAfter(']') }
+            return evened(expanded(a)) == evened(expanded(b))
+        }
 
         /**
          * Whether [now], the question at the end of a screen or a log, is [q]. The start of a long message can be above the
@@ -504,7 +510,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
                 val y = if (exact) evened(LINE_START.replace(b, "")) else key(b)
                 // The same words, or the end of a long question whose start one of the two does not show.
                 // For a tapped answer more words in front are a change, unless the card itself was read from a cut screen.
-                x == y || minOf(x.length, y.length) >= 40 && (y.endsWith(x) || x.endsWith(y) && (!exact || q.clipped))
+                x == y || exact && sameWords(LINE_START.replace(a, ""), LINE_START.replace(b, "")) ||
+                    minOf(x.length, y.length) >= 40 && (y.endsWith(x) || x.endsWith(y) && (!exact || q.clipped))
             }
 
         /** 2.3.5: [now], from a fresh screen, still asks [q]. For a [tapped] answer it also has to be about the same thing. */
@@ -515,6 +522,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
          * It may have more in front only when the card itself was read from such a cut screen.
          */
         private fun sameParagraph(q: TextQuestion, now: TextQuestion): Boolean {
+            if (differentDestinations(paragraphOf(q), paragraphOf(now))) return false
             val fresh = plain(paragraphOf(now), q)
             return fresh in plain(q.message, q) || q.clipped && fresh.endsWith(plain(paragraphOf(q), q))
         }
@@ -525,6 +533,14 @@ internal data class TextQuestion(val message: String, val question: String, val 
         private val LINE_START = Regex("""(?m)^\s*(?:[-*+•●⏺]|#+|>+)\s+""")
         private const val DRAWN = "|│┃<>\\"
         private val ADDRESS = Regex("""\(https?://[^)]*\)""")
+
+        // A renderer can omit addresses. When both readings show them, they must agree in order.
+        private fun differentDestinations(a: String, b: String): Boolean {
+            if ("(http" !in a || "(http" !in b) return false
+            val first = ADDRESS.findAll(a).map { it.value }.toList()
+            val second = ADDRESS.findAll(b).map { it.value }.toList()
+            return first.isNotEmpty() && second.isNotEmpty() && first != second
+        }
 
         /** 2.3.5: you wrote after the message that asks [q]. */
         internal fun answeredInLog(items: List<Item>, q: TextQuestion): Boolean =

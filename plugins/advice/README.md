@@ -4,7 +4,8 @@ Install **Coordinator recommendations** on the server from the Plugins page. Her
 the worker when it loads the plugin. The coordinator can then suggest answers while your
 phone is off. By default you decide what to send.
 
-Update the plugin to 1.5.0 on the Plugins page for permission recommendations and the automatic-answer settings below.
+Update the plugin to 1.5.1 on the Plugins page for permission recommendations and the automatic-answer settings below.
+Use HerdrDroid 2.3.22 or later with 1.5.1 for the final Submit answers page. You decide whether to submit unless you enable automatic answers to questions.
 With 1.3.0 the app can still show advice on ordinary questions. For manual permission advice, keep the phone connected. The phone matches the command and choices to
 the current agent, terminal or session, and the open request in the question list,
 log or tool call. It skips permission advice if it cannot identify that occurrence,
@@ -32,7 +33,7 @@ answers a request, submits a choice, or runs a command from a request.
 
 ## What the coordinator sees
 
-With **Always**, the worker checks every four seconds. It asks about blocking dialogs first, then requests, then prose questions. If the coordinator cannot take a message, the worker tries another eligible adviser right away. After a minute without advice, it asks again and prefers someone who has yet to see the question. It then retries every five minutes while the item stays open. It groups new items in one notice and asks the coordinator right away. A working coordinator can receive a new question every ten seconds. A reminder can join a new notice. On its own, it waits at least a minute after the last notice to that pane. It skips private, held and public-only advisers. The first valid suggestion shown stays on the card. The app reports the times in Diagnostics.
+With **Always**, the worker checks every four seconds, including when a blocked pane is still drawing its menu. Diagnostics shows counts for unread menus, phone permissions, working panes, excluded panes and skipped requests. It asks about blocking dialogs first, then requests, then prose questions. If the coordinator cannot take a message, the worker tries another eligible adviser right away. After a minute without advice, it asks again and prefers someone who has yet to see the question. It then retries every five minutes while the item stays open. It groups new items in one notice and asks the coordinator right away. A working coordinator can receive a new question every ten seconds. A reminder can join a new notice. On its own, it waits at least a minute after the last notice to that pane. It skips private, held and public-only advisers. The first valid suggestion shown stays on the card. The app reports the times in Diagnostics.
 
 For an unmasked, complete request, the worker can include the text of a short Python, shell or JavaScript file invoked directly under a worktree, repository or active work folder. It skips links, sensitive text and scripts that would not fit. It never runs them.
 
@@ -152,7 +153,7 @@ Version 1.5.0 offers **Answer ordinary questions automatically** and **Approve c
 
 The server waits 10 minutes by default. Choose 1 to 1440 minutes. It also waits at least two minutes after seeing the exact recommendation. Changing the recommendation restarts that second timer. **Keep waiting** stops one countdown. **Turn off automatic answers on all servers** requests both switches off, including switches another phone enabled. A disconnected server can keep answering until it receives your change. Check the server confirmation when you reconnect.
 
-The worker recognizes a limited set of numbered preferences such as color, language and file format. For commands it needs a complete command and a direct one-time key in a Claude, Codex or OpenCode menu. It never presses Enter on a highlighted option. A menu that needs navigation, a standing grant, a text field, job delegation, a code prompt, a gateway request or an approval queue entry needs you.
+The worker recognizes a limited set of numbered preferences such as color, language and file format. For a complete Claude review, it can send **Submit answers** only when ordinary automatic answers are enabled and the coordinator recommends submitting the displayed answers. Changing an answer invalidates that recommendation. For commands it needs a complete command and a direct one-time key in a Claude, Codex or OpenCode menu. It never presses Enter on a highlighted option. A menu that needs navigation, a standing grant, a text field, job delegation, a code prompt, a gateway request or an approval queue entry needs you.
 
 The worker gives the current coordinator a one-time word for the blocked pane. Only an exact recommendation carrying that word can start a countdown. The worker checks the coordinator, privacy, holds, terminal, screen, draft and recommendation again before sending. A process with access to the same account may be able to read the word. Turn this feature on only if you trust the other processes and agents on the server. The coordinator can be wrong.
 

@@ -166,6 +166,12 @@ class QuestionsAggregator internal constructor(
         return out
     }
 
+    /** A return visit may show the words while the first live read checks the target. */
+    internal fun previous(source: QuestionSource): Prompt? = restored[source.key]?.takeIf {
+        source.pane.status == com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU &&
+            sameOccupant(it.pane, source.pane) && it.pane.stateChangeSeq == source.pane.stateChangeSeq
+    }?.prompt
+
     fun isHeld(key: String): Boolean = key in held
 
     /** Holds an entry still: no re-read, reorder or removal until [release]. */
@@ -179,12 +185,12 @@ class QuestionsAggregator internal constructor(
     fun clearNote(key: String) { byKey[key]?.let { byKey[key] = it.copy(note = null) } }
 
     /** Marks [key] due for an immediate re-read on the next round without dropping its wait time. */
-    fun reread(key: String) {
+    fun reread(key: String, disableAnswers: Boolean = false) {
         val entry = byKey[key] ?: return
         // A picker can open before the read of its collapsed indicator returns.
         // That older result must not clear this request for a fresh viewport.
         applied[key] = issued[key] ?: 0L
-        byKey[key] = entry.copy(readAt = 0L)
+        byKey[key] = entry.copy(readAt = 0L, target = if (disableAnswers) null else entry.target)
     }
 
     /** The stream can retire obsolete buttons, but never authorize new ones. */

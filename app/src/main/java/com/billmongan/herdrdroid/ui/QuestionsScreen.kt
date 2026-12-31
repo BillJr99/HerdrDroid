@@ -139,6 +139,7 @@ internal fun cannotAnswerWhy(e: QuestionEntry): String? = when {
     // 2.2.15 (the user: answer every question on every server here): any connected server answers in place.
     e.target == null && e.source.connection == null -> "${e.source.serverLabel} isn't connected right now, so this can't be answered yet. Reconnect to answer it here."
     e.target == null && e.prompt?.terminalReview == true -> READ_ONLY_WHY
+    e.target == null && e.readAt == 0L -> "Checking the next step…"
     e.target == null -> "The app couldn't verify which agent is in this pane, so it won't type into it. Open the pane to answer it."
     else -> null
 }
@@ -211,7 +212,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     OverChat(vm.notice, onDismiss = { vm.notice = null })
     ScreenToast()
     fun mine(server: String, pane: String) = own?.pane(server, pane) == true
-    val listed = vm.waiting.listed().filter { !vm.pluginChecks.off(it.serverId, AppPlugin.APPROVAL_QUEUE) }
+    val listed = vm.waiting.listed(inbox = true).filter { !vm.pluginChecks.off(it.serverId, AppPlugin.APPROVAL_QUEUE) }
     val open = listed.filter { vm.waiting.fresh(it.serverId) }
     val openKeys = open.mapTo(HashSet()) { it.noteKey }
     val held = vm.waiting.chat.allHeld().map { it.row }.filter { h -> h.noteKey !in openKeys }

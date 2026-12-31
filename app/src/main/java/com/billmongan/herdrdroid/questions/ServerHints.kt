@@ -49,7 +49,9 @@ internal fun serverQuestion(o: JSONObject, file: String, open: List<AdviceQuesti
     if (!hash.matches(digest) || file != "coordinator/$id" ||
         id != "P-" + digest.take(16) && !id.matches(Regex("[a-f0-9]{32}"))) return null
     return open.singleOrNull { q ->
-        q.pane.id == o.opt("pane") && (q.matchesWholeQuestion(question) ||
+        // Ordinary phone replies bind the choices. Server and legacy permission replies have separate checks.
+        (q.permission || id.startsWith("P-") || digest == q.digest) &&
+            q.pane.id == o.opt("pane") && (q.matchesWholeQuestion(question) ||
             q.permission && q.heading.foldSpaces() == question.foldSpaces())
     }
 }

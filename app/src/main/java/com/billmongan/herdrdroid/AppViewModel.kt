@@ -2551,7 +2551,7 @@ class AppViewModel internal constructor(
         redrawWidget()
         val app = getApplication<Application>()
         val agg = questionsFeed.aggregator
-        val queued = waiting.open().size
+        val queued = waiting.listed().size
         val asked = prose.open().map { "${it.pane.agentName} · ${it.serverLabel}: " + com.billmongan.herdrdroid.herdr.redactCommandText(it.question.words) }
         com.billmongan.herdrdroid.notify.WaitingTileState.show(app, agg, queued, asked.size, totalCount = total)
         // The vault can expire while Android has suspended the app. Hide the private body
@@ -7799,11 +7799,10 @@ class AppViewModel internal constructor(
         sessions().filterNot { it.pane.isProbe }.mapNotNull {
             val waiting = it.waitsOnTerminal()
             // An asynchronous question can still be queued after Codex finishes the turn.
-            val finishedCodex = it.pane.agent.equals("codex", true) &&
-                (it.status == Status.DONE || it.status == Status.IDLE)
+            val queuedCodex = it.pane.agent.equals("codex", true) && it.status != Status.WORKING
             val checkingMuse = it.pane.agent.equals("muse", true) && it.pane.status == Status.NEEDS_YOU &&
                 it.pane.goneOn == null && it.status == Status.WORKING
-            val candidate = !waiting && (finishedCodex || checkingMuse ||
+            val candidate = !waiting && (queuedCodex || checkingMuse ||
                 it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS)
             if (!waiting && !candidate) null
             else com.billmongan.herdrdroid.questions.QuestionSource(it.server.id, it.server.label, it.current, it.pane, candidate = candidate,
@@ -7876,7 +7875,7 @@ class AppViewModel internal constructor(
                         ?: if (blocked) detectPrompt(parseText, true, agent, version) else null
                     else -> HermesTelegramPrompt.forPane(detectPrompt(parseText, blocked, agent, version), fresh)
                 }
-                if (src.candidate && agent == "codex" && (fresh.status == Status.DONE || fresh.status == Status.IDLE) &&
+                if (src.candidate && agent == "codex" && fresh.status in setOf(Status.DONE, Status.IDLE, Status.UNKNOWN) &&
                     parsed?.codexQuestion != true) return QuestionRead(null, null)
                 val longAsk = claude && com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(plain)
                 if (claude) trackClaudeAsk(src.serverId, pane.id, longAsk)
@@ -11579,7 +11578,7 @@ class AppViewModel internal constructor(
             if (onScreen) continue
             when {
                 p.status == Status.NEEDS_YOU -> alertJobs.put(key, viewModelScope.launch {
-                    if (p.agent.equals("muse", true) && cardCache.get(serverId, p.id, p) == null) {
+                    if (p.agent.equals("muse", true)) {
                         delay(com.billmongan.herdrdroid.questions.QuestionsAggregator.SETTLE_MS)
                         if (museWaits[key]?.first?.sameCardOccupant(p) != true) return@launch
                     }
@@ -12784,14 +12783,14 @@ class AppViewModel internal constructor(
         return OpenCodeSendRead(fresh, connection, text).takeIf { text.isNotBlank() && sameTarget() }
     }
 
-    /**
-     * 2.2.8 (Codex's review 1): a message queued behind a question goes only to the occupant it was
-     * queued for. When another agent or session holds the pane now, it leaves the queue and goes back
-     * to the message box, with a note, and is never sent to the new occupant. True when it was moved.
-     */
+    /** Return true when a change of recipient sends the row back to drafts or holds a split. */
     internal fun occupantChanged(q: QueuedPrompt, now: Pane): Boolean {
         val bound = q.occupant ?: return false
         if (bound.sameCardOccupant(now)) return false
+        // Only ordinary messages can follow the same session to a new folder.
+        if (!q.command && q.report == null && q.splitLabel == null && !q.steerWhenReady &&
+            !bound.agent.isNullOrBlank() && !bound.sessionId.isNullOrBlank() &&
+            bound.copy(cwd = now.cwd).sameCardOccupant(now)) return false
         if (q.splitLabel != null) return holdSplit(q)
         agentGone(q)
         return true
@@ -13350,20 +13349,21 @@ class AppViewModel internal constructor(
         // Only this attempt may send a row that is still queued.
         val now = queuedById(item.id) ?: return
         if (token != null && now.sendToken != token) return
-        if (item.report != null && !crashDelivery.permits(now, target))
-            return sayOnRow(item.id, "Waiting for the verified report recipient.")
+        if (now.report != null && !crashDelivery.permits(now, target))
+            return sayOnRow(now.id, "Waiting for the verified report recipient.")
         if (occupantChanged(now, target)) return
-        markSending(item.id)
-        updateQueued(item.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = false, note = null) }
-        val bound = if (item.report == null) item.bound() else item.bound()?.copy(
-            admitted = { crashDelivery.permits(item, target) },
+        markSending(now.id)
+        updateQueued(now.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = false, note = null) }
+        // The server must still match this folder and occupant at delivery.
+        val bound = if (now.report == null) now.bound()?.copy(occupant = target) else now.bound()?.copy(
+            admitted = { crashDelivery.permits(now, target) },
             onDenied = {
-                updateQueued(item.id) { it.copy(leaving = false, sending = false) }
+                updateQueued(now.id) { it.copy(leaving = false, sending = false) }
                 true
             })
-        if (item.splitLabel != null) {
-            checkSplitDelivery(item, target) { sendQueuedBound(item, target, automatic, then, it) }
-        } else sendQueuedBound(item, target, automatic, then, bound)
+        if (now.splitLabel != null) {
+            checkSplitDelivery(now, target) { sendQueuedBound(now, target, automatic, then, it) }
+        } else sendQueuedBound(now, target, automatic, then, bound)
     }
 
     private fun sendQueuedBound(item: QueuedPrompt, target: Pane, automatic: Boolean, then: (() -> Unit)?, bound: BoundSend?) {
@@ -14389,8 +14389,10 @@ class AppViewModel internal constructor(
         if (p.status == Status.NEEDS_YOU) (if (p.openCodeStaleBlock) Status.IDLE else p.goneOn)?.let { return it }
         // A short Muse tool review reports blocked. Keep reading for real menus during the grace period.
         if (serverId != null && p.status == Status.NEEDS_YOU && p.agent.equals("muse", true) &&
-            museWaits[serverId to p.id]?.let { !it.second && it.first.sameCardOccupant(p) } == true &&
-            cardCache.get(serverId, p.id, p) == null) return Status.WORKING
+            museWaits[serverId to p.id]?.let { it.second && it.first.sameCardOccupant(p) } != true &&
+            questionsFeed.entries.none { it.state == com.billmongan.herdrdroid.questions.EntryState.READY &&
+                it.source.serverId == serverId && it.source.pane.id == p.id && it.source.pane.sameCardOccupant(p) }
+        ) return Status.WORKING
         val here = serverId == current?.id
         if (here && requiresLivePiQuestion(p) && currentPiQuestion(p) != null) return Status.NEEDS_YOU
         if (here && p.status == Status.NEEDS_YOU && hermesState != Status.NEEDS_YOU) {

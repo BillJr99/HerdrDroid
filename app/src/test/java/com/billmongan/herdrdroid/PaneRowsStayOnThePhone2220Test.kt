@@ -21,7 +21,7 @@ class PaneRowsStayOnThePhone2220Test {
     }.toSet()
 
     /** Every name the rows go by, from the store to the composables that draw them. A new name shows up as a changed line here. */
-    private val names = Regex("""\b(paneReader|PaneReader|PaneScreens?|PaneNews|cachedPaneRows|rowsSeenAbove|rowsAbove|ensurePaneReader|sendKeyOnceLive|openingPanePreview|streamedPreview|prefetchedPaneText|openCardText|openingPreview|heldRows|seenAbove|heldScreen|screenHeight|provingRows|frozenRows|terminalText|wholeQuestionFor|KeptScreens|toKeep|saveScreens|loadScreens|Glance|GlanceScreen|glance|glanceOf)\b""")
+    private val names = Regex("""\b(paneReader|PaneReader|PaneScreens?|PaneNews|cachedPaneRows|rowsSeenAbove|rowsAbove|ensurePaneReader|sendKeyOnceLive|openingPanePreview|streamedPreview|prefetchedPaneText|openCardText|openingPreview|heldRows|seenAbove|heldScreen|screenHeight|provingRows|frozenRows|terminalText|wholeQuestionFor|KeptScreens|toKeep|saveScreens|loadScreens|Glance|GlanceScreen|glance|glanceOf|savedQuestion)\b""")
     private val drawnNames = Regex("""\b(screenText|scrollingScreenText|readingText)\b|\bTerminalView\(text|liveTail\(text|ChatView\(displayTail|\bvisibleTail\b""")
 
     /**
@@ -63,7 +63,7 @@ class PaneRowsStayOnThePhone2220Test {
             "transcript/ChatCache.kt: @Synchronized fun saveScreens(serverId: String, json: String): Boolean ="), uses(Regex("""\bsaveScreens\(""")))
         val save = File(root, "transcript/ChatCache.kt").readText().substringAfter("fun saveScreens(").substringBefore("\n\n")
         assertTrue("sealed, and bound to its server", "swapIn(screensFile(serverId), json.toByteArray(Charsets.UTF_8), aad(serverId, \"\", \"screens\"))" in save)
-        for (f in listOf("AppViewModelKeptScreens.kt", "ui/Glance.kt")) {
+        for (f in listOf("AppViewModelKeptScreens.kt", "ui/Glance.kt", "WaitingPreview.kt")) {
             val text = File(root, f).readText()
             for (bad in listOf("DiagLog", "Log.", "java.io", "SharedPreferences", "Notify", "Clipboard", "runWrite", "sendKey", "giveCardAnswer", "clickable"))
                 assertTrue("$f uses $bad", bad !in text)

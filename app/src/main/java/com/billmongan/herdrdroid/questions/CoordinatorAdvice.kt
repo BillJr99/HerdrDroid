@@ -137,7 +137,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
     fun askAgain(row: AskRow) {
         if (note(row) != ADVICE_CHAT_ONLY) return
         val service = vm.pluginChecks.recommendations
-        if (service.active(row.serverId)) service.askAgain(row.serverId, row.sourceKey)
+        if (service.active(row.serverId) && row.key !in askedKeys[row.serverId].orEmpty()) service.askAgain(row.serverId, row.sourceKey)
         else {
             turns.retry(row.serverId, row.key)
             tend(row.serverId)
@@ -182,7 +182,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
             row.item.command.isBlank() -> ADVICE_UNREADABLE
             turns.ended(row.serverId, row.key) -> ADVICE_CHAT_ONLY
             !asked && service.probe(row.serverId) != null && !vm.shareRequest(row, lead) -> ADVICE_UNSHARED
-            active && always -> ADVICE_UNTRACKED
+            active && always && !asked -> ADVICE_UNTRACKED
             // Never asked because the coordinator works: still the old words, not a promise and not a plain state.
             !asked && vm.adviceWaitsForIdle(row.serverId, lead) -> ADVICE_BUSY
             row.key in late[row.serverId].orEmpty() -> ADVICE_LATE
@@ -192,7 +192,10 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
     }
 
     fun tend(server: String) {
-        fun enabled() = (vm.agentMessagingForeground || vm.watching) && !vm.locked && !vm.pluginChecks.recommendations.handles(server) && vm.coordinatorAdviceEnabled(server) &&
+        val service = vm.pluginChecks.recommendations
+        fun local(row: AskRow) = !service.handles(server) ||
+            service.missed(server, row.sourceKey, seen[server]?.get(row.key))
+        fun enabled() = (vm.agentMessagingForeground || vm.watching) && !vm.locked && vm.coordinatorAdviceEnabled(server) &&
             !CogloadPrefs.quiet(vm.getApplication()) && !TypingHold.held(System.currentTimeMillis()) &&
             vm.pluginChecks.recommendations.permissions(server) && vm.waiting.fresh(server)
         if (!enabled() || jobs[server]?.isActive == true) return
@@ -211,7 +214,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         val again = sent.toAskAgain(overdue)
         val priority = vm.coordinatorAdvice(server) == AdviceMode.ALWAYS
         val pending = clocks.getOrPut(server) { AdviceClock() }
-            .ready(unadvised.filter { it.key !in sent || it.key in again || turns.requested(server, it.key) }, SystemClock.elapsedRealtime(), if (priority) 0L else 20_000L) { it.key }.take(50)
+            .ready(unadvised.filter { local(it) && (it.key !in sent || it.key in again || turns.requested(server, it.key)) }, SystemClock.elapsedRealtime(), if (priority) 0L else 20_000L) { it.key }.take(50)
         if (pending.isEmpty()) return
         val client = vm.clientFor(server) ?: return
         val connection = client.connectionIdentity ?: return
@@ -221,11 +224,12 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
                 vm.pluginChecks.recommendations.readPrivacy(server, client, connection) ?: return@launch
                 val lead = client.coordinatorFile(connection, JSONObject())?.target(panes()) ?: return@launch
                 // Format locally so an older approvals plugin cannot restore masked fields.
-                fun share(row: AskRow) = vm.shareRequest(row, lead)
+                fun share(row: AskRow) = local(row) && vm.shareRequest(row, lead)
                 val batch = requestNotice(lead, pending.filter(::share)) ?: return@launch
                 fun current() = enabled() && vm.clientFor(server)?.connectionIdentity === connection &&
                     batch.current(open().filter(::share))
                 if (current() && vm.sendAdvice(server, batch, ::current)) {
+                    com.billmongan.herdrdroid.diag.DiagLog.log("advice", "phone asked count=${batch.keys.size}", server)
                     // Persist identifiers only. A request can be visible again after a reconnect.
                     prefs.edit().putStringSet(server, sent.withAsked(batch.keys)).apply()
                     turns.sent(server, batch)

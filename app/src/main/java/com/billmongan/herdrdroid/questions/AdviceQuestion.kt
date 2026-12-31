@@ -180,7 +180,7 @@ internal fun adviceForPrompt(
 ): List<AdviceQuestion> {
     if (p.hermesTelegram || p.hermesExpandCommand ||
         p.readingQuestion || p.unreadQuestion || p.terminalReview || p.clipped || p.ompPart || p.ompAsk?.onSubmit == true ||
-        p.parts?.tabs?.any { it.submit && it.current } == true || p.question.isBlank() || p.choices.isEmpty()) return emptyList()
+        p.question.isBlank() || p.choices.isEmpty()) return emptyList()
     val turn = items.asReversed().asSequence().takeWhile { it !is UserItem }
     val context = shareable(turn.filterIsInstance<TextItem>().firstOrNull()?.text.orEmpty())
     if (asksPermission(p)) {
@@ -206,6 +206,20 @@ internal fun adviceForPrompt(
     }
     if (unsafe(p.question) || unsafe(p.approvalIdentity.orEmpty()) ||
         p.parts?.blocks?.any { unsafe(it.text) } == true || p.choices.any { unsafe(it.label) || unsafe(it.description.orEmpty()) }) return emptyList()
+    val tabs = p.parts?.tabs.orEmpty()
+    if (tabs.any { it.submit && it.current }) {
+        if (!p.claudeAsk || com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(p)) return emptyList()
+        val answers = com.billmongan.herdrdroid.herdr.claudeReviewAnswers(p) ?: return emptyList()
+        val questions = tabs.filterNot { it.submit }
+        if (answers.isEmpty() || answers.size != questions.size) return emptyList()
+        val rows = questions.zip(answers) { tab, answer ->
+            if (answer.startsWith('\u0000')) "${tab.title}: ${answer.drop(1)}" else answer
+        }
+        val review = "Review your answers\n" + rows.joinToString("\n")
+        if (unsafe(review) || review.length > 2000) return emptyList()
+        return listOf(candidate(server, pane, instance, questions.size, review,
+            p.choices.map { it.label }, "", card = p))
+    }
     val tool = turn.filterIsInstance<ToolItem>()
         .firstOrNull { it.name in askTools }?.takeIf { it.state == ToolState.RUNNING || it.name.endsWith("_async") }
     val options = shownChoices(p.choices, p.copilotAsk).filterNot { isTypedAnswerChoice(it.label) || it.keys == OmpAsk.SUBMIT || it.label == OmpAsk.CANCEL_LABEL }

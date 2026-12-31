@@ -226,9 +226,36 @@ class WaitingOnYou2233Test {
         val card = Prompt("Run this?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)),
             parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, "git push origin demo"))))
         vm.cardCache.put(a.server.id, CachedCard(asking, card, "", android.os.SystemClock.elapsedRealtime()))
-        assertEquals(0, vm.waiting.open().size)
+        assertTrue(vm.waiting.listed(inbox = false).isEmpty())
+        // While checking, both an unread pane and its distinct queue request can be visible.
+        assertEquals("Q-1", vm.waiting.open().single().item.id)
+        assertEquals("Chat cache alone cannot replace an inbox approval", "Q-1",
+            vm.waiting.listed(inbox = true).single().item.id)
+        val src = vm.questionSources().single { it.serverId == a.server.id && it.pane.id == asking.id }
+        val feed = vm.questionsFeed
+        feed.aggregator.update(listOf(src))
+        feed.aggregator.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(card, Any()))
+        feed.publish()
+        assertTrue("The live card covers the request", vm.waiting.listed(inbox = true).isEmpty())
+        feed.hide()
+        assertTrue(a.decided.isEmpty())
         vm.cardCache.drop(a.server.id, "p1")
         assertEquals("the card is gone and the request still open: it must not be lost", 1, vm.waiting.open().size)
+    }
+
+    @Test fun closedInboxCountsAnApprovalEvenWithACachedChatCard() = rig {
+        a.ask("Q-1", command = "git status")
+        val pane = a.pane().copy(status = Status.WORKING)
+        state("panes", listOf(pane))
+        val card = Prompt("Run this?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)),
+            parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, "git status"))))
+        vm.cardCache.put(a.server.id, CachedCard(pane, card, "", android.os.SystemClock.elapsedRealtime()))
+        assertFalse(vm.questionsFeed.visible)
+        assertEquals("Q-1", read().single().item.id)
+        assertTrue(vm.waiting.listed(inbox = false).isEmpty())
+        assertEquals(1, vm.serverWaitingCount(a.server.id))
+        assertEquals(1, vm.openQuestionCount())
+        assertTrue(a.decided.isEmpty())
     }
 
     /** Two agents share a tab: which of them filed the request is not known, so the other one's card never hides it. */
@@ -240,9 +267,18 @@ class WaitingOnYou2233Test {
             parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, "git push origin demo"))))
         vm.cardCache.put(a.server.id, CachedCard(other, card, "", android.os.SystemClock.elapsedRealtime()))
         assertEquals(1, read().size)
-        // A request that names the pane itself is that pane's.
+        assertEquals("Q-1", vm.waiting.listed(inbox = false).single().item.id)
+        // Only Chat can use a cached match when the request names this pane.
         a.ask("Q-1", command = "git push origin demo", tab = "p2")
-        assertEquals(0, read().size)
+        assertEquals("Q-1", read().single().item.id)
+        assertTrue(vm.waiting.listed(inbox = false).isEmpty())
+        val src = vm.questionSources().single { it.serverId == a.server.id && it.pane.id == other.id }
+        val feed = vm.questionsFeed
+        feed.aggregator.update(listOf(src))
+        feed.aggregator.applyRead(src, com.billmongan.herdrdroid.questions.QuestionRead(card, Any()))
+        feed.publish()
+        assertTrue("A live match covers the named pane's request", vm.waiting.open().isEmpty())
+        assertTrue(a.decided.isEmpty())
     }
 
     // ---- after a yes ----

@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.PaneScreen
+import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
@@ -13,6 +16,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** A saved Codex queue can outlive the turn that asked the question. */
+internal fun PaneScreen.savedQuestion(pane: Pane): Prompt? {
+    if (pane.isProbe || !fits(pane)) return null
+    val blocked = listedStatus == Status.NEEDS_YOU
+    val codex = pane.agent.equals("codex", true)
+    if (!blocked && !codex) return null
+    val text = viewport?.joinToString("\n") ?: return null
+    val prompt = runCatching { detectPrompt(sanitizeLivePaneText(text), blocked, pane.agent, null) }
+        .getOrNull() ?: return null
+    return prompt.takeIf {
+        blocked && it.choices.isNotEmpty() || codex && it.codexQuestion && (it.codexQueued || it.terminalReview)
+    }
+}
 
 /** Display only. A sealed screen must never become a live card, an answer target or a timed default. */
 internal class WaitingPreview(private val vm: AppViewModel) {
@@ -69,12 +86,7 @@ internal class WaitingPreview(private val vm: AppViewModel) {
     private fun previews(id: String, label: String, kept: KeptPanes): List<QuestionEntry> {
         val screens = kept.screens.associateBy { it.pane }
         return kept.panes.mapNotNull { pane ->
-            val screen = screens[pane.id]?.takeIf { it.fits(pane) && it.listedStatus == Status.NEEDS_YOU }
-                ?: return@mapNotNull null
-            if (pane.isProbe) return@mapNotNull null
-            val text = screen.viewport?.joinToString("\n") ?: return@mapNotNull null
-            val prompt = runCatching { detectPrompt(sanitizeLivePaneText(text), true, pane.agent, null) }
-                .getOrNull()?.takeIf { it.choices.isNotEmpty() } ?: return@mapNotNull null
+            val prompt = screens[pane.id]?.savedQuestion(pane) ?: return@mapNotNull null
             QuestionEntry(QuestionSource(id, label, false, pane), EntryState.READING, kept.savedAt, prompt)
         }
     }
@@ -96,14 +108,22 @@ internal class WaitingPreview(private val vm: AppViewModel) {
                 else if (old.state != EntryState.READING || old.readAt > 0) continue
             }
             val pane = source.pane
+            // A saved Muse menu cannot confirm a new wait between tool calls.
+            if (pane.agent.equals("muse", true)) continue
             val cached = vm.cardCache.get(source.serverId, pane.id, pane)
                 ?: vm.cardCache.queuedPreview(source.serverId, pane)
             val restored = disk[source.key]?.takeIf { QuestionsAggregator.sameOccupant(it.source.pane, pane) }
-            val prompt = cached?.prompt ?: restored?.prompt ?: continue
+            val prompt = cached?.prompt ?: vm.questionsFeed.aggregator.previous(source) ?: restored?.prompt
+            if (prompt == null) {
+                if (!source.candidate)
+                    shown.putIfAbsent(source.key, QuestionEntry(source, EntryState.READING, now))
+                continue
+            }
             if (vm.forWaiting(source, QuestionRead(prompt, null))?.prompt == null) continue
             shown[source.key] = QuestionEntry(source, EntryState.READING, old?.since ?: restored?.since ?: now, prompt)
         }
         for (entry in saved) {
+            if (entry.source.pane.agent.equals("muse", true)) continue
             val id = entry.source.serverId
             if (id in vm.deletedServers || vm.servers.none { it.id == id }) continue
             if (vm.current?.id == id && (vm.panesComplete || vm.panes.isNotEmpty()) ||

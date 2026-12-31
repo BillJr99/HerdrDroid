@@ -115,9 +115,8 @@ class AnswerReplay2232Test {
             }
             f.vm.heldAnswer("fixture", "p1")?.let { return "${it.note} sent ${f.sent}" }
             val answers = f.sent.filter { (given is AnswerAct.Pick || !it.startsWith("text:")) && !isMove(it) }
-            // 2.3.0: after the last of several questions, a second enter submits them.
-            val submitted = card.shownParts().tabs.any { it.submit } && answers == listOf("enter", "enter")
-            return if (answers.size == 1 || submitted) "" else "sent ${f.sent}"
+            // The final review needs a separate decision, even after the last answer.
+            return if (answers.size == 1) "" else "sent ${f.sent}"
         } finally {
             f.vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()

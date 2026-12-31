@@ -474,11 +474,18 @@ class QueueDefault2220Test {
         assertTrue(writes.isEmpty())
         assertNull("no passing note", vm.notice)
         assertEquals("not into the dialog", vm.queued.single().text)
-        rule.onNodeWithText(why, substring = true).assertExists()
+        val held = vm.queued.single()
+        rule.onNode(hasText(held.text) and hasText(why)).performScrollTo().assertIsDisplayed()
         becomes(Status.IDLE)
-        until("after the answer") { prompts().isNotEmpty() }
+        until("delivery receipt after the answer") {
+            vm.deliveryHistoryShown(held.serverId, held.paneId).any {
+                it.id == held.id && it.text == held.text && it.state == DeliveryState.DELIVERED
+            }
+        }
         passes()
         assertEquals(listOf("prompt:not into the dialog"), prompts())
+        assertTrue(vm.queued.none { it.id == held.id })
+        row(held.text).assertDoesNotExist()
     }
 
     @Test fun sendImmediatelyChecksThePaneEvenWhenTheTerminalStillShowsAQuestion() =
@@ -768,6 +775,11 @@ class QueueDefault2220Test {
             passes()
             assertTrue("never typed into the drawer: $writes", writes.isEmpty())
             assertNull(vm.notice)
+            becomes(Status.IDLE)
+            until("sent after the drawer closed") { prompts().isNotEmpty() }
+            passes()
+            assertEquals(listOf("prompt:after the drawer"), writes)
+            assertTrue(vm.queued.isEmpty())
         }
     }
 
@@ -1056,6 +1068,20 @@ class QueueDefault2220Test {
         becomes(Status.IDLE)
         passes(3)
         assertTrue("$writes", writes.isEmpty())
+    }
+
+    /** Send immediately on a later row sends it first, while the earlier row keeps waiting. */
+    @Test fun sendImmediatelyOnALaterRowSkipsTheLine() = screen {
+        listOf("first", "second").forEach { send(it) }
+        rule.runOnUiThread { state("queued", vm.queued.map { if (it.text == "first") it.copy(needsTap = true, note = "Not sent: refused. Still queued.") else it }) }
+        becomes(Status.IDLE)
+        passes(1)
+        assertTrue("$writes", writes.isEmpty())
+        rule.runOnUiThread { vm.sendQueuedNow(vm.queued.single { it.text == "second" }) }
+        until("second went first") { prompts().isNotEmpty() }
+        passes()
+        assertEquals(listOf("prompt:second"), prompts())
+        assertEquals(listOf("first"), vm.queued.map { it.text })
     }
 
     /** Two quick Sends to an idle agent: the second waits for a list that can show what the first one started. */
