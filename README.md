@@ -1656,6 +1656,10 @@ To keep a new test class safe:
 
 ## Version history
 
+### 2.3.22
+
+Waiting on you shows approvals while it checks saved Chat cards. Panes that need attention appear while their questions load. Queued messages can follow a folder change in the same agent session.
+
 ### 2.3.21
 
 The phone requests advice while agents work. Approval cards explain missing status. Tabs and the drawer can show fresh pace from another server.
