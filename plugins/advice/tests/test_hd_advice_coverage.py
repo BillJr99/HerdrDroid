@@ -668,6 +668,21 @@ class Point9MultiQuestionSets(CoverageRig):
         for it in self.w.question_sets["lead"]:
             self.assertIn(it["id"], notices)
 
+    def test_private_pane_is_skipped_before_transcript_is_opened(self):
+        from unittest.mock import patch
+        self.fresh()
+        self.clear_queue()
+        self.panes["q"] = dict(self.pane("q", "claude", "blocked"), session_id="sess-private-1")
+        self.screen("q", "Keep existing config?\n1. Yes\n2. No\n↑/↓ to select")
+        self._write_claude_session("sess-private-1", "toolu_priv", self._four_questions())
+        put(self.a.STARTUP, dict(agents={n: {} for n in list(self.panes)}, never_open=["q"]))
+        self.a.execute("config", dict(mode="always", agents=["lead", "q"]))
+        self.publish()
+        with patch.object(self.a, "_read_jsonl_tail", side_effect=AssertionError("transcript opened for private pane")):
+            self.round(0)
+        self.assertNotIn("q", self.w.question_sets)
+        self.assertEqual("", self.log("targets").strip())
+
 
 if __name__ == "__main__":
     unittest.main()
