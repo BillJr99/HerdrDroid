@@ -66,8 +66,11 @@ class ChatTransportMatrixTest {
                         if (agent == "vibe" && it.startsWith("prompt:'"))
                             it.replaceFirst("prompt:'", "prompt:").substringBefore("' 2>&1)") else it
                     }
-                    val expected = if (agent == "copilot" || agent == "omp") listOf("keys:ctrl+u") else emptyList()
-                    assertEquals(message, expected + "prompt:$message", recorded)
+                    // The fixture records a chained clear and prompt as one command after the first pane id.
+                    val expected = if (agent == "copilot" || agent == "omp")
+                        "prompt:ctrl+u' && '/fixture/herdr' 'agent' 'prompt' 'p1' '$message"
+                    else "prompt:$message"
+                    assertEquals(message, listOf(expected), recorded)
                 }
             } finally {
                 f.vm.clearForTest()
