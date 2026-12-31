@@ -11,6 +11,7 @@ import com.billmongan.herdrdroid.herdr.LimitPeriod
 import com.billmongan.herdrdroid.herdr.LimitTarget
 import com.billmongan.herdrdroid.herdr.LimitUnit
 import com.billmongan.herdrdroid.herdr.ManualLimit
+import com.billmongan.herdrdroid.herdr.ModelPrice
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.UseSettings
@@ -72,6 +73,27 @@ class OpenCodeUseRead231Test {
     private fun read(panes: List<Pane> = listOf(pane)) = runBlocking { vm.readOpenCodeUse(server.id, h, panes) }
 
     private fun ready() { state("servers", listOf(server)); state("current", server); state("showQuotas", true); state("panes", listOf(pane)) }
+
+    @Test fun deletingOneServerClearsOnlyItsLimitsAndPricesEvenAfterReopening() {
+        val other = server.copy(id = "hd231-remove")
+        val price = ModelPrice("", "acme", "m-1", 2.0, 10.0, 0.5, 4.0)
+        val keep = UseSettings(listOf(limit), listOf(price))
+        val remove = UseSettings(listOf(limit.copy(amount = 200.0)), listOf(price.copy(input = 3.0)))
+        state("servers", listOf(server, other))
+        try {
+            vm.openCodeUsage.save(server.id, keep)
+            vm.openCodeUsage.save(other.id, remove)
+            assertEquals(remove, AppPrefs(app).useSettings(other.id))
+            vm.deleteServer(other)
+            assertEquals(UseSettings(), vm.openCodeUsage.settings(other.id))
+            assertEquals(keep, vm.openCodeUsage.settings(server.id))
+            val reopened = OpenCodeUsage(AppPrefs(app))
+            assertEquals(UseSettings(), reopened.settings(other.id))
+            assertEquals(keep, reopened.settings(server.id))
+        } finally {
+            AppPrefs(app).saveUseSettings(other.id, null)
+        }
+    }
 
     @Test fun anotherServersUsageArrivesWhileItsReportIsPending() = runBlocking {
         ready()

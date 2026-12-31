@@ -152,6 +152,20 @@ class SecretDrop227Test {
         assertEquals("Saved on Mini as ${o.path} and sent to Claude. Only the path went in the message.", secretNotice(o))
     }
 
+    @Test fun aRefusedPathStillLeavesTheVerifiedFileForManualRemoval() = runBlocking {
+        val pc = Computer()
+        val port = Port(here, mutableSetOf(here), mapOf("s1" to pc)).apply {
+            sendResult = { SecretPathResult.Refused() }
+        }
+        val saved = SecretSender(port).send(here, null, true, "sample".toByteArray()) as SecretOutcome.Saved
+        assertFalse(saved.sent)
+        assertTrue(port.sent.isEmpty())
+        assertTrue(pc.others.isEmpty())
+        val command = pc.writes.single().first
+        assertTrue(command.contains(saved.path.substringAfterLast('/')))
+        assertFalse(Regex("""\b(rm|unlink|shred)\b""").containsMatchIn(command))
+    }
+
     @Test fun heldOrRefusedSendPathDoesNotClaimSent() = runBlocking {
         val pc = Computer()
         val heldPort = Port(here, mutableSetOf(here), mapOf("s1" to pc)).apply { sendResult = { SecretPathResult.Held } }
