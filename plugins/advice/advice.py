@@ -1391,7 +1391,7 @@ class Worker:
         self.refused = {}
         self.wait_for = None
         self.panes = {}
-        self.turns = Turns()
+        self.events = Turns()
         self.counts = {"requests": 0, "questions": 0, "notices": 0}
 
     @staticmethod
@@ -1758,7 +1758,7 @@ class Worker:
         due = min((times[0] for times in self.rechecks.values() if times), default=time.time()+5)
         pause = max(.1, min(4 if self.priority else 3 if self.since is not None else 5, due-time.time()))
         # hd-waiting-speed-1231: wake on a pane's status turn, not on the next fixed round.
-        self.turns.rest(self.panes, pause)
+        self.events.rest(self.panes, pause)
 
 
 def lock():
