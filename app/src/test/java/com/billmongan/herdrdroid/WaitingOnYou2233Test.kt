@@ -226,7 +226,9 @@ class WaitingOnYou2233Test {
         val card = Prompt("Run this?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)),
             parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, "git push origin demo"))))
         vm.cardCache.put(a.server.id, CachedCard(asking, card, "", android.os.SystemClock.elapsedRealtime()))
-        assertEquals(0, vm.waiting.open().size)
+        assertTrue(vm.waiting.listed(inbox = false).isEmpty())
+        // While checking, both an unread pane and its distinct queue request can be visible.
+        assertEquals("Q-1", vm.waiting.open().single().item.id)
         assertEquals("Chat cache alone cannot replace an inbox approval", "Q-1",
             vm.waiting.listed(inbox = true).single().item.id)
         val src = vm.questionSources().single { it.serverId == a.server.id && it.pane.id == asking.id }
@@ -239,6 +241,21 @@ class WaitingOnYou2233Test {
         assertTrue(a.decided.isEmpty())
         vm.cardCache.drop(a.server.id, "p1")
         assertEquals("the card is gone and the request still open: it must not be lost", 1, vm.waiting.open().size)
+    }
+
+    @Test fun closedInboxCountsAnApprovalEvenWithACachedChatCard() = rig {
+        a.ask("Q-1", command = "git status")
+        val pane = a.pane().copy(status = Status.WORKING)
+        state("panes", listOf(pane))
+        val card = Prompt("Run this?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)),
+            parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, "git status"))))
+        vm.cardCache.put(a.server.id, CachedCard(pane, card, "", android.os.SystemClock.elapsedRealtime()))
+        assertFalse(vm.questionsFeed.visible)
+        assertEquals("Q-1", read().single().item.id)
+        assertTrue(vm.waiting.listed(inbox = false).isEmpty())
+        assertEquals(1, vm.serverWaitingCount(a.server.id))
+        assertEquals(1, vm.openQuestionCount())
+        assertTrue(a.decided.isEmpty())
     }
 
     /** Two agents share a tab: which of them filed the request is not known, so the other one's card never hides it. */
