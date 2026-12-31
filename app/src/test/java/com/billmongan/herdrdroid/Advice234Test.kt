@@ -756,6 +756,34 @@ class Advice234Test {
         assertTrue(a.keys.isEmpty())
     }
 
+    @Test fun workingCodexQueueGetsOneNoticeEvenWithThePluginRunning() = adviceRig {
+        vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
+        a.plugins.listWorks = true
+        a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.5.0", true, "/srv/advice")
+        a.plugins.script = { _, _ -> JSONObject().put("ok", true).put("interface", 1)
+            .put("running", true).put("last_round", System.currentTimeMillis() / 1000) }
+        a.workerAgent = "codex"
+        a.worker.status = "working"
+        a.worker.frame = """
+            |? Which fruit should we plant?
+            |  • Apples
+            |  • Pears
+            |
+            |• Queued follow-up inputs
+            |  ? 1 question · 8s
+            |    shift+← to answer
+        """.trimMargin()
+        look(); later()
+        assertTrue(vm.pluginChecks.recommendations.active(a.server.id))
+        val prompt = checkNotNull(entry(a).prompt)
+        assertTrue(prompt.codexQueued)
+        assertEquals(1, a.leadAnswers("Which fruit", "Pears"))
+        later()
+        assertEquals(listOf("Pears"), vm.questionAdvice(a.server.id, "p1", prompt)?.answers)
+        assertEquals(1, a.prompts.size)
+        assertTrue(a.keys.isEmpty())
+    }
+
     /** hd236 "he is looking at it": a card with no recommendation pulls the running plugin, and the answer shows without a touch. */
     @Test fun aCardWithNoAdvicePullsThePluginAndShowsTheAnswerWithoutATouch() = adviceRig {
         vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)

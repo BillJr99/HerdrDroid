@@ -40,6 +40,7 @@ internal data class AdviceQuestion(
     private val card: Prompt? = null, private val prose: TextQuestion? = null, val alreadyMarked: Boolean = false, val boundPermission: Boolean = false,
     val openedMs: Long = 0L,
 ) {
+    val queuedCodex get() = card?.codexQueued == true && card.codexQuestion
     val heading get() = card?.question ?: question
     val permission get() = card?.let(::asksPermission) == true
     val shortened get() = isOmpCut(card) && card?.ompFromLog != true
