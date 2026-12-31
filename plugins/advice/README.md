@@ -4,8 +4,8 @@ Install **Coordinator recommendations** on the server from the Plugins page. Her
 the worker when it loads the plugin. The coordinator can then suggest answers while your
 phone is off. By default you decide what to send.
 
-Update the plugin to 1.5.1 on the Plugins page for permission recommendations and the automatic-answer settings below.
-Use HerdrDroid 2.3.22 or later with 1.5.1 for the final Submit answers page. You decide whether to submit unless you enable automatic answers to questions.
+Update the plugin to 1.6.0 on the Plugins page for the event-driven notice, the busy card and the permission recommendations and automatic-answer settings below.
+Use HerdrDroid 2.3.23 or later with 1.6.0 for the busy coordinator line and the final Submit answers page. You decide whether to submit unless you enable automatic answers to questions.
 With 1.3.0 the app can still show advice on ordinary questions. For manual permission advice, keep the phone connected. The phone matches the command and choices to
 the current agent, terminal or session, and the open request in the question list,
 log or tool call. It skips permission advice if it cannot identify that occurrence,
@@ -144,6 +144,18 @@ For example, this setting allows advice while the coordinator is idle.
 
 The other modes are `always` and `never`. Only a coordinator that accepts messages
 during a turn can receive them while working.
+
+## When the coordinator is busy
+
+On a server with herdr's event socket, the worker wakes on a pane status change instead of
+waiting for its next round, so a notice goes out as soon as the coordinator can take it. On
+an older server it keeps its timed wait; the round count does not rise either way.
+
+If no eligible coordinator can take a notice for a minute (the lead is in its own menu, is
+busy, or none is set), the question card says which one and for how long, and the worker
+asks the next eligible coordinator once. Private panes stay private and a free pane is never
+asked. The first valid recommendation file still answers, digest checked, and the worker
+never sends an answer itself.
 
 ## Automatic answers
 

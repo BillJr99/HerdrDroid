@@ -274,6 +274,13 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         return adviceProgress(t.optLong(1), System.currentTimeMillis() / 1000)
     }
 
+    /** hd-waiting-speed-1231: the plugin says when no coordinator could take the notice, and for how long. */
+    fun stalled(server: String, source: String): String? {
+        val info = status(server)?.info ?: return null
+        val row = info.optJSONObject("stalled")?.optJSONObject(key(info, source)) ?: return null
+        return stalledLine(row, System.currentTimeMillis() / 1000)
+    }
+
     fun asked(server: String, source: String, author: String): Boolean {
         val info = status(server)?.info ?: return false
         val names = info.optJSONObject("routes")?.optJSONArray(key(info, source)) ?: return false
@@ -484,6 +491,17 @@ internal fun adviceHash(value: String) = com.billmongan.herdrdroid.herdr.sha256H
 internal fun adviceProgress(asked: Long, now: Long): String =
     if (asked <= 0) com.billmongan.herdrdroid.questions.ADVICE_SOON
     else "Recommendation on its way (coordinator asked ${(now - asked).coerceAtLeast(0)} s ago)"
+
+/** hd-waiting-speed-1231: the stall row is the plugin's own reason and elapsed seconds, never the item's text. */
+internal fun stalledLine(row: JSONObject, now: Long): String {
+    val seconds = (now - row.optLong("since", 0)).coerceAtLeast(0)
+    val pane = row.optString("pane").takeIf { it.isNotBlank() } ?: "coordinator"
+    return when (row.optString("reason")) {
+        "menu" -> "The $pane is in its own menu ($seconds s)."
+        "busy" -> "The $pane is busy ($seconds s)."
+        else -> "No coordinator can take this yet ($seconds s)."
+    }
+}
 
 private fun logAdvice(old: JSONObject?, info: JSONObject, server: String) {
     val counts = info.optJSONObject("counts")

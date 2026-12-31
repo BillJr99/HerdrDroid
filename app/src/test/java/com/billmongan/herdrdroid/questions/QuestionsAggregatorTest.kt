@@ -486,4 +486,40 @@ class QuestionsAggregatorTest {
         assertTrue("delayed Q2 after restored empty gets a new generation", next.generation != initialGen)
         assertEquals("delayed Q2 after restored empty starts a fresh wait at its read time", now, next.since)
     }
+
+    /** hd-waiting-speed-1231: how long each question took to become readable, and whether the stream or a read did it. */
+    @Test fun aStreamedQuestionRecordsItsStageTime() {
+        val s = src("open", "p1")
+        agg.update(listOf(s))
+        now += 1_940
+        agg.applyRead(s, QuestionRead(prompt("Continue?", "Yes"), Any()), viaStream = true)
+        val stage = agg.stages().single()
+        assertEquals("p1", stage.paneId)
+        assertEquals(1_940L, stage.readyMs)
+        assertTrue(stage.viaStream)
+    }
+
+    /** hd-waiting-speed-1231: a card that came from a live read records the same stage, marked as such. */
+    @Test fun aLiveReadRecordsItsStageToo() {
+        val s = src("open", "p1")
+        agg.update(listOf(s))
+        now += 600
+        agg.applyRead(s, QuestionRead(prompt("Run it?", "Yes"), Any()))
+        val stage = agg.stages().single()
+        assertFalse(stage.viaStream)
+        assertEquals(600L, stage.readyMs)
+    }
+
+    /** hd-waiting-speed-1231: a question that needs more than one round still reports the time since it first appeared. */
+    @Test fun aQuestionStillReadingAcrossRoundsKeepsTheWaitItStartedWith() {
+        val s = src("open", "p1")
+        agg.update(listOf(s))
+        now += 2_000
+        agg.update(listOf(s))
+        now += 1_000
+        agg.update(listOf(s))
+        agg.applyRead(s, QuestionRead(prompt("Continue?", "Yes"), Any()))
+        val stage = agg.stages().single()
+        assertEquals(3_000L, stage.readyMs)
+    }
 }

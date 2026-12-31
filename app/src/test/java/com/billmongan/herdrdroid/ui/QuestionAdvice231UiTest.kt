@@ -223,6 +223,12 @@ class QuestionAdvice231UiTest {
         assertEquals(2, reads)
     }
 
+    /** hd-waiting-speed-1231: the agent's own "(Recommended)" mark is shown at once, before any advice arrives. */
+    @Test fun theAgentsOwnMarkShowsAtOnceBeforeAnyAdviceArrives() {
+        show { PromptCard(prompt, "Agent", onChoice = { error("Sent") }, onKey = { error("Sent") }, onTypeAnswer = {}) }
+        rule.onNodeWithText("Agent recommends: Red").assertIsDisplayed()
+    }
+
     @Test fun theCardSaysThatAdviceIsAwaitedAndTheAdviceReplacesIt() {
         val waiting = "Waiting for the coordinator's advice."
         val noted = QuestionAdviceSource({ advice.value }, { advice.value }, { waiting }, { waiting })

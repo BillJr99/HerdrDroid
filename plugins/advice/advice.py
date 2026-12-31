@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import pwd
 import re
+import select
+import socket
 import stat
 import shlex
 import subprocess
@@ -18,7 +20,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.5.1"
+VERSION = "1.6.0"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -213,6 +215,37 @@ def screen(herdr, pid):
         except (KeyError, ValueError, TypeError):
             pass
     return text.strip()
+
+
+def event_path():
+    """herdr's event socket, where the phone's pane stream finds it."""
+    given = os.environ.get("HERDR_SOCKET_PATH")
+    if given:
+        return given
+    return str(Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "herdr" / "herdr.sock")
+
+
+def subscribe(panes):
+    """Watch every pane's status on herdr's event socket. None when the server has none.
+
+    The socket is read with a short timeout so a server that accepts but never answers cannot
+    hold the worker. An older herdr without events falls back to the timed wait in Worker.wait.
+    """
+    try:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(2)
+        sock.connect(event_path())
+        body = json.dumps({"id": "herdrdroid-advice", "method": "events.subscribe", "params": {
+            "subscriptions": [{"type": "pane.agent_status_changed", "pane_id": pid} for pid in sorted(panes)]}}) + "\n"
+        sock.sendall(body.encode())
+        line = sock.recv(65536)
+        if not line or b"error" in line:
+            sock.close()
+            return None
+        sock.settimeout(None)
+        return sock
+    except (OSError, ValueError):
+        return None
 
 
 def digest(text):
@@ -1328,6 +1361,11 @@ class Worker:
         self.words = {}
         self.refused = {}
         self.wait_for = None
+        self.events = None
+        self.event_panes = None
+        self.stuck = read(STATE / "stuck", {}) or {}
+        if not isinstance(self.stuck, dict):
+            self.stuck = {}
         self.counts = {"requests": 0, "questions": 0, "notices": 0}
 
     @staticmethod
@@ -1470,12 +1508,55 @@ class Worker:
             elif retry or count < 2 and (not count or now - last >= 300):
                 yield key, item
 
+    def track_stuck(self, now, panes, cfg, setup, pending):
+        """Remember how long no eligible coordinator could take a notice, for the card and the failover.
+
+        The first valid file still answers: an answered item clears its stall at once. The reason is
+        the lead's own state (its menu, its work, or no eligible pane at all), never the item's text.
+        """
+        doc = read(COORD)
+        holds = read(HOLDS, {})
+        mode = cfg.get("mode", "always")
+        lead = next(advisors(panes, doc, holds, mode, pull=True), None)
+        reason = None
+        if lead is not None:
+            if (lead["agent_status"] not in ("idle", "done", "working")
+                    or lead.get("draft") or lead.get("launch_pending")):
+                reason = "menu"
+            elif lead["agent_status"] == "working" or lead.get("background_busy"):
+                reason = "busy"
+        choices = [p for p in advisors(panes, doc, holds, mode) if allowed(p, cfg, setup)]
+        if not choices and reason is None:
+            reason = "none"
+        for key in list(self.stuck):
+            if key not in pending:
+                self.stuck.pop(key, None)
+        for key, row in pending.items():
+            if answered(row, self.routes.get(key)) or (choices and reason is None):
+                self.stuck.pop(key, None)
+                continue
+            if key not in self.stuck:
+                self.stuck[key] = {"since": now, "pane": (lead or {}).get("pane_id", ""),
+                                   "reason": reason or "none"}
+        save("stuck", self.stuck)
+
     def deliver(self, panes, cfg, setup, pending, now):
         if now < self.retry_at:
             return
         doc = read(COORD)
         mode = cfg.get("mode", "always")
         choices = list(advisors(panes, doc, read(HOLDS, {}), mode))
+        # A notice no eligible coordinator could take for a minute goes to the next eligible one,
+        # once per item. The stuck pane is set aside so the ask cannot fall back to it.
+        stalled = [key for key in pending
+                   if self.stuck.get(key) and not self.stuck[key].get("asked")
+                   and now - self.stuck[key]["since"] >= 60]
+        if stalled:
+            stuck_pane = self.stuck[stalled[0]].get("pane")
+            choices = [p for p in choices if p.get("pane_id") != stuck_pane]
+            for key in stalled:
+                self.stuck[key]["asked"] = now
+            save("stuck", self.stuck)
         if self.priority:
             choices.sort(key=lambda p: (p["tab"] != doc["coordinator"],
                                         bool(p.get("background_busy") or p["agent_status"] == "working")))
@@ -1618,7 +1699,8 @@ class Worker:
     def heartbeat(self, error=""):
         save("status", dict(last_round=int(time.time()),
                             last_error=error or self.private_error or self.list_error or self.send_error or self.warning,
-                            queue_found=bool(self.queue), list_error=self.list_error, counts=self.counts, keys=self.keys, chat_only=self.chat_only, dialogs=self.dialogs))
+                            queue_found=bool(self.queue), list_error=self.list_error, counts=self.counts, keys=self.keys,
+                            chat_only=self.chat_only, dialogs=self.dialogs, stalled=self.stuck))
 
     def step(self, now):
         cfg = settings(read(STATE / "config", {}))
@@ -1637,6 +1719,14 @@ class Worker:
             return
         setup = read(Path(os.path.realpath(STARTUP)))
         panes = snapshot(self.herdr)
+        if self.event_panes != set(panes):
+            if self.events is not None:
+                try:
+                    self.events.close()
+                except OSError:
+                    pass
+            self.events = subscribe(panes)
+            self.event_panes = set(panes)
         # An unreadable private list stops the round and names itself on the status card.
         self.private_error = "" if private_lists() is not None else PRIVATE_UNREADABLE
         self.refresh_queue(now, any(p["agent_status"] == "working" for p in panes.values()))
@@ -1671,15 +1761,19 @@ class Worker:
         pending = dict(self.pending(now, panes, cfg, setup))
         live_keys = set(self.keys.values())
         self.turns = {k: turn for k, turn in self.turns.items() if k in live_keys}
+        self.track_stuck(now, panes, cfg, setup, pending)
+        stall_due = any(self.stuck.get(key) and not self.stuck[key].get("asked")
+                        and now - self.stuck[key]["since"] >= 60 for key in pending)
         if not pending:
             self.since = None
         elif self.priority:
             self.deliver(panes, cfg, setup, pending, now)
-        elif self.since is None:
-            self.since = now
-        elif now - self.since >= 3:
-            self.deliver(panes, cfg, setup, pending, now)
-            self.since = None
+        else:
+            if self.since is None:
+                self.since = now
+            if now - self.since >= 3 or stall_due:
+                self.deliver(panes, cfg, setup, pending, now)
+                self.since = None
 
         if self.priority:
             self.publish(panes, cfg, setup)
@@ -1692,6 +1786,19 @@ class Worker:
     def wait(self):
         due = min((times[0] for times in self.rechecks.values() if times), default=time.time()+5)
         pause = max(.1, min(4 if self.priority else 3 if self.since is not None else 5, due-time.time()))
+        if self.events is not None:
+            # The event socket wakes the worker inside the pause, so a notice goes out on the
+            # event. select waits the pause, so the round count does not rise.
+            try:
+                ready, _, _ = select.select([self.events], [], [], pause)
+                if ready and not self.events.recv(65536):
+                    self.events.close()
+                    self.events = None
+                    self.event_panes = None
+            except (OSError, ValueError):
+                self.events = None
+                self.event_panes = None
+            return
         if self.wait_for and pause >= 3:
             try:
                 call(self.herdr, "agent", "wait", self.wait_for, "--until", "blocked", "--until", "done",
@@ -1737,7 +1844,9 @@ def info():
                 queue_found=status.get("queue_found"), list_error=status.get("list_error", ""),
                 waiting=len(items), waiting_error=waiting_error, oldest=items[0]["waited"] if items else 0,
                 last_round=status.get("last_round", 0), last_error=status.get("last_error", ""),
-                dialogs=status.get("dialogs", {}), chat_only=status.get("chat_only", {}), counts=status.get("counts", {}), keys=status.get("keys", {}), times=read(STATE / "times", {}) or {},
+                dialogs=status.get("dialogs", {}), chat_only=status.get("chat_only", {}),
+                stalled=status.get("stalled", {}),
+                counts=status.get("counts", {}), keys=status.get("keys", {}), times=read(STATE / "times", {}) or {},
                 routes=read(STATE / "routes", {}) or {}, private_error=private_error())
 
 
