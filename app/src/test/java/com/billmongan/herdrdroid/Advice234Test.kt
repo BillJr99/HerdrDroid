@@ -29,7 +29,6 @@ import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.cardGuardScreenMatches
 import com.billmongan.herdrdroid.herdr.cardOccupantDigest
 import com.billmongan.herdrdroid.plugins.pluginChecks
-import com.billmongan.herdrdroid.plugins.stalledLine
 import com.billmongan.herdrdroid.questions.ADVICE_BUSY
 import com.billmongan.herdrdroid.questions.ADVICE_LATE
 import com.billmongan.herdrdroid.questions.AdviceMode
@@ -814,17 +813,18 @@ class Advice234Test {
     }
 
     @Test fun theStallLineNamesTheCoordinatorAndTheSeconds() = adviceRig {
-        a.ask("Q-1")
-        val source = "Q-1:" + a.items.getValue("Q-1").getString("digest")
-        val hash = com.billmongan.herdrdroid.plugins.adviceHash(source)
-        val now = System.currentTimeMillis() / 1000
-        startAdvicePlugin(JSONObject().put(hash, hash), JSONObject(),
-            JSONObject().put(hash, JSONObject().put("reason", "busy").put("pane", "lead").put("since", now - 65)))
+        question(a, menu)
         look()
-        assertEquals(com.billmongan.herdrdroid.plugins.stalledLine(
-            JSONObject().put("reason", "busy").put("pane", "lead").put("since", now - 65), now),
-            vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        val prompt = checkNotNull(entry(a).prompt)
+        val source = "p1:" + prompt.question.trim().replace(Regex("""[\s\p{Z}]+"""), " ")
+        val hash = com.billmongan.herdrdroid.plugins.adviceHash(source)
+        startAdvicePlugin(JSONObject().put(hash, hash),
+            JSONObject(), JSONObject().put(hash, JSONObject().put("reason", "busy").put("pane", "lead")
+                .put("since", System.currentTimeMillis() / 1000 - 65)))
         assertTrue(vm.pluginChecks.recommendations.active(a.server.id))
+        val note = vm.questionNote(a.server.id, "p1", prompt)
+        assertTrue("the card says which coordinator and for how long, not the item's words: $note",
+            note?.matches(Regex("The lead is busy \\(\\d+ s\\)\\.")) == true)
     }
 
     @Test fun aTrackedApprovalStaysWithThePlugin() = adviceRig {

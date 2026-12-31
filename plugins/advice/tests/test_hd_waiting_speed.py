@@ -9,9 +9,7 @@ goes out on the event and not on the next round. A server with no socket keeps t
 Point 4: when no eligible coordinator can take a notice for a minute, the status card says so with the
 reason and the elapsed seconds, and the worker asks the next eligible coordinator once.
 """
-import json
 import os
-from pathlib import Path
 import socket
 import threading
 import time
