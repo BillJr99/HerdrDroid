@@ -53,7 +53,7 @@ class MultiQuestionBacktrack2216Test {
 
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
-    private fun twoQuestionScreen(
+    internal fun twoQuestionScreen(
         tabIndex: Int,
         q1Done: Boolean,
         q2Done: Boolean,
