@@ -34,6 +34,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** 2.2.7: the long-press Send now on a queued message, and only there. */
@@ -215,6 +216,35 @@ class SendNowMenu227Test {
                 assertEquals(listOf("pi queued hello"), vm.queued.map { it.text })
                 assertEquals(beforeMenu, commands.writes.toList())
                 assertTrue(commands.writes.none { "pi queued hello" in it })
+            }
+        }
+
+    /**
+     * R245: Terminal view of a working pi whose queued row has waited past its window keeps the send
+     * entry and calls it "Send now", and tapping it retries the connection instead of typing.
+     */
+    @Test fun terminalViewKeepsSendNowForAnOverdueRow() =
+        withClaudeScreen(
+            setup = { vm, _ ->
+                vm.enqueue("p1", "pi overdue hello")
+                val id = vm.queued.single().id
+                vm.updateQueued(id) { it.copy(recovering = true, sendingSince = System.currentTimeMillis() - 200_000L) }
+            },
+            agent = "pi",
+        ) { vm, commands, link ->
+            link(Link.OFFLINE)
+            rule.onNodeWithContentDescription("More").performClick()
+            rule.onNodeWithText("Terminal view").performClick()
+            rule.waitForIdle()
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            rule.onNodeWithText("pi overdue hello").performTouchInput { longClick() }
+            rule.onNodeWithText("Copy").assertExists()
+            rule.onNodeWithText("Send immediately").assertDoesNotExist()
+            rule.onNodeWithText("Send now").assertExists()
+            rule.onNodeWithText("Send now").performClick()
+            rule.runOnIdle {
+                assertEquals(listOf("pi overdue hello"), vm.queued.map { it.text })
+                assertTrue(commands.writes.none { "pi overdue hello" in it })
             }
         }
 
