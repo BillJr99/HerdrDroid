@@ -4776,6 +4776,7 @@ class SuccessiveCardAnswerTest {
         /** 2.2.15 review r1: how many more Send draft checks on the computer refuse (the screen moved there), then pass. */
         var refuseDraftChecks = 0
         var afterKeys: ((String) -> String?)? = null
+        var roundTrip: () -> Unit = {}
         /** 2.2.17 (review M2 follow-up): how long a send-keys acknowledgement takes (0: at once), for a slow send. */
         var delayKeysMs = 0L
         /** 2.2.17: while > 0, that many pre-write send-lane `pane get` checks are delayed [delayGetMs]. */
@@ -4807,6 +4808,7 @@ class SuccessiveCardAnswerTest {
                 return immediate(inner, timeoutSeconds, expectedConnection)
             }
             // 2.2.33: the app reads each server's approval queue by itself; this computer has no such tool.
+            roundTrip()
             if (" ask-queue " in command) return ExecResult(127, "", "")
             if (expectedConnection != null) assertSame(connection, expectedConnection)
             if (noChannelFor?.let { it in command } == true) {
