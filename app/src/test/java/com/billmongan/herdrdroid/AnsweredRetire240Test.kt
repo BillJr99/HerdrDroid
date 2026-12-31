@@ -2,6 +2,12 @@ package com.billmongan.herdrdroid
 
 import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.QBlock
+import com.billmongan.herdrdroid.herdr.QKind
+import com.billmongan.herdrdroid.herdr.QTab
+import com.billmongan.herdrdroid.herdr.QuestionParts
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.QuestionRead
 import com.billmongan.herdrdroid.questions.QuestionSource
@@ -48,6 +54,60 @@ class AnsweredRetire240Test {
         } finally {
             rig.close()
         }
+    }
+
+    @Test fun decidingAlsoRetiresTheMatchingChatCard() {
+        val rig = AskRig()
+        try {
+            val pane = rig.a.pane()
+            val command = "touch Q-1.txt"
+            rig.a.ask("Q-1", command = command, tab = pane.id)
+            val row = rig.read().single()
+            val card = Prompt("Run this?", listOf(Choice("Yes", "1", false), Choice("No", "2", false)),
+                parts = QuestionParts(emptyList(), listOf(QBlock(QKind.COMMAND, command))))
+            val cache = rig.vm.cardCache
+            cache.put(row.serverId, CachedCard(pane, card, "", android.os.SystemClock.elapsedRealtime()))
+            assertTrue(cache.get(row.serverId, pane.id, pane) != null)
+            rig.send(row to true)
+            assertTrue(rig.vm.waiting.open().isEmpty())
+            assertTrue(cache.get(row.serverId, pane.id, pane) == null)
+        } finally { rig.close() }
+    }
+
+    @Test fun ticksNavigationAndIntermediateAnswersStayUntilAFreshRead() {
+        val rig = AskRig()
+        try {
+            val vm = rig.vm
+            val feed = vm.questionsFeed
+            val agg = feed.aggregator
+            val src = QuestionSource(rig.a.server.id, "Fixture", true, rig.a.pane(), connection = Any())
+            agg.update(listOf(src))
+            val choices = listOf("Blue", "Red", "Green").mapIndexed { i, name -> Choice(name, "${i + 1}", false) }
+            val check = Prompt("Pick colors", choices, multi = true)
+            val one = Prompt("Pick one", choices, parts = QuestionParts(listOf(
+                QTab("Color", false, true), QTab("Size", false, false), QTab("Submit", false, false, true)), emptyList()))
+            fun step(prompt: Prompt, action: AnswerAct) {
+                agg.applyRead(src, QuestionRead(prompt, Any()))
+                feed.publish()
+                val entry = feed.entries.single()
+                val held = HeldAnswer(src.serverId, src.pane, prompt, action, "Test", fromQuestions = true)
+                held.questionGeneration = entry.generation
+                val stale = agg.beginRead(src.key)
+                vm.finishQuestion(held)
+                agg.applyRead(src, QuestionRead(prompt, Any()), stale)
+                val pending = feed.entries.single()
+                assertEquals(EntryState.READY, pending.state)
+                assertEquals(entry.generation, pending.generation)
+                assertEquals(prompt, pending.prompt)
+                assertTrue(checkNotNull(agg.entry(src.key)).target == null)
+                agg.applyRead(src, QuestionRead(prompt, Any()))
+                assertTrue(checkNotNull(agg.entry(src.key)).target != null)
+                assertEquals(entry.generation, checkNotNull(agg.entry(src.key)).generation)
+            }
+            step(check, AnswerAct.Pick(choices.first()))
+            step(one, AnswerAct.Key("right"))
+            step(one, AnswerAct.Pick(choices.first()))
+        } finally { rig.close() }
     }
 
     private val edit = """

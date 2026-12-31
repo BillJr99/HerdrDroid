@@ -440,7 +440,11 @@ private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
     a.end(went)
     val key = a.server to a.pane.id
     if (heldAnswers[key] === a) heldAnswers.remove(key)
-    if (went) a.questionGeneration?.let { questionsFeed.answered("${a.server}|${a.pane.id}", it) }
+    if (went) finishQuestion(a)
+}
+
+internal fun AppViewModel.finishQuestion(a: HeldAnswer) {
+    a.questionGeneration?.let { questionsFeed.answered("${a.server}|${a.pane.id}", it) }
 }
 
 /** Says in the log why [a] stopped, and has the list read its pane again at once, so the card shows the question as it is now. */
