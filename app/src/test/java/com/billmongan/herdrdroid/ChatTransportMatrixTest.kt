@@ -61,7 +61,8 @@ class ChatTransportMatrixTest {
                         shown()
                         drainUntil { writes.any { message in it } }
                     } else {
-                        assertTrue("$message must write before a frame change: $writes", writes.any { message in it })
+                        val reason = vm.pendingSends.firstOrNull { it.text == message }?.held
+                        assertTrue("$message held=$reason must write before a frame change: $writes", writes.any { message in it })
                     }
                     drain(200)
                     // The fixture records the entire shell fallback for Vibe's agent prompt.
