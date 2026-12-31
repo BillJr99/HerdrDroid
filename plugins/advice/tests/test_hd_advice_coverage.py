@@ -516,5 +516,139 @@ class EventSocketM2M3(CoverageRig):
         self.assertGreaterEqual(elapsed, 0.85, f"noisy socket woke too fast ({elapsed:.3f}s < 1s)")
 
 
+class Point9MultiQuestionSets(CoverageRig):
+    def _write_claude_session(self, sid, call_id, questions, answered=False):
+        path = self.root / ".claude" / "projects" / "proj" / f"{sid}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        records = [
+            {"message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": call_id, "name": "AskUserQuestion", "input": {"questions": questions}}
+            ]}}
+        ]
+        if answered:
+            records.append({"message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": call_id, "content": "done"}
+            ]}})
+        path.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+        return path
+
+    def _four_questions(self):
+        return [
+            {"header": "Q1", "question": "Keep existing config?", "multiSelect": False,
+             "options": [{"label": "Yes"}, {"label": "No"}]},
+            {"header": "Q2", "question": "Run migration now?", "multiSelect": False,
+             "options": [{"label": "Yes"}, {"label": "No"}]},
+            {"header": "Q3", "question": "Which targets?", "multiSelect": True,
+             "options": [{"label": "Linux"}, {"label": "macOS"}, {"label": "Android"}]},
+            {"header": "Q4", "question": "What tag name should we use?", "multiSelect": False,
+             "options": []},
+        ]
+
+    def test_four_questions_one_notice_four_files_q3_cached_before_open(self):
+        self.fresh()
+        self.clear_queue()
+        self.panes["q"] = dict(self.pane("q", "claude", "blocked"), session_id="sess-multi-1")
+        self.screen("q", "Keep existing config?\n1. Yes\n2. No\n↑/↓ to select")
+        self._write_claude_session("sess-multi-1", "toolu_01", self._four_questions())
+        self.a.execute("config", dict(mode="always", agents=["lead", "q"]))
+        self.publish()
+        self.round(0)
+        # Exactly ONE notice sent to lead containing all 4 questions.
+        self.assertEqual(["lead"], self.log("targets").split())
+        items = self.w.question_sets["q"]
+        self.assertEqual(4, len(items))
+        self.assertEqual(4, len({it["digest"] for it in items}), "same-option questions must have distinct digests")
+        notices = self.log("notices")
+        for it in items:
+            self.assertIn(it["id"], notices)
+        # Adviser writes 4 files; Q3 (index 2, never opened on screen!) is valid and cached.
+        routes = [self.a.digest("lead")]
+        answers = ["Yes", "No", ["Linux", "Android"], "v2.3.23"]
+        for it, ans in zip(items, answers):
+            put(self.a.SUGGESTIONS / (it["id"] + ".json"),
+                dict(v=2, id=it["id"], digest=it["digest"], pane=it["pane"],
+                     question=it["question"], answer=ans, reason="Clear choice.", by="lead"))
+        self.assertTrue(self.a.answered(items[2], routes), "Q3 advice not valid before Q3 is opened")
+        self.assertTrue(self.a.answered(items[3], routes), "free-text Q4 advice not valid")
+
+    def test_answer_to_q1_while_q2_to_q4_pending_and_clears_on_result(self):
+        self.fresh()
+        self.clear_queue()
+        self.panes["q"] = dict(self.pane("q", "claude", "blocked"), session_id="sess-multi-2")
+        self.screen("q", "Keep existing config?\n1. Yes\n2. No\n↑/↓ to select")
+        self._write_claude_session("sess-multi-2", "toolu_02", self._four_questions())
+        self.a.execute("config", dict(mode="always", agents=["lead", "q"]))
+        self.publish()
+        self.round(0)
+        items = self.w.question_sets["q"]
+        routes = [self.a.digest("lead")]
+        # Answer only Q1 while Q2-Q4 stay pending.
+        put(self.a.SUGGESTIONS / (items[0]["id"] + ".json"),
+            dict(v=2, id=items[0]["id"], digest=items[0]["digest"], pane=items[0]["pane"],
+                 question=items[0]["question"], answer="Yes", reason="Safe default.", by="lead"))
+        self.assertTrue(self.a.answered(items[0], routes))
+        self.assertFalse(self.a.answered(items[1], routes))
+        self.assertFalse(self.a.answered(items[2], routes))
+        self.assertFalse(self.a.answered(items[3], routes))
+        # Once tool_result lands in the transcript, session_questions returns None (record verified before answer).
+        self._write_claude_session("sess-multi-2", "toolu_02", self._four_questions(), answered=True)
+        self.assertIsNone(self.a.session_questions(self.panes["q"]))
+
+    def test_same_question_in_two_different_sets_gets_distinct_digests(self):
+        p = dict(self.pane("q", "claude", "blocked"), session_id="sess-sets")
+        qs = [{"header": "Q1", "question": "Proceed?", "multiSelect": False,
+               "options": [{"label": "Yes"}, {"label": "No"}]}]
+        self._write_claude_session("sess-sets", "toolu_setA", qs)
+        first = self.a.session_questions(p)
+        self._write_claude_session("sess-sets", "toolu_setB", qs)
+        second = self.a.session_questions(p)
+        self.assertNotEqual(first[0]["digest"], second[0]["digest"])
+        self.assertNotEqual(first[0]["id"], second[0]["id"])
+
+    def test_screen_only_agent_caches_each_question_as_seen_and_drops_on_close(self):
+        self.fresh()
+        self.clear_queue()
+        self.a.execute("config", dict(mode="always", agents=["lead", "q"]))
+        self.screen("q", "First question?\n1. Alpha\n2. Beta")
+        self.publish()
+        self.round(0)
+        self.assertEqual(1, len(self.w.question_sets["q"]))
+        # User advances to question 2 on screen; worker caches Q2 alongside Q1 without pressing keys.
+        self.panes["q"]["state_change_seq"] = 2
+        self.screen("q", "Second question?\n1. Alpha\n2. Beta")
+        self.publish()
+        self.round(1)
+        self.assertEqual(2, len(self.w.question_sets["q"]))
+        # Pane finishes dialog -> cache dropped.
+        self.panes["q"]["agent_status"] = "done"
+        self.panes["q"]["state_change_seq"] = 3
+        self.screen("q", "Done.\n❯")
+        self.publish()
+        self.round(2)
+        self.assertNotIn("q", self.w.question_sets)
+
+    def test_submit_page_gets_no_advice(self):
+        p = self.pane("q", "claude", "blocked")
+        screen_txt = "Review your answers\n1. Submit answers\n2. Cancel\nEnter to select"
+        why = {}
+        self.assertIsNone(self.a.question(p, screen_txt, worker=True, why=why))
+        self.assertTrue(why.get("reason"))
+
+    def test_lead_own_multi_question_set_goes_to_next_adviser_as_a_whole(self):
+        self.fresh()
+        self.clear_queue()
+        self.panes["lead"] = dict(self.pane("lead", "claude", "blocked"), session_id="sess-lead-multi")
+        self.screen("lead", "Keep existing config?\n1. Yes\n2. No\n↑/↓ to select")
+        self._write_claude_session("sess-lead-multi", "toolu_lead", self._four_questions()[:3])
+        self.panes["appr"]["agent_status"] = "idle"
+        self.a.execute("config", dict(mode="always", agents=["lead", "appr"]))
+        self.publish()
+        self.round(0)
+        self.assertEqual(["appr"], self.log("targets").split())
+        notices = self.log("notices")
+        for it in self.w.question_sets["lead"]:
+            self.assertIn(it["id"], notices)
+
+
 if __name__ == "__main__":
     unittest.main()

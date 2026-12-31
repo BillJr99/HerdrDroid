@@ -216,6 +216,16 @@ restore the app's version on the Plugins screen, then choose Remove again.
   and sends the rest in the same round. Prose questions take the last question sentence up
   to 1,000 characters while preserving code-block and list guards.
 
+- **Multi-question sets:** When an agent opens a set of 2 to 4 questions, the worker reads
+  all unanswered questions from the agent's session record (Claude `AskUserQuestion`, omp
+  `ask`, Codex `request_user_input`, etc.), or caches each screen-only question as seen
+  without pressing keys. All questions in the set go out in one notice with per-question
+  digests (question text, options, multi flag, agent, session, call id), skipping the
+  Submit summary page.
+- **Event socket backoff and drain:** Failed event-socket subscriptions retry with growing
+  backoff (2 s up to 60 s) even when the pane set has not changed; `wait()` drains all
+  available socket bytes in one go and wakes at most once per second.
+
 ## Tests
 
 Run `python3 -B -m unittest discover -s tests` from this folder. The simulator test

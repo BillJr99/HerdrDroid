@@ -686,6 +686,147 @@ def _last_question_sentence(text):
     return prefix[cut + 2:].strip() if cut >= 0 else prefix.strip()
 
 
+ASK_TOOL_NAMES = {"AskUserQuestion", "ask", "question", "ask_user", "request_user_input", "request_user_input_async"}
+SESSION_ROOTS = {
+    "claude": (".claude/projects",),
+    "omp": (".omp/agent/sessions",),
+    "codex": (".codex/sessions",),
+    "opencode": (".local/share/opencode/sessions",),
+    "agy": (".gemini/antigravity-cli/sessions",),
+}
+
+
+def _find_session_file(p):
+    sid = p.get("session_id")
+    if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9._-]{4,128}", sid):
+        return None
+    agent = (p.get("agent") or "").lower().split("-")[0]
+    for rel in SESSION_ROOTS.get(agent, ()):
+        base = HOME / rel
+        if not base.is_dir():
+            continue
+        for cand in (base / (sid + ".jsonl"),):
+            if cand.is_file():
+                return cand
+        try:
+            for root, dirs, files in os.walk(base):
+                dirs[:] = [d for d in dirs if not d.startswith(".") and not re.search(r"(?i)secret|cred|token", d)]
+                for name in files:
+                    if name == sid + ".jsonl" or (sid in name and name.endswith(".jsonl")):
+                        return Path(root) / name
+        except OSError:
+            continue
+    return None
+
+
+def _read_jsonl_tail(path, limit=262144):
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+            st = os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode):
+                return []
+            if st.st_size > limit:
+                f.seek(st.st_size - limit)
+                f.readline()
+            raw = f.read(limit + 1)
+    except OSError:
+        return []
+    out = []
+    for line in raw.decode("utf-8", "replace").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+            if isinstance(obj, dict):
+                out.append(obj)
+        except ValueError:
+            continue
+    return out
+
+
+def _extract_tool_uses_and_results(records):
+    uses = []
+    answered_ids = set()
+    for rec in records:
+        msg = rec.get("message") if isinstance(rec.get("message"), dict) else rec
+        content_list = msg.get("content") if isinstance(msg.get("content"), list) else []
+        for block in content_list:
+            if not isinstance(block, dict):
+                continue
+            btype = block.get("type")
+            if btype == "tool_use" and block.get("name") in ASK_TOOL_NAMES and isinstance(block.get("input"), dict):
+                uses.append((str(block.get("id") or ""), block["input"]))
+            elif btype == "tool_result" and block.get("tool_use_id"):
+                answered_ids.add(str(block["tool_use_id"]))
+        rtype = rec.get("type")
+        if rtype in ("function_call", "tool_call") and rec.get("name") in ASK_TOOL_NAMES:
+            args = rec.get("arguments") or rec.get("input")
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except ValueError:
+                    args = None
+            if isinstance(args, dict):
+                uses.append((str(rec.get("call_id") or rec.get("id") or ""), args))
+        elif rtype in ("function_call_output", "tool_result") and (rec.get("call_id") or rec.get("tool_use_id")):
+            answered_ids.add(str(rec.get("call_id") or rec.get("tool_use_id")))
+    return uses, answered_ids
+
+
+def session_questions(p, *, why=None):
+    """Point 9: read all unanswered questions from the agent's session record, verified before any answer."""
+    path = _find_session_file(p)
+    if path is None:
+        return None
+    records = _read_jsonl_tail(path)
+    if not records:
+        return None
+    uses, answered_ids = _extract_tool_uses_and_results(records)
+    pending_call = None
+    for call_id, inp in reversed(uses):
+        if call_id and call_id in answered_ids:
+            continue
+        if isinstance(inp.get("questions"), list) and inp["questions"]:
+            pending_call = (call_id, inp["questions"])
+            break
+    if pending_call is None:
+        return None
+    call_id, raw_qs = pending_call
+    items = []
+    sid = str(p.get("session_id") or "")
+    for entry in raw_qs:
+        if not isinstance(entry, dict):
+            continue
+        ask = " ".join(str(entry.get("question") or "").split())
+        if not ask:
+            continue
+        header = " ".join(str(entry.get("header") or "").split())
+        if header.lower() == "submit" or ask.startswith("Review your answers"):
+            continue
+        multi = bool(entry.get("multiSelect") or entry.get("multi") or False)
+        raw_opts = entry.get("options") if isinstance(entry.get("options"), list) else []
+        picks = []
+        for opt in raw_opts:
+            if isinstance(opt, dict):
+                lbl = " ".join(str(opt.get("label") or opt.get("text") or "").split())
+            elif isinstance(opt, str):
+                lbl = " ".join(opt.split())
+            else:
+                lbl = ""
+            if lbl and lbl not in picks:
+                picks.append(lbl)
+        if SENSITIVE.search("\n".join([ask, header] + picks)):
+            _set_why(why, "secret in the text")
+            continue
+        # Point 9(c): cache by digest of the question itself (text, options, multi, agent, session, call_id).
+        key = digest(json.dumps([p["pane_id"], ask, picks, multi, p["agent"], sid, call_id]))
+        item = dict(id="P-" + key[:16], digest=key, pane=p["pane_id"], question=ask,
+                    options=picks, context=header, multi=multi, call_id=call_id)
+        items.append(item)
+    return items or None
+
+
 def question(p, text, *, worker=False, why=None):
     if not text:
         _set_why(why, "empty screen")
@@ -699,6 +840,10 @@ def question(p, text, *, worker=False, why=None):
     restricted = False
     if menu:
         ask, picks, command, permission = menu
+        # Point 9(d): the Submit summary page needs no advice.
+        if worker and not permission and picks == ["Submit answers", "Cancel"] and ask.startswith("Review your answers"):
+            _set_why(why, "submit page")
+            return None
         if SENSITIVE.search("\n".join([ask] + picks)):
             _set_why(why, "secret in the text")
             return None
@@ -1470,6 +1615,7 @@ class Worker:
         self.seen = {}
         self.rows = {}
         self.questions = {}
+        self.question_sets = {}
         self.since = None
         self.busy = {}
         self.last_notice = read(STATE / "last-notice", {}) or {}
@@ -1524,6 +1670,9 @@ class Worker:
             self.list_error = "The queue list is unavailable."
             self.queue = self.find_queue()
 
+    def all_questions(self):
+        return [item for items in self.question_sets.values() for item in items]
+
     def scan(self, panes, cfg, setup, now):
         live = {pid: p for pid, p in panes.items() if allowed(p, cfg, setup)}
         self.counts.update(excluded=len(panes) - len(live),
@@ -1536,6 +1685,7 @@ class Worker:
             self.rows.pop(pid, None)
             self.seen.pop(pid)
             self.questions.pop(pid, None)
+            self.question_sets.pop(pid, None)
         began = time.monotonic()
         for pid, p in live.items():
             if time.monotonic() - began >= 20:
@@ -1549,6 +1699,7 @@ class Worker:
                 continue
             if status not in ("blocked", "done") and not (status == "idle" and p.get("completion_seq") is not None):
                 self.questions.pop(pid, None)
+                self.question_sets.pop(pid, None)
                 self.seen[pid] = event
                 self.rechecks[pid] = [now + 30]
                 continue
@@ -1567,7 +1718,8 @@ class Worker:
                 continue
             self.rows[pid] = fingerprint
             q_why = {}
-            q = question(p, text, worker=True, why=q_why)
+            multi_items = session_questions(p, why=q_why) if status == "blocked" else None
+            q = multi_items[0] if multi_items else question(p, text, worker=True, why=q_why)
             if not q and cfg.get("auto_answer_approvals") and status == "blocked":
                 candidate = question(p, text)
                 if candidate and any(auto_key(p, text, opt, cfg) for opt in candidate["options"]):
@@ -1575,7 +1727,8 @@ class Worker:
             # Retain timing and hashes for live permission occurrences so the phone can verify them.
             dialog_key = digest(pid)
             if status == "blocked" and p.get("terminal_id") and p.get("state_change_seq") is not None:
-                permission = q if q and dialog(p, ANSI.sub("", text).rstrip().splitlines()) and dialog(p, ANSI.sub("", text).rstrip().splitlines())[3] else (None if q else question(p, text))
+                parsed_menu = dialog(p, ANSI.sub("", text).rstrip().splitlines())
+                permission = q if q and not multi_items and parsed_menu and parsed_menu[3] else (None if q else question(p, text))
                 if permission and not permission.get("restricted"):
                     stamp = digest(str(p["terminal_id"]) + ":" + str(p["state_change_seq"]))
                     identity = [stamp, permission["digest"]]
@@ -1585,7 +1738,19 @@ class Worker:
                     self.dialogs.pop(dialog_key, None)
             else:
                 self.dialogs.pop(dialog_key, None)
-            if q:
+            if multi_items:
+                self.question_sets[pid] = multi_items
+                self.questions[pid] = multi_items[0]
+                self.reasons.pop(dialog_key, None)
+                self.rechecks[pid] = [now + (4 if self.priority else 15)]
+            elif q:
+                # For screen-only multi-question sets, cache each question as soon as it is seen while blocked.
+                if status == "blocked" and pid in self.question_sets and not any(it.get("call_id") for it in self.question_sets[pid]):
+                    existing_digests = {it["digest"] for it in self.question_sets[pid]}
+                    if q["digest"] not in existing_digests:
+                        self.question_sets[pid].append(q)
+                else:
+                    self.question_sets[pid] = [q]
                 self.questions[pid] = q
                 self.reasons.pop(dialog_key, None)
                 self.rechecks[pid] = [now + (4 if self.priority else 15)]
@@ -1594,6 +1759,7 @@ class Worker:
                     self.reasons[dialog_key] = q_why["reason"]
                 else:
                     self.reasons.pop(dialog_key, None)
+                self.question_sets.pop(pid, None)
                 if self.questions.pop(pid, None) and status == "blocked":
                     self.rechecks[pid] = [now+n for n in (1, 3, 10)]
         return True
@@ -1637,7 +1803,7 @@ class Worker:
                           and not (lead["agent_status"] == "working" and (mode != "always" or lead["agent"] != "claude")))
         excl_reason = dict(list_failed="queue unavailable", messaging="private pane", unresolved="unresolved pane",
                            invalid_name="invalid pane name", excluded_source="private pane", excluded_request="private pane")
-        for item in list(self.requests.values()) + list(self.questions.values()):
+        for item in list(self.requests.values()) + self.all_questions():
             key = digest(item["id"] + ":" + item["digest"])
             if "question" not in item:
                 why = "list_failed" if self.list_error else request_exclusion(item, panes, cfg, setup)
@@ -1829,11 +1995,22 @@ class Worker:
                     if not allowed(panes[source], cfg, setup):
                         self.reasons[item_key] = "private pane"
                         continue
-                    if question(panes[source], screen(self.herdr, source), worker=True) != item:
+                    if item.get("call_id"):
+                        live_set = session_questions(panes[source]) or []
+                        if item not in live_set:
+                            self.seen.pop(source, None)
+                            self.rechecks.pop(source, None)
+                            self.rows.pop(source, None)
+                            self.questions.pop(source, None)
+                            self.question_sets.pop(source, None)
+                            self.reasons[item_key] = "dialog changed"
+                            continue
+                    elif question(panes[source], screen(self.herdr, source), worker=True) != item:
                         self.seen.pop(source, None)
                         self.rechecks.pop(source, None)
                         self.rows.pop(source, None)
                         self.questions.pop(source, None)
+                        self.question_sets.pop(source, None)
                         self.reasons[item_key] = "dialog changed"
                         continue
                     keep.append(item)
@@ -1925,7 +2102,7 @@ class Worker:
             author = digest(lead["tab"])
             for key, item in self.open_items.items():
                 if "question" in item:
-                    if self.questions.get(item["pane"]) != item:
+                    if item not in self.question_sets.get(item["pane"], []):
                         continue
                 elif item["masked"] or SENSITIVE.search(item["command"]):
                     continue
@@ -1957,6 +2134,7 @@ class Worker:
             update_views(lambda views: {})
         if cfg.get("mode") == "never":
             self.questions.clear()
+            self.question_sets.clear()
             self.requests.clear()
             self.listed_at = None
             self.rows.clear()
@@ -1994,14 +2172,14 @@ class Worker:
         if not self.scan(panes, cfg, setup, now):
             return
         auto_round(self, panes, cfg, setup)
-        self.counts.update(requests=len(self.requests), questions=len(self.questions),
+        self.counts.update(requests=len(self.requests), questions=len(self.all_questions()),
                            phone_permissions=len(self.dialogs),
                            blocked_unread=sum(p["agent_status"] == "blocked" and pid in self.seen and
                                               pid not in self.questions and digest(pid) not in self.dialogs
                                               for pid, p in panes.items()))
         old = {key for key, (_, last) in self.sent.items() if now - last > 7 * 86400}
         if old:
-            for item in list(self.requests.values()) + list(self.questions.values()):
+            for item in list(self.requests.values()) + self.all_questions():
                 old.discard(digest(item["id"] + ":" + item["digest"]))
             if old:
                 for key in old:
