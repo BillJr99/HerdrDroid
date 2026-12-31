@@ -166,6 +166,12 @@ class QuestionsAggregator internal constructor(
         return out
     }
 
+    /** A return visit may show the words while the first live read checks the target. */
+    internal fun previous(source: QuestionSource): Prompt? = restored[source.key]?.takeIf {
+        source.pane.status == com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU &&
+            sameOccupant(it.pane, source.pane) && it.pane.stateChangeSeq == source.pane.stateChangeSeq
+    }?.prompt
+
     fun isHeld(key: String): Boolean = key in held
 
     /** Holds an entry still: no re-read, reorder or removal until [release]. */
