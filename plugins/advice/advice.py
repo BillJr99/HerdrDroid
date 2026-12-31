@@ -20,7 +20,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -670,8 +670,28 @@ def dialog_open(p, text):
     return bool(text and len(text) <= 65536 and dialog(p, ANSI.sub("", text).rstrip().splitlines()))
 
 
-def question(p, text, *, worker=False):
-    if not text or len(text) > 65536:
+def _set_why(why, reason):
+    if why is not None:
+        why["reason"] = reason
+
+
+def _last_question_sentence(text):
+    if not text or "?" not in text:
+        return None
+    if text.endswith("?") and len(text) <= 1000:
+        return text
+    end = text.rfind("?")
+    prefix = text[:end + 1]
+    cut = max(prefix.rfind(". ", 0, end), prefix.rfind("! ", 0, end), prefix.rfind("? ", 0, end))
+    return prefix[cut + 2:].strip() if cut >= 0 else prefix.strip()
+
+
+def question(p, text, *, worker=False, why=None):
+    if not text:
+        _set_why(why, "empty screen")
+        return None
+    if len(text) > 65536:
+        _set_why(why, "too long")
         return None
     rows = ANSI.sub("", text).rstrip().splitlines()
     blocked = p["agent_status"] == "blocked"
@@ -680,28 +700,40 @@ def question(p, text, *, worker=False):
     if menu:
         ask, picks, command, permission = menu
         if SENSITIVE.search("\n".join([ask] + picks)):
+            _set_why(why, "secret in the text")
             return None
         if len(set(picks)) < 2:
+            _set_why(why, "no options")
             return None
         context = command
         if permission:
-            # Only the phone has the matching question log occurrence. Its v1 request owns this dialog.
-            if worker:
-                return None
-            restricted = not command or command == "the command is masked" or bool(SENSITIVE.search(command) or CUT.search(command))
-            if SENSITIVE.search(command):
+            perm_reason = ""
+            if command == "the command is masked" or SENSITIVE.search(command):
+                restricted = True
+                perm_reason = "secret in the text"
                 context = "the command is masked"
             elif not command:
+                restricted = True
+                perm_reason = "cut"
                 context = "the command is missing"
             elif CUT.search(command):
+                restricted = True
+                perm_reason = "cut"
                 context += " (the command is not complete on screen)"
+            if worker and restricted:
+                _set_why(why, perm_reason)
+                return None
         key = digest(json.dumps([p["pane_id"], ask, "" if not permission and command == PARTIAL_ASK else command, picks]))
         if permission:
             key = digest(json.dumps([key, p["agent"], p.get("terminal_id"), p.get("state_change_seq")]))
         if permission and ask in ("Permission required", "Approval required"):
             ask, context = ask + " " + context, ""
     else:
-        if blocked or p["agent_status"] not in ("done", "idle"):
+        if blocked:
+            _set_why(why, "cut" if CUT.search(text) else "no options")
+            return None
+        if p["agent_status"] not in ("done", "idle"):
+            _set_why(why, "pane working")
             return None
         # A completed assistant paragraph can ask a question without a dialog.
         lines = [line.strip() for line in rows]
@@ -717,25 +749,43 @@ def question(p, text, *, worker=False):
         marked = next((i for i in reversed(range(len(lines))) if lines[i].startswith(("● ", "• ", "⏺ "))), None)
         if marked is None and listed:
             marked = 0
-        if marked is None or any(FENCE in line or FRAME.match(line) for line in lines[marked:]):
+        if marked is None:
+            _set_why(why, "no question")
+            return None
+        if any(FENCE in line or FRAME.match(line) for line in lines[marked:]):
+            _set_why(why, "code or list")
             return None
         if any(s.startswith(("╰", "└", "├")) for s in lines[marked:]) or sum(s.startswith(FENCE) for s in lines[:marked]) % 2:
+            _set_why(why, "code or list")
             return None
         if any(BOX.match(line) and BOX.match(line)[1].strip() for line in lines[marked+1:]):
+            _set_why(why, "code or list")
             return None
         end = next((i for i in range(marked+1, len(lines)) if FOOT.match(lines[i]) or
                     EDGE.match(lines[i]) or BOX.match(lines[i])), len(lines))
         while end > marked and not lines[end-1]:
             end -= 1
         if end <= marked:
+            _set_why(why, "no question")
             return None
         start = end-1
         while start > marked and lines[start-1]:
             start -= 1
         ask = " ".join(lines[start:end]).lstrip(" ●⏺•")
-        if (not ask.endswith("?") or len(ask) > 300 or SENSITIVE.search(ask)
-                or ask.startswith(("- ", "$ ", "Running ", "Working ")) or FENCE in ask):
+        if SENSITIVE.search(ask):
+            _set_why(why, "secret in the text")
             return None
+        if ask.startswith(("- ", "$ ", "Running ", "Working ")) or FENCE in ask:
+            _set_why(why, "code or list")
+            return None
+        sentence = _last_question_sentence(ask)
+        if not sentence:
+            _set_why(why, "no question")
+            return None
+        if len(sentence) > 1000:
+            _set_why(why, "too long")
+            return None
+        ask = sentence
         picks, context = [], ""
         key = digest(json.dumps([p["pane_id"], ask]))
     item = dict(id="P-" + key[:16], digest=key, pane=p["pane_id"], question=ask, options=picks, context=context)
@@ -744,16 +794,22 @@ def question(p, text, *, worker=False):
     return item
 
 
-def request(row):
+def request(row, *, why=None):
     ident, key = row.get("id"), row.get("digest")
-    if (row.get("status") != "open" or not isinstance(ident, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", ident)
+    if row.get("status") != "open":
+        _set_why(why, "not open")
+        return None
+    if (not isinstance(ident, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", ident)
             or not isinstance(key, str) or not re.fullmatch("[0-9a-fA-F]{16,128}", key)):
+        _set_why(why, "invalid request")
         return None
     fields = {k: row.get(k) or "" for k in ("pane", "tab", "agent", "cwd", "reason", "summary", "command")}
     if not all(isinstance(v, str) for v in fields.values()) or not fields["command"].strip():
+        _set_why(why, "missing command")
         return None
     masked = row.get("masked", False) is not False
     if any(SENSITIVE.search(fields[k]) for k in ("pane", "tab", "agent")):
+        _set_why(why, "secret in the text")
         return None
     for k in ("reason", "summary", "cwd"):
         if SENSITIVE.search(fields[k]):
@@ -894,7 +950,7 @@ def notice(items, target, priority=False, words=None):
     return body + FENCE, selected
 
 
-def advisors(panes, doc, holds, mode, pull=False):
+def advisors(panes, doc, holds, mode, pull=False, *, allow_busy_standin=False):
     if (not doc or type(doc.get("version")) is not int or doc["version"] != 1
             or doc.get("paused", False) is not False or holds is None):
         return
@@ -932,7 +988,9 @@ def advisors(panes, doc, holds, mode, pull=False):
         if p.get("draft") or p.get("launch_pending"):
             continue
         busy = p["agent_status"] == "working" or p.get("background_busy")
-        if p["agent_status"] not in ("idle", "done", "working") or busy and (mode != "always" or p["agent"] != "claude"):
+        if p["agent_status"] not in ("idle", "done", "working"):
+            continue
+        if busy and (mode != "always" or (p["agent"] != "claude" and not (allow_busy_standin and name != lead))):
             continue
         yield p
 
@@ -962,24 +1020,85 @@ def advice_key(item):
     return digest(item["id"] + ":" + item["digest"])
 
 
-def answered(item, routes=None):
-    if item.get("restricted"):
-        return False
-    obj = read(SUGGESTIONS / (item["id"] + ".json"))
-    if not obj or obj.get("id") != item["id"] or obj.get("digest") != item["digest"]:
-        return False
-    if routes and (not isinstance(obj.get("by"), str) or digest(obj["by"]) not in routes
-                   or not isinstance(obj.get("reason"), str) or not 0 < len(obj["reason"].strip()) <= 200):
-        return False
+def _validate_suggestion(obj, item, routes, *, allow_alt_id=False):
+    if not isinstance(obj, dict):
+        return "file rejected (unreadable)"
+    if not allow_alt_id:
+        if obj.get("id") != item["id"]:
+            return "file rejected (wrong id)"
+        if obj.get("digest") != item["digest"]:
+            return "file rejected (wrong digest)"
+    if routes:
+        if not isinstance(obj.get("by"), str) or digest(obj["by"]) not in routes:
+            return "file rejected (wrong adviser)"
+        reason = obj.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            return "file rejected (missing reason)"
+        if len(reason.strip()) > 400:
+            return "file rejected (too long reason)"
     if "question" not in item:
-        return obj.get("v") == 1 and (obj.get("answer") == "no" or
-                                      obj.get("answer") == "yes" and not item.get("masked") and not item.get("cut"))
+        if obj.get("v") != 1:
+            return "file rejected (wrong version)"
+        ans = obj.get("answer")
+        if ans == "no" or (ans == "yes" and not item.get("masked") and not item.get("cut")):
+            return ""
+        return "file rejected (wrong option)"
+    if allow_alt_id:
+        if obj.get("v") not in (1, 2):
+            return "file rejected (wrong version)"
+    elif obj.get("v") != 2:
+        return "file rejected (wrong version)"
+    if obj.get("pane") != item["pane"] or str(obj.get("question", "")).split() != item["question"].split():
+        return "file rejected (wrong question)"
     answer = obj.get("answer")
     picks = answer if isinstance(answer, list) else [answer]
-    return (obj.get("v") == 2 and obj.get("pane") == item["pane"]
-            and str(obj.get("question", "")).split() == item["question"].split()
-            and "Always allow" not in picks and bool(picks) and all(isinstance(s, str) and s.strip() and
-                                    (not item["options"] or s in item["options"]) for s in picks))
+    if ("Always allow" in picks or not picks
+            or not all(isinstance(s, str) and s.strip() and (not item["options"] or s in item["options"]) for s in picks)):
+        return "file rejected (wrong option)"
+    return ""
+
+
+def answered(item, routes=None, *, why=None):
+    if item.get("restricted"):
+        _set_why(why, "restricted")
+        return False
+    path = SUGGESTIONS / (item["id"] + ".json")
+    missing = object()
+    res = read(path, missing, fingerprint=True)
+    if res is not missing:
+        if res is None:
+            _set_why(why, "file rejected (unreadable)")
+            if why is not None:
+                why["rejected"] = True
+                try:
+                    why["fingerprint"] = digest(str(path.stat().st_mtime_ns))
+                except OSError:
+                    why["fingerprint"] = "unreadable"
+            return False
+        obj, fp = res if isinstance(res, tuple) else (res, digest(json.dumps(res, sort_keys=True)))
+        err = _validate_suggestion(obj, item, routes)
+        if not err:
+            return True
+        _set_why(why, err)
+        if why is not None:
+            why["rejected"] = True
+            why["fingerprint"] = fp
+            why["by"] = obj.get("by") if isinstance(obj.get("by"), str) else ""
+        return False
+    # Point 7: a valid phone suggestion for the same pane and question satisfies the worker item too.
+    if "question" in item and SUGGESTIONS.is_dir():
+        try:
+            entries = sorted(SUGGESTIONS.iterdir(), key=lambda p: p.name)[:200]
+        except OSError:
+            entries = []
+        for other in entries:
+            if not other.name.endswith(".json") or other.name == path.name:
+                continue
+            obj = read(other)
+            if obj and not _validate_suggestion(obj, item, routes, allow_alt_id=True):
+                return True
+    _set_why(why, "waiting for reply")
+    return False
 
 
 AUTO_ANSWER_KINDS = ("question", "approval")
@@ -1363,9 +1482,18 @@ class Worker:
         self.wait_for = None
         self.events = None
         self.event_panes = None
+        self.event_retry_at = 0
+        self.event_backoff = 2
+        self.last_event_wake = 0.0
         self.stuck = read(STATE / "stuck", {}) or {}
         if not isinstance(self.stuck, dict):
             self.stuck = {}
+        self.reasons = {}
+        self.asked_by = read(STATE / "asked-by", {}) or {}
+        if not isinstance(self.asked_by, dict):
+            self.asked_by = {}
+        self.lead_asked = set((read(STATE / "lead-asked", {}) or {}).keys())
+        self.corrected = {}
         self.counts = {"requests": 0, "questions": 0, "notices": 0}
 
     @staticmethod
@@ -1438,16 +1566,16 @@ class Worker:
             if same and self.rows.get(pid) == fingerprint:
                 continue
             self.rows[pid] = fingerprint
-            q = question(p, text, worker=True)
+            q_why = {}
+            q = question(p, text, worker=True, why=q_why)
             if not q and cfg.get("auto_answer_approvals") and status == "blocked":
                 candidate = question(p, text)
                 if candidate and any(auto_key(p, text, opt, cfg) for opt in candidate["options"]):
                     q = candidate
-            # A phone may see a permission after its file arrived. Retain only timing and
-            # hashes for the live occurrence, never its command or a second notice.
+            # Retain timing and hashes for live permission occurrences so the phone can verify them.
             dialog_key = digest(pid)
-            if not q and status == "blocked" and p.get("terminal_id") and p.get("state_change_seq") is not None:
-                permission = question(p, text)
+            if status == "blocked" and p.get("terminal_id") and p.get("state_change_seq") is not None:
+                permission = q if q and dialog(p, ANSI.sub("", text).rstrip().splitlines()) and dialog(p, ANSI.sub("", text).rstrip().splitlines())[3] else (None if q else question(p, text))
                 if permission and not permission.get("restricted"):
                     stamp = digest(str(p["terminal_id"]) + ":" + str(p["state_change_seq"]))
                     identity = [stamp, permission["digest"]]
@@ -1459,11 +1587,41 @@ class Worker:
                 self.dialogs.pop(dialog_key, None)
             if q:
                 self.questions[pid] = q
+                self.reasons.pop(dialog_key, None)
                 self.rechecks[pid] = [now + (4 if self.priority else 15)]
             else:
+                if status == "blocked" and q_why.get("reason"):
+                    self.reasons[dialog_key] = q_why["reason"]
+                else:
+                    self.reasons.pop(dialog_key, None)
                 if self.questions.pop(pid, None) and status == "blocked":
                     self.rechecks[pid] = [now+n for n in (1, 3, 10)]
         return True
+
+    def send_correction(self, panes, cfg, setup, item, why):
+        doc, holds = read(COORD), read(HOLDS, {})
+        mode = cfg.get("mode", "always")
+        target_tab = why.get("by") or self.asked_by.get(digest(item["id"] + ":" + item["digest"])) or ""
+        target = next((p for p in panes.values() if p["tab"] == target_tab and allowed(p, cfg, setup)), None)
+        if target is None:
+            target = next((p for p in advisors(panes, doc, holds, mode, allow_busy_standin=True) if allowed(p, cfg, setup)), None)
+        if target is None:
+            return
+        reason = why.get("reason", "file rejected")
+        body = (FROM_TAG + f"Your recommendation file {item['id']}.json was rejected: {reason}. "
+                f"Please update ~/.local/share/user-suggestions/coordinator/{item['id']}.json "
+                "using the exact id, digest, version, option label, and a concise reason (under 400 characters).")
+        working = target["agent_status"] == "working"
+        args = [self.herdr, "agent", "prompt", target["pane_id"], body]
+        if self.sender:
+            if working and target["agent"] != "claude":
+                args = [self.sender, target["tab"], "--queue", "--text", body]
+            else:
+                args = [self.sender, target["tab"], "--no-queue", "--no-wait", "--no-keep-going"]
+                if working:
+                    args.append("--allow-busy")
+                args.extend(["--text", body])
+        submit(args, self.heartbeat)
 
     def pending(self, now, panes, cfg, setup):
         self.counts.update(list_failed=0, messaging=0, unresolved=0, invalid_name=0,
@@ -1471,21 +1629,39 @@ class Worker:
         self.open_items.clear()
         views = read(STATE / "views", {}) or {}
         self.chat_only.clear()
+        doc, holds = read(COORD), read(HOLDS, {})
+        mode = cfg.get("mode", "always")
+        lead = next(advisors(panes, doc, holds, mode, pull=True), None)
+        lead_ready = bool(lead and allowed(lead, cfg, setup) and lead["agent_status"] in ("idle", "done", "working")
+                          and not lead.get("draft") and not lead.get("launch_pending")
+                          and not (lead["agent_status"] == "working" and (mode != "always" or lead["agent"] != "claude")))
+        excl_reason = dict(list_failed="queue unavailable", messaging="private pane", unresolved="unresolved pane",
+                           invalid_name="invalid pane name", excluded_source="private pane", excluded_request="private pane")
         for item in list(self.requests.values()) + list(self.questions.values()):
+            key = digest(item["id"] + ":" + item["digest"])
             if "question" not in item:
                 why = "list_failed" if self.list_error else request_exclusion(item, panes, cfg, setup)
                 if why:
                     self.counts[why] += 1
+                    self.reasons[key] = excl_reason.get(why, "private pane")
                     continue
-            key = digest(item["id"] + ":" + item["digest"])
             count, last = self.sent.get(key, [0, 0])
             self.keys[advice_key(item)] = key
             times = self.times.setdefault(key, [now, last, 0])
             if times[2] and not self.priority:
                 continue
-            if answered(item, self.routes.get(key)):
+            ans_why = {}
+            if answered(item, self.routes.get(key), why=ans_why):
                 times[2] = times[2] or now
+                self.reasons.pop(key, None)
+                self.corrected.pop(key, None)
                 continue
+            if ans_why.get("rejected"):
+                self.reasons[key] = ans_why["reason"]
+                fp = ans_why.get("fingerprint") or ans_why["reason"]
+                if self.corrected.get(key) != fp:
+                    self.corrected[key] = fp
+                    self.send_correction(panes, cfg, setup, item, ans_why)
             turn = self.turns.get(key)
             if turn:
                 pane = panes.get(turn["pane"])
@@ -1498,15 +1674,22 @@ class Worker:
                             turn["finished"] = True
                     if turn["finished"]:
                         self.chat_only[key] = last
+            # Point 8: when the lead returns and an item routed only to a stand-in still has no file, ask lead at once.
+            lead_returned = bool(lead_ready and count > 0 and self.asked_by.get(key) and key not in self.lead_asked
+                                 and not (lead["pane_id"] == item["pane"] or lead["tab"] in (item["pane"], item.get("tab"))))
             retry = key in self.chat_only and views.get(key) == -last
             if self.priority:
                 times[2] = 0
                 self.open_items[key] = item
                 delay = 60 if count < 2 or views.get(key) == last else 300
-                if retry or not count or now - last >= delay:
+                if lead_returned or retry or not count or now - last >= delay:
                     yield key, item
-            elif retry or count < 2 and (not count or now - last >= 300):
+                elif not ans_why.get("rejected"):
+                    self.reasons[key] = f"sent {max(0, now - last)} s ago"
+            elif lead_returned or retry or count < 2 and (not count or now - last >= 300):
                 yield key, item
+            elif not ans_why.get("rejected"):
+                self.reasons[key] = f"sent {max(0, now - last)} s ago"
 
     def track_stuck(self, now, panes, cfg, setup, pending):
         """Remember how long no eligible coordinator could take a notice, for the card and the failover.
@@ -1542,42 +1725,73 @@ class Worker:
 
     def deliver(self, panes, cfg, setup, pending, now):
         if now < self.retry_at:
+            for key in pending:
+                self.reasons.setdefault(key, "waiting for coordinator")
             return
         doc = read(COORD)
+        holds = read(HOLDS, {})
         mode = cfg.get("mode", "always")
-        choices = list(advisors(panes, doc, read(HOLDS, {}), mode))
-        # A notice no eligible coordinator could take for a minute goes to the next eligible one,
-        # once per item. The stuck pane is set aside so the ask cannot fall back to it.
+        lead = next(advisors(panes, doc, holds, mode, pull=True), None)
+        lead_in_menu = bool(lead and (lead["agent_status"] not in ("idle", "done", "working")
+                                      or lead.get("draft") or lead.get("launch_pending")))
+
+        def is_asker(p, row):
+            return p["pane_id"] == row["pane"] or p["tab"] in (row["pane"], row.get("tab"))
+
+        def stall_wait(row_stuck):
+            return 10 if row_stuck.get("reason") == "menu" else 60
+
+        own_of_lead = {key for key, row in pending.items() if lead and is_asker(lead, row)}
         stalled = [key for key in pending
                    if self.stuck.get(key) and not self.stuck[key].get("asked")
-                   and now - self.stuck[key]["since"] >= 60]
+                   and now - self.stuck[key]["since"] >= stall_wait(self.stuck[key])]
+        # Point 1 & 8: lead's own questions skip lead at once (0 s); lead in a menu for another item fails over at 10 s
+        # and every eligible subscription adviser (including busy stand-ins) counts.
+        allow_busy_standin = lead_in_menu and (bool(own_of_lead) or bool(stalled)
+                                               or any(self.stuck.get(k, {}).get("asked") for k in pending))
+        choices = list(advisors(panes, doc, holds, mode, allow_busy_standin=allow_busy_standin))
         if stalled:
             stuck_pane = self.stuck[stalled[0]].get("pane")
             choices = [p for p in choices if p.get("pane_id") != stuck_pane]
             for key in stalled:
                 self.stuck[key]["asked"] = now
             save("stuck", self.stuck)
-        if self.priority:
+        if self.priority and doc and doc.get("coordinator"):
             choices.sort(key=lambda p: (p["tab"] != doc["coordinator"],
                                         bool(p.get("background_busy") or p["agent_status"] == "working")))
             # Prefer an adviser who has not seen the first ask.
             if all(self.sent.get(k, [0])[0] == 1 for k in pending):
                 choices.sort(key=lambda p: all(digest(p["tab"]) in self.routes.get(k, []) for k in pending))
+        sent_keys = set()
         for p in choices:
             pid = p["pane_id"]
             if not allowed(p, cfg, setup):
                 continue
             working = p["agent_status"] == "working"
+            use_queue = working and p["agent"] != "claude"
             items = []
             fresh = []
             for key, row in pending.items():
+                if key in sent_keys:
+                    continue
                 if self.priority and answered(row, self.routes.get(key)):
                     continue
-                if working and now - self.busy.get("question" in row, -60) < (10 if self.priority else 60):
+                # Point 1 & 8: never ask the asker itself when another eligible adviser exists or lead is in a menu.
+                if is_asker(p, row) and (lead_in_menu or any(
+                        other["pane_id"] != pid and allowed(other, cfg, setup) and not is_asker(other, row)
+                        for other in choices)):
+                    continue
+                # Point 1: when lead is in a menu for another pane's item, hold non-own items for 10 s before failover.
+                if lead_in_menu and key not in own_of_lead and not (
+                        self.stuck.get(key) and now - self.stuck[key]["since"] >= 10):
+                    continue
+                if working and not use_queue and now - self.busy.get("question" in row, -60) < (10 if self.priority else 60):
                     continue
                 items.append(row)
                 if not self.sent.get(key, [0])[0]:
                     fresh.append(row)
+            if not items:
+                continue
             body, batch = notice(items, p, self.priority, self.words)
             if self.priority and now - self.last_notice.get(pid, -60) < 60:
                 # A large reminder must not crowd a new question out of the notice.
@@ -1586,34 +1800,49 @@ class Worker:
             if not batch:
                 continue
             token = (p.get("terminal_id"), p.get("revision"), p.get("state_change_seq"))
-            if self.refused.get(pid) == token:
-                continue
-            if not clear(screen(self.herdr, pid), p, mode, {r["digest"] for r in batch if "question" in r}):
-                self.refused[pid] = token
-                continue
-            self.refused.pop(pid, None)
+            if not use_queue:
+                if self.refused.get(pid) == token:
+                    continue
+                if not clear(screen(self.herdr, pid), p, mode, {r["digest"] for r in batch if "question" in r}):
+                    self.refused[pid] = token
+                    continue
+                self.refused.pop(pid, None)
+
             def route_current():
                 return (cfg == read(STATE / "config", {}) and setup == read(Path(os.path.realpath(STARTUP)))
                         and doc == read(COORD) and allowed(p, cfg, setup)
-                        and p in advisors(panes, doc, read(HOLDS, {}), mode))
+                        and p in advisors(panes, doc, read(HOLDS, {}), mode, allow_busy_standin=allow_busy_standin))
 
             if not route_current():
                 return
-            # A recommendation can wait in a batch while the source opens another dialog.
+            # Point 4: one stale or disallowed item drops only itself; keep and send the rest in the same round.
+            keep = []
             for item in batch:
+                item_key = digest(item["id"] + ":" + item["digest"])
                 if "question" not in item:
                     if not public_request(item, panes, cfg, setup):
-                        return
+                        self.reasons[item_key] = "private pane"
+                        continue
+                    keep.append(item)
                 else:
                     source = item["pane"]
                     if not allowed(panes[source], cfg, setup):
-                        return
-                    if question(panes[source], screen(self.herdr, source)) != item:
+                        self.reasons[item_key] = "private pane"
+                        continue
+                    if question(panes[source], screen(self.herdr, source), worker=True) != item:
                         self.seen.pop(source, None)
                         self.rechecks.pop(source, None)
                         self.rows.pop(source, None)
                         self.questions.pop(source, None)
-                        return
+                        self.reasons[item_key] = "dialog changed"
+                        continue
+                    keep.append(item)
+            if not keep:
+                continue
+            if len(keep) < len(batch):
+                body, batch = notice(keep, p, self.priority, self.words)
+                if not batch:
+                    continue
             # Any screen read may have outlasted a handoff or a privacy change.
             if not route_current() or not all(
                 allowed(panes[item["pane"]], cfg, setup) if "question" in item
@@ -1623,23 +1852,34 @@ class Worker:
             # Commit before starting the sender. Undo only when nothing was submitted.
             previous = self.sent.copy()
             routes = self.routes.copy()
+            prev_asked = self.asked_by.copy()
             for key, row in pending.items():
                 if row in batch:
                     self.sent[key] = [self.sent.get(key, [0])[0] + 1, now]
                     self.routes[key] = list(dict.fromkeys(self.routes.get(key, []) + [digest(p["tab"])]))
+                    self.asked_by[key] = p["tab"]
+                    if lead and p["tab"] == lead["tab"]:
+                        self.lead_asked.add(key)
             save("routes", self.routes)
             save("sent", self.sent)
+            save("asked-by", self.asked_by)
+            save("lead-asked", {k: True for k in self.lead_asked})
             args = [self.herdr, "agent", "prompt", pid, body]
             if self.sender:
-                args = [self.sender, p["tab"], "--no-queue", "--no-wait", "--no-keep-going"]
-                if working:
-                    args.append("--allow-busy")
-                args.extend(["--text", body])
+                if use_queue:
+                    args = [self.sender, p["tab"], "--queue", "--text", body]
+                else:
+                    args = [self.sender, p["tab"], "--no-queue", "--no-wait", "--no-keep-going"]
+                    if working:
+                        args.append("--allow-busy")
+                    args.extend(["--text", body])
             if not submit(args, self.heartbeat):
                 self.routes = routes
                 save("routes", routes)
                 self.sent = previous
                 save("sent", previous)
+                self.asked_by = prev_asked
+                save("asked-by", prev_asked)
                 self.retry_at = now + (4 if self.priority else 30)
                 self.send_error = "The sender refused the notice. Waiting to try again."
                 if self.priority:
@@ -1647,6 +1887,8 @@ class Worker:
                 return
             for key, row in pending.items():
                 if row in batch:
+                    sent_keys.add(key)
+                    self.reasons.pop(key, None)
                     auto = self.words.get(row["pane"])
                     if auto and auto["lead"] == p["tab"] and "question" in row:
                         auto["issued"] = True
@@ -1662,12 +1904,16 @@ class Worker:
                 self.last_notice = {k: t for k, t in self.last_notice.items() if now - t < 60}
                 self.last_notice[pid] = now
                 save("last-notice", self.last_notice)
-            if working:
+            if working and not use_queue:
                 for row in batch:
                     self.busy["question" in row] = now
             self.send_error = ""
             self.counts["notices"] += 1
-            return
+            if len(sent_keys) == len(pending):
+                return
+        for key in pending:
+            if key not in sent_keys:
+                self.reasons.setdefault(key, "waiting for coordinator")
 
     def publish(self, panes, cfg, setup):
         doc, holds = read(COORD), read(HOLDS, {})
@@ -1700,7 +1946,8 @@ class Worker:
         save("status", dict(last_round=int(time.time()),
                             last_error=error or self.private_error or self.list_error or self.send_error or self.warning,
                             queue_found=bool(self.queue), list_error=self.list_error, counts=self.counts, keys=self.keys,
-                            chat_only=self.chat_only, dialogs=self.dialogs, stalled=self.stuck))
+                            chat_only=self.chat_only, dialogs=self.dialogs, stalled=self.stuck,
+                            reasons=self.reasons, asked_by=self.asked_by))
 
     def step(self, now):
         cfg = settings(read(STATE / "config", {}))
@@ -1719,7 +1966,8 @@ class Worker:
             return
         setup = read(Path(os.path.realpath(STARTUP)))
         panes = snapshot(self.herdr)
-        if self.event_panes != set(panes):
+        if (self.events is None and now >= self.event_retry_at) or (
+                self.events is not None and self.event_panes != set(panes)):
             if self.events is not None:
                 try:
                     self.events.close()
@@ -1727,6 +1975,12 @@ class Worker:
                     pass
             self.events = subscribe(panes)
             self.event_panes = set(panes)
+            if self.events is not None:
+                self.event_backoff = 2
+                self.event_retry_at = 0
+            else:
+                self.event_retry_at = now + self.event_backoff
+                self.event_backoff = min(60, self.event_backoff * 2)
         # An unreadable private list stops the round and names itself on the status card.
         self.private_error = "" if private_lists() is not None else PRIVATE_UNREADABLE
         self.refresh_queue(now, any(p["agent_status"] == "working" for p in panes.values()))
@@ -1763,7 +2017,8 @@ class Worker:
         self.turns = {k: turn for k, turn in self.turns.items() if k in live_keys}
         self.track_stuck(now, panes, cfg, setup, pending)
         stall_due = any(self.stuck.get(key) and not self.stuck[key].get("asked")
-                        and now - self.stuck[key]["since"] >= 60 for key in pending)
+                        and now - self.stuck[key]["since"] >= (10 if self.stuck[key].get("reason") == "menu" else 60)
+                        for key in pending)
         if not pending:
             self.since = None
         elif self.priority:
@@ -1787,14 +2042,33 @@ class Worker:
         due = min((times[0] for times in self.rechecks.values() if times), default=time.time()+5)
         pause = max(.1, min(4 if self.priority else 3 if self.since is not None else 5, due-time.time()))
         if self.events is not None:
-            # The event socket wakes the worker inside the pause, so a notice goes out on the
-            # event. select waits the pause, so the round count does not rise.
+            # Drain all buffered events in one go and wake at most once per second so a noisy socket cannot spin.
             try:
+                cooldown = max(0.0, 1.0 - (time.monotonic() - self.last_event_wake))
+                if cooldown > 0 and pause > 0:
+                    step_sleep = min(cooldown, pause)
+                    time.sleep(step_sleep)
+                    pause = max(0.0, pause - step_sleep)
                 ready, _, _ = select.select([self.events], [], [], pause)
-                if ready and not self.events.recv(65536):
-                    self.events.close()
-                    self.events = None
-                    self.event_panes = None
+                if ready:
+                    self.events.setblocking(False)
+                    got_any = False
+                    try:
+                        while True:
+                            chunk = self.events.recv(65536)
+                            if not chunk:
+                                self.events.close()
+                                self.events = None
+                                self.event_panes = None
+                                break
+                            got_any = True
+                    except BlockingIOError:
+                        pass
+                    finally:
+                        if self.events is not None:
+                            self.events.setblocking(True)
+                    if got_any:
+                        self.last_event_wake = time.monotonic()
             except (OSError, ValueError):
                 self.events = None
                 self.event_panes = None
@@ -1846,6 +2120,7 @@ def info():
                 last_round=status.get("last_round", 0), last_error=status.get("last_error", ""),
                 dialogs=status.get("dialogs", {}), chat_only=status.get("chat_only", {}),
                 stalled=status.get("stalled", {}),
+                reasons=status.get("reasons", {}), asked_by=status.get("asked_by", {}),
                 counts=status.get("counts", {}), keys=status.get("keys", {}), times=read(STATE / "times", {}) or {},
                 routes=read(STATE / "routes", {}) or {}, private_error=private_error())
 

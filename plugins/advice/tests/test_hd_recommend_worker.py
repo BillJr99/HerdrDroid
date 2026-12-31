@@ -176,13 +176,17 @@ class WorkerRig(unittest.TestCase):
                 self.assertIsNotNone(sent, "the worker did not ask the item")
                 self.assertEqual(1, sent[0], "ten rounds asked the item more than once")
                 self.assertEqual(0, times[1] - times[0], "the item was not asked in the round it appeared")
-        # The permission menu and the WORKING pane are left to the phone: not tracked, not asked,
-        # and info says so with a count and a reason, never the item's text.
+        # The permission menu is now tracked and asked by the worker (hd-advice-coverage-1231)
+        # with the same id and digest as the phone, while dialogs still records its occurrence.
         notice = self.log("notices")
         with self.subTest(coordinator=coordinator, item="perm"):
-            self.assertNotIn("perm", self.w.questions)
-            self.assertEqual(1, counts.get("phone_permissions"), "info does not count the phone permission")
-            self.assertNotIn("git status", notice)
+            perm_item = self.w.questions.get("perm")
+            self.assertIsNotNone(perm_item)
+            key, sent, times = self.track(perm_item)
+            self.assertTrue(key, "the worker did not track the permission item")
+            self.assertIsNotNone(sent, "the worker did not ask the permission item")
+            self.assertEqual(1, sent[0], "ten rounds asked the permission item more than once")
+            self.assertEqual(1, counts.get("phone_permissions"), "info does not count the live permission occurrence")
             self.assertNotIn("git status", json.dumps(info))
         with self.subTest(coordinator=coordinator, item="work"):
             self.assertNotIn("work", self.w.questions)

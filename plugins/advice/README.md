@@ -196,6 +196,26 @@ If you edit `advice.py`, the app cannot run it to stop the service. Removal
 leaves the plugin installed and keeps your edits. Save a copy of your changes,
 restore the app's version on the Plugins screen, then choose Remove again.
 
+## Coverage, failover and named reasons (1.7.0)
+
+- **Coordinator's own questions and menu failover:** When the asking pane is the lead
+  coordinator, the worker skips the lead and asks the next eligible subscription adviser
+  immediately (no wait). When the lead is in a menu for another pane's question, failover
+  happens after 10 seconds (instead of 60). While the lead is in a menu, every eligible
+  subscription adviser in order counts, including busy stand-ins (using `--allow-busy` for
+  Claude or `--queue` for other harnesses), never the asker itself. When the lead returns
+  and an item still has no file, the lead is asked at once.
+- **Worker-side permission dialogs:** The worker asks on non-restricted permission dialogs
+  using the same `id` and `digest` as the phone so there is never a second notice. Masked,
+  cut, or secret commands are not sent and record a fixed reason code.
+- **Named reasons and rejection feedback:** Every skipped or dropped item records a fixed
+  reason code (never the question's words) in `info` (`reasons` and `asked_by`). A rejected
+  recommendation file triggers one short correction to the adviser immediately. Reasons of
+  201 to 400 characters are accepted and trimmed for display.
+- **Partial batch delivery and prose questions:** A stale item in a batch drops only itself
+  and sends the rest in the same round. Prose questions take the last question sentence up
+  to 1,000 characters while preserving code-block and list guards.
+
 ## Tests
 
 Run `python3 -B -m unittest discover -s tests` from this folder. The simulator test
