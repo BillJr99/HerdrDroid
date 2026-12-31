@@ -12792,6 +12792,10 @@ class AppViewModel internal constructor(
     internal fun occupantChanged(q: QueuedPrompt, now: Pane): Boolean {
         val bound = q.occupant ?: return false
         if (bound.sameCardOccupant(now)) return false
+        // A running job can change the foreground folder without replacing the agent.
+        // Only an ordinary message can follow it. Keep every other identity field pinned.
+        if (!q.command && q.report == null && q.splitLabel == null && !q.steerWhenReady &&
+            Occupant.of(bound).stable && bound.copy(cwd = now.cwd).sameCardOccupant(now)) return false
         if (q.splitLabel != null) return holdSplit(q)
         agentGone(q)
         return true
@@ -13355,7 +13359,9 @@ class AppViewModel internal constructor(
         if (occupantChanged(now, target)) return
         markSending(item.id)
         updateQueued(item.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = false, note = null) }
-        val bound = if (item.report == null) item.bound() else item.bound()?.copy(
+        // Bind the write to the folder just checked. The fresh server read and final
+        // occupant check must still match this entire snapshot before any text goes out.
+        val bound = if (item.report == null) now.bound()?.copy(occupant = target) else item.bound()?.copy(
             admitted = { crashDelivery.permits(item, target) },
             onDenied = {
                 updateQueued(item.id) { it.copy(leaving = false, sending = false) }

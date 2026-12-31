@@ -732,6 +732,19 @@ class SendNowVm227Test {
         assertEquals(0, occupantRefused)
     }
 
+    @Test fun anotherFolderChangeAfterRefreshStopsTheBoundWrite() = fixture("claude", working.replace("esc to interrupt", "")) {
+        status(Status.IDLE)
+        shown()
+        assertTrue(vm.enqueue("p1", "check again", behindQuestion = true, displayedPane = vm.pane("p1"), displayedServer = vm.current?.id))
+        val row = vm.queued.single()
+        refreshAfterMove("claude")
+        foregroundCwd = "/fixture/another-job"
+        vm.sendQueuedNow(row)
+        drainUntil { vm.composerDraft("p1") == "check again" }
+        assertTrue(writes.isEmpty())
+        assertTrue(vm.queued.isEmpty())
+    }
+
     @Test fun changedAgentAfterFolderMoveGetsNothing() = fixture("claude", working.replace("esc to interrupt", "")) {
         status(Status.IDLE)
         shown()
