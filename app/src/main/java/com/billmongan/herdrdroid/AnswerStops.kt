@@ -132,7 +132,8 @@ internal suspend fun AppViewModel.whetherStillAsked(a: HeldAnswer, said: String)
         // The chat already shows another question.
         if (held && recentAnswerAge(a.server, a.pane.id) { true } != null && cardCache.get(a.server, a.pane.id, null) != null) return false
         val elapsed = android.os.SystemClock.elapsedRealtime() - began
-        if (unchanged && elapsed < ANSWER_RECHECK_MS) heldAnswerPause(minOf(HELD_LOOK_MS, ANSWER_RECHECK_MS - elapsed))
+        // Poll a still-open dialog more often during the short retry window.
+        if (unchanged && elapsed < ANSWER_RECHECK_MS) heldAnswerPause(minOf(200L, ANSWER_RECHECK_MS - elapsed))
         else if (!unchanged) heldAnswerPause(if (elapsed < TAP_TAKEN_MS) HELD_LOOK_MS else SLOW_LOOK_MS)
         if (heldAnswer(a.server, a.pane.id) !== a) return false
         val now = android.os.SystemClock.elapsedRealtime()
