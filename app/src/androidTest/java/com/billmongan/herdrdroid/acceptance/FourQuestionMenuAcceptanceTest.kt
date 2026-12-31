@@ -92,7 +92,13 @@ internal class FourQuestionMenuAcceptanceTest {
                 }
             }
 
-            // 2.3.0: the last answer submits the set, with no tap on the review; then the card goes away.
+            app.untilShown("the review before submission") {
+                assertTrue(app.has("Review your answers"))
+                assertTrue(app.has("Submit answers"))
+            }
+            app.settle()
+            assertEquals("The last choice must leave the review open", 4, boundaries.size)
+            app.answer("Submit answers")
             app.untilShown("the card to go away") {
                 assertEquals("the review was not submitted:\n${app.report()}", 5, boundaries.size)
                 assertFalse(app.has("Review your answers"))
