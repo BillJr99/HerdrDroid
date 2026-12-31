@@ -1058,6 +1058,20 @@ class QueueDefault2220Test {
         assertTrue("$writes", writes.isEmpty())
     }
 
+    /** Send immediately on a later row sends it first, while the earlier row keeps waiting. */
+    @Test fun sendImmediatelyOnALaterRowSkipsTheLine() = screen {
+        listOf("first", "second").forEach { send(it) }
+        rule.runOnUiThread { state("queued", vm.queued.map { if (it.text == "first") it.copy(needsTap = true, note = "Not sent: refused. Still queued.") else it }) }
+        becomes(Status.IDLE)
+        passes(1)
+        assertTrue("$writes", writes.isEmpty())
+        rule.runOnUiThread { vm.sendQueuedNow(vm.queued.single { it.text == "second" }) }
+        until("second went first") { prompts().isNotEmpty() }
+        passes()
+        assertEquals(listOf("prompt:second"), prompts())
+        assertEquals(listOf("first"), vm.queued.map { it.text })
+    }
+
     /** Two quick Sends to an idle agent: the second waits for a list that can show what the first one started. */
     @Test fun aSecondQuickSendToAnIdleAgentWaitsForTheFirst() = screen(status = Status.IDLE, frame = idle) {
         send("first")

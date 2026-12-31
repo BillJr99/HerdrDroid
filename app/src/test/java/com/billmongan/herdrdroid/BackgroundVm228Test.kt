@@ -50,6 +50,9 @@ class BackgroundVm228Test {
         val dialog = fg.trimEnd() + "\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend"
         val grokRunning = res("/screens/grok/live-2026-11-25-probe/grok-running.ansi")
         val grokMoved = res("/screens/grok/live-2026-11-25-probe/grok-after-ctrlb.ansi")
+        val agyRunning = res("/screens/agy/live-2026-11-25-probe/agy-running.ansi")
+        val agyConfirm = res("/screens/agy/live-2026-11-25-probe/agy-after-ctrlb.ansi")
+        val agyIdle = res("/screens/agy/live-2026-11-25-probe/agy-after-ctrlb2.ansi")
     }
 
     private fun fixture(agent: String, frame: String, test: Fixture.() -> Unit) {
@@ -474,6 +477,31 @@ class BackgroundVm228Test {
         vm.sendPendingImmediately(p.text, p.at)
         drain()
         assertEquals(listOf("ctrl+b"), keys)
+    }
+
+    @Test fun agyConfirmsBeforeMovingThePendingMessage() = fixture("agy", agyRunning) {
+        vm.pushLimits = Backgrounder.Limits(pollMs = 10)
+        afterKey = {
+            if (keys.size == 1) frame = agyConfirm
+            else {
+                frame = agyIdle
+                status(Status.IDLE)
+            }
+        }
+        startPending()
+        drain()
+        assertEquals(listOf("ctrl+b", "ctrl+b"), keys)
+        assertTrue(said("finish the sample").isEmpty())
+        assertTrue(vm.pushingSends.isEmpty())
+    }
+
+    @Test fun agyStopsAtSixPressesWhenTheRunningHintPersists() = fixture("agy", agyRunning) {
+        vm.pushLimits = Backgrounder.Limits(pollMs = 10)
+        startPending()
+        drain()
+        assertEquals(List(6) { "ctrl+b" }, keys)
+        assertTrue(said("finish the sample").contains("hasn't taken the message yet"))
+        assertTrue(vm.pushingSends.isEmpty())
     }
 
     @Test fun afterTheAppReadBothActionsStopOnLocalTargetReplacement() {
