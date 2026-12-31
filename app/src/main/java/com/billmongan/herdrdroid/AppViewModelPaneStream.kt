@@ -353,14 +353,16 @@ internal fun heldKeyMatches(shown: String, live: String, agent: String?, version
     val b = com.billmongan.herdrdroid.herdr.detectPrompt(live, blocked = false, agent = agent, version = version)
     return when {
         a == null && b == null -> true
-        a != null && b != null -> com.billmongan.herdrdroid.herdr.cardGuardScreen(live, b, agent) ==
-            com.billmongan.herdrdroid.herdr.cardGuardScreen(shown, a, agent)
+        // 2.2.34: a screen the app cannot read digests to the no-match sentinel, so two different unreadable
+        // screens would compare equal here. [cardGuardScreenMatches] fails closed on a NUL, as card-check.sh does.
+        a != null && b != null -> com.billmongan.herdrdroid.herdr.cardGuardScreenMatches(live,
+            com.billmongan.herdrdroid.herdr.cardGuardScreen(shown, a, agent), agent)
         else -> false
     }
 }
 
 /** A key held back because the live screen changed under it: the line names it and offers it to the frame on screen now. */
-data class HeldKey(val serverId: String, val paneId: String, val key: String)
+data class HeldKey(val serverId: String, val paneId: String, val key: String, val shown: String)
 var heldKeys by mutableStateOf<List<HeldKey>>(emptyList())
     internal set
 
@@ -377,12 +379,14 @@ internal fun AppViewModel.sendHeldKeyOnce(paneId: String) {
     val sid = current?.id ?: return
     val held = heldKeys.firstOrNull { it.serverId == sid && it.paneId == paneId } ?: return
     val frame = terminalFrame(paneId) ?: return
+    // The frame is re-checked here, not only when the banner was drawn: a dialog that appears after it asks again.
+    if (!heldKeyMatches(held.shown, frame.text, frame.live.agent, versionFor(sid, frame.live.agent))) return
     heldKeys = heldKeys.filterNot { it === held }
     sendTerminalKeys(paneId, frame, held.key)
 }
 
 /** Text held back because the live screen changed under it: the line offers it to the frame on screen now. */
-data class HeldText(val serverId: String, val paneId: String, val text: String)
+data class HeldText(val serverId: String, val paneId: String, val text: String, val shown: String)
 var heldTexts by mutableStateOf<List<HeldText>>(emptyList())
     internal set
 
@@ -399,6 +403,8 @@ internal fun AppViewModel.sendHeldTextOnce(paneId: String) {
     val sid = current?.id ?: return
     val held = heldTexts.firstOrNull { it.serverId == sid && it.paneId == paneId } ?: return
     val frame = terminalFrame(paneId) ?: return
+    // The frame is re-checked here, not only when the banner was drawn: a dialog that appears after it asks again.
+    if (!heldKeyMatches(held.shown, frame.text, frame.live.agent, versionFor(sid, frame.live.agent))) return
     heldTexts = heldTexts.filterNot { it === held }
     pasteTerminalText(paneId, frame, held.text)
 }
@@ -425,7 +431,7 @@ internal fun AppViewModel.pasteTextOnceLive(paneId: String, shown: String, text:
                 pasteTerminalText(paneId, frame, text, direct = direct, finished = finished, delivered = delivered)
             } else {
                 heldTexts = heldTexts.filterNot { it.serverId == sid && it.paneId == paneId } +
-                    HeldText(sid, paneId, text)
+                    HeldText(sid, paneId, text, shown)
             }
         }
     }
@@ -452,7 +458,7 @@ internal fun AppViewModel.sendKeyOnceLive(paneId: String, shown: String, key: St
                 sendTerminalKeys(paneId, frame, key)
             } else {
                 heldKeys = heldKeys.filterNot { it.serverId == sid && it.paneId == paneId } +
-                    HeldKey(sid, paneId, key)
+                    HeldKey(sid, paneId, key, shown)
             }
         }
     }

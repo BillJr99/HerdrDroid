@@ -48,6 +48,7 @@ class PaneRowsStayOnThePhone2220Test {
         val uses = store.substringAfter("{").lines().map(String::trim).filter { "shown" in it && !it.startsWith("//") }
         assertEquals("counted and compared, nothing else", listOf(
             "if (frame != null && heldKeyMatches(shown, frame.text, frame.live.agent, versionFor(sid, frame.live.agent))) {",
+            "HeldKey(sid, paneId, key, shown)",
         ), uses)
         assertTrue(drawn.all { it.startsWith("ui/AgentScreen.kt: ") })
         // What the app saves about a screen comes from a live read, never from the rows kept before it.
