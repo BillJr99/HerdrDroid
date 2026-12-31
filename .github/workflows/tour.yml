@@ -1,4 +1,4 @@
-name: structured draft comparison
+name: Verify structured draft retry three times
 
 on:
   workflow_dispatch:
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: [49e7a7252ba834b52ebdd2b2ecae8e3507701f63, be7563ec62e1c3f64c4f2572ffc68416a6b24bd6]
+        revision: [1c02b098fb8ea108879bfa08663ff71c161bb3bb]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,13 +63,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - revision: 49e7a7252ba834b52ebdd2b2ecae8e3507701f63
-            shard: baseline
-          - revision: be7563ec62e1c3f64c4f2572ffc68416a6b24bd6
+          - revision: 1c02b098fb8ea108879bfa08663ff71c161bb3bb
             shard: current-1
-          - revision: be7563ec62e1c3f64c4f2572ffc68416a6b24bd6
+          - revision: 1c02b098fb8ea108879bfa08663ff71c161bb3bb
             shard: current-2
-          - revision: be7563ec62e1c3f64c4f2572ffc68416a6b24bd6
+          - revision: 1c02b098fb8ea108879bfa08663ff71c161bb3bb
             shard: current-3
     steps:
       - uses: actions/checkout@v4
