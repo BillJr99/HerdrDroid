@@ -357,4 +357,49 @@ class QuestionsFeedTest {
         assertEquals("Run it?", calls[2].first.single().prompt?.question)
         assertEquals("Delete it?", calls[2].second.single().prompt?.question)
     }
+
+    /** hd-waiting-speed-1231: a screen the stream already confirmed fills the card in the same frame, with no SSH read. */
+    @Test fun aConfirmedStreamedScreenFillsTheCardWithNoRead() = runBlocking {
+        val s1 = src("open", "p1")
+        var reads = 0
+        val feed = QuestionsFeed(this, { listOf(s1) }, { reads++; QuestionRead(prompt("Live?", "Yes"), null) }, { false },
+            targetFor = { "target" }) { now }
+        try {
+            feed.show()
+            feed.streamed(s1.key, s1.pane, prompt("From the stream?", "Yes"))
+            assertEquals(EntryState.READY, feed.entries.single().state)
+            assertEquals("From the stream?", feed.entries.single().prompt?.question)
+            assertEquals("target", feed.entries.single().target)
+            assertEquals("a confirmed streamed screen needs no SSH read", 0, reads)
+            assertTrue(feed.entries.single().readAt > 0L)
+        } finally {
+            feed.hide()
+        }
+    }
+
+    /** hd-waiting-speed-1231: the token the stream takes is newer than a read already out, so that read cannot overwrite it. */
+    @Test fun aStreamedCardSurvivesAnOlderReadLandingAfterIt() = runBlocking {
+        val s1 = src("open", "p1")
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val feed = QuestionsFeed(this, { listOf(s1) }, {
+            started.complete(Unit)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { release.await() }
+            QuestionRead(prompt("Stale?", "Yes"), "old-target")
+        }, { false }) { now }
+        try {
+            feed.show()
+            started.await()
+            feed.streamed(s1.key, s1.pane, prompt("From the stream?", "Yes"))
+            assertEquals("From the stream?", feed.entries.single().prompt?.question)
+            release.complete(Unit)
+            feed.refreshAfter()
+            assertEquals("an older read must not overwrite a newer streamed card", "From the stream?",
+                feed.entries.single().prompt?.question)
+            assertEquals(EntryState.READY, feed.entries.single().state)
+        } finally {
+            release.complete(Unit)
+            feed.hide()
+        }
+    }
 }

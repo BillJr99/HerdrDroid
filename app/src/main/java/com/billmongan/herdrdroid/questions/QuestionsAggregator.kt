@@ -77,6 +77,9 @@ data class QuestionEntry(
  */
 data class QuestionRead(val prompt: Prompt?, val target: Any?, val unreadable: String? = null, val timedOut: Boolean = false)
 
+/** hd-waiting-speed-1231: how long one question took to become readable, kept for Diagnostics (never its words). */
+data class QuestionStage(val paneId: String, val readyMs: Long, val viaStream: Boolean)
+
 /** Saved question identity across a Questions-view hide/show cycle (no target or UI hold retained). */
 internal data class SavedQuestion(
     val pane: Pane,
@@ -108,6 +111,10 @@ class QuestionsAggregator internal constructor(
     /** Keys whose confirmed question vanished on an empty read while the pane stayed listed (next question gets a fresh wait). */
     private val retiredAfterEmpty = HashSet<String>()
     private var updated = false
+    /** hd-waiting-speed-1231: when the current wait for a key began, so a second question in one pane still measures real latency. */
+    private val stageStart = HashMap<String, Long>()
+    /** hd-waiting-speed-1231: recent stage results, oldest first, most recent [STAGE_KEEP] kept. */
+    private val stageRing = ArrayDeque<QuestionStage>()
 
     /** A token for a read of [key] about to start; reads are applied only newest-first ([applyRead]). */
     fun beginRead(key: String): Long = ((issued[key] ?: 0L) + 1).also { issued[key] = it }
@@ -174,6 +181,14 @@ class QuestionsAggregator internal constructor(
 
     fun isHeld(key: String): Boolean = key in held
 
+    /** hd-waiting-speed-1231: makes a listed pane's entry exist, so a streamed confirmation can fill it before the first round. */
+    fun ensure(source: QuestionSource) {
+        if (byKey.containsKey(source.key) || source.key in held) return
+        val now = clock()
+        byKey[source.key] = QuestionEntry(source, EntryState.READING, since = now, generation = nextGen())
+        stageStart[source.key] = now
+    }
+
     /** Holds an entry still: no re-read, reorder or removal until [release]. */
     fun hold(key: String) { held += key }
 
@@ -190,6 +205,7 @@ class QuestionsAggregator internal constructor(
         // A picker can open before the read of its collapsed indicator returns.
         // That older result must not clear this request for a fresh viewport.
         applied[key] = issued[key] ?: 0L
+        stageStart[key] = clock()
         byKey[key] = entry.copy(readAt = 0L, target = if (disableAnswers) null else entry.target)
     }
 
@@ -199,6 +215,7 @@ class QuestionsAggregator internal constructor(
         if (key in held || old.state != EntryState.READY || !sameOccupant(old.source.pane, pane) ||
             sameQuestion(old.prompt, prompt)) return false
         reread(key)
+        stageStart[key] = clock()
         byKey[key] = old.copy(state = EntryState.READING, readAt = 0L, prompt = null, target = null, note = null)
         return true
     }
@@ -222,7 +239,7 @@ class QuestionsAggregator internal constructor(
         for ((key, src) in listed) {
             if (key in held) continue
             val old = byKey[key]
-            byKey[key] = when {
+            val next = when {
                 old == null -> QuestionEntry(src, EntryState.READING, since = now, generation = nextGen())
                 !sameOccupant(old.source.pane, src.pane) -> {
                     lastPrompt.remove(key)
@@ -258,6 +275,8 @@ class QuestionsAggregator internal constructor(
                 // unchanged refresh still publishes nothing.
                 else -> old.copy(source = src, target = if (old.source.connection != null && src.connection == null) null else old.target)
             }
+            if (next.state == EntryState.READING) stageStart[key] = now
+            byKey[key] = next
         }
         val gone = byKey.keys.filter { it !in listed && it !in held }
         for (key in gone) settle(key, now)
@@ -270,7 +289,7 @@ class QuestionsAggregator internal constructor(
      * another occupant (a read that started before the change). A different question than before
      * starts its own wait time. No question on a pane that showed one means its dialog closed.
      */
-    fun applyRead(source: QuestionSource, read: QuestionRead?, token: Long = beginRead(source.key)) {
+    fun applyRead(source: QuestionSource, read: QuestionRead?, token: Long = beginRead(source.key), viaStream: Boolean = false) {
         val key = source.key
         // An older read finishing after a newer one was applied (or dropped) is superseded.
         if (token <= (applied[key] ?: 0L)) return
@@ -347,7 +366,21 @@ class QuestionsAggregator internal constructor(
                 }
             }
         }
+        val result = byKey[key]
+        if (result?.state == EntryState.READY && old.state != EntryState.READY) {
+            recordStage(key, source.pane.id, now, viaStream, old.since)
+        }
     }
+
+    /** hd-waiting-speed-1231: records how long this pane's current question took to become readable. */
+    private fun recordStage(key: String, paneId: String, now: Long, viaStream: Boolean, fallbackSince: Long) {
+        val start = stageStart.remove(key) ?: fallbackSince
+        stageRing.addLast(QuestionStage(paneId, (now - start).coerceAtLeast(0L), viaStream))
+        while (stageRing.size > STAGE_KEEP) stageRing.removeFirst()
+    }
+
+    /** hd-waiting-speed-1231: recent question-read stage times, oldest first, for Diagnostics. */
+    fun stages(): List<QuestionStage> = stageRing.toList()
 
     /** The entries due a read: not held, not answered, and not read in the last [rereadMs]. */
     fun due(rereadMs: Long): List<QuestionSource> {
@@ -361,7 +394,7 @@ class QuestionsAggregator internal constructor(
     /** Removes "Answered" entries shown long enough; true when any went. */
     fun prune(now: Long = clock()): Boolean {
         val old = byKey.values.filter { it.state == EntryState.ANSWERED && it.key !in held && now - it.answeredAt >= ANSWERED_SHOW_MS }
-        old.forEach { byKey.remove(it.key); lastPrompt.remove(it.key); restored.remove(it.key); retiredAfterEmpty.remove(it.key) }
+        old.forEach { byKey.remove(it.key); lastPrompt.remove(it.key); restored.remove(it.key); retiredAfterEmpty.remove(it.key); stageStart.remove(it.key) }
         return old.isNotEmpty()
     }
 
@@ -369,6 +402,7 @@ class QuestionsAggregator internal constructor(
         restored.remove(key)
         lastPrompt.remove(key)
         retiredAfterEmpty.remove(key)
+        stageStart.remove(key)
         val old = byKey[key] ?: return
         if (old.state == EntryState.ANSWERED) return
         // Never read as a question (still reading, or unreadable): nothing to show as answered.
@@ -386,6 +420,8 @@ class QuestionsAggregator internal constructor(
         const val ANSWERED_SHOW_MS = 1_500L
         /** How long a new wait with no question on its screen may still be one that ends by itself. */
         const val SETTLE_MS = 5_000L
+        /** hd-waiting-speed-1231: how many question-read stage times Diagnostics keeps. */
+        const val STAGE_KEEP = 24
         /** What an entry says once another agent or session took its pane. */
         const val OCCUPANT_NOTE = "Another agent or session is in this pane now; this is what it shows."
         /** What an entry says when its dialog never read the same twice before it was ever shown. */

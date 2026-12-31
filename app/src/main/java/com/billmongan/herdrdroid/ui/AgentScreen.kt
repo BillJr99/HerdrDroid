@@ -178,6 +178,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.canonicalAgent
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.questions.bangCardsInPane
+import com.billmongan.herdrdroid.questions.recommendedChoice
 
 /** A modifier key: off, on for the next key only (tap), or held until tapped again (long-press). */
 enum class Hold { OFF, ONCE, LOCKED }
@@ -3214,7 +3215,8 @@ internal fun PromptCard(
             }
             onShowTerminal?.let { show -> TextButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text("Show terminal") } }
             val recommended = recommendedOption(p, advice)
-            QuestionAdviceLines(advice, p.choices.map { it.label }, note = { LocalQuestionAdvice.current?.note(p) }, card = p,
+            QuestionAdviceLines(advice, p.choices.map { it.label }, agentPick = recommendedChoice(p)?.label,
+                note = { LocalQuestionAdvice.current?.note(p) }, card = p,
                 onSend = recommended?.let { c -> { onChoice(c) } }, sending = sending)
         }
     } }

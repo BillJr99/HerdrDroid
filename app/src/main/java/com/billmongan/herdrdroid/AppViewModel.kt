@@ -8004,6 +8004,7 @@ class AppViewModel internal constructor(
         read = { src -> forWaiting(src, readQuestionSource(src)).also { if (it != null) waiting.preview.checked(src.key) } },
         cached = { src -> forWaiting(src, cachedQuestionRead(src)) },
         dropCached = { key -> cardCache.dropKey(key) },
+        targetFor = { src -> questionTargetFor(src) },
         inFlight = { answerInFlight(it.serverId, it.pane.id) },
         onPublished = { previous, next ->
             invalidateQuestionsCarry(previous, next)
@@ -8033,6 +8034,9 @@ class AppViewModel internal constructor(
     internal fun waitingCount(own: com.billmongan.herdrdroid.ui.ChatOwn?) = countWaiting(own)
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
+
+    /** hd-waiting-speed-1231: recent question-read stage times for Diagnostics (no question text). */
+    internal fun questionStages() = questionsFeed.stages()
 
     /** 2.2.17: visible inbox rows ordered oldest-waiting first across all servers, keeping status rows. */
     internal fun visibleInboxQuestions() = waiting.preview.entries()
