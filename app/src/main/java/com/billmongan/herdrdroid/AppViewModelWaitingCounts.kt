@@ -29,7 +29,7 @@ internal fun AppViewModel.serverWaitingCount(serverId: String): Int {
     val blocked = sessions().count { it.server.id == serverId && !it.pane.isProbe && countsTerminalWait(it) }
     val bang = if (onOpen) bangCardsWaiting() else 0
     return (blocked - entries.size).coerceAtLeast(0) + distinctWaitingRows(rows, current?.id).size + bang +
-        waiting.open().count { it.serverId == serverId } +
+        waiting.listed().count { it.serverId == serverId } +
         waiting.messages().count { it.serverId == serverId } +
         prose.open().count { it.serverId == serverId }
 }

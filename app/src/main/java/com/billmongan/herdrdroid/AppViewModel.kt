@@ -2551,7 +2551,7 @@ class AppViewModel internal constructor(
         redrawWidget()
         val app = getApplication<Application>()
         val agg = questionsFeed.aggregator
-        val queued = waiting.open().size
+        val queued = waiting.listed().size
         val asked = prose.open().map { "${it.pane.agentName} · ${it.serverLabel}: " + com.billmongan.herdrdroid.herdr.redactCommandText(it.question.words) }
         com.billmongan.herdrdroid.notify.WaitingTileState.show(app, agg, queued, asked.size, totalCount = total)
         // The vault can expire while Android has suspended the app. Hide the private body

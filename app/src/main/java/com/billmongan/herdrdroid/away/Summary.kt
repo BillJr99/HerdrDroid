@@ -104,7 +104,9 @@ internal fun AppViewModel.summary(now: Long, clock: (Long) -> String = { "" }): 
 
     val waits = sessions.filter { it.status == Status.NEEDS_YOU }
         .map { list(at(it.server.label, "${sessionName(it.pane)} needs you")) } +
-        waiting.open().map { list(at(it.serverLabel, "${it.agentName} asks for approval")) } +
+        waiting.listed().map {
+            list(at(it.serverLabel, if (waiting.fresh(it.serverId)) "${it.agentName} asks for approval" else "Approval needs a fresh check"))
+        } +
         prose.open().map { list(at(it.serverLabel, "${sessionName(it.pane)} asked you a question")) }
     val messages = waiting.messages()
     val count = (openQuestionCount() - messages.size).coerceAtLeast(0)

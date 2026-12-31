@@ -325,7 +325,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         // What the notice about questions and approvals says depends on whether there is a queue.
         vm.updateNoticeLoop()
         // Against what was last told: a request can also run out between two reads.
-        if (open().size != com.billmongan.herdrdroid.notify.WaitingTileState.queued) vm.refreshWaitingSummaryAndTile()
+        if (listed().size != com.billmongan.herdrdroid.notify.WaitingTileState.queued) vm.refreshWaitingSummaryAndTile()
     }
 
     /** [withHints]: also what agents suggest. The form then has both at once, and starts at the right page. */
@@ -493,11 +493,12 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
 
     /** What the badge counts besides the questions, without what [own]'s chat shows itself. It never says 0 while anything is open. */
     fun count(own: com.billmongan.herdrdroid.ui.ChatOwn? = null): Int {
-        val n = open().count { own == null || it.noteKey !in own.asks } +
+        val requests = listed()
+        val n = requests.count { own == null || it.noteKey !in own.asks } +
             messages().count { own?.pane(it.serverId, it.paneId) != true } + vm.prose.open().count { own?.pane(it.serverId, it.pane.id) != true }
         if (n > 0) return n
         // Everything open is on the chat's own screen: the badge may leave it out, but not say nothing.
-        return if (open().isNotEmpty() || messages().isNotEmpty() || vm.prose.open().isNotEmpty()) 1 else 0
+        return if (requests.isNotEmpty() || messages().isNotEmpty() || vm.prose.open().isNotEmpty()) 1 else 0
     }
 
     /** A server whose queue has not been read on this connection yet, or whose last read failed. */
