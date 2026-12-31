@@ -76,13 +76,13 @@
     },
     {
       "paths": [
-        "README.md"
+        "docs/tests.md"
       ],
       "rules": [
         "readme-path"
       ],
       "lines": [
-        "adcf37df0a8b1f4e"
+        "531fa2b3cce9d8c4"
       ],
       "reason": "test-results/ is a folder the Docker test run writes, not a repository path"
     },
