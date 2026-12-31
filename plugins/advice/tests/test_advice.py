@@ -717,6 +717,63 @@ class Advice(unittest.TestCase):
         put(self.a.STARTUP, {"never_open": ["other"]})
         self.assertTrue(self.a.allowed(dict(agent="writer", tab="t", label="", pane_id=""), self.cfg, self.a.read(self.a.STARTUP)))
 
+    def test_request_tab_ids_and_unique_labels(self):
+        self.panes[1].update(pane_id="w2:p7", tab_id="w2:t7")
+        self.screen("w2:p7", "Ready")
+        put(self.root / "snapshot", dict(agents=self.panes, tabs=[
+            dict(tab_id="lead", label="lead"), dict(tab_id="w2:t7", label="writer")]))
+        self.queue(row(pane="writer", tab="w2:t7", agent="writer"),
+                   row(2, pane="writer", tab="w2:p7", agent="writer", cut=True),
+                   row(3, pane="w2:p7", tab=""),
+                   row(4, pane="writer", tab=""),
+                   row(5, pane="writer", tab="w2:missing", agent="writer"))
+        self.step(0)
+        for i in range(1, 5):
+            self.assertIn("R-" + str(i), self.log())
+        self.assertNotIn("R-5", self.log())
+
+    def test_tab_resolution_refuses_private_and_ambiguous_sources(self):
+        source = dict(self.panes[1], pane_id="w2:p7", tab_id="w2:t7", tab="writer", label="writer")
+        panes = {source["pane_id"]: source}
+        setup = self.a.read(self.a.STARTUP)
+        item = self.a.request(row(agent="writer", tab="w2:t7"))
+        self.assertTrue(self.a.public_request(item, panes, self.cfg, setup))
+        panes["w2:p8"] = dict(source, pane_id="w2:p8")
+        self.assertFalse(self.a.public_request(item, panes, self.cfg, setup))
+        self.assertFalse(self.a.public_request(dict(item, tab=""), panes, self.cfg, setup))
+        del panes["w2:p8"]
+        put(self.a.STARTUP, dict(setup, never_open=["writer"]))
+        self.assertFalse(self.a.public_request(item, panes, self.cfg, self.a.read(self.a.STARTUP)))
+
+    def test_list_error_is_visible_without_request_text(self):
+        self.queue(row(command="ordinary fixture command"))
+        self.step(0)
+        (self.root / "rows").write_text("broken")
+        self.step(5)
+        self.w.heartbeat()
+        status = self.a.info()
+        self.assertTrue(status["queue_found"])
+        self.assertEqual("The queue list is unavailable.", status["list_error"])
+        self.assertEqual(1, status["counts"]["list_failed"])
+        self.assertNotIn("ordinary fixture command", json.dumps(status))
+        self.queue()
+        self.step(10)
+        self.w.heartbeat()
+        self.assertFalse(self.a.info()["list_error"])
+
+    def test_missing_queue_is_discovered_after_start(self):
+        from unittest.mock import patch
+        self.w.queue = None
+        self.queue(row())
+        with patch.object(self.a, "tool", return_value=None):
+            self.step(0)
+        self.w.heartbeat()
+        self.assertEqual(1, self.a.info()["counts"]["no_queue"])
+        self.step(5, 11)
+        self.assertIn("R-1", self.log())
+        self.w.heartbeat()
+        self.assertEqual(0, self.a.info()["counts"]["no_queue"])
+
     def test_requests_missing_source(self):
         self.queue(row(pane="missing"), row(2, pane="", agent="", tab=""))
         self.step(0, 3)

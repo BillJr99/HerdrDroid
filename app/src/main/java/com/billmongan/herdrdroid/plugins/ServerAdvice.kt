@@ -487,9 +487,11 @@ internal fun adviceProgress(asked: Long, now: Long): String =
 
 private fun logAdvice(old: JSONObject?, info: JSONObject, server: String) {
     val counts = info.optJSONObject("counts")
-    if (counts != null && counts.toString() != old?.optJSONObject("counts")?.toString()) {
-        val fields = listOf("working", "phone_permissions", "blocked_unread", "excluded", "excluded_requests", "invalid_rows", "no_queue")
-        com.billmongan.herdrdroid.diag.DiagLog.log("advice", "server " + fields.joinToString(" ") { "$it=${counts.optInt(it)}" }, server)
+    if (counts != null && (counts.toString() != old?.optJSONObject("counts")?.toString() ||
+            info.optString("list_error") != old?.optString("list_error"))) {
+        val fields = listOf("working", "phone_permissions", "blocked_unread", "excluded", "invalid_rows", "no_queue",
+            "list_failed", "messaging", "unresolved", "invalid_name", "excluded_source", "excluded_request")
+        com.billmongan.herdrdroid.diag.DiagLog.log("advice", "server list_error=${info.optString("list_error").isNotEmpty()} " + fields.joinToString(" ") { "$it=${counts.optInt(it)}" }, server)
     }
     val times = info.optJSONObject("times") ?: return
     val previous = old?.optJSONObject("times")

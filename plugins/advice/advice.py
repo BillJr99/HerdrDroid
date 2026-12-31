@@ -733,21 +733,42 @@ def request(row):
     return item
 
 
-def public_request(row, panes, cfg, setup):
+def request_exclusion(row, panes, cfg, setup):
+    """Resolve a server id only against an unambiguous live pane, then check both sets of names."""
     source = panes.get(row["pane"])
     names = [row["agent"], row["tab"]]
-    if telegram(names + [row["pane"]]) or (not source and not any(names)):
-        return False
-    if source and not allowed(source, cfg, setup):
-        return False
+    if telegram(names + [row["pane"]]):
+        return "messaging"
+    if ":" in row["tab"]:
+        matches = [p for p in panes.values() if row["tab"] in (p["pane_id"], p["tab_id"])]
+        if len(matches) != 1 or source and source != matches[0]:
+            return "unresolved"
+        source = matches[0]
+        if row["pane"] not in ("", source["pane_id"], source["label"], source["tab"]):
+            return "unresolved"
+        names[1] = source["tab"]
+    elif not source and not row["tab"] and row["pane"]:
+        matches = [p for p in panes.values() if row["pane"] in (p["label"], p["tab"])]
+        if len(matches) > 1:
+            return "unresolved"
+        if matches:
+            source = matches[0]
+    if not source and not any(names):
+        return "unresolved"
     if any(n and (not LABEL.fullmatch(n) or n.lower().startswith("probe-")) for n in names):
-        return False
-    if source:
-        listed = private_lists()
-        # Unreadable sends nothing, so a waiting row from before is dropped too.
-        return listed is not None and not private_panes.is_private(
-            listed[0], listed[1], names[0], names[1], row["pane"], row.get("pane", ""))
-    return allowed(dict(agent=names[0], tab=names[1], label=row["pane"], pane_id=row["pane"]), cfg, setup)
+        return "invalid_name"
+    if source and not allowed(source, cfg, setup):
+        return "excluded_source"
+    if not source and not allowed(dict(agent=names[0], tab=names[1], label=row["pane"], pane_id=row["pane"]), cfg, setup):
+        return "excluded_source"
+    listed = private_lists()
+    if listed is None or private_panes.is_private(listed[0], listed[1], row["agent"], row["tab"], row["pane"], row["pane"]):
+        return "excluded_request"
+    return None
+
+
+def public_request(row, panes, cfg, setup):
+    return request_exclusion(row, panes, cfg, setup) is None
 
 
 PRIORITY = "Answer this first, before you go on with your work.\n"
@@ -1270,7 +1291,7 @@ class Worker:
             self.sent = {}
             save("sent", {})
             self.warning = "The retry history was unreadable and has been reset."
-        self.queue = tool("user-ask-queue", "ask-queue", pattern="*-ask-queue")
+        self.queue = self.find_queue()
         self.sender = tool("user-pane-send.py", pattern="*-pane-send.py")
         self.herdr = tool("herdr")
         self.listed_at = None
@@ -1295,14 +1316,23 @@ class Worker:
         self.wait_for = None
         self.counts = {"requests": 0, "questions": 0, "notices": 0}
 
+    @staticmethod
+    def find_queue():
+        return tool("user-ask-queue", "ask-queue", pattern="*-ask-queue")
+
     def list_requests(self):
         return json.loads(call(self.queue, "list", "--json"))["items"]
 
     def refresh_queue(self, now, working):
         delay = 4 if self.priority else 10 if working or self.requests else 30
-        if not self.queue or self.listed_at is not None and now - self.listed_at < delay:
+        if self.listed_at is not None and now - self.listed_at < delay:
             return
         self.listed_at = now
+        if not self.queue:
+            self.queue = self.find_queue()
+            if not self.queue:
+                self.list_error = "No queue reader found."
+                return
         try:
             rows = self.list_requests()
             if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
@@ -1312,6 +1342,7 @@ class Worker:
             self.list_error = ""
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             self.list_error = "The queue list is unavailable."
+            self.queue = self.find_queue()
 
     def scan(self, panes, cfg, setup, now):
         live = {pid: p for pid, p in panes.items() if allowed(p, cfg, setup)}
@@ -1383,15 +1414,17 @@ class Worker:
         return True
 
     def pending(self, now, panes, cfg, setup):
-        self.counts["excluded_requests"] = 0
+        self.counts.update(list_failed=0, messaging=0, unresolved=0, invalid_name=0,
+                           excluded_source=0, excluded_request=0)
         self.open_items.clear()
         views = read(STATE / "views", {}) or {}
         self.chat_only.clear()
         for item in list(self.requests.values()) + list(self.questions.values()):
-            if "question" not in item and ((self.priority and self.list_error)
-                                           or not public_request(item, panes, cfg, setup)):
-                self.counts["excluded_requests"] += 1
-                continue
+            if "question" not in item:
+                why = "list_failed" if self.list_error else request_exclusion(item, panes, cfg, setup)
+                if why:
+                    self.counts[why] += 1
+                    continue
             key = digest(item["id"] + ":" + item["digest"])
             count, last = self.sent.get(key, [0, 0])
             self.keys[advice_key(item)] = key
@@ -1571,7 +1604,7 @@ class Worker:
     def heartbeat(self, error=""):
         save("status", dict(last_round=int(time.time()),
                             last_error=error or self.private_error or self.list_error or self.send_error or self.warning,
-                            counts=self.counts, keys=self.keys, chat_only=self.chat_only, dialogs=self.dialogs))
+                            queue_found=bool(self.queue), list_error=self.list_error, counts=self.counts, keys=self.keys, chat_only=self.chat_only, dialogs=self.dialogs))
 
     def step(self, now):
         cfg = settings(read(STATE / "config", {}))
@@ -1687,6 +1720,7 @@ def info():
                 auto_minutes=cfg.get("auto_minutes", 10),
                 automatic=active, auto_history=history, interface=1, interface_version=1, id="herdrdroid.advice", plugin_id="herdrdroid.advice", stopped_by=source,
                 version=VERSION, running=bool(current), pid=current.get("pid"), mode=cfg.get("mode", "always"),
+                queue_found=status.get("queue_found"), list_error=status.get("list_error", ""),
                 waiting=len(items), waiting_error=waiting_error, oldest=items[0]["waited"] if items else 0,
                 last_round=status.get("last_round", 0), last_error=status.get("last_error", ""),
                 dialogs=status.get("dialogs", {}), chat_only=status.get("chat_only", {}), counts=status.get("counts", {}), keys=status.get("keys", {}), times=read(STATE / "times", {}) or {},
