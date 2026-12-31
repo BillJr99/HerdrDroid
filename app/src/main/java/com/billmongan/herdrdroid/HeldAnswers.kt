@@ -75,6 +75,9 @@ internal class HeldAnswer(
     var crossedLock = false
     var phase by mutableStateOf(AnswerPhase.SENDING)
     /** 2.3.6: the computer made its check and took the answer's own keys or text, so the card may say that it was sent. */
+    var writtenAt = -1L
+    var retryGuard: com.billmongan.herdrdroid.herdr.CardGuard? = null
+    var retryConnection: Any? = null
     var arrived by mutableStateOf(false)
     /** Why it was dropped. */
     var note by mutableStateOf<String?>(null)
@@ -163,7 +166,12 @@ internal class AnswerAttempt {
     }
 
     /** The computer took the input. Arrows, and text with no Enter yet, are not the answer. */
-    fun arrived() { if (committed) of?.arrived = true }
+    fun arrived() {
+        if (committed) of?.let {
+            it.writtenAt = android.os.SystemClock.elapsedRealtime()
+            it.arrived = true
+        }
+    }
 
     /** The state to go [back] to when the computer refused the input before typing any of it. */
     fun mark() = Triple(wrote, text, committed)
@@ -411,6 +419,11 @@ internal fun AppViewModel.giveAnswer(a: HeldAnswer, confirmed: Boolean = false) 
             flash(never); a.feedback(never); return
         }
         if (!confirmed && askApproveAll(a, c)) return
+    }
+    if (old?.phase == AnswerPhase.DROPPED && old.mayHaveGone && old.act == a.act && !a.batch &&
+        old.pane.sameCardOccupant(a.pane) && sameAsk(old.prompt, a.prompt)) {
+        a.retryGuard = old.retryGuard
+        a.retryConnection = old.retryConnection
     }
     old?.job?.cancel()
     old?.end(false)
