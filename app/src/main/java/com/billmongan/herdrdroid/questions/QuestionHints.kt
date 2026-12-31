@@ -182,8 +182,8 @@ internal fun readQuestionHints(
 internal class QuestionHints(private val vm: AppViewModel) {
     private val turns = AdviceTurns()
 
-    // The server scanner skips working panes, even when Codex has a complete queued menu.
-    private fun AdviceQuestion.phoneOnly() = permission || queuedCodex &&
+    // The server scanner skips working panes. Only use questions already confirmed by the phone.
+    private fun AdviceQuestion.phoneOnly() = permission ||
         vm.paneOn(serverId, pane.id)?.status == com.billmongan.herdrdroid.herdr.Status.WORKING
 
     fun askAgain(server: String, matches: (AdviceQuestion) -> Boolean) {

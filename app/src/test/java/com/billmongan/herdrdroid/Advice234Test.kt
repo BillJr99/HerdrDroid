@@ -770,12 +770,37 @@ class Advice234Test {
         assertTrue(a.keys.isEmpty())
     }
 
-    @Test fun activePluginWithoutTimingReportsTheMissingStatus() = adviceRig {
+    private fun AdviceRig.startAdvicePlugin() {
         vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
         a.plugins.listWorks = true
         a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.5.0", true, "/srv/advice")
         a.plugins.script = { _, _ -> JSONObject().put("ok", true).put("interface", 1)
             .put("running", true).put("last_round", System.currentTimeMillis() / 1000) }
+        val service = vm.pluginChecks.recommendations
+        service.refresh(a.server.id, force = true)
+        settle { service.active(a.server.id) }
+        assertTrue(service.active(a.server.id))
+        assertTrue(a.prompts.isEmpty())
+    }
+
+    @Test fun workingClaudeQuestionInWordsGetsAdviceOnce() = adviceRig {
+        startAdvicePlugin()
+        a.worker.status = "working"
+        look()
+        val beans = checkNotNull(com.billmongan.herdrdroid.ui.TextQuestion.of(
+            "The beds are dug.\n\nShall I plant the beans now?\n\n1. Yes, plant them\n2. No, wait for rain"))
+        val pane = a.panes().single { it.id == "p1" }
+        vm.prose.note(a.server.id, pane, beans, null)
+        look(); later()
+        assertEquals(1, a.leadAnswers("plant the beans", "Yes, plant them"))
+        later()
+        assertEquals(listOf("Yes, plant them"), vm.questionAdvice(a.server.id, pane.id, beans)?.answers)
+        assertEquals(1, a.prompts.size)
+        assertTrue(a.keys.isEmpty())
+    }
+
+    @Test fun activePluginWithoutTimingReportsTheMissingStatus() = adviceRig {
+        startAdvicePlugin()
         a.ask("Q-1")
         look(); later()
         assertTrue(vm.pluginChecks.recommendations.active(a.server.id))
@@ -785,11 +810,7 @@ class Advice234Test {
     }
 
     @Test fun workingCodexQueueGetsOneNoticeEvenWithThePluginRunning() = adviceRig {
-        vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
-        a.plugins.listWorks = true
-        a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.5.0", true, "/srv/advice")
-        a.plugins.script = { _, _ -> JSONObject().put("ok", true).put("interface", 1)
-            .put("running", true).put("last_round", System.currentTimeMillis() / 1000) }
+        startAdvicePlugin()
         a.workerAgent = "codex"
         a.worker.status = "working"
         a.worker.frame = """
