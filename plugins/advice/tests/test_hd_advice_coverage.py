@@ -331,11 +331,18 @@ class Point6CoverageAndTiming(CoverageRig):
         self.fresh()
         self.clear_queue()
         self.a.execute("config", dict(mode="always", agents=["lead", "q"]))
-        self.publish()
+        self.panes = {"lead": self.panes["lead"], "q": self.panes["q"]}
+        tabs = [dict(tab_id=p["tab_id"], label=n) for n, p in self.panes.items()]
+        put(self.root / "snapshot", dict(result=dict(snapshot=dict(agents=list(self.panes.values()), tabs=tabs))))
+        self.w.listed_at = 1000
         began = time.monotonic()
         self.round(0)
         elapsed = time.monotonic() - began
         self.assertEqual(["lead"], self.log("targets").split())
+        item = self.w.questions["q"]
+        key = self.a.digest(item["id"] + ":" + item["digest"])
+        seen_t, sent_t, _ = self.w.times[key]
+        self.assertLess(sent_t - seen_t, 1, "seen to sent exceeded 1 s in worker times")
         self.assertLess(elapsed, 1.0, f"seen to sent took {elapsed:.3f}s (>= 1.0s)")
 
 
