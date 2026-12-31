@@ -535,6 +535,7 @@ internal fun adviceReasonLine(code: String): String = when {
     code == "cut" -> "Not sent to the coordinator: part of the prompt is cut off."
     code == "waiting for coordinator" -> "Waiting for an eligible coordinator."
     code == "dialog changed" -> "Waiting: the prompt changed on screen."
+    code == "covered by approval request" -> "Covered by the open approval request."
     code == "file rejected (too long reason)" -> "The coordinator's recommendation reason was too long; asked to shorten it."
     code == "file rejected (wrong digest)" -> "The coordinator's recommendation did not match this prompt; asked to fix it."
     code == "file rejected (wrong option)" -> "The coordinator's recommendation did not match a valid choice; asked to fix it."

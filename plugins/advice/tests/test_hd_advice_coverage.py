@@ -353,6 +353,25 @@ class Point7DedupWorkerAndPhone(CoverageRig):
         self.assertTrue(self.a.answered(item, [self.a.digest("lead")]),
                         "valid phone suggestion for same pane+question must satisfy worker item")
 
+    def test_prose_question_naming_q_id_belongs_to_that_request_one_notice(self):
+        self.fresh()
+        self.a.execute("config", dict(mode="always", agents=["lead", "q"]))
+        self.panes["q"] = self.pane("q", "claude", "done")
+        self.screen("q", "● Filed approval request Q-8b05ef88 to prepare the draft.\n\nDo you approve preparing that draft?\n❯")
+        put(self.root / "rows", dict(items=[
+            dict(pane="q", tab="q", agent="claude", id="Q-8b05ef88", digest="c" * 64,
+                 command="prepare-draft", status="open", cut=False, masked=False)
+        ]))
+        self.publish()
+        why = {}
+        self.assertIsNone(self.a.question(self.panes["q"], (self.root / "screen-q").read_text(), worker=True, why=why))
+        self.assertEqual("covered by approval request", why.get("reason"))
+        self.round(0)
+        notices = self.log("notices")
+        self.assertIn("Q-8b05ef88", notices, "the Q- request itself must still be sent")
+        self.assertNotIn("Do you approve preparing that draft?", notices,
+                         "prose question naming Q-8b05ef88 must not send a second notice")
+
 
 class Point8LeadInMenuStandIn(CoverageRig):
     def test_lead_in_menu_with_busy_standin_asks_standin_via_queue(self):

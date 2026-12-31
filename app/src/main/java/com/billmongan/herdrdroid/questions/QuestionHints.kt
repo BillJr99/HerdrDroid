@@ -519,8 +519,10 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     probes[server] = probe
                     val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(questions.filter { it !in found }, sent, SystemClock.elapsedRealtime()) { it.key }
                     late[server] = overdue
+                    val queueRef = Regex("""\bQ-[0-9a-fA-F]{6,16}\b""")
                     fun localRequest(q: AdviceQuestion) =
-                        if (service.active(server) && service.hasKey(server, q.sourceKey)) false
+                        if (q.isProse && (queueRef.containsMatchIn(q.question) || queueRef.containsMatchIn(q.context))) false
+                        else if (service.active(server) && service.hasKey(server, q.sourceKey)) false
                         else if (q.permission) service.permissions(server) && !(service.active(server) && service.workerPermissions(server))
                         else q.phoneOnly() || !service.handles(server) || q.missed()
                     val local = ready.filter(::localRequest)

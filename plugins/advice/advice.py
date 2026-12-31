@@ -279,6 +279,7 @@ def last(lines, pattern):
 
 
 PARTIAL_ASK = "part of the question is not on screen"
+QUEUE_ID_REF = re.compile(r"\bQ-[0-9a-fA-F]{6,16}\b")
 
 
 def omp_dialog(lines, rows):
@@ -917,6 +918,10 @@ def question(p, text, *, worker=False, why=None):
         while start > marked and lines[start-1]:
             start -= 1
         ask = " ".join(lines[start:end]).lstrip(" ●⏺•")
+        msg_block = "\n".join(lines[marked:end])
+        if QUEUE_ID_REF.search(msg_block):
+            _set_why(why, "covered by approval request")
+            return None
         if SENSITIVE.search(ask):
             _set_why(why, "secret in the text")
             return None
