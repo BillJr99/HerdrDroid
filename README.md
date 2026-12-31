@@ -1660,6 +1660,8 @@ To keep a new test class safe:
 
 Waiting on you shows approvals while it checks saved Chat cards. Panes that need attention appear while their questions load. Queued messages can follow a folder change in the same agent session.
 
+Update **Coordinator recommendations** to 1.5.1 on each server from Plugins. Waiting on you lists requests before recommendations arrive. A slow server no longer holds up the other servers. You can review your answers before you submit them.
+
 ### 2.3.21
 
 The phone requests advice while agents work. Approval cards explain missing status. Tabs and the drawer can show fresh pace from another server.
