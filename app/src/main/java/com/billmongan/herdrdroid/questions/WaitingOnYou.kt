@@ -394,6 +394,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         }
         if (fresh != null) for (row in fresh) if (!row.expired(System.currentTimeMillis())) ranOut.remove(row.noteKey)
         chat.release(serverId, list?.decided.orEmpty())
+        chat.alert(serverId, label, open().filter { it.serverId == serverId })
         // Show rows as soon as their queue replies. Optional advice must not delay them.
         val invalid = mutableSetOf<String>()
         val suggested = if (list == null || !withHints || vm.locked) null else
@@ -402,8 +403,8 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         // The list never waits for this. Until it is known, and after a read that failed, no coordinator hint shows.
         if (suggested?.values?.any { it.coordinator } == true && !vm.locked && vm.coordinatorAdviceEnabled(serverId))
             vm.pluginChecks.recommendations.refreshPrivacy(serverId, client, connection)
-        if (vm.locked || visit != began || (decisions[serverId] ?: 0) != asOf ||
-            !vm.serverLive(serverId) || vm.clientFor(serverId)?.connectionIdentity !== connection ||
+        if (visit != began || (decisions[serverId] ?: 0) != asOf) return poke()
+        if (vm.locked || !vm.serverLive(serverId) || vm.clientFor(serverId)?.connectionIdentity !== connection ||
             rows[serverId] != fresh) return
         if (suggested != null) for (row in fresh.orEmpty()) {
             val first = if (vm.coordinatorAdvice(serverId) == AdviceMode.ALWAYS) hints[row.key] ?: keptAdvice.request(row) else null
@@ -425,7 +426,6 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             if (hint == null) hints.remove(row.key) else hints[row.key] = hint
         }
         if (suggested != null) keptAdvice.requests(fresh.orEmpty(), hints)
-        chat.alert(serverId, label, open().filter { it.serverId == serverId })
     }
 
     /**

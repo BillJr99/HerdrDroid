@@ -39,6 +39,18 @@ import org.robolectric.Shadows.shadowOf
 
 @RunWith(AndroidJUnit4::class)
 class MultiQuestionBacktrack2216Test {
+    @Test fun submitReviewsMatchTheWorker() {
+        val pane = Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/fixture", terminalId = "t1")
+        val cases = org.json.JSONArray(checkNotNull(javaClass.getResource("/submit-reviews-2322.json")).readText())
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i)
+            val prompt = checkNotNull(detectPrompt(case.getString("screen"), true, "claude"))
+            val advice = com.billmongan.herdrdroid.questions.adviceForPrompt("server", pane, prompt).single()
+            assertEquals(case.getString("question"), advice.question)
+            assertEquals(listOf("Submit answers", "Cancel"), advice.options)
+        }
+    }
+
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
     private fun twoQuestionScreen(

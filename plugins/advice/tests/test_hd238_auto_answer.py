@@ -166,6 +166,18 @@ class AutomaticWorker(unittest.TestCase):
             with self.assertRaises(ValueError):
                 a.settings({"auto_minutes": n})
 
+    def test_submit_reviews_match_the_phone(self):
+        import json
+        p = dict(agent="claude", pane_id="p1", agent_status="blocked")
+        fixture = SOURCE.parents[2] / "app/src/test/resources/submit-reviews-2322.json"
+        for case in json.loads(fixture.read_text()):
+            with self.subTest(review=case["question"]):
+                text = case["screen"]
+                self.assertEqual(case["question"], a.question(p, text)["question"])
+                self.assertIsNone(a.auto_key(p, text, "Submit answers", {}))
+                self.assertEqual("1", a.auto_key(p, text, "Submit answers", ON))
+                self.assertIsNone(a.auto_key(p, text.replace("→ SQLite", "→ ").replace("  SQLite", "  "), "Submit answers", ON))
+
     def test_final_review_requires_the_question_switch_and_all_answers(self):
         p = dict(agent="claude", pane_id="p1", agent_status="blocked")
         for review in ("← ☒ Color  ☒ Font  ✔ Submit →\nReview your answers\n● Color\n→ Blue\n● Font\n→ Sans\nReady to submit your answers?",

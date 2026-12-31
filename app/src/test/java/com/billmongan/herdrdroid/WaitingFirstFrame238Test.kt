@@ -127,6 +127,9 @@ class WaitingFirstFrame238Test {
                 try {
                     kotlinx.coroutines.withTimeout(5000) { started.await() }
                     assertEquals(4, rig.vm.waiting.open().size)
+                    val chat = rig.vm.waiting.chat
+                    val alerts = chat.javaClass.getDeclaredField("alerted").apply { isAccessible = true }.get(chat) as Map<*, *>
+                    assertEquals(4, (alerts[rig.a.server.id] as Set<*>).size)
                     assertFalse(read.isCompleted)
                 } finally { release.complete(Unit) }
             }
