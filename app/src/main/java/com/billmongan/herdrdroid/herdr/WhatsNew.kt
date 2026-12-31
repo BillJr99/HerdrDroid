@@ -28,6 +28,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
         "2.3.23",
         listOf(
             WhatsNewItem("See the agent’s suggested choice while you wait for the coordinator’s recommendation.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Check each question on a card for a recommendation or a reason it was skipped.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("See your answer confirmed or the next question sooner.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Review a held key or paste in Terminal if the question changes."),
         ),

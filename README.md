@@ -1447,6 +1447,8 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 **Waiting on you** shows the agent’s suggested choice while you wait for the coordinator’s recommendation. When you tap an answer, the card shows **Sending** right away. The next question can appear as soon as the screen changes. If the same question stays open for about two seconds, check it before tapping **Retry**.
 
+When an agent asks several questions on one card, the recommendations plugin requests advice for each unanswered question it can read. It groups those requests into one notice for the adviser. If the plugin can only read the screen, it saves each question as you reach it. If it skips a question, you can see why in **Waiting on you**.
+
 Terminal waits for the live screen before sending a key or paste. If the question changes, review your input and tap **Send**. Hermes can accept a message while it works, even when an earlier message looks like a draft.
 
 ### 2.3.22
