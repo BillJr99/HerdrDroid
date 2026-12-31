@@ -551,6 +551,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun hidden(row: AskRow): Boolean = row.item.masked || row.key in masked
     fun noteOf(row: AskRow): String? = notes[row.noteKey]
     fun busy(row: AskRow): Boolean = deciding[row.noteKey] == true
+    /** A decision the tool recorded retires its row at once; the next read confirms it (a row the server still holds comes back). */
+    fun retireDecided(row: AskRow) {
+        val current = rows[row.serverId] ?: return
+        rows = rows + (row.serverId to current.filterNot { it.key == row.key })
+    }
 
     /** [askLine] for a pane of [serverId], from this connection's own read of the queue. */
     fun lineOf(serverId: String, pane: Pane, panes: List<Pane>): String? = rows[serverId].orEmpty().let { all ->
