@@ -474,11 +474,18 @@ class QueueDefault2220Test {
         assertTrue(writes.isEmpty())
         assertNull("no passing note", vm.notice)
         assertEquals("not into the dialog", vm.queued.single().text)
-        rule.onNodeWithText(why, substring = true).assertExists()
+        val held = vm.queued.single()
+        rule.onNode(hasText(held.text) and hasText(why)).performScrollTo().assertIsDisplayed()
         becomes(Status.IDLE)
-        until("after the answer") { prompts().isNotEmpty() }
+        until("delivery receipt after the answer") {
+            vm.deliveryHistoryShown(held.serverId, held.paneId).any {
+                it.id == held.id && it.text == held.text && it.state == DeliveryState.DELIVERED
+            }
+        }
         passes()
         assertEquals(listOf("prompt:not into the dialog"), prompts())
+        assertTrue(vm.queued.none { it.id == held.id })
+        row(held.text).assertDoesNotExist()
     }
 
     @Test fun sendImmediatelyChecksThePaneEvenWhenTheTerminalStillShowsAQuestion() =
