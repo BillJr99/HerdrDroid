@@ -168,10 +168,10 @@ class HeldRows2220UiTest {
         repeat(20) { rule.mainClock.advanceTimeBy(100); Thread.sleep(10) }
         assertTrue("sent on a changed frame: ${pane.writes}", pane.writes.none { "'send-keys'" in it })
         assertEquals("enter", vm.heldKeyFor("p1")?.key)
-        // The dialog the key was pressed on comes back: the same tap now sends it.
-        rule.runOnUiThread { pane.screen = shown }
+        // The frame the banner was drawn for comes back: the same tap now sends it.
+        rule.runOnUiThread { pane.screen = other }
         kotlinx.coroutines.runBlocking { vm.readTerminalPane("p1") }
-        assertEquals(shown, vm.terminalFrame("p1")?.text)
+        assertEquals(other, vm.terminalFrame("p1")?.text)
         rule.onNodeWithText("Send enter").performClick()
         until("the key goes") { pane.writes.any { "'send-keys'" in it } }
         assertNull(vm.heldKeyFor("p1"))
