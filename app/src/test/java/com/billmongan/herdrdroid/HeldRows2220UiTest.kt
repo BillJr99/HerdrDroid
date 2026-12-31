@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.PaneNews
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.ssh.Credentials
@@ -143,6 +144,43 @@ class HeldRows2220UiTest {
             pane.screen = "row one\nrow two\nthe agent printed more"
             pane.open.complete(Unit)
         }
+        until("the key goes") { pane.writes.any { "'send-keys'" in it } }
+        assertNull(vm.heldKeyFor("p1"))
+    }
+
+    /** hd-held-key-1231 M1: two screens the app cannot read (a NUL in each) never count as the same dialog. */
+    @Test fun twoUnreadableDialogsAreNeverTheSameOne() {
+        val a = res("/screens/codex/sim/question.ansi") + "\u0000"
+        val b = res("/screens/codex/sim/approval.ansi") + "\u0000"
+        assertNotNull(detectPrompt(a, blocked = false, agent = "codex"))
+        assertNotNull(detectPrompt(b, blocked = false, agent = "codex"))
+        assertFalse(heldKeyMatches(a, b, "codex"))
+    }
+
+    /** hd-held-key-1231 M2: the Send button checks the live frame at the tap, not only when the banner was drawn. */
+    @Test fun theSendButtonReChecksTheFrameBeforeSending() {
+        val shown = res("/screens/codex/sim/question.ansi")
+        val other = res("/screens/codex/sim/approval.ansi")
+        val changed = shown.replace("Cat", "Dog")
+        show(terminal = true)
+        rule.runOnUiThread {
+            vm.sendKeyOnceLive("p1", shown, "enter")
+            pane.screen = other
+            pane.open.complete(Unit)
+        }
+        until("the key is held") { vm.heldKeyFor("p1")?.key == "enter" }
+        assertTrue("${pane.writes}", pane.writes.isEmpty())
+        // A different dialog appears after the banner is drawn.
+        rule.runOnUiThread { pane.screen = changed }
+        until("the new dialog is live") { vm.terminalFrame("p1")?.text == changed }
+        rule.onNodeWithText("Send enter").performClick()
+        repeat(20) { rule.mainClock.advanceTimeBy(100); Thread.sleep(10) }
+        assertTrue("sent on a changed frame: ${pane.writes}", pane.writes.none { "'send-keys'" in it })
+        assertEquals("enter", vm.heldKeyFor("p1")?.key)
+        // The dialog the key was pressed on comes back: the same tap now sends it.
+        rule.runOnUiThread { pane.screen = shown }
+        until("the first dialog is live again") { vm.terminalFrame("p1")?.text == shown }
+        rule.onNodeWithText("Send enter").performClick()
         until("the key goes") { pane.writes.any { "'send-keys'" in it } }
         assertNull(vm.heldKeyFor("p1"))
     }
