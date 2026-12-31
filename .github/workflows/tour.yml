@@ -6,7 +6,7 @@ on:
     branches: ["codex/hd-tour-retry-1231"]
 
 concurrency:
-  group: tour-${{ github.ref_name }}
+  group: tour-verified-${{ github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: [1c02b098fb8ea108879bfa08663ff71c161bb3bb]
+        revision: [689a8be22b095640ee13c5889315ddcec7b92b51]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,11 +63,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - revision: 1c02b098fb8ea108879bfa08663ff71c161bb3bb
+          - revision: 689a8be22b095640ee13c5889315ddcec7b92b51
             shard: current-1
-          - revision: 1c02b098fb8ea108879bfa08663ff71c161bb3bb
+          - revision: 689a8be22b095640ee13c5889315ddcec7b92b51
             shard: current-2
-          - revision: 1c02b098fb8ea108879bfa08663ff71c161bb3bb
+          - revision: 689a8be22b095640ee13c5889315ddcec7b92b51
             shard: current-3
     steps:
       - uses: actions/checkout@v4
