@@ -107,7 +107,7 @@ internal fun PaneDiagnostics(vm: AppViewModel, back: Screen) {
         OutlinedButton(enabled = paneId != null, modifier = Modifier.fillMaxWidth(), onClick = { exporting = true }) { Text("Export pane screen…") }
         OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { reads = true }) { Text("Pane reads…") }
         // hd-waiting-speed-1231: how long each question took to become readable, so a complaint has numbers.
-        val stages = vm.questionStages()
+        val stages = vm.questionsFeed.stages()
         if (stages.isNotEmpty()) {
             Text("Question read stages", color = Palette.Muted, fontSize = 12.sp,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)

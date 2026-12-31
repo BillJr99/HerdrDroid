@@ -8035,9 +8035,6 @@ class AppViewModel internal constructor(
 
     internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
 
-    /** hd-waiting-speed-1231: recent question-read stage times for Diagnostics (no question text). */
-    internal fun questionStages() = questionsFeed.stages()
-
     /** 2.2.17: visible inbox rows ordered oldest-waiting first across all servers, keeping status rows. */
     internal fun visibleInboxQuestions() = waiting.preview.entries()
 
