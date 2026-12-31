@@ -62,6 +62,20 @@ class EventWake(WorkerRig):
         self.addCleanup(lambda: os.environ.pop("HERDR_SOCKET_PATH", None))
         self.assertIsNone(self.a.subscribe(self.panes))
 
+    def test_without_the_socket_the_worker_still_sleeps_its_pause(self):
+        # The old timed wait, not a busy spin: an older herdr without events must not turn into a poll.
+        os.environ["HERDR_SOCKET_PATH"] = str(self.root / "missing.sock")
+        self.addCleanup(lambda: os.environ.pop("HERDR_SOCKET_PATH", None))
+        self.w.wait_for = None
+        self.w.events = None
+        self.w.event_panes = None
+        self.w.rechecks = {"q": [time.time() + 0.3]}
+        began = time.monotonic()
+        self.w.wait()
+        elapsed = time.monotonic() - began
+        self.assertGreaterEqual(elapsed, 0.2, "the worker did not wait its pause without the socket")
+        self.assertLess(elapsed, 2.0, "the worker waited longer than its pause")
+
     def test_a_round_watches_the_panes(self):
         os.environ["HERDR_SOCKET_PATH"] = str(self.root / "missing.sock")
         self.addCleanup(lambda: os.environ.pop("HERDR_SOCKET_PATH", None))
