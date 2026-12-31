@@ -68,6 +68,17 @@ class ChosenAnswer235Test {
         assertEquals("your own words need only the question", "1. Review", runBlocking { vm.prose.outgoing(w, w.pane, screen(asks("Delete", "Publish")), "1. Review") { null } }.first)
     }
 
+    @Test fun aRenderedLinkInTheQuestionOrChoiceKeepsItsExactDestination() = adviceRig {
+        val url = "https://example.org/review"
+        val logged = asks("Open [report]($url)", "Wait", question = "Which [report]($url) should I open?")
+        val w = waits(a, logged)
+        val drawn = logged.replace("[report]", "report ")
+        val label = w.question.choices.first().label
+        assertEquals("1. Open report ($url)" to "", out(w, label, screen(drawn)))
+        assertEquals(null to ProseQuestions.CHANGED, out(w, label, screen(drawn.replace(url, "$url/other"))))
+        assertEquals(null to ProseQuestions.CHANGED, out(w, label, screen(drawn.replace("Open report", "Delete report"))))
+    }
+
     @Test fun punctuationCountsAndSpacesDoNot() = adviceRig {
         val w = waits(a, asks("Delete it?", "Keep  the\u00a0log", question = "Which one is it?"))
         assertEquals(null to ProseQuestions.CHANGED, out(w, "Delete it?", screen(asks("Delete it.", "Keep the log", question = "Which one is it?"))))

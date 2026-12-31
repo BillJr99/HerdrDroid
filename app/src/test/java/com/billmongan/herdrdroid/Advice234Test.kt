@@ -656,7 +656,7 @@ class Advice234Test {
         question(a, menu); a.ask("Q-1"); a.ask("Q-2")
         look(); rule.waitForIdle()
         answerAll("0 of 3 ready").assertIsNotEnabled()
-        rule.onNodeWithTag("recommended-advice").assertTextContains(ADVICE_SOON)
+        rule.onNodeWithTag("recommended-advice").assertTextContains(ADVICE_WAITING)
         val before = rule.onNodeWithTag("answer-coordinator").getUnclippedBoundsInRoot()
         later(); later(); rule.waitForIdle()
         rule.onNodeWithTag("recommended-advice").assertTextContains(ADVICE_WAITING)
@@ -928,7 +928,7 @@ class Advice234Test {
         } }
         question(a, menu); look()
         asked = checkNotNull(entry(a).prompt).question
-        assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        assertEquals(ADVICE_WAITING, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
         // The same card in the same minute pulls nothing again.
         vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt))
         settle { vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt)) != null }
@@ -951,10 +951,10 @@ class Advice234Test {
             "```json\n" + JSONObject().put("id", pid).put("pane", "p1").put("question", asked).put("digest", "a".repeat(64)) + "\n```" else null }
         question(a, menu); look()
         asked = checkNotNull(entry(a).prompt).question
-        assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        assertEquals(ADVICE_WAITING, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
         // Let the pull run, but do not idle far enough to make the question late.
         repeat(3) { ask.idle(); Thread.sleep(20) }
-        assertEquals(ADVICE_SOON, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        assertEquals(ADVICE_WAITING, vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
     }
 
     /** Bill 2026-12-26: "It shouldn't say on the way except for that brief moment when it is considering." Sixty seconds, not five minutes; after that the card says who holds it and still asks once more. */
@@ -1061,9 +1061,9 @@ class Advice234Test {
         val (other, own) = vm.waiting.open().sortedBy { it.item.id }
         fun note() = vm.waiting.batch.advice.note(other)
         val p = checkNotNull(entry(a).prompt)
-        assertEquals(ADVICE_SOON, note())
-        assertEquals("what stops one does not hide what the others wait for", ADVICE_SOON, vm.recommendations().note)
-        assertEquals(ADVICE_SOON, vm.waiting.batch.advice.note(own))
+        assertEquals(ADVICE_WAITING, note())
+        assertEquals("what stops one does not hide what the others wait for", ADVICE_WAITING, vm.recommendations().note)
+        assertEquals(ADVICE_WAITING, vm.waiting.batch.advice.note(own))
         assertNotNull(vm.questionAdvice(a.server.id, "p9", p))
         assertNull(vm.questionNote(a.server.id, "p9", p))
         val unmarked = p.copy(choices = p.choices.map { it.copy(label = it.label.replace("(Recommended)", "")) })
@@ -1171,7 +1171,7 @@ class Advice234Test {
         rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { WithQuestionAdvice(vm, a.server.id, "p1") {
             PromptCard(p, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {})
         } } }
-        rule.onNodeWithTag("question-advice").assertTextContains(ADVICE_SOON)
+        rule.onNodeWithTag("question-advice").assertTextContains(ADVICE_WAITING)
         later(); rule.waitForIdle()
         rule.onNodeWithTag("question-advice").assertTextContains(ADVICE_WAITING)
     }
