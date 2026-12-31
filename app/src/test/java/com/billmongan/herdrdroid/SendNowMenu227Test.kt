@@ -14,6 +14,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -176,6 +177,44 @@ class SendNowMenu227Test {
                 }
         }
 
+
+    /**
+     * R245: Terminal view of a busy agent that takes no input while working (pi): the queued row's
+     * long-press menu leaves Send immediately out, and the message stays queued with its state.
+     * Red at 4b0bb3117: the shared queued row offers the entry in both views.
+     */
+    @Test fun terminalViewOfAWorkingPiOmitsSendImmediatelyAndKeepsTheRow() =
+        withClaudeScreen(
+            setup = { vm, _ -> vm.enqueue("p1", "pi queued hello") },
+            agent = "pi",
+        ) { vm, commands, _ ->
+            rule.onNodeWithContentDescription("More").performClick()
+            rule.onNodeWithText("Terminal view").performClick()
+            rule.onNodeWithText("pi queued hello").performTouchInput { longClick() }
+            rule.onNodeWithText("Copy").assertExists()
+            rule.onNodeWithText("Send immediately", substring = true).assertDoesNotExist()
+            rule.onNodeWithText("Force send immediately").assertDoesNotExist()
+            rule.onNodeWithText("Queued: sends when ready").assertExists()
+            rule.runOnIdle {
+                assertEquals(listOf("pi queued hello"), vm.queued.map { it.text })
+                assertTrue("nothing typed: ${commands.writes}", commands.writes.isEmpty())
+            }
+        }
+
+    /** Control: in Terminal view a working agent that takes input still offers Send immediately. */
+    @Test fun terminalViewOfAWorkingClaudeStillOffersSendImmediately() =
+        withClaudeScreen(
+            setup = { vm, _ -> vm.enqueue("p1", "claude queued hello") },
+        ) { vm, commands, _ ->
+            rule.onNodeWithContentDescription("More").performClick()
+            rule.onNodeWithText("Terminal view").performClick()
+            rule.onNodeWithText("claude queued hello").performTouchInput { longClick() }
+            rule.onNodeWithText("Send immediately").assertExists()
+            rule.runOnIdle {
+                assertEquals(listOf("claude queued hello"), vm.queued.map { it.text })
+                assertTrue(commands.writes.isEmpty())
+            }
+        }
 
     @Test fun queuedRowSendNowIsEnabledWhileTheLinkIsDown() =
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "queued while offline") }) { vm, commands, link ->

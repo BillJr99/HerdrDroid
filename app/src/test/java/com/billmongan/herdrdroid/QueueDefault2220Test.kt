@@ -768,6 +768,11 @@ class QueueDefault2220Test {
             passes()
             assertTrue("never typed into the drawer: $writes", writes.isEmpty())
             assertNull(vm.notice)
+            becomes(Status.IDLE)
+            until("sent after the drawer closed") { prompts().isNotEmpty() }
+            passes()
+            assertEquals(listOf("prompt:after the drawer"), writes)
+            assertTrue(vm.queued.isEmpty())
         }
     }
 
