@@ -186,11 +186,14 @@ internal class QuestionHints(private val vm: AppViewModel) {
     private fun AdviceQuestion.phoneOnly() = permission ||
         vm.paneOn(serverId, pane.id)?.sendStatus == com.billmongan.herdrdroid.herdr.Status.WORKING
 
+    private fun AdviceQuestion.missed() =
+        vm.pluginChecks.recommendations.missed(serverId, sourceKey, seen[serverId]?.get(key))
+
     fun askAgain(server: String, matches: (AdviceQuestion) -> Boolean) {
         val q = known[server].orEmpty().singleOrNull(matches) ?: return
         if (!enabled(server) || lookup(server, matches) != null) return
         val service = vm.pluginChecks.recommendations
-        if (!q.phoneOnly() && service.active(server)) service.askAgain(server, q.sourceKey)
+        if (!q.phoneOnly() && !q.missed() && service.active(server)) service.askAgain(server, q.sourceKey)
         else {
             turns.retry(server, q.key)
             tend()
@@ -271,7 +274,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
             rejected[server]?.get(q.key)?.let { return it }
             if (q.permission && !vm.pluginChecks.recommendations.permissions(server))
                 return if (vm.pluginChecks.recommendations.outdated(server)) ADVICE_PLUGIN else ADVICE_CHECKING
-            if (!q.phoneOnly() && vm.pluginChecks.recommendations.active(server)) {
+            if (!q.phoneOnly() && !q.missed() && vm.pluginChecks.recommendations.active(server)) {
                 val progress = vm.pluginChecks.recommendations.progress(server, q.sourceKey)
                 if (progress == ADVICE_CHAT_ONLY || vm.coordinatorAdvice(server) == AdviceMode.ALWAYS)
                     return progress ?: ADVICE_SOON
@@ -505,7 +508,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(questions.filter { it !in found }, sent, SystemClock.elapsedRealtime()) { it.key }
                     late[server] = overdue
                     fun localRequest(q: AdviceQuestion) = if (q.permission) service.permissions(server)
-                        else q.phoneOnly() || !service.handles(server)
+                        else q.phoneOnly() || !service.handles(server) || q.missed()
                     val local = ready.filter(::localRequest)
                     val skip = (sent - sent.toAskAgain(overdue)).filterNotTo(mutableSetOf()) { turns.requested(server, it) } + found.keys.map { it.key }
                     val batch = alternate?.let { questionNotice(it, local.filter { q -> q.dialogOfLead() }, skip) }
@@ -589,7 +592,7 @@ internal const val ADVICE_QUIET = "Automatic messages are paused, so the coordin
 internal const val ADVICE_QUOTA = "The coordinator is on a quota hold, so it isn't asked now."
 internal const val ADVICE_LATE = "The coordinator has not answered yet."
 internal const val ADVICE_WAITING = "Recommendation on its way"
-internal const val ADVICE_SOON = "Recommendation on its way"
+internal const val ADVICE_SOON = "Waiting for a recommendation"
 internal const val ADVICE_BUSY = "The coordinator is busy. It is asked when it is idle."
 internal const val ADVICE_OWN = "The coordinator is waiting on this itself and marked no recommendation."
 internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it may hold a secret or is not all in view."

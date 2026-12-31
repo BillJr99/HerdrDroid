@@ -770,14 +770,14 @@ class Advice234Test {
         assertTrue(a.keys.isEmpty())
     }
 
-    private fun AdviceRig.startAdvicePlugin() {
+    private fun AdviceRig.startAdvicePlugin(keys: JSONObject = JSONObject()) {
         vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
         a.plugins.listWorks = true
         a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.5.0", true, "/srv/advice")
         a.plugins.script = { command, _ ->
             JSONObject().put("ok", true).apply {
                 if (command == "info") put("id", "herdrdroid.advice").put("interface", 1)
-                    .put("version", "1.5.0").put("keys", JSONObject())
+                    .put("version", "1.5.0").put("keys", keys)
                     .put("running", true).put("last_round", System.currentTimeMillis() / 1000)
             }
         }
@@ -788,6 +788,18 @@ class Advice234Test {
         assertTrue(a.prompts.isEmpty())
     }
 
+    @Test fun aTrackedApprovalStaysWithThePlugin() = adviceRig {
+        a.ask("Q-1")
+        val source = "Q-1:" + a.items.getValue("Q-1").getString("digest")
+        val hash = com.billmongan.herdrdroid.plugins.adviceHash(source)
+        startAdvicePlugin(JSONObject().put(hash, hash))
+        look(); later(35); later(1)
+        assertEquals("Q-1", vm.waiting.open().single().item.id)
+        assertTrue(vm.pluginChecks.recommendations.active(a.server.id))
+        assertTrue(a.prompts.isEmpty())
+        assertTrue(a.keys.isEmpty())
+    }
+
     @Test fun fourUntrackedCardsGetAdviceOnceWithoutReopeningOrAnswering() = adviceRig {
         startAdvicePlugin()
         question(a, menu)
@@ -795,7 +807,7 @@ class Advice234Test {
         look()
         assertEquals(3, vm.waiting.open().size)
         assertTrue(a.prompts.isEmpty())
-        later(35)
+        later(35); later(1)
         settle { a.prompts.size >= 2 }
         assertTrue(vm.pluginChecks.recommendations.active(a.server.id))
         assertEquals(1, a.leadAnswers("Which cleanup", "Keep everything"))

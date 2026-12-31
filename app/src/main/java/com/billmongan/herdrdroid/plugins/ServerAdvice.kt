@@ -159,6 +159,15 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     }
     fun active(server: String) = status(server)?.info?.let { adviceActive(it, System.currentTimeMillis() / 1000) } == true
     fun handles(server: String) = active(server) || status(server) == null && busy(server)
+    /** Give the scanner several rounds. Only take over a card missing from a newer inventory. */
+    fun missed(server: String, source: String, since: Long?): Boolean {
+        val check = status(server) ?: return false
+        if (since == null || check.at - since < 30_000L || !active(server) || server in errors ||
+            vm.coordinatorAdvice(server) != AdviceMode.ALWAYS) return false
+        val keys = check.info?.optJSONObject("keys") ?: return false
+        return !keys.has(adviceHash(source))
+    }
+
     fun line(server: String): String = errors[server] ?: when {
         active(server) -> "Running. " + status(server)?.info?.optString("last_error").orEmpty()
         running(server) -> "Running. Waiting for a recent check."
@@ -468,7 +477,7 @@ internal class ServerAdvice(private val vm: AppViewModel) {
 internal fun adviceHash(value: String) = com.billmongan.herdrdroid.herdr.sha256Hex(value.toByteArray())
 
 internal fun adviceProgress(asked: Long, now: Long): String =
-    if (asked <= 0) "Recommendation on its way"
+    if (asked <= 0) com.billmongan.herdrdroid.questions.ADVICE_SOON
     else "Recommendation on its way (coordinator asked ${(now - asked).coerceAtLeast(0)} s ago)"
 
 private fun logAdvice(old: JSONObject?, info: JSONObject, server: String) {
