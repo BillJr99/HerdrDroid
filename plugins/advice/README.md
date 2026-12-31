@@ -5,6 +5,7 @@ the worker when it loads the plugin. The coordinator can then suggest answers wh
 phone is off. By default you decide what to send.
 
 Update the plugin to 1.5.1 on the Plugins page for permission recommendations and the automatic-answer settings below.
+Use HerdrDroid 2.3.22 or later with 1.5.1 for the final Submit answers page. You decide whether to submit unless you enable automatic answers to questions.
 With 1.3.0 the app can still show advice on ordinary questions. For manual permission advice, keep the phone connected. The phone matches the command and choices to
 the current agent, terminal or session, and the open request in the question list,
 log or tool call. It skips permission advice if it cannot identify that occurrence,

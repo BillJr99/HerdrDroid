@@ -388,10 +388,19 @@ def arrow_dialog(agent, lines):
         return lines[ask], choices, " ".join(body[:-2]), True
 
 
-def final_review(lines):
+def final_review(lines, raw):
     """Bind a complete Claude review to all its titles and answers, never just the button."""
-    rows = [s for s in lines if s]
-    if rows and rows[-1].startswith("Enter to select") and "Esc" in rows[-1]:
+    rows = []
+    for line, original in zip(lines, raw):
+        if not line:
+            continue
+        if original.lstrip().startswith("│   ") and rows and rows[-1].startswith("● ") and not line.startswith(("●", "→")):
+            rows[-1] += " " + line
+        else:
+            rows.append(line)
+    if rows and ((rows[-1].startswith("Enter to select") and "Esc" in rows[-1])
+                 or rows[-1] in ("←/→ to switch · enter to select · esc to cancel",
+                                 "↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel")):
         rows.pop()
     if len(rows) < 4 or rows[-2] not in ("❯ 1. Submit answers", "› 1. Submit answers") or rows[-1] != "2. Cancel":
         return None
@@ -400,12 +409,15 @@ def final_review(lines):
         return None
     body = rows[bar+1:-2]
     if rows[bar].startswith("←"):
-        if (not body or body[0] != "Review your answers" or body[-1] != "Ready to submit your answers?"
-                or "☐" in rows[bar] or len(body) != 2 + 2 * rows[bar].count("☒")):
+        if body and body[-1] == "Ready to submit your answers?":
+            body.pop()
+        if (not body or body[0] != "Review your answers" or "☐" in rows[bar]
+                or len(body) != 1 + 2 * rows[bar].count("☒")):
             return None
-        if any(not q.startswith("● ") or not a.startswith("→ ") for q, a in zip(body[1:-1:2], body[2:-1:2])):
+        pairs = list(zip(body[1::2], body[2::2]))
+        if any(not q.startswith("● ") or not a.startswith("→ ") for q, a in pairs):
             return None
-        answers = [q[2:] + " " + a for q, a in zip(body[1:-1:2], body[2:-1:2])]
+        answers = [q[2:] + " " + a for q, a in pairs]
     else:
         titles = [s.strip() for s in rows[bar][3:].split("✔")[:-1]]
         if len(titles) != len(body) or any(not s.startswith(title + ":  ") for title, s in zip(titles, body)):
@@ -521,7 +533,7 @@ def dialog(p, rows):
                 return None
             return lines[title], [NUMBER.match(s)[1] for s in lines[first:] if NUMBER.match(s)], " ".join(lines[title+1:first]).strip(), True
     if agent == "claude" and any("1. Submit answers" in s for s in lines[-4:]):
-        summary = final_review(lines)
+        summary = final_review(lines, rows)
         return (summary, ["Submit answers", "Cancel"], "", False) if summary else None
     if agent == "hermes":
         # The Dangerous Command box: title row, command row, then numbered options.
