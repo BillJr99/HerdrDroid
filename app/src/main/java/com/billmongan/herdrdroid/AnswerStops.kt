@@ -113,27 +113,47 @@ private const val SLOW_LOOK_MS = 2_000L
 private const val UNREAD_MS = 30_000L
 private const val CONFIRM_MS = 10 * 60_000L
 
+internal fun HeldAnswer.canRecheck() = !receiptChanged && arrived && act is AnswerAct.Pick &&
+    !batch && pane.agent != "omp" && !crossedLock && !closed
+
 /**
  * Reads the pane until it shows whether [a], whose keys went, was taken: false when its question is closed or another one
  * is up, true when it is still asked once a new tap is possible, null when no read could tell. Two reads in a row must
  * agree that it closed, since a redraw can hide a question. No key is ever sent from here.
  */
 internal suspend fun AppViewModel.whetherStillAsked(a: HeldAnswer, said: String): Boolean? {
-    val began = android.os.SystemClock.elapsedRealtime()
+    val began = a.writtenAt.takeIf { it >= 0 } ?: android.os.SystemClock.elapsedRealtime()
+    var unchanged = a.canRecheck()
+    if (unchanged && a.retryGuard != null && a.retryConnection === heldTarget(a)?.connection) return true
     var read = began
     var closed = 0
     val held = said.startsWith(com.billmongan.herdrdroid.herdr.SUBMIT_UNSURE)
     while (true) {
         // The chat already shows another question.
         if (held && recentAnswerAge(a.server, a.pane.id) { true } != null && cardCache.get(a.server, a.pane.id, null) != null) return false
-        heldAnswerPause(if (android.os.SystemClock.elapsedRealtime() - began < TAP_TAKEN_MS) HELD_LOOK_MS else SLOW_LOOK_MS)
+        val elapsed = android.os.SystemClock.elapsedRealtime() - began
+        if (unchanged && elapsed < ANSWER_RECHECK_MS) heldAnswerPause(minOf(HELD_LOOK_MS, ANSWER_RECHECK_MS - elapsed))
+        else if (!unchanged) heldAnswerPause(if (elapsed < TAP_TAKEN_MS) HELD_LOOK_MS else SLOW_LOOK_MS)
         if (heldAnswer(a.server, a.pane.id) !== a) return false
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - began > CONFIRM_MS) return null
         val target = if (foreground) heldTarget(a) else null
-        if (target == null) { if (!serverLive(a.server) || locked || !foreground) read = now else if (now - read > UNREAD_MS) return null; continue }
+        if (target == null) { unchanged = false; if (!serverLive(a.server) || locked || !foreground) read = now else if (now - read > UNREAD_MS) return null; continue }
         if (!target.pane.sameCardOccupant(a.pane)) return false
-        val asked = stillShows(target, a.prompt) { was, live -> sameStep(a, was, live) }
+        var asked: Boolean? = null
+        val checked = readOrNull {
+            with(target) {
+                freshAnswerGuarded(client, a.prompt, onGone = { asked = false }, onReplaced = { asked = false },
+                    fits = { was, live -> sameStep(a, was, live).also { asked = it } })
+            }
+        }
+        val guard = checked?.second
+        if (asked != true || guard == null || guard.screen == "-" || a.crossedLock || a.closed) unchanged = false
+        if (unchanged && android.os.SystemClock.elapsedRealtime() - began >= ANSWER_RECHECK_MS) {
+            a.retryGuard = guard
+            a.retryConnection = target.connection
+            return true
+        }
         if (asked != null) read = now else if (now - read > UNREAD_MS) return null
         closed = if (asked == false) closed + 1 else 0
         if (closed == 2) return false
