@@ -3,11 +3,15 @@ package com.billmongan.herdrdroid
 import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.MutableState
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.fleet.Fleet
+import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.RelayResult
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
@@ -16,6 +20,7 @@ import com.billmongan.herdrdroid.store.Server
 import java.io.File
 import java.time.Duration
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -117,6 +122,57 @@ class UndoHere231Test {
         assertNotNull("the message's own stays", undo.marks.single().id)
     }
 
+    @Test fun aTypedBangCommandRunsWithoutACheckpoint() {
+        val f = BangSend2215VmTest.Fixture("claude", composer)
+        try {
+            assertTrue(f.vm.undoHere.on)
+            assertTrue(f.runTyped("!pwd"))
+            assertTrue(f.writes().single().contains("'pane' 'run' 'p1' 'pwd'"))
+            assertTrue(f.inputs.none { "checkpoint.py" in it.first })
+            assertTrue(f.vm.undoHere.marks.isEmpty())
+        } finally {
+            f.vm.clearForTest()
+        }
+    }
+
+    @Test fun rawTerminalTextIsNotAChatSubmission() {
+        val f = SuccessiveCardAnswerTest.Fixture("claude", composer)
+        try {
+            assertTrue(f.vm.undoHere.on)
+            f.status(Status.IDLE)
+            var pasted = false
+            f.vm.pasteTerminalText("p1", f.readTerminal(), "Draft", direct = true) { pasted = true }
+            f.drainUntil { pasted }
+            assertEquals(listOf("text:Draft"), f.sent)
+            assertTrue(f.vm.undoHere.marks.isEmpty())
+        } finally {
+            f.vm.clearForTest()
+        }
+    }
+
+    @Test fun onlyTheLocalChatSendMakesACheckpointForTheSamePaneId() = runBlocking {
+        val other = server.copy(id = "other", name = "Other")
+        val remote = Fake(composer, repo.path)
+        val fleet = Fleet(vm.viewModelScope, { Credentials(null, null) }, { null }, {})
+        state("servers", listOf(server, other))
+        @Suppress("UNCHECKED_CAST")
+        val states = field(fleet, "states\$delegate").get(fleet) as MutableState<Map<String, FleetState>>
+        states.value = mapOf(other.id to FleetState(other, listOf(pane), null, 0))
+        field(fleet, "clients").set(fleet, mutableMapOf(other.id to (remote.ssh to remote.client)))
+        field(vm, "fleet").set(vm, fleet)
+
+        val session = AppViewModel.Session(other, pane, Status.IDLE, pinned = false, current = false)
+        val target = checkNotNull(vm.bindRemotePrompt(session))
+        assertEquals(RelayResult.SENT, vm.sendRemotePrompt(target, "remote message") { true })
+        assertTrue(remote.arrived.single().contains("remote message"))
+        assertTrue(remote.asked.isEmpty() && fake.asked.isEmpty() && undo.marks.isEmpty())
+
+        sendAndMark()
+        assertNotNull(undo.marks.single().id)
+        assertEquals(server.id, undo.marks.single().server)
+        assertTrue(remote.asked.isEmpty())
+    }
+
     @Test fun nothingIsUndoneUnderAWorkingAgent() {
         sendAndMark()
         File(repo, "a.txt").writeText("two")
@@ -189,7 +245,7 @@ class UndoHere231Test {
 
     /** One Claude pane in [cwd]. The checkpoint program runs for real. */
     private class Fake(private val screen: String, private val cwd: String) : Herdr.Commands {
-        private val ssh = HerdrSsh("127.0.0.1", 2, "fake", Credentials(null, null), null, { null })
+        val ssh = HerdrSsh("fixture.invalid", 2, "fake", Credentials(null, null), null, { null })
         val client = Herdr(ssh, "/fixture/herdr", Backend.TUI, null, this)
         override val connection: Any = Any()
         val arrived = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -202,6 +258,7 @@ class UndoHere231Test {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?) = answer(command)
 
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if ("__workcounts__" in command) return ok("""{"ok":true,"busy":{"w1:p1":0}}""")
             if ("checkpoint.py" !in command) return ExecResult(1, "", "not in the fake")
             asked += command
             if (hangs) awaitCancellation()

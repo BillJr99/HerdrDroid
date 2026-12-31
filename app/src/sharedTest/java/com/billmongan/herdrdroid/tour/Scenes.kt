@@ -391,7 +391,26 @@ internal val SCENES: List<Scene> = listOf(
         part("sign in") { signIn() }
         for (entry in listOf("Search chats", "History", "Files", "Changes", "Second opinion (say done when)", "Change model…", "Sessions…", "Thinking…", "Quota limit", "Export as Markdown", "Usage"))
             part(entry) { dismiss(); openPane("w1:p1"); more(entry); settle(3_000); pages("open", 3) }
-        part("a file") { dismiss(); openPane("w1:p1"); more("Files"); go("notes.txt"); settle(2_000); picture("open") }
+        part("a file") {
+            dismiss()
+            openPane("w1:p1")
+            more("Files")
+            hold("new.txt")
+            see("Rename", "Move to ~/scratch")
+            go("Move to ~/scratch")
+            see("Move it", "Cancel")
+            go("Cancel")
+            check(atComputer(HARBOR, "cat ~/demo/new.txt").trim() == "more")
+            hold("new.txt")
+            go("Move to ~/scratch")
+            go("Move it")
+            untilShown("new.txt moved") {
+                atComputer(HARBOR, "test ! -e ~/demo/new.txt && grep -qx more ~/scratch/herdrdroid-recycled-*/*-new.txt")
+            }
+            go("notes.txt")
+            settle(2_000)
+            picture("open")
+        }
     },
     Scene("drawer-hold", mapOf(HARBOR to scene(*AGENTS), MEADOW to scene(pane("w1:p1", "orchard")))) {
         part("sign in") { signIn(); settle(3_000) }

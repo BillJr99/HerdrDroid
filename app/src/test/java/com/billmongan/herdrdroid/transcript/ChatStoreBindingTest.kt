@@ -44,6 +44,24 @@ class ChatStoreBindingTest {
         assertTrue(File(tmp.root, "unreadable/" + f2.name).isFile)
     }
 
+    @Test fun savedScreensSwappedBetweenServersDoNotOpen() {
+        val store = ChatStore(tmp.root, seal, open)
+        val first = """{"pane":"p1","text":"first screen"}"""
+        val second = """{"pane":"p1","text":"second screen"}"""
+        assertTrue(store.saveScreens("s1", first))
+        val file1 = tmp.root.listFiles()!!.single()
+        assertTrue(store.saveScreens("s2", second))
+        val file2 = tmp.root.listFiles()!!.single { it != file1 }
+        assertEquals(first, store.loadScreens("s1"))
+        assertEquals(second, store.loadScreens("s2"))
+
+        val saved = file1.readBytes()
+        file2.copyTo(file1, overwrite = true)
+        file2.writeBytes(saved)
+        assertNull(store.loadScreens("s1"))
+        assertNull(store.loadScreens("s2"))
+    }
+
     @Test fun namesAreCollisionResistant() {
         val store = ChatStore(tmp.root, seal, open)
         // "Aa" and "BB" share a String.hashCode, which the old names used.
