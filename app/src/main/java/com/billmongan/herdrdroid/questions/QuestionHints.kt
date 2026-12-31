@@ -597,6 +597,8 @@ internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it may hold a
 internal const val ADVICE_PRIVATE = "Not sent to the coordinator: the pane is private."
 internal const val ADVICE_UNREADABLE = "Not sent to the coordinator: no readable question is in view."
 internal const val ADVICE_PLUGIN = "Recommendations on approvals need the newer plugin on this server. Update it under Plugins."
+internal const val ADVICE_UNSHARED = "The app cannot verify both panes are public and still match this request."
+internal const val ADVICE_UNTRACKED = "The server has no recommendation status for this request yet."
 internal const val ADVICE_CHECKING = "Checking the recommendations plugin on this server."
 internal const val ADVICE_READING = "No recommendation yet: the app is still reading this request."
 /** The true reason a card is left out. */
@@ -605,7 +607,7 @@ internal fun leftOutLine(isPrivate: Boolean): String = if (isPrivate) ADVICE_PRI
 /** Which of several reasons one line gives: first what stops all of them. */
 internal val adviceNotes = listOf(NO_COORDINATOR, ADVICE_PAUSED, ADVICE_OFFLINE, ADVICE_QUIET, ADVICE_QUOTA,
     ADVICE_LATE, ADVICE_WAITING, ADVICE_BUSY, ADVICE_SOON, ADVICE_OWN, ADVICE_LEFT_OUT, ADVICE_PRIVATE,
-    ADVICE_UNREADABLE, ADVICE_PLUGIN, ADVICE_CHECKING, ADVICE_READING, NONE_SET, ADVICE_OFF)
+    ADVICE_UNREADABLE, ADVICE_UNSHARED, ADVICE_UNTRACKED, ADVICE_PLUGIN, ADVICE_CHECKING, ADVICE_READING, NONE_SET, ADVICE_OFF)
 
 /** [note] as a card shows it. */
 internal fun onCard(note: String?): String? = note?.takeUnless { it == NONE_SET }

@@ -28,6 +28,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.cardGuardScreenMatches
 import com.billmongan.herdrdroid.herdr.cardOccupantDigest
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.questions.ADVICE_BUSY
 import com.billmongan.herdrdroid.questions.ADVICE_LATE
 import com.billmongan.herdrdroid.questions.AdviceMode
@@ -753,6 +754,33 @@ class Advice234Test {
         }
         rule.waitForIdle()
         rule.onNodeWithText("Coordinator recommends: $label").assertExists()
+        assertTrue(a.keys.isEmpty())
+    }
+
+    @Test fun identicalWordsGetSeparateRequestsButAnUnknownPaneDoesNot() = adviceRig {
+        for (id in listOf("Q-1", "Q-2", "Q-3")) {
+            a.ask(id, command = "list files", digest = "a".repeat(64))
+        }
+        a.ask("Q-4", tab = "gone")
+        look(); later()
+        val lines = a.prompts.flatMap { it.lines() }.filter { it.startsWith("{\"id\":") }
+        assertEquals(listOf("Q-1", "Q-2", "Q-3"), lines.map { JSONObject(it).getString("id") }.sorted())
+        val missing = vm.waiting.open().single { it.item.id == "Q-4" }
+        assertEquals(com.billmongan.herdrdroid.questions.ADVICE_UNSHARED, vm.waiting.batch.advice.note(missing))
+        assertTrue(a.keys.isEmpty())
+    }
+
+    @Test fun activePluginWithoutTimingReportsTheMissingStatus() = adviceRig {
+        vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
+        a.plugins.listWorks = true
+        a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.5.0", true, "/srv/advice")
+        a.plugins.script = { _, _ -> JSONObject().put("ok", true).put("interface", 1)
+            .put("running", true).put("last_round", System.currentTimeMillis() / 1000) }
+        a.ask("Q-1")
+        look(); later()
+        assertTrue(vm.pluginChecks.recommendations.active(a.server.id))
+        val row = vm.waiting.open().single()
+        assertEquals(com.billmongan.herdrdroid.questions.ADVICE_UNTRACKED, vm.waiting.batch.advice.note(row))
         assertTrue(a.keys.isEmpty())
     }
 

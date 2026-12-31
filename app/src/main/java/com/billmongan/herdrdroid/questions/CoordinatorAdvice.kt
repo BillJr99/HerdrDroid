@@ -167,10 +167,10 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         if (vm.locked || !vm.coordinatorAdviceEnabled(row.serverId) || vm.waiting.hintOf(row)?.coordinator == true) return null
         val service = vm.pluginChecks.recommendations
         vm.waiting.adviceError(row)?.let { return it }
-        if (service.active(row.serverId)) {
-            val progress = service.progress(row.serverId, row.sourceKey)
-            if (progress == ADVICE_CHAT_ONLY || vm.coordinatorAdvice(row.serverId) == AdviceMode.ALWAYS) return progress
-        }
+        val active = service.active(row.serverId)
+        val progress = if (active) service.progress(row.serverId, row.sourceKey) else null
+        val always = vm.coordinatorAdvice(row.serverId) == AdviceMode.ALWAYS
+        if (progress == ADVICE_CHAT_ONLY || always && progress != null) return progress
         vm.adviceHold(row.serverId)?.let { return it }
         val lead = vm.adviceLead(row.serverId) ?: return NO_COORDINATOR
         val asked = row.key in askedKeys[row.serverId].orEmpty()
@@ -181,6 +181,8 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
         return when {
             row.item.command.isBlank() -> ADVICE_UNREADABLE
             turns.ended(row.serverId, row.key) -> ADVICE_CHAT_ONLY
+            !asked && service.probe(row.serverId) != null && !vm.shareRequest(row, lead) -> ADVICE_UNSHARED
+            active && always -> ADVICE_UNTRACKED
             // Never asked because the coordinator works: still the old words, not a promise and not a plain state.
             !asked && vm.adviceWaitsForIdle(row.serverId, lead) -> ADVICE_BUSY
             row.key in late[row.serverId].orEmpty() -> ADVICE_LATE
