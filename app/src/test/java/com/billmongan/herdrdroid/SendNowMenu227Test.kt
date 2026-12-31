@@ -221,6 +221,51 @@ class SendNowMenu227Test {
             }
         }
 
+    private fun terminalMenu(text: String) {
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Terminal view").performClick()
+        rule.onNodeWithText(text).performTouchInput { longClick() }
+        rule.onNodeWithText("Copy").assertExists()
+    }
+
+    @Test fun terminalViewKeepsConfirmationForAnUncertainPiDelivery() =
+        withClaudeScreen(agent = "pi", setup = { vm, _ ->
+            vm.enqueue("p1", "check before retry")
+            vm.updateQueued(vm.queued.single().id) { it.copy(mayHaveSent = true) }
+        }) { vm, commands, _ ->
+            terminalMenu("check before retry")
+            rule.onNodeWithText("Send immediately").performClick()
+            rule.runOnIdle {
+                val row = vm.queued.single()
+                assertTrue(row.stuck)
+                assertEquals(row.id, vm.resendConfirm?.id)
+                assertTrue(commands.writes.none { "check before retry" in it })
+            }
+        }
+
+    @Test fun terminalViewKeepsRetryForAFailedPiDelivery() =
+        withClaudeScreen(agent = "pi", setup = { vm, _ ->
+            vm.enqueue("p1", "retry this row")
+            vm.updateQueued(vm.queued.single().id) { it.copy(needsTap = true) }
+        }) { vm, _, _ ->
+            terminalMenu("retry this row")
+            rule.onNodeWithText("Send immediately").assertExists()
+            rule.runOnIdle { assertTrue(vm.queued.single().stuck) }
+        }
+
+    @Test fun terminalViewKeepsSendForAnUnknownPiStatus() =
+        withClaudeScreen(agent = "pi", status = Status.UNKNOWN, jsonStatus = "unknown",
+            setup = { vm, _ -> vm.enqueue("p1", "unknown status") }) { _, _, _ ->
+            terminalMenu("unknown status")
+            rule.onNodeWithText("Send immediately").assertExists()
+        }
+
+    @Test fun terminalViewKeepsTheBackgroundActionForWorkingGrok() =
+        withClaudeScreen(agent = "grok", setup = { vm, _ -> vm.enqueue("p1", "background first") }) { _, _, _ ->
+            terminalMenu("background first")
+            rule.onNodeWithText("Send immediately (background running tasks)").assertExists()
+        }
+
     @Test fun queuedRowSendNowIsEnabledWhileTheLinkIsDown() =
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "queued while offline") }) { vm, commands, link ->
             link(Link.OFFLINE)
