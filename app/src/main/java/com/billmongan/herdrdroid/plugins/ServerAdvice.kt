@@ -165,7 +165,12 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         if (since == null || check.at - since < 30_000L || !active(server) || server in errors ||
             vm.coordinatorAdvice(server) != AdviceMode.ALWAYS) return false
         val keys = check.info?.optJSONObject("keys") ?: return false
-        return !keys.has(adviceHash(source))
+        val hash = adviceHash(source)
+        if (!keys.has(hash)) return true
+        val id = keys.optString(hash)
+        val times = check.info.optJSONObject("times")?.optJSONArray(id) ?: return false
+        return check.at - since >= 60_000L && times.optLong(1, -1) == 0L && times.optLong(2, -1) == 0L &&
+            check.info.optJSONObject("chat_only")?.has(id) != true
     }
 
     fun line(server: String): String = errors[server] ?: when {
@@ -481,6 +486,11 @@ internal fun adviceProgress(asked: Long, now: Long): String =
     else "Recommendation on its way (coordinator asked ${(now - asked).coerceAtLeast(0)} s ago)"
 
 private fun logAdvice(old: JSONObject?, info: JSONObject, server: String) {
+    val counts = info.optJSONObject("counts")
+    if (counts != null && counts.toString() != old?.optJSONObject("counts")?.toString()) {
+        val fields = listOf("working", "phone_permissions", "blocked_unread", "excluded", "excluded_requests", "invalid_rows", "no_queue")
+        com.billmongan.herdrdroid.diag.DiagLog.log("advice", "server " + fields.joinToString(" ") { "$it=${counts.optInt(it)}" }, server)
+    }
     val times = info.optJSONObject("times") ?: return
     val previous = old?.optJSONObject("times")
     val elapsed = mutableListOf<Long>()
@@ -493,7 +503,7 @@ private fun logAdvice(old: JSONObject?, info: JSONObject, server: String) {
         if (answered >= seen && seen > 0) elapsed += answered - seen
         if (previous?.optJSONArray(key)?.toString() == t.toString()) continue
         changed = true
-        com.billmongan.herdrdroid.diag.DiagLog.log("advice", "seen=$seen asked=$asked answered=$answered", server)
+        com.billmongan.herdrdroid.diag.DiagLog.log("advice", "server seen=$seen asked=$asked answered=$answered", server)
     }
     if (changed && elapsed.isNotEmpty()) {
         elapsed.sort()

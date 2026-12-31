@@ -525,6 +525,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     val fresh = client.coordinatorFile(connection, JSONObject()) ?: return@launch
                     if (fresh.target(panes())?.id != lead.id || target.id != lead.id && fresh != vm.coordinatorSync.files[server]) return@launch
                     if (allowed() && vm.sendAdvice(server, batch, ::allowed)) {
+                        com.billmongan.herdrdroid.diag.DiagLog.log("advice", "phone asked count=${batch.keys.size}", server)
                         turns.sent(server, batch)
                         val edit = prefs.edit().putStringSet(server, sent.withAsked(batch.keys))
                         for (key in batch.keys) {

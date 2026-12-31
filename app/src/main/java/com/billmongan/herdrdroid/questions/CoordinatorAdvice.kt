@@ -229,6 +229,7 @@ internal class CoordinatorAdvice(private val vm: AppViewModel) {
                 fun current() = enabled() && vm.clientFor(server)?.connectionIdentity === connection &&
                     batch.current(open().filter(::share))
                 if (current() && vm.sendAdvice(server, batch, ::current)) {
+                    com.billmongan.herdrdroid.diag.DiagLog.log("advice", "phone asked count=${batch.keys.size}", server)
                     // Persist identifiers only. A request can be visible again after a reconnect.
                     prefs.edit().putStringSet(server, sent.withAsked(batch.keys)).apply()
                     turns.sent(server, batch)

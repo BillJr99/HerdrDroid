@@ -460,6 +460,15 @@ class Advice(unittest.TestCase):
         self.step(4, 302, 303, 306, 609, 620)
         self.assertEqual(self.log("targets").split(), ["lead", "lead"])
 
+    def test_late_dialog_after_empty_blocked_reads(self):
+        self.screen("writer", "Loading")
+        self.step(0, 1, 3, 10)
+        self.assertNotIn("Which next?", self.log())
+        self.screen("writer", "Which next?\n1. Read\n2. Wait")
+        self.step(14, 18)
+        self.assertEqual(1, self.log().count("Which next?"))
+        self.assertEqual(1, len(self.w.keys))
+
     def test_new_question_goes_to_idle_lead_before_other_adviser(self):
         self.panes.append(self.pane("other"))
         self.screen("other", "❯")

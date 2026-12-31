@@ -251,6 +251,18 @@ class PluginChecks2233Test {
         assertFalse(parsePluginInfo(row, "new")!!.enabled)
     }
 
+    @Test fun updateAdviceFromBothPreviousVersions() {
+        for (version in listOf("1.4.1", "1.5.0")) rig {
+            val p = AppPlugin.ADVICE
+            val latest = PluginSpecs.spec(p.key).version
+            a.plugins.herdr[p.id] = FakePlugins.Entry(version, true, ours + p.key)
+            check()
+            assertEquals(PluginState.Installed(version, true, newer = latest), state(p))
+            assertFalse(run(p, PluginAct.UPDATE).failed)
+            assertEquals(PluginState.Installed(latest, true), state(p))
+        }
+    }
+
     @Test fun stoppedWorkerIsNotAFailedStart() = rig {
         val p = AppPlugin.ADVICE
         a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, ours + p.key)

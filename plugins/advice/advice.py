@@ -18,7 +18,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -1274,12 +1274,16 @@ class Worker:
             if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
                 raise ValueError
             self.requests = {item["id"]: item for row in rows if (item := request(row))}
+            self.counts["invalid_rows"] = len(rows) - len(self.requests)
             self.list_error = ""
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             self.list_error = "The queue list is unavailable."
 
     def scan(self, panes, cfg, setup, now):
         live = {pid: p for pid, p in panes.items() if allowed(p, cfg, setup)}
+        self.counts.update(excluded=len(panes) - len(live),
+                           working=sum(p["agent_status"] == "working" for p in live.values()),
+                           no_queue=int(not self.queue))
         self.wait_for = next((pid for pid, p in live.items() if p["agent_status"] == "working"), None)
         for pid in self.seen.keys() - live.keys():
             self.dialogs.pop(digest(pid), None)
@@ -1310,7 +1314,9 @@ class Worker:
             else:
                 self.rechecks[pid].pop(0)
             if not self.rechecks[pid]:
-                self.rechecks[pid] = [now + ((4 if self.priority else 15) if pid in self.questions else 30)]
+                # A blocked pane can finish drawing well after the initial retries.
+                watching = pid in self.questions or self.priority and status == "blocked"
+                self.rechecks[pid] = [now + ((4 if self.priority else 15) if watching else 30)]
             fingerprint = digest(text)
             if same and self.rows.get(pid) == fingerprint:
                 continue
@@ -1343,12 +1349,14 @@ class Worker:
         return True
 
     def pending(self, now, panes, cfg, setup):
+        self.counts["excluded_requests"] = 0
         self.open_items.clear()
         views = read(STATE / "views", {}) or {}
         self.chat_only.clear()
         for item in list(self.requests.values()) + list(self.questions.values()):
             if "question" not in item and ((self.priority and self.list_error)
                                            or not public_request(item, panes, cfg, setup)):
+                self.counts["excluded_requests"] += 1
                 continue
             key = digest(item["id"] + ":" + item["digest"])
             count, last = self.sent.get(key, [0, 0])
@@ -1561,7 +1569,11 @@ class Worker:
         if not self.scan(panes, cfg, setup, now):
             return
         auto_round(self, panes, cfg, setup)
-        self.counts.update(requests=len(self.requests), questions=len(self.questions))
+        self.counts.update(requests=len(self.requests), questions=len(self.questions),
+                           phone_permissions=len(self.dialogs),
+                           blocked_unread=sum(p["agent_status"] == "blocked" and pid in self.seen and
+                                              pid not in self.questions and digest(pid) not in self.dialogs
+                                              for pid, p in panes.items()))
         old = {key for key, (_, last) in self.sent.items() if now - last > 7 * 86400}
         if old:
             for item in list(self.requests.values()) + list(self.questions.values()):

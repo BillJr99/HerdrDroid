@@ -4,7 +4,7 @@ Install **Coordinator recommendations** on the server from the Plugins page. Her
 the worker when it loads the plugin. The coordinator can then suggest answers while your
 phone is off. By default you decide what to send.
 
-Update the plugin to 1.5.0 on the Plugins page for permission recommendations and the automatic-answer settings below.
+Update the plugin to 1.5.1 on the Plugins page for permission recommendations and the automatic-answer settings below.
 With 1.3.0 the app can still show advice on ordinary questions. For manual permission advice, keep the phone connected. The phone matches the command and choices to
 the current agent, terminal or session, and the open request in the question list,
 log or tool call. It skips permission advice if it cannot identify that occurrence,
@@ -32,7 +32,7 @@ answers a request, submits a choice, or runs a command from a request.
 
 ## What the coordinator sees
 
-With **Always**, the worker checks every four seconds. It asks about blocking dialogs first, then requests, then prose questions. If the coordinator cannot take a message, the worker tries another eligible adviser right away. After a minute without advice, it asks again and prefers someone who has yet to see the question. It then retries every five minutes while the item stays open. It groups new items in one notice and asks the coordinator right away. A working coordinator can receive a new question every ten seconds. A reminder can join a new notice. On its own, it waits at least a minute after the last notice to that pane. It skips private, held and public-only advisers. The first valid suggestion shown stays on the card. The app reports the times in Diagnostics.
+With **Always**, the worker checks every four seconds, including when a blocked pane is still drawing its menu. Diagnostics shows counts for unread menus, phone permissions, working panes, excluded panes and skipped requests. It asks about blocking dialogs first, then requests, then prose questions. If the coordinator cannot take a message, the worker tries another eligible adviser right away. After a minute without advice, it asks again and prefers someone who has yet to see the question. It then retries every five minutes while the item stays open. It groups new items in one notice and asks the coordinator right away. A working coordinator can receive a new question every ten seconds. A reminder can join a new notice. On its own, it waits at least a minute after the last notice to that pane. It skips private, held and public-only advisers. The first valid suggestion shown stays on the card. The app reports the times in Diagnostics.
 
 For an unmasked, complete request, the worker can include the text of a short Python, shell or JavaScript file invoked directly under a worktree, repository or active work folder. It skips links, sensitive text and scripts that would not fit. It never runs them.
 
