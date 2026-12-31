@@ -380,13 +380,14 @@ class Pages235UiTest {
         assertEquals("Not connected", pluginStatus(old, away = true))
     }
 
-    /** The README holds word for word what the app sends to agents. */
-    @Test fun theReadmeHasTheWholeNotices() {
+    /** Each guide quotes the notice the app sends to agents. */
+    @Test fun theGuidesHaveTheWholeNotices() {
         val readme = java.io.File("../README.md").readText()
         assertTrue(ApprovalNotice.DEFAULT in readme)
+        val messaging = java.io.File("../docs/cross-server-messages.md").readText()
         val example = listOf("claude on labbox", "codex on labbox")
-        assertTrue(checkNotNull(CrossServerNotice.text(example)) in readme)
-        assertTrue(checkNotNull(CrossServerNotice.text(example, ask = true)).substringAfter("codex on labbox") in readme)
+        assertTrue(checkNotNull(CrossServerNotice.text(example)) in messaging)
+        assertTrue(checkNotNull(CrossServerNotice.text(example, ask = true)).substringAfter("codex on labbox") in messaging)
     }
 
     @Test @Config(sdk = [34], qualifiers = "w320dp-h9000dp") fun atTheLargestFontEveryControlIsWideEnoughAndOnTheScreen() = rig {

@@ -2,6 +2,7 @@
 """Checks on .github/workflows/build.yml (run: python3 -I tools/test-shards/test_workflow.py)."""
 import os
 import re
+import runpy
 import unittest
 
 import yaml
@@ -27,6 +28,14 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(sorted(shards["strategy"]["matrix"]["shard"]), list(range(count)))
         for name in ("shards.py", "test_shards.py"):
             self.assertTrue(os.path.isfile(os.path.join(ROOT, "tools", "test-shards", name)), name)
+
+    def test_summary_checkout_includes_every_test_source_tree(self):
+        steps = load()["jobs"]["unit-tests-summary"]["steps"]
+        checkout = next(s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
+        inputs = checkout["with"]
+        self.assertIs(inputs["persist-credentials"], False)
+        splitter = runpy.run_path(os.path.join(ROOT, "tools", "test-shards", "shards.py"))
+        self.assertEqual(set(inputs["sparse-checkout"].splitlines()), {"tools/test-shards", *splitter["TEST_DIRS"]})
 
     def test_release_waits_for_every_gate_job(self):
         needs = set(load()["jobs"]["release"]["needs"])

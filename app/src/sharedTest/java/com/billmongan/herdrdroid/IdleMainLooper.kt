@@ -14,7 +14,7 @@ const val OUTERMOST_RULE = -100
  * IdleMainLooperRule under Robolectric, and a rule that does nothing on a device or emulator. The
  * Compose test classes in src/sharedTest also run on an emulator, where there is no Robolectric,
  * so they get the rule from here; IdleMainLooperRule itself lives in src/test. See
- * IdleMainLooperRule and the README's "Test-order hazard"; ComposeRuleGuardTest checks that every
+ * IdleMainLooperRule and `docs/tests.md` under "Test-order hazard"; ComposeRuleGuardTest checks that every
  * Robolectric test class has one.
  */
 fun idleMainLooperRule(): TestRule {
