@@ -53,8 +53,17 @@ class LoginCard2213UiTest {
     }
 
     @Test fun pasteOnlyAcceptsTextWithoutTerminalControlKeys() {
-        assertTrue(directTerminalText("type this without Enter"))
-        for (value in listOf("", "one\ntwo", "one\r", "\u001b[A", "a\tb")) assertTrue(!directTerminalText(value))
+        assertTrue(directTerminalText("type this without Enter", blocked = false))
+        for (value in listOf("", "one\ntwo", "one\r", "\u001b[A", "a\tb", "a\u2028b", "a\u2029b")) {
+            assertTrue(!directTerminalText(value, blocked = false))
+        }
+    }
+
+    @Test fun terminalPasteCannotChooseAnAnswerWithoutEnter() {
+        for (value in listOf("1", "0", "y", "n", "ordinary text")) {
+            assertTrue(directTerminalText(value, blocked = false))
+            assertTrue(!directTerminalText(value, blocked = true))
+        }
     }
 
     @Test fun terminalUsesTheGuardedPasteFieldOnlyDuringSignIn() {

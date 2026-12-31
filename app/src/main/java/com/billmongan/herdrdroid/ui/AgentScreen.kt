@@ -572,6 +572,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     LaunchedEffect(paneId, rawArmed, status, prompt == null, promptLike) {
         if (rawArmed && status != Status.NEEDS_YOU && prompt == null && !promptLike) vm.disarmRawAnswer(paneId)
     }
+    // A question, or any other card, waits in Chat, also one that could be read only after the way here.
+    fun chatHasCard() = commandScreen != null || prompt != null || rawAnswerWanted || promptLike ||
+        isHermes && vm.hermesGatewayPrompts.isNotEmpty() || pane != null && (vm.bangCardsInPane(pane).isNotEmpty() || vm.waiting.chat.rows(vm.current?.id.orEmpty(), pane).isNotEmpty())
+    // Even a single digit without Enter can select an answer.
+    fun mayPaste(text: String) = directTerminalText(text, questionOpen || status == Status.NEEDS_YOU || chatHasCard())
     fun send(steer: Boolean = false, pasteOnly: Boolean = false) {
         if (draftServer != vm.current?.id) return
         if (!fullTerminal && answerDraft == null && message != normalMessage) return
@@ -583,7 +588,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             // through the Chat view's own route ([AppViewModel.sendComposerText]: the agent's typing, Enter and
             // read-back, held for a dialog on its fresh read). Only a usage panel or OpenCode's background
             // drawer, which take raw keys, still get the text pasted as at the keyboard.
-            if (pasteOnly && (terminalFrame == null || !directTerminalText(text))) return
+            if (pasteOnly && (terminalFrame == null || !mayPaste(text))) return
             if (pasteOnly || !questionOpen && (usageBlocksInput || backgroundDrawer)) {
                 if (heldRows != null) { vm.current?.id?.let { vm.noteInputRefusal(it, paneId, com.billmongan.herdrdroid.HELD_KEY_REFUSAL) }; return }
                 pastingTerminal = true
@@ -1586,10 +1591,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             } else null
             if (fullTerminal && signIn == null) {
                 val found = remember(terminalFrame?.text) { screenLinks(terminalFrame?.text.orEmpty()) }
-                // A question, or any other card, waits in Chat, also one that could be read only after the way here.
-                val chatWaits = commandScreen != null || prompt != null || rawAnswerWanted || promptLike ||
-                    isHermes && vm.hermesGatewayPrompts.isNotEmpty() || pane != null && (vm.bangCardsInPane(pane).isNotEmpty() || vm.waiting.chat.rows(vm.current?.id.orEmpty(), pane).isNotEmpty())
-                val offerPaste = terminalFrame != null && !pastingTerminal && directTerminalText(terminalDraft)
+                val chatWaits = chatHasCard()
+                val offerPaste = terminalFrame != null && !pastingTerminal && mayPaste(terminalDraft)
                 if (offerPaste || chatWaits || found.urls.isNotEmpty() || found.codes.isNotEmpty()) {
                     val clipboard = LocalClipboardManager.current
                     Row(
@@ -3591,9 +3594,10 @@ internal fun runningPill(w: com.billmongan.herdrdroid.herdr.WorkInfo, agent: Str
     return if (done > 0) RunningPill("$done done", "Nothing running, $done finished", false) else null
 }
 
-/** 2.2.7: the message box's text as a property backed by the view model's draft for this pane. */
-internal fun directTerminalText(text: String) = text.isNotEmpty() && text.none { it.isISOControl() }
+internal fun directTerminalText(text: String, blocked: Boolean) =
+    !blocked && text.isNotBlank() && text.none { it.isISOControl() || it == '\u2028' || it == '\u2029' }
 
+/** 2.2.7: the message box's text as a property backed by the view model's draft for this pane. */
 internal class ComposerDraftBox(private val vm: AppViewModel, private val paneId: String) {
     operator fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): String = vm.composerDraft(paneId)
     operator fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: String) = vm.setComposerDraft(paneId, value)
