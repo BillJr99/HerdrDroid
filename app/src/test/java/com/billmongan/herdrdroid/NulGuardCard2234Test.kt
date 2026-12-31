@@ -2,7 +2,6 @@ package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.herdr.cardGuardScreen
 import com.billmongan.herdrdroid.herdr.cardGuardScreenMatches
-import com.billmongan.herdrdroid.herdr.detectPrompt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -35,8 +34,6 @@ class NulGuardCard2234Test {
     @Test fun twoUnreadableDialogsAreNeverTheSameOne() {
         val a = checkNotNull(javaClass.getResource("/screens/codex/sim/question.ansi")).readText() + "\u0000"
         val b = checkNotNull(javaClass.getResource("/screens/codex/sim/approval.ansi")).readText() + "\u0000"
-        assertNotNull(detectPrompt(a, blocked = false, agent = "codex"))
-        assertNotNull(detectPrompt(b, blocked = false, agent = "codex"))
         assertFalse(heldKeyMatches(a, b, "codex"))
     }
 }

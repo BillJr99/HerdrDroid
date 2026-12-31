@@ -14,6 +14,7 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneNews
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.ssh.Credentials
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ssh.HerdrSsh
@@ -149,8 +150,8 @@ class HeldRows2220UiTest {
 
     /** hd-held-key-1231 M2: the Send button checks the live frame at the tap, not only when the banner was drawn. */
     @Test fun theSendButtonReChecksTheFrameBeforeSending() {
-        val shown = res("/screens/codex/sim/question.ansi")
-        val other = res("/screens/codex/sim/approval.ansi")
+        val shown = stripAnsi(res("/screens/codex/sim/question.ansi"))
+        val other = stripAnsi(res("/screens/codex/sim/approval.ansi"))
         val changed = shown.replace("Cat", "Dog")
         show(terminal = true)
         rule.runOnUiThread {
@@ -168,10 +169,10 @@ class HeldRows2220UiTest {
         repeat(20) { rule.mainClock.advanceTimeBy(100); Thread.sleep(10) }
         assertTrue("sent on a changed frame: ${pane.writes}", pane.writes.none { "'send-keys'" in it })
         assertEquals("enter", vm.heldKeyFor("p1")?.key)
-        // The dialog the key was pressed on comes back: the same tap now sends it.
-        rule.runOnUiThread { pane.screen = shown }
+        // The frame the banner was drawn for comes back: the same tap now sends it.
+        rule.runOnUiThread { pane.screen = other }
         kotlinx.coroutines.runBlocking { vm.readTerminalPane("p1") }
-        assertEquals(shown, vm.terminalFrame("p1")?.text)
+        assertEquals(other, vm.terminalFrame("p1")?.text)
         rule.onNodeWithText("Send enter").performClick()
         until("the key goes") { pane.writes.any { "'send-keys'" in it } }
         assertNull(vm.heldKeyFor("p1"))
