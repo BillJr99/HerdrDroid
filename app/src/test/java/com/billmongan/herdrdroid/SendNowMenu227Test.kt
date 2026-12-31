@@ -14,6 +14,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -153,6 +154,20 @@ class SendNowMenu227Test {
             }
         }
 
+    private fun checkChatBackgroundLabel(agent: String) =
+        withClaudeScreen(
+            setup = { vm, _ -> vm.enqueue("p1", "$agent queued hello") },
+            agent = agent,
+        ) { vm, _, _ ->
+            rule.onNodeWithText("$agent queued hello").performTouchInput { longClick() }
+            rule.onNodeWithText("Send immediately (background running tasks)").assertExists()
+            rule.runOnIdle { assertEquals("$agent queued hello", vm.queued.single().text) }
+        }
+
+    @Test fun workingGrokOffersBackgroundSendInChat() = checkChatBackgroundLabel("grok")
+
+    @Test fun workingAntigravityOffersBackgroundSendInChat() = checkChatBackgroundLabel("agy")
+
     /**
      * Chat offers the guarded send even when a busy Omp pane cannot accept input.
      * Synthetic working screen (no captured Omp working fixture is suitable for this path).
@@ -176,6 +191,95 @@ class SendNowMenu227Test {
                 }
         }
 
+
+    /**
+     * R245: Terminal view of a busy agent that takes no input while working (pi): the queued row's
+     * long-press menu leaves Send immediately out, and the message stays queued with its state.
+     */
+    @Test fun terminalViewOfAWorkingPiOmitsSendImmediatelyAndKeepsTheRow() =
+        withClaudeScreen(
+            setup = { vm, _ -> vm.enqueue("p1", "pi queued hello") },
+            agent = "pi",
+        ) { vm, commands, _ ->
+            rule.onNodeWithContentDescription("More").performClick()
+            rule.onNodeWithText("Terminal view").performClick()
+            rule.waitForIdle()
+            // Opening Terminal calls tmpStatus through refreshTmpClose before the menu opens.
+            val beforeMenu = commands.writes.toList()
+            rule.onNodeWithText("pi queued hello").performTouchInput { longClick() }
+            rule.onNodeWithText("Copy").assertExists()
+            rule.onNodeWithText("Send immediately", substring = true).assertDoesNotExist()
+            rule.onNodeWithText("Force send immediately").assertDoesNotExist()
+            rule.onNodeWithText("Queued: sends when ready").assertExists()
+            rule.runOnIdle {
+                assertEquals(listOf("pi queued hello"), vm.queued.map { it.text })
+                assertEquals(beforeMenu, commands.writes.toList())
+                assertTrue(commands.writes.none { "pi queued hello" in it })
+            }
+        }
+
+    /** Control: in Terminal view a working agent that takes input still offers Send immediately. */
+    @Test fun terminalViewOfAWorkingClaudeStillOffersSendImmediately() =
+        withClaudeScreen(
+            setup = { vm, _ -> vm.enqueue("p1", "claude queued hello") },
+        ) { vm, commands, _ ->
+            rule.onNodeWithContentDescription("More").performClick()
+            rule.onNodeWithText("Terminal view").performClick()
+            rule.waitForIdle()
+            val beforeMenu = commands.writes.toList()
+            rule.onNodeWithText("claude queued hello").performTouchInput { longClick() }
+            rule.onNodeWithText("Send immediately").assertExists()
+            rule.runOnIdle {
+                assertEquals(listOf("claude queued hello"), vm.queued.map { it.text })
+                assertEquals(beforeMenu, commands.writes.toList())
+                assertTrue(commands.writes.none { "claude queued hello" in it })
+            }
+        }
+
+    private fun terminalMenu(text: String) {
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Terminal view").performClick()
+        rule.onNodeWithText(text).performTouchInput { longClick() }
+        rule.onNodeWithText("Copy").assertExists()
+    }
+
+    @Test fun terminalViewKeepsConfirmationForAnUncertainPiDelivery() =
+        withClaudeScreen(agent = "pi", setup = { vm, _ ->
+            vm.enqueue("p1", "check before retry")
+            vm.updateQueued(vm.queued.single().id) { it.copy(mayHaveSent = true) }
+        }) { vm, commands, _ ->
+            terminalMenu("check before retry")
+            rule.onNodeWithText("Send immediately").performClick()
+            rule.runOnIdle {
+                val row = vm.queued.single()
+                assertTrue(row.stuck)
+                assertEquals(row.id, vm.resendConfirm?.id)
+                assertTrue(commands.writes.none { "check before retry" in it })
+            }
+        }
+
+    @Test fun terminalViewKeepsRetryForAFailedPiDelivery() =
+        withClaudeScreen(agent = "pi", setup = { vm, _ ->
+            vm.enqueue("p1", "retry this row")
+            vm.updateQueued(vm.queued.single().id) { it.copy(needsTap = true) }
+        }) { vm, _, _ ->
+            terminalMenu("retry this row")
+            rule.onNodeWithText("Send immediately").assertExists()
+            rule.runOnIdle { assertTrue(vm.queued.single().stuck) }
+        }
+
+    @Test fun terminalViewKeepsSendForAnUnknownPiStatus() =
+        withClaudeScreen(agent = "pi", status = Status.UNKNOWN, jsonStatus = "unknown",
+            setup = { vm, _ -> vm.enqueue("p1", "unknown status") }) { _, _, _ ->
+            terminalMenu("unknown status")
+            rule.onNodeWithText("Send immediately").assertExists()
+        }
+
+    @Test fun terminalViewKeepsTheBackgroundActionForWorkingGrok() =
+        withClaudeScreen(agent = "grok", setup = { vm, _ -> vm.enqueue("p1", "background first") }) { _, _, _ ->
+            terminalMenu("background first")
+            rule.onNodeWithText("Send immediately (background running tasks)").assertExists()
+        }
 
     @Test fun queuedRowSendNowIsEnabledWhileTheLinkIsDown() =
         withClaudeScreen(setup = { vm, _ -> vm.enqueue("p1", "queued while offline") }) { vm, commands, link ->
