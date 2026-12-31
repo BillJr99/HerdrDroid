@@ -1445,7 +1445,9 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 ### 2.3.23
 
-A key or paste pressed while the Terminal view draws kept rows waits for the live screen, and goes when neither screen shows a question or both show the same one. If the screen changed, the line names the key and offers a Send button.
+**Waiting on you** shows the agent’s suggested choice while you wait for the coordinator’s recommendation. When you tap an answer, the card shows **Sending** right away. The next question can appear as soon as the screen changes. If the same question stays open for about two seconds, check it before tapping **Retry**.
+
+Terminal waits for the live screen before sending a key or paste. If the question changes, review your input and tap **Send**. Hermes can accept a message while it works, even when an earlier message looks like a draft.
 
 ### 2.3.22
 
