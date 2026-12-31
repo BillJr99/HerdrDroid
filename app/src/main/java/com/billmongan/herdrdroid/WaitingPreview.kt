@@ -97,6 +97,7 @@ internal class WaitingPreview(private val vm: AppViewModel) {
             }
             val pane = source.pane
             val cached = vm.cardCache.get(source.serverId, pane.id, pane)
+                ?: vm.cardCache.queuedPreview(source.serverId, pane)
             val restored = disk[source.key]?.takeIf { QuestionsAggregator.sameOccupant(it.source.pane, pane) }
             val prompt = cached?.prompt ?: restored?.prompt ?: continue
             if (vm.forWaiting(source, QuestionRead(prompt, null))?.prompt == null) continue

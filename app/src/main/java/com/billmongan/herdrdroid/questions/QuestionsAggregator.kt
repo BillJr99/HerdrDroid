@@ -281,6 +281,12 @@ class QuestionsAggregator internal constructor(
                 else if (old.state == EntryState.READY) old
                 else old.copy(readAt = now)
             // The app can't read this pane at all: say why, with Open pane; read again after the usual wait.
+            // A scrolled viewport cannot prove a queued question was answered.
+            read.unreadable != null && old.state == EntryState.READY && old.prompt?.codexQuestion == true &&
+                (old.prompt.codexQueued || old.prompt.terminalReview) ->
+                old.copy(prompt = if (old.prompt.terminalReview) old.prompt
+                    else com.billmongan.herdrdroid.herdr.CodexQueuedQuestion.preview(old.prompt),
+                    target = null, readAt = now)
             read.unreadable != null -> old.copy(state = EntryState.UNREAD, readAt = now, target = null, prompt = null, note = read.unreadable)
             // The dialog never read the same twice: not a sign it's gone. A question shown stays; one never
             // shown says it kept changing, with Open pane; either is read again after the usual wait.

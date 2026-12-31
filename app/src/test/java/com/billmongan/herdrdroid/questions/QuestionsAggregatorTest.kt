@@ -313,6 +313,24 @@ class QuestionsAggregatorTest {
         assertEquals("Third?", agg.entry(s.key)?.prompt?.question)
     }
 
+    @Test fun unreadableQueueKeepsTextWithoutAReplyTargetUntilResolved() {
+        val s = src("open", "p1", p = pane("p1", "codex"))
+        val q = prompt("Where should I save it?", "Here", "Elsewhere").copy(codexQuestion = true, codexQueued = true)
+        agg.update(listOf(s))
+        agg.applyRead(s, QuestionRead(q, "first"))
+        repeat(2) {
+            agg.applyRead(s, QuestionRead(null, null, unreadable = "Scrolled back"))
+            val row = agg.entries().single()
+            assertEquals(q.question, row.prompt?.question)
+            assertTrue(row.prompt?.choices?.isEmpty() == true)
+            assertNull(row.target)
+        }
+        agg.applyRead(s, QuestionRead(q, "fresh"))
+        assertEquals("fresh", agg.entries().single().target)
+        agg.applyRead(s, QuestionRead(null, null))
+        assertEquals(0, agg.openCount())
+    }
+
     @Test fun anUnreadablePaneSaysWhyAndIsReadOnlyAfterTheWait() {
         val s = src("open", "p1")
         agg.update(listOf(s))
