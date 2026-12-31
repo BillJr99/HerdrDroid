@@ -204,6 +204,7 @@ class SendNowMenu227Test {
             rule.onNodeWithContentDescription("More").performClick()
             rule.onNodeWithText("Terminal view").performClick()
             rule.waitForIdle()
+            // Opening Terminal calls tmpStatus through refreshTmpClose before the menu opens.
             val beforeMenu = commands.writes.toList()
             rule.onNodeWithText("pi queued hello").performTouchInput { longClick() }
             rule.onNodeWithText("Copy").assertExists()
