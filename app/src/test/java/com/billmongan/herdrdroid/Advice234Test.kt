@@ -29,6 +29,7 @@ import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.cardGuardScreenMatches
 import com.billmongan.herdrdroid.herdr.cardOccupantDigest
 import com.billmongan.herdrdroid.plugins.pluginChecks
+import com.billmongan.herdrdroid.plugins.stalledLine
 import com.billmongan.herdrdroid.questions.ADVICE_BUSY
 import com.billmongan.herdrdroid.questions.ADVICE_LATE
 import com.billmongan.herdrdroid.questions.AdviceMode
@@ -770,14 +771,15 @@ class Advice234Test {
         assertTrue(a.keys.isEmpty())
     }
 
-    private fun AdviceRig.startAdvicePlugin(keys: JSONObject = JSONObject(), times: JSONObject = JSONObject()) {
+    private fun AdviceRig.startAdvicePlugin(keys: JSONObject = JSONObject(), times: JSONObject = JSONObject(),
+                                            stalled: JSONObject = JSONObject()) {
         vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
         a.plugins.listWorks = true
-        a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.5.0", true, "/srv/advice")
+        a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.6.0", true, "/srv/advice")
         a.plugins.script = { command, _ ->
             JSONObject().put("ok", true).apply {
                 if (command == "info") put("id", "herdrdroid.advice").put("interface", 1)
-                    .put("version", "1.5.0").put("keys", keys).put("times", times)
+                    .put("version", "1.6.0").put("keys", keys).put("times", times).put("stalled", stalled)
                     .put("running", true).put("last_round", System.currentTimeMillis() / 1000)
             }
         }
@@ -809,6 +811,20 @@ class Advice234Test {
         assertEquals(0, a.leadAnswers("Q-asked", "no"))
         assertEquals(0, a.leadAnswers("Q-answered", "no"))
         assertTrue(a.keys.isEmpty())
+    }
+
+    @Test fun theStallLineNamesTheCoordinatorAndTheSeconds() = adviceRig {
+        a.ask("Q-1")
+        val source = "Q-1:" + a.items.getValue("Q-1").getString("digest")
+        val hash = com.billmongan.herdrdroid.plugins.adviceHash(source)
+        val now = System.currentTimeMillis() / 1000
+        startAdvicePlugin(JSONObject().put(hash, hash), JSONObject(),
+            JSONObject().put(hash, JSONObject().put("reason", "busy").put("pane", "lead").put("since", now - 65)))
+        look()
+        assertEquals(com.billmongan.herdrdroid.plugins.stalledLine(
+            JSONObject().put("reason", "busy").put("pane", "lead").put("since", now - 65), now),
+            vm.questionNote(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+        assertTrue(vm.pluginChecks.recommendations.active(a.server.id))
     }
 
     @Test fun aTrackedApprovalStaysWithThePlugin() = adviceRig {
