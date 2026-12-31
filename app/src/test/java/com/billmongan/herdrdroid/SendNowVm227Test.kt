@@ -82,6 +82,7 @@ class SendNowVm227Test {
         var statusNow = Status.WORKING
         var terminal = "t1"
         var foregroundCwd: String? = null
+        var reportedSession: String? = null
         /**
          * 2.2.8 (Codex's re-review 2): the terminal the computer reports for `pane get` and for the
          * occupant check, when it differs from the app's list (null: the same as [terminal]).
@@ -115,7 +116,7 @@ class SendNowVm227Test {
 
         fun status(s: Status) {
             statusNow = s
-            state("panes", listOf(Pane("p1", "tab", "w1", agent, s, "", "/fixture", terminalId = terminal, scrollOffset = 0)))
+            state("panes", listOf(Pane("p1", "tab", "w1", agent, s, "", "/fixture", terminalId = terminal, sessionId = reportedSession, scrollOffset = 0)))
         }
 
         /** The chat's latest read of the pane, as the screen Send now first decides from. */
@@ -240,9 +241,20 @@ class SendNowVm227Test {
         }
 
         private val pane get() = paneOn(terminal)
-        private fun paneOn(t: String) = """{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"${when (statusNow) {
-            Status.IDLE -> "idle"; Status.DONE -> "done"; Status.WORKING -> "working"; else -> "blocked"
-        }}","cwd":"/fixture"${foregroundCwd?.let { ""","foreground_cwd":${org.json.JSONObject.quote(it)}""" }.orEmpty()},"terminal_id":"$t","scroll":{"offset_from_bottom":0}}"""
+        private fun paneOn(t: String): String {
+            val status = when (statusNow) {
+                Status.IDLE -> "idle"
+                Status.DONE -> "done"
+                Status.WORKING -> "working"
+                else -> "blocked"
+            }
+            val pane = org.json.JSONObject("""{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"$status","cwd":"/fixture","terminal_id":"$t","scroll":{"offset_from_bottom":0}}""")
+            foregroundCwd?.let { pane.put("foreground_cwd", it) }
+            reportedSession?.let {
+                pane.put("agent_session", org.json.JSONObject().put("kind", "id").put("agent", agent).put("value", it))
+            }
+            return pane.toString()
+        }
         private fun ok(out: String) = ExecResult(0, out, "")
         private fun field(name: String) = AppViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
@@ -713,9 +725,11 @@ class SendNowVm227Test {
         val fresh = checkNotNull(vm.pane("p1"))
         assertEquals("/fixture/job-dir", fresh.cwd)
         assertEquals(nextAgent, fresh.agent)
+        assertEquals(reportedSession, fresh.sessionId)
     }
 
     @Test fun sameAgentGetsBoundMessageAfterFolderChange() = fixture("claude", working.replace("esc to interrupt", "")) {
+        reportedSession = "session-a"
         status(Status.IDLE)
         shown()
         val original = checkNotNull(vm.pane("p1"))
@@ -724,6 +738,7 @@ class SendNowVm227Test {
         refreshAfterMove("claude")
         val fresh = checkNotNull(vm.pane("p1"))
         assertEquals(original.terminalId, fresh.terminalId)
+        assertEquals("session-a", original.sessionId)
         assertEquals(original.sessionId, fresh.sessionId)
         vm.sendQueuedNow(row)
         drainUntil { vm.queued.isEmpty() }
@@ -733,6 +748,7 @@ class SendNowVm227Test {
     }
 
     @Test fun anotherFolderChangeAfterRefreshStopsTheBoundWrite() = fixture("claude", working.replace("esc to interrupt", "")) {
+        reportedSession = "session-a"
         status(Status.IDLE)
         shown()
         assertTrue(vm.enqueue("p1", "check again", behindQuestion = true, displayedPane = vm.pane("p1"), displayedServer = vm.current?.id))
@@ -746,6 +762,7 @@ class SendNowVm227Test {
     }
 
     @Test fun changedAgentAfterFolderMoveGetsNothing() = fixture("claude", working.replace("esc to interrupt", "")) {
+        reportedSession = "session-a"
         status(Status.IDLE)
         shown()
         assertTrue(vm.enqueue("p1", "stay with claude", behindQuestion = true, displayedPane = vm.pane("p1"), displayedServer = vm.current?.id))
@@ -756,6 +773,28 @@ class SendNowVm227Test {
         assertTrue(vm.queued.isEmpty())
         assertTrue(writes.isEmpty())
     }
+
+    private fun checkFolderChangeRefused(before: String?, after: String?) =
+        fixture("claude", working.replace("esc to interrupt", "")) {
+            reportedSession = before
+            status(Status.IDLE)
+            shown()
+            val original = checkNotNull(vm.pane("p1"))
+            assertEquals(before, original.sessionId)
+            assertTrue(vm.enqueue("p1", "keep private", behindQuestion = true, displayedPane = original, displayedServer = vm.current?.id))
+            val row = vm.queued.single()
+            reportedSession = after
+            refreshAfterMove("claude")
+            assertEquals(original.terminalId, vm.pane("p1")?.terminalId)
+            vm.sendQueuedNow(row)
+            drainUntil { vm.queued.isEmpty() }
+            assertTrue(writes.isEmpty())
+            assertEquals("keep private", vm.composerDraft("p1"))
+        }
+
+    @Test fun folderChangeWithoutSessionReturnsDraft() = checkFolderChangeRefused(null, null)
+
+    @Test fun folderChangeWithReplacementSessionReturnsDraft() = checkFolderChangeRefused("session-a", "session-b")
 
     /** With the occupant unchanged, the bound write goes once, behind the check on the computer. */
     @Test fun aBoundWriteGoesBehindTheComputersCheck() = fixture("claude", working.replace("esc to interrupt", "")) {
