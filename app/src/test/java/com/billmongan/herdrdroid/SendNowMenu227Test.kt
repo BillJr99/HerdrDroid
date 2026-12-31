@@ -46,11 +46,6 @@ class SendNowMenu227Test {
     private class Quiet(private val agent: String = "claude", private val agentStatus: String = "working") : Herdr.Commands {
         override val connection: Any? = Any()
         val writes = java.util.concurrent.CopyOnWriteArrayList<String>()
-        private fun traceCall() {
-            val calls = Throwable().stackTrace.filter { it.className.startsWith("com.billmongan.herdrdroid.") }
-                .take(7).joinToString { it.className.substringAfterLast('.') + "." + it.methodName }
-            println("Terminal fixture call $calls")
-        }
         @Volatile var screen = ""
         /** When set, a pane read waits for it, so a test can tap twice while the read is pending. */
         @Volatile var readGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -62,7 +57,7 @@ class SendNowMenu227Test {
             |{"result":{"tabs":[]}}
         """.trimMargin(), "")
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
-            if ("send-" in command || "'agent' 'prompt'" in command || "'pane' 'run'" in command) { traceCall(); writes += command }
+            if ("send-" in command || "'agent' 'prompt'" in command || "'pane' 'run'" in command) writes += command
             if (command.endsWith("'pane' 'get' 'p1'")) return ExecResult(0, """{"result":{"pane":$pane}}""", "")
             if ("'pane' 'read' 'p1'" in command) { reads.incrementAndGet(); readGate?.await(); return ExecResult(0, screen, "") }
             return ExecResult(0, "", "")
@@ -72,7 +67,6 @@ class SendNowMenu227Test {
             if (command.endsWith(" - probe")) {
                 return ExecResult(3, """{"ok":false,"phase":"probe","why":"no launcher"}""", "")
             }
-            traceCall()
             writes += "$command ${input.decodeToString()}"
             return ExecResult(0, "", "")
         }
@@ -159,6 +153,20 @@ class SendNowMenu227Test {
                 assertTrue(commands.writes.isEmpty())
             }
         }
+
+    private fun checkChatBackgroundLabel(agent: String) =
+        withClaudeScreen(
+            setup = { vm, _ -> vm.enqueue("p1", "$agent queued hello") },
+            agent = agent,
+        ) { vm, _, _ ->
+            rule.onNodeWithText("$agent queued hello").performTouchInput { longClick() }
+            rule.onNodeWithText("Send immediately (background running tasks)").assertExists()
+            rule.runOnIdle { assertEquals("$agent queued hello", vm.queued.single().text) }
+        }
+
+    @Test fun workingGrokOffersBackgroundSendInChat() = checkChatBackgroundLabel("grok")
+
+    @Test fun workingAntigravityOffersBackgroundSendInChat() = checkChatBackgroundLabel("agy")
 
     /**
      * Chat offers the guarded send even when a busy Omp pane cannot accept input.

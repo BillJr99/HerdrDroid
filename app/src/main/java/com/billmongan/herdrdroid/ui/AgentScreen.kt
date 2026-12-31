@@ -1336,6 +1336,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                     val recovering = !q.stuck && (vm.linkDown || q.recovering)
                     val overdue = recovering && recoveryOverdue(q.sendingSince.takeIf { it > 0L }
                         ?: (System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtime() - q.askedAt)))
+                    val hideSend = !inChat && status == Status.WORKING && !immediate && !overdue && !q.stuck
                     val label = if (overdue) "Send now" else if (wait) "Send when ready" else "Send immediately"
                     val editable = !q.inFlight() && !q.mayHaveSent && q.report == null &&
                         !com.billmongan.herdrdroid.herdr.SecretDrop.isSecretPath(q.text)
@@ -1367,7 +1368,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         onRemove = { if (vm.cancelQueued(q)) removed = q.text.takeIf { editable } },
                         sendLabel = if (!overdue && backgroundSupport(pane?.agent, pane?.agentName ?: "") == null)
                             "Send immediately (background running tasks)" else label,
-                        onSend = if (inChat || immediate || overdue) sendRow else null,
+                        onSend = if (hideSend) null else sendRow,
                         questionHint = questionOpen,
                     )
                 }
