@@ -1,4 +1,5 @@
 """The program behind "Undo to here" (app/src/main/assets/checkpoint.py), on real git repositories made for each test."""
+import hashlib
 import json
 import os
 import shutil
@@ -131,6 +132,25 @@ class Checkpoint(Repository):
         self.assertEqual((3, 1), (r["restored"], r["removed"]))
         self.assertEqual(("one\n", "mine\n", "gone\n"), (self.read("a"), self.read("untracked"), self.read("d/gone")))
         self.assertFalse(self.there("new"))
+
+    def test_lfs_working_bytes_are_restored_without_changing_the_pointer(self):
+        # Simulate an LFS checkout without a local LFS installation or a network fetch.
+        data = b"original\x00\xff\r\n"
+        pointer = ("version https://git-lfs.github.com/spec/v1\n"
+                   f"oid sha256:{hashlib.sha256(data).hexdigest()}\nsize {len(data)}\n")
+        self.write(".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
+        self.write("asset.bin", pointer)
+        self.commit()
+        self.write("asset.bin", data)
+        index = self.git("ls-files", "--stage", "asset.bin")
+        name = self.make()
+        self.write("asset.bin", b"replacement")
+        self.undo(name)
+        with open(self.path("asset.bin"), "rb") as f:
+            self.assertEqual(data, f.read())
+        self.assertEqual(index, self.git("ls-files", "--stage", "asset.bin"))
+        self.assertEqual(pointer, self.git("show", ":asset.bin"))
+        self.assertEqual(pointer, self.git("show", "HEAD:asset.bin"))
 
     def test_undo_the_undo(self):
         self.write("a", "one\n")

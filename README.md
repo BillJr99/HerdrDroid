@@ -325,7 +325,7 @@ In **Settings**, type `quiet` in **Find a setting**. Tap **Quiet hours** to open
 - **Appearance.** **Settings › Appearance** has three choices, and each one shows at once.
   - **Theme.** **Match phone** follows the phone's own light or dark look. **Light** and **Dark** keep one of them.
   - **Palette.** The colours of the look that shows now. Light and dark each keep their own palette, so switch the theme first to choose the other one.
-  - **Reading font.** The font of the agents' replies, each with a line to compare: sans, serif, monospace, and others that are easier to read or rounder. Tables, code and the terminal keep the monospace font.
+  - **Reading font.** The font of the agents' replies, each with a line to compare: sans, serif, monospace, and others that are easier to read or rounder. Code and the terminal keep the monospace font. Tables use the reading font.
 - **App lock.** Turn on **Ask for my fingerprint when HerdrDroid opens** in **Settings › App lock**.
   - **What it locks.** The whole app. Until you unlock it, the app shows no server, agent or chat.
   - **When it asks.** Once when the app starts, for all servers together, and not each time you come back to it. Apart from this setting, the app also asks when the 4 hours of the [fingerprint window](#security-and-privacy) have passed.
