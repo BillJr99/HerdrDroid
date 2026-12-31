@@ -211,7 +211,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     OverChat(vm.notice, onDismiss = { vm.notice = null })
     ScreenToast()
     fun mine(server: String, pane: String) = own?.pane(server, pane) == true
-    val listed = vm.waiting.listed().filter { !vm.pluginChecks.off(it.serverId, AppPlugin.APPROVAL_QUEUE) }
+    val listed = vm.waiting.listed(inbox = true).filter { !vm.pluginChecks.off(it.serverId, AppPlugin.APPROVAL_QUEUE) }
     val open = listed.filter { vm.waiting.fresh(it.serverId) }
     val openKeys = open.mapTo(HashSet()) { it.noteKey }
     val held = vm.waiting.chat.allHeld().map { it.row }.filter { h -> h.noteKey !in openKeys }

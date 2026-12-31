@@ -325,7 +325,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         // What the notice about questions and approvals says depends on whether there is a queue.
         vm.updateNoticeLoop()
         // Against what was last told: a request can also run out between two reads.
-        if (open().size != com.billmongan.herdrdroid.notify.WaitingTileState.queued) vm.refreshWaitingSummaryAndTile()
+        if (listed().size != com.billmongan.herdrdroid.notify.WaitingTileState.queued) vm.refreshWaitingSummaryAndTile()
     }
 
     /** [withHints]: also what agents suggest. The form then has both at once, and starts at the right page. */
@@ -441,9 +441,17 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
 
     // ---- what is listed ----
 
-    private fun cards(): List<ShownCard> =
-        vm.visibleQuestions().mapNotNull { e -> e.prompt?.takeIf { e.state == EntryState.READY }?.let { ShownCard(e.source.serverId, e.source.pane, it) } } +
-            vm.sessions().mapNotNull { s -> vm.cardCache.get(s.server.id, s.pane.id, s.pane)?.let { ShownCard(s.server.id, s.pane, it.prompt) } }
+    private fun cards(inbox: Boolean): List<ShownCard> {
+        val live = vm.visibleQuestions().mapNotNull { e ->
+            e.prompt?.takeIf { e.state == EntryState.READY && !vm.questionsFeed.checking(e.key) }
+                ?.let { ShownCard(e.source.serverId, e.source.pane, it) }
+        }
+        // A cached Chat card may be absent from Waiting or still awaiting a live check.
+        if (inbox) return live
+        return live + vm.sessions().mapNotNull { s ->
+            vm.cardCache.get(s.server.id, s.pane.id, s.pane)?.let { ShownCard(s.server.id, s.pane, it.prompt) }
+        }
+    }
 
     /** The rows of [serverId] came over the connection it has now. */
     fun fresh(serverId: String): Boolean =
@@ -456,11 +464,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     /** The requests to decide, without those a card on a pane's screen already asks: one that surely is that pane's. */
     fun open(): List<AskRow> = listed().filter { fresh(it.serverId) }
     /** [open], and the last known ones of a server that can't be asked now. */
-    fun listed(): List<AskRow> {
+    fun listed(inbox: Boolean = true): List<AskRow> {
         val all = rows.values.flatten()
         if (vm.locked || all.isEmpty()) return emptyList()
         val now = System.currentTimeMillis()
-        val cards = cards()
+        val cards = cards(inbox)
         val sessions = vm.sessions()
         fun surely(r: AskRow, card: ShownCard) = r.item.tab == card.pane.id || sessions.count { it.server.id == r.serverId && r.item.namesPane(it.pane) } <= 1
         return all.filter { r -> !r.expired(now) && cards.none { r.shownAs(it) && surely(r, it) } }
@@ -485,11 +493,12 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
 
     /** What the badge counts besides the questions, without what [own]'s chat shows itself. It never says 0 while anything is open. */
     fun count(own: com.billmongan.herdrdroid.ui.ChatOwn? = null): Int {
-        val n = open().count { own == null || it.noteKey !in own.asks } +
+        val requests = listed()
+        val n = requests.count { own == null || it.noteKey !in own.asks } +
             messages().count { own?.pane(it.serverId, it.paneId) != true } + vm.prose.open().count { own?.pane(it.serverId, it.pane.id) != true }
         if (n > 0) return n
         // Everything open is on the chat's own screen: the badge may leave it out, but not say nothing.
-        return if (open().isNotEmpty() || messages().isNotEmpty() || vm.prose.open().isNotEmpty()) 1 else 0
+        return if (requests.isNotEmpty() || messages().isNotEmpty() || vm.prose.open().isNotEmpty()) 1 else 0
     }
 
     /** A server whose queue has not been read on this connection yet, or whose last read failed. */

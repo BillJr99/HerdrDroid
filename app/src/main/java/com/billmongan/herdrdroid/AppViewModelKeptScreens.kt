@@ -9,8 +9,6 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PaneScreen
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.herdr.detectPrompt
-import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
 import com.billmongan.herdrdroid.notify.WatchService
 import com.billmongan.herdrdroid.transcript.CachedChat
 import kotlinx.coroutines.Dispatchers
@@ -154,11 +152,7 @@ internal fun AppViewModel.showKept(serverId: String, label: String, paneId: Stri
 
 private suspend fun AppViewModel.glanceOf(serverId: String, label: String, p: Pane, chat: CachedChat?, savedAt: Long?): Glance? {
     val screen = paneReader.screens.get(serverId, p)
-    val visible = screen?.viewport?.joinToString("\n").orEmpty()
-    // What the pane asked then, said as such: whether it still does is not known yet.
-    val question = if (screen?.listedStatus != Status.NEEDS_YOU) null else withContext(Dispatchers.Default) {
-        runCatching { detectPrompt(sanitizeLivePaneText(visible), true, p.agent, null) }.getOrNull()?.takeIf { it.choices.isNotEmpty() }
-    }
+    val question = withContext(Dispatchers.Default) { screen?.savedQuestion(p) }
     val same = chat?.takeUnless { otherChat(it, p, null, null) }?.takeIf { it.items.isNotEmpty() }
     if (screen == null && same == null) return null
     val seen = screen?.let { System.currentTimeMillis() - (SystemClock.elapsedRealtime() - it.at) } ?: savedAt ?: 0L
