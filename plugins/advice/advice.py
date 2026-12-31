@@ -740,15 +740,17 @@ def request_exclusion(row, panes, cfg, setup):
     if telegram(names + [row["pane"]]):
         return "messaging"
     if ":" in row["tab"]:
-        matches = [p for p in panes.values() if row["tab"] in (p["pane_id"], p["tab_id"])]
+        matches = [p for p in panes.values() if row["tab"] in (p["pane_id"], p["tab_id"])
+                   and (source is None or source is p)]
         if len(matches) != 1 or source and source != matches[0]:
             return "unresolved"
         source = matches[0]
         if row["pane"] not in ("", source["pane_id"], source["label"], source["tab"]):
             return "unresolved"
         names[1] = source["tab"]
-    elif not source and not row["tab"] and row["pane"]:
-        matches = [p for p in panes.values() if row["pane"] in (p["label"], p["tab"])]
+    elif not source:
+        labels = {s.lower() for s in (row["pane"], row["tab"]) if s}
+        matches = [p for p in panes.values() if labels.intersection((p["label"].lower(), p["tab"].lower()))]
         if len(matches) > 1:
             return "unresolved"
         if matches:

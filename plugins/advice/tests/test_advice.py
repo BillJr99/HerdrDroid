@@ -741,7 +741,12 @@ class Advice(unittest.TestCase):
         panes["w2:p8"] = dict(source, pane_id="w2:p8")
         self.assertFalse(self.a.public_request(item, panes, self.cfg, setup))
         self.assertFalse(self.a.public_request(dict(item, tab=""), panes, self.cfg, setup))
+        self.assertTrue(self.a.public_request(dict(item, pane="w2:p7"), panes, self.cfg, setup))
         del panes["w2:p8"]
+        from unittest.mock import patch
+        with patch.object(self.a.private_panes, "read_private", return_value=([], ["w2:p7"])):
+            for pane, tab in (("writer", "writer"), ("writer", "w2:t7"), ("w2:p7", ""), ("writer", "")):
+                self.assertFalse(self.a.public_request(dict(item, pane=pane, tab=tab), panes, self.cfg, setup))
         put(self.a.STARTUP, dict(setup, never_open=["writer"]))
         self.assertFalse(self.a.public_request(item, panes, self.cfg, self.a.read(self.a.STARTUP)))
 
