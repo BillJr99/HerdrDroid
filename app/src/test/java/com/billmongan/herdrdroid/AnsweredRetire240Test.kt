@@ -92,6 +92,10 @@ class AnsweredRetire240Test {
                 val entry = feed.entries.single()
                 val held = HeldAnswer(src.serverId, src.pane, prompt, action, "Test", fromQuestions = true)
                 held.questionGeneration = entry.generation
+                val id = src.serverId to src.pane.id
+                vm.heldAnswers[id] = held
+                assertTrue(!vm.submittingCard(src.serverId, src.pane, prompt))
+                vm.heldAnswers.remove(id)
                 val stale = agg.beginRead(src.key)
                 vm.finishQuestion(held)
                 agg.applyRead(src, QuestionRead(prompt, Any()), stale)

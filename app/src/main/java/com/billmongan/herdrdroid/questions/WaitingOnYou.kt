@@ -434,10 +434,14 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
      */
     private fun dropPaneCardFor(row: AskRow, fresh: List<AskRow>?, decided: AskDecided) {
         if (!shouldDropResolvedCard(fresh.orEmpty().map { it.item }, row.item.id, decided)) return
+        dropMatchingCard(row, fresh.orEmpty())
+    }
+
+    private fun dropMatchingCard(row: AskRow, fresh: List<AskRow>) {
         val pane = chat.paneFor(row) ?: return
         val card = vm.cardCache.get(row.serverId, pane.id, pane) ?: return
         // The agent may have gone on and ask something else by now: only this request's own card goes.
-        if (!endsCard(row, fresh.orEmpty(), ShownCard(row.serverId, pane, card.prompt))) return
+        if (!endsCard(row, fresh, ShownCard(row.serverId, pane, card.prompt))) return
         vm.cardCache.drop(row.serverId, pane.id)
         vm.questionsFeed.poke()
     }
@@ -554,7 +558,10 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     /** A decision the tool recorded retires its row at once; the next read confirms it (a row the server still holds comes back). */
     fun retireDecided(row: AskRow) {
         val current = rows[row.serverId] ?: return
-        rows = rows + (row.serverId to current.filterNot { it.key == row.key })
+        val remaining = current.filterNot { it.key == row.key }
+        if (remaining.size == current.size) return
+        rows = rows + (row.serverId to remaining)
+        dropMatchingCard(row, remaining)
     }
 
     /** [askLine] for a pane of [serverId], from this connection's own read of the queue. */

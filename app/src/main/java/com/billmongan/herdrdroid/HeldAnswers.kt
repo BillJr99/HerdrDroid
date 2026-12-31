@@ -231,11 +231,19 @@ internal fun AppViewModel.submittingCard(server: String?, pane: Pane?, prompt: P
     val a = heldAnswer(server, pane.id) ?: return false
     if (a.phase != AnswerPhase.SENDING || !a.pane.sameCardOccupant(pane) ||
         (a.prompt != prompt && !sameAsk(a.prompt, prompt))) return false
-    return when (val act = a.act) {
-        is AnswerAct.Key -> act.key == "esc"
-        is AnswerAct.Typed -> true
-        is AnswerAct.Pick -> !com.billmongan.herdrdroid.herdr.isCheckbox(act.choice.label) &&
-            act.choice != prompt.claudeCheckboxAction && act.choice.label != "Show full command"
+    return a.endsDialog()
+}
+
+/** A tick, navigation or an intermediate choice leaves the form on screen. */
+private fun HeldAnswer.endsDialog(): Boolean {
+    val tabs = prompt.shownParts().tabs
+    if (tabs.size > 1 && tabs.none { it.current && it.submit }) return false
+    return when (val action = act) {
+        is AnswerAct.Key -> false
+        is AnswerAct.Typed -> !addsUp(prompt)
+        is AnswerAct.Pick -> prompt.isTickSubmit(action.choice) ||
+            !addsUp(prompt) && !com.billmongan.herdrdroid.herdr.isCheckbox(action.choice.label) &&
+                action.choice.label != "Show full command"
     }
 }
 
@@ -444,7 +452,10 @@ private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
 }
 
 internal fun AppViewModel.finishQuestion(a: HeldAnswer) {
-    a.questionGeneration?.let { questionsFeed.answered("${a.server}|${a.pane.id}", it) }
+    val generation = a.questionGeneration ?: return
+    val key = "${a.server}|${a.pane.id}"
+    if (a.endsDialog()) questionsFeed.answered(key, generation)
+    else questionsFeed.afterStep(key, generation)
 }
 
 /** Says in the log why [a] stopped, and has the list read its pane again at once, so the card shows the question as it is now. */
