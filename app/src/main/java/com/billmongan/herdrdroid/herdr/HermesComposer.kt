@@ -109,6 +109,19 @@ internal fun hermesWaitingScreen(screen: String): String? {
     return (stripAnsi(screen).lines().take(c.chromeStart) + c.input).joinToString("\n")
 }
 
+/** Only a complete single-line composer can rule out a draft in the transcript parser. */
+internal fun hermesBusyLine(screen: String): String? {
+    val box = hermesComposer(screen) ?: return null
+    if (!box.busy || !box.input.startsWith("☤ ❯ ")) return null
+    val rows = screen.lines()
+    val i = box.chromeStart + 1
+    if (stripAnsi(rows[i]).trim() != box.input) return null
+    val text = box.input.removePrefix("☤ ❯ ")
+    val more = rows.drop(i + 1).map(::stripAnsi).takeWhile { !HERMES_PURE_RULE.matches(it.trim()) }
+    if (more.isNotEmpty()) return (listOf(text) + more).joinToString("\n")
+    return if ('\u001B' !in rows[i] && text.startsWith("type to ") && isComposerHint("hermes", text)) "" else text
+}
+
 /** Hermes's own composer shows a running turn or command and no prompt waiting for you. */
 internal fun hermesScreenWorking(screen: String): Boolean = hermesComposer(screen)?.busy == true
 
