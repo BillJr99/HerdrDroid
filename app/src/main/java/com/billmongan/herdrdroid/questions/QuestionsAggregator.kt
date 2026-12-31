@@ -275,7 +275,12 @@ class QuestionsAggregator internal constructor(
                 // unchanged refresh still publishes nothing.
                 else -> old.copy(source = src, target = if (old.source.connection != null && src.connection == null) null else old.target)
             }
-            if (next.state == EntryState.READING) stageStart[key] = now
+            // hd-waiting-speed-1231: a round that finds the same question still reading keeps the wait it
+            // began with; only a fresh wait (a new entry, or a return to reading) starts the clock. reread
+            // and changedOnScreen reset it themselves.
+            if (next.state == EntryState.READING && (old == null || old.state != EntryState.READING)) {
+                stageStart[key] = now
+            }
             byKey[key] = next
         }
         val gone = byKey.keys.filter { it !in listed && it !in held }

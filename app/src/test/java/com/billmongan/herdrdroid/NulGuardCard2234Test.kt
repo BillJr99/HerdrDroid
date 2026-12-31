@@ -29,4 +29,11 @@ class NulGuardCard2234Test {
         val guard = cardGuardScreen(other, null, "claude")
         assertFalse(cardGuardScreenMatches(unreadable, guard, "claude"))
     }
+
+    /** hd-held-key-1231: two dialogs the app cannot read never count as the same one, so a key is held, not sent. */
+    @Test fun twoUnreadableDialogsAreNeverTheSameOne() {
+        val a = checkNotNull(javaClass.getResource("/screens/codex/sim/question.ansi")).readText() + "\u0000"
+        val b = checkNotNull(javaClass.getResource("/screens/codex/sim/approval.ansi")).readText() + "\u0000"
+        assertFalse(heldKeyMatches(a, b, "codex"))
+    }
 }

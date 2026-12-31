@@ -1443,6 +1443,10 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 ## Version history
 
+### 2.3.23
+
+A key or paste pressed while the Terminal view draws kept rows waits for the live screen, and goes when neither screen shows a question or both show the same one. If the screen changed, the line names the key and offers a Send button.
+
 ### 2.3.22
 
 Waiting on you shows approvals before recommendations arrive, reads servers independently and removes answered cards. Checkboxes and unfinished steps stay visible. A saved Muse menu no longer triggers a new alert during a brief tool check. Queued messages follow folder changes within a session. Review your answers before tapping Submit.

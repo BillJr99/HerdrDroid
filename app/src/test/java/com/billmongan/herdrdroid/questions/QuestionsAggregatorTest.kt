@@ -509,4 +509,17 @@ class QuestionsAggregatorTest {
         assertFalse(stage.viaStream)
         assertEquals(600L, stage.readyMs)
     }
+
+    /** hd-waiting-speed-1231: a question that needs more than one round still reports the time since it first appeared. */
+    @Test fun aQuestionStillReadingAcrossRoundsKeepsTheWaitItStartedWith() {
+        val s = src("open", "p1")
+        agg.update(listOf(s))
+        now += 2_000
+        agg.update(listOf(s))
+        now += 1_000
+        agg.update(listOf(s))
+        agg.applyRead(s, QuestionRead(prompt("Continue?", "Yes"), Any()))
+        val stage = agg.stages().single()
+        assertEquals(3_000L, stage.readyMs)
+    }
 }
