@@ -364,7 +364,7 @@ class Point7DedupWorkerAndPhone(CoverageRig):
         self.fresh()
         self.a.execute("config", dict(mode="always", agents=["lead", "q"]))
         self.panes["q"] = self.pane("q", "claude", "done")
-        self.screen("q", "● Filed approval request Q-8b05ef88 to prepare the draft.\n\nDo you approve preparing that draft?\n❯")
+        self.screen("q", "● Filed approval request Q-8b05ef88 to prepare the draft. Do you approve preparing that draft?\n❯")
         put(self.root / "rows", dict(items=[
             dict(pane="q", tab="q", agent="claude", id="Q-8b05ef88", digest="c" * 64,
                  command="prepare-draft", status="open", cut=False, masked=False)
@@ -689,6 +689,170 @@ class Point9MultiQuestionSets(CoverageRig):
             self.round(0)
         self.assertNotIn("q", self.w.question_sets)
         self.assertEqual("", self.log("targets").strip())
+
+
+class ReviewFixH1H2M1M4L1(CoverageRig):
+    def _real_pane(self, name, agent, status, sid):
+        p = self.pane(name, agent, status)
+        p["agent_session"] = dict(agent=agent, kind="session_id", source="transcript", value=sid)
+        return p
+
+    def test_h1_real_herdr_agent_session_value_reads_claude_question_set(self):
+        self.fresh()
+        self.clear_queue()
+        sid = "sess-real-h1"
+        p = self._real_pane("q", "claude", "blocked", sid)
+        self.panes["q"] = p
+        self.screen("q", "First color?\n1. Red\n2. Blue\n↑/↓ to select")
+        path = self.root / ".claude" / "projects" / "proj" / f"{sid}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rec = {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "toolu_h1", "name": "AskUserQuestion", "input": {"questions": [
+                {"question": "First color?", "options": [{"label": "Red"}, {"label": "Blue"}]},
+                {"question": "Second color?", "options": [{"label": "Red"}, {"label": "Blue"}]},
+            ]}}
+        ]}}
+        path.write_text(json.dumps(rec) + "\n")
+        self.a.execute("config", dict(mode="always", agents=["lead", "q"]))
+        self.publish()
+        self.round(0)
+        self.assertEqual(2, len(self.w.question_sets.get("q", [])), "H1: agent_session.value not read")
+        self.assertIn(sid, self.a.auto_identity(p), "H1: auto_identity must use agent_session.value")
+
+    def test_h2_codex_and_omp_real_record_layouts_and_no_fake_roots(self):
+        self.assertNotIn("opencode", self.a.SESSION_ROOTS)
+        self.assertNotIn("agy", self.a.SESSION_ROOTS)
+        # Codex real layout: type=response_item, payload={type: function_call, name, arguments, call_id}
+        codex_sid = "codex-real-1"
+        codex_p = self._real_pane("c", "codex", "blocked", codex_sid)
+        cpath = self.root / ".codex" / "sessions" / f"{codex_sid}.jsonl"
+        cpath.parent.mkdir(parents=True, exist_ok=True)
+        c_rec = {"type": "response_item", "payload": {
+            "type": "function_call", "name": "request_user_input", "call_id": "call_c1",
+            "arguments": json.dumps({"questions": [
+                {"question": "Pick target?", "options": [{"label": "A"}, {"label": "B"}]},
+                {"question": "Run tests?", "options": [{"label": "Yes"}, {"label": "No"}]},
+            ]})
+        }}
+        cpath.write_text(json.dumps(c_rec) + "\n")
+        c_items = self.a.session_questions(codex_p, "Pick target?\n1. A\n2. B")
+        self.assertEqual(2, len(c_items or []), "H2: codex response_item.payload not parsed")
+
+        # omp real layout: message.content toolCall + role toolResult with toolCallId
+        omp_sid = "omp-real-1"
+        omp_p = self._real_pane("o", "omp", "blocked", omp_sid)
+        opath = self.root / ".omp" / "agent" / "sessions" / f"{omp_sid}.jsonl"
+        opath.parent.mkdir(parents=True, exist_ok=True)
+        o_use = {"message": {"role": "assistant", "content": [
+            {"type": "toolCall", "id": "omp_c1", "name": "ask", "arguments": {"questions": [
+                {"question": "Which mode?", "options": ["Fast", "Safe"]},
+                {"question": "Keep logs?", "options": ["Yes", "No"]},
+            ]}}
+        ]}}
+        opath.write_text(json.dumps(o_use) + "\n")
+        o_items = self.a.session_questions(omp_p, "Which mode?\n○ Fast\n○ Safe")
+        self.assertEqual(2, len(o_items or []), "H2: omp toolCall not parsed")
+        # Once role=toolResult with toolCallId lands, it is answered and returns None.
+        o_res = {"message": {"role": "toolResult", "toolCallId": "omp_c1", "content": "ok"}}
+        opath.write_text(json.dumps(o_use) + "\n" + json.dumps(o_res) + "\n")
+        self.assertIsNone(self.a.session_questions(omp_p, "Which mode?\n○ Fast\n○ Safe"))
+
+    def test_m1_abandoned_question_and_permission_on_screen_wins(self):
+        sid = "sess-abandoned"
+        p = self._real_pane("q", "claude", "blocked", sid)
+        path = self.root / ".claude" / "projects" / "proj" / f"{sid}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        old_q = {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": {"questions": [
+                {"question": "Old question?", "options": [{"label": "Red"}, {"label": "Blue"}]}
+            ]}}
+        ]}}
+        later_user = {"type": "user", "message": {"role": "user", "content": "never mind"}}
+        later_bash = {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "ls"}}
+        ]}}
+        path.write_text("\n".join(json.dumps(r) for r in (old_q, later_user, later_bash)) + "\n")
+        perm_screen = "Bash command\nls\nDo you want to proceed?\n1. Yes\n2. No\nEsc to cancel"
+        self.assertIsNone(self.a.session_questions(p, perm_screen),
+                          "M1: abandoned question followed by later turns must not be returned")
+        # Even without later turns, a permission dialog on screen always wins.
+        path.write_text(json.dumps(old_q) + "\n")
+        self.assertIsNone(self.a.session_questions(p, perm_screen),
+                          "M1: permission dialog on screen must win over session set")
+
+    def test_m2_q_id_in_earlier_paragraph_does_not_drop_final_question(self):
+        p = self.pane("q", "claude", "idle")
+        text = "● Q-0e23aece locks the folder. Nothing is deleted.\n\n  Should I change the downloader script?\n\n"
+        why = {}
+        got = self.a.question(p, text, worker=True, why=why)
+        self.assertIsNotNone(got, f"M2: earlier Q- id dropped unrelated final question: {why}")
+        self.assertEqual("Should I change the downloader script?", got["question"])
+
+    def test_m3_on_screen_question_kept_in_questions_for_auto_answer(self):
+        self.fresh()
+        self.clear_queue()
+        sid = "sess-auto-m3"
+        p = self._real_pane("q", "claude", "blocked", sid)
+        self.panes["q"] = p
+        self.screen("q", "Which color?\n1. Red\n2. Blue\nEnter to select")
+        path = self.root / ".claude" / "projects" / "proj" / f"{sid}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rec = {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t_m3", "name": "AskUserQuestion", "input": {"questions": [
+                {"question": "First offscreen?", "options": [{"label": "Yes"}, {"label": "No"}]},
+                {"question": "Which color?", "options": [{"label": "Red"}, {"label": "Blue"}]},
+            ]}}
+        ]}}
+        path.write_text(json.dumps(rec) + "\n")
+        self.a.execute("config", dict(mode="always", agents=["lead", "q"], auto_answer_questions=True))
+        self.publish()
+        self.round(0)
+        self.assertEqual(2, len(self.w.question_sets["q"]))
+        # worker.questions["q"] must match the on-screen question ("Which color?"), not the off-screen first item!
+        self.assertEqual("Which color?", self.w.questions["q"]["question"])
+        self.assertEqual(self.a.question(p, (self.root / "screen-q").read_text(), worker=True), self.w.questions["q"])
+
+    def test_m4_shared_source_key_published_for_all_set_questions(self):
+        self.fresh()
+        self.clear_queue()
+        sid = "sess-m4"
+        p = self._real_pane("q", "claude", "blocked", sid)
+        self.panes["q"] = p
+        self.screen("q", "First color?\n1. Red\n2. Blue\n↑/↓ to select")
+        path = self.root / ".claude" / "projects" / "proj" / f"{sid}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rec = {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t_m4", "name": "AskUserQuestion", "input": {"questions": [
+                {"question": "First color?", "options": [{"label": "Red"}, {"label": "Blue"}]},
+                {"question": "Which targets?", "options": [{"label": "Linux"}, {"label": "macOS"}]},
+            ]}}
+        ]}}
+        path.write_text(json.dumps(rec) + "\n")
+        self.a.execute("config", dict(mode="always", agents=["lead", "q"]))
+        self.publish()
+        self.round(0)
+        info = self.a.info()
+        # Shared fixture: phone computes sha256("q:Which targets?")
+        source_hash = self.a.digest("q:Which targets?")
+        self.assertIn(source_hash, info["keys"], "M4: phone sourceKey hash missing from info.keys for Q2")
+        item_key = info["keys"][source_hash]
+        self.assertIn(item_key, info["times"], "M4: times missing for Q2 item key")
+        self.assertEqual("lead", info["asked_by"].get(item_key))
+
+    def test_l1_asked_by_and_lead_asked_pruned_after_7_days(self):
+        self.fresh()
+        self.clear_queue()
+        old_key = self.a.digest("old:item")
+        self.w.sent[old_key] = [1, 100]
+        self.w.routes[old_key] = [self.a.digest("lead")]
+        self.w.asked_by[old_key] = "lead"
+        self.w.lead_asked.add(old_key)
+        self.a.execute("config", dict(mode="always", agents=["lead", "q"]))
+        self.publish()
+        # Run a step > 7 days later (100 + 8 * 86400)
+        self.w.step(100 + 8 * 86400)
+        self.assertNotIn(old_key, self.w.asked_by, "L1: asked_by not pruned after 7 days")
+        self.assertNotIn(old_key, self.w.lead_asked, "L1: lead_asked not pruned after 7 days")
 
 
 if __name__ == "__main__":

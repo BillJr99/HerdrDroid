@@ -521,7 +521,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     late[server] = overdue
                     val queueRef = Regex("""\bQ-[0-9a-fA-F]{6,16}\b""")
                     fun localRequest(q: AdviceQuestion) =
-                        if (q.isProse && (queueRef.containsMatchIn(q.question) || queueRef.containsMatchIn(q.context))) false
+                        if (q.isProse && queueRef.containsMatchIn(q.question)) false
                         else if (service.active(server) && service.hasKey(server, q.sourceKey)) false
                         else if (q.permission) service.permissions(server) && !(service.active(server) && service.workerPermissions(server))
                         else q.phoneOnly() || !service.handles(server) || q.missed()

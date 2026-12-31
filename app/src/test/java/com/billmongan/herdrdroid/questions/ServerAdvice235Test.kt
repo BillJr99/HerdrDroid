@@ -59,6 +59,15 @@ class ServerAdvice235Test {
         assertEquals("Yes", reply?.answer)
     }
 
+    /** hd-advice-coverage-1231 M4: shared fixture verifying phone sourceKey matches plugin info.keys hash. */
+    @Test fun multiQuestionSetSourceKeyMatchesPluginInfoKeys() {
+        val paneQ = Pane("q", "t", "w", "claude", Status.NEEDS_YOU, "", "", tabLabel = "q")
+        val q2 = AdviceQuestion("local2", "localhash2", paneQ, "Which targets?", listOf("Linux", "macOS"), "")
+        // Exact SHA-256 of "q:Which targets?" verified in test_hd_advice_coverage.py::test_m4_shared_source_key_published_for_all_set_questions
+        assertEquals("ba5603a4ec30c18d1b29d81179580ab3baa4660fb72f386837bba21a31593828",
+            com.billmongan.herdrdroid.plugins.adviceHash(q2.sourceKey))
+    }
+
     /** hd-waiting-speed-1231: the stall line is the plugin's reason and elapsed seconds, never the item's text. */
     @Test fun aStallSaysTheReasonAndTheElapsedSeconds() {
         assertEquals("The lead is in its own menu (75 s).",

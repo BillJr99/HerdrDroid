@@ -692,14 +692,26 @@ SESSION_ROOTS = {
     "claude": (".claude/projects",),
     "omp": (".omp/agent/sessions",),
     "codex": (".codex/sessions",),
-    "opencode": (".local/share/opencode/sessions",),
-    "agy": (".gemini/antigravity-cli/sessions",),
 }
 
 
-def _find_session_file(p):
+def session_value(p):
+    """H1: read herdr's agent_session.value (with kind checked); fall back to session_id only if present."""
+    sess = p.get("agent_session")
+    if isinstance(sess, dict):
+        val = sess.get("value")
+        kind = sess.get("kind")
+        if isinstance(val, str) and (kind is None or isinstance(kind, str)) and re.fullmatch(r"[A-Za-z0-9._-]{4,128}", val):
+            return val
     sid = p.get("session_id")
-    if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9._-]{4,128}", sid):
+    if isinstance(sid, str) and re.fullmatch(r"[A-Za-z0-9._-]{4,128}", sid):
+        return sid
+    return ""
+
+
+def _find_session_file(p):
+    sid = session_value(p)
+    if not sid:
         return None
     agent = (p.get("agent") or "").lower().split("-")[0]
     for rel in SESSION_ROOTS.get(agent, ()):
@@ -746,47 +758,87 @@ def _read_jsonl_tail(path, limit=262144):
     return out
 
 
+def _parse_args(raw):
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            val = json.loads(raw)
+            return val if isinstance(val, dict) else None
+        except ValueError:
+            return None
+    return None
+
+
 def _extract_tool_uses_and_results(records):
     uses = []
     answered_ids = set()
-    for rec in records:
+    last_activity_idx = -1
+    for idx, rec in enumerate(records):
         msg = rec.get("message") if isinstance(rec.get("message"), dict) else rec
+        role = msg.get("role") or rec.get("type")
+        if role in ("user", "assistant"):
+            last_activity_idx = idx
+        # omp toolResult message
+        if role == "toolResult" and msg.get("toolCallId"):
+            answered_ids.add(str(msg["toolCallId"]))
+            last_activity_idx = idx
         content_list = msg.get("content") if isinstance(msg.get("content"), list) else []
         for block in content_list:
             if not isinstance(block, dict):
                 continue
             btype = block.get("type")
-            if btype == "tool_use" and block.get("name") in ASK_TOOL_NAMES and isinstance(block.get("input"), dict):
-                uses.append((str(block.get("id") or ""), block["input"]))
+            # Claude tool_use / omp toolCall
+            if btype == "tool_use" and isinstance(block.get("input"), dict):
+                last_activity_idx = idx
+                if block.get("name") in ASK_TOOL_NAMES:
+                    uses.append((idx, str(block.get("id") or ""), block["input"]))
+            elif btype == "toolCall":
+                last_activity_idx = idx
+                args = _parse_args(block.get("arguments"))
+                if block.get("name") in ASK_TOOL_NAMES and args:
+                    uses.append((idx, str(block.get("id") or ""), args))
             elif btype == "tool_result" and block.get("tool_use_id"):
                 answered_ids.add(str(block["tool_use_id"]))
-        rtype = rec.get("type")
-        if rtype in ("function_call", "tool_call") and rec.get("name") in ASK_TOOL_NAMES:
-            args = rec.get("arguments") or rec.get("input")
-            if isinstance(args, str):
-                try:
-                    args = json.loads(args)
-                except ValueError:
-                    args = None
-            if isinstance(args, dict):
-                uses.append((str(rec.get("call_id") or rec.get("id") or ""), args))
-        elif rtype in ("function_call_output", "tool_result") and (rec.get("call_id") or rec.get("tool_use_id")):
-            answered_ids.add(str(rec.get("call_id") or rec.get("tool_use_id")))
-    return uses, answered_ids
+                last_activity_idx = idx
+        # Codex response_item wrapper (payload) or top-level function_call / custom_tool_call
+        payload = rec.get("payload") if rec.get("type") == "response_item" and isinstance(rec.get("payload"), dict) else rec
+        ptype = payload.get("type")
+        if ptype == "message" and payload.get("role") in ("user", "assistant"):
+            last_activity_idx = idx
+        elif ptype in ("function_call", "custom_tool_call", "tool_call"):
+            last_activity_idx = idx
+            if payload.get("name") in ASK_TOOL_NAMES:
+                args = _parse_args(payload.get("arguments") if payload.get("arguments") is not None else payload.get("input"))
+                if args:
+                    uses.append((idx, str(payload.get("call_id") or payload.get("id") or ""), args))
+        elif ptype in ("function_call_output", "custom_tool_call_output", "tool_result") and (
+                payload.get("call_id") or payload.get("tool_use_id")):
+            answered_ids.add(str(payload.get("call_id") or payload.get("tool_use_id")))
+            last_activity_idx = idx
+    return uses, answered_ids, last_activity_idx
 
 
-def session_questions(p, *, why=None):
-    """Point 9: read all unanswered questions from the agent's session record, verified before any answer."""
+def session_questions(p, screen_text="", *, why=None):
+    """Point 9 / H1 / H2 / M1: read unanswered questions from the agent's session record only if still live on screen."""
+    # M1: a permission dialog on screen always wins over any session question set.
+    if screen_text:
+        parsed = dialog(p, ANSI.sub("", screen_text).rstrip().splitlines())
+        if parsed and parsed[3]:
+            return None
     path = _find_session_file(p)
     if path is None:
         return None
     records = _read_jsonl_tail(path)
     if not records:
         return None
-    uses, answered_ids = _extract_tool_uses_and_results(records)
+    uses, answered_ids, last_activity_idx = _extract_tool_uses_and_results(records)
     pending_call = None
-    for call_id, inp in reversed(uses):
+    for idx, call_id, inp in reversed(uses):
         if call_id and call_id in answered_ids:
+            continue
+        # M1: abandon if any later user/assistant message or tool call followed this question.
+        if last_activity_idx > idx:
             continue
         if isinstance(inp.get("questions"), list) and inp["questions"]:
             pending_call = (call_id, inp["questions"])
@@ -795,7 +847,7 @@ def session_questions(p, *, why=None):
         return None
     call_id, raw_qs = pending_call
     items = []
-    sid = str(p.get("session_id") or "")
+    sid = session_value(p)
     for entry in raw_qs:
         if not isinstance(entry, dict):
             continue
@@ -825,7 +877,14 @@ def session_questions(p, *, why=None):
         item = dict(id="P-" + key[:16], digest=key, pane=p["pane_id"], question=ask,
                     options=picks, context=header, multi=multi, call_id=call_id)
         items.append(item)
-    return items or None
+    if not items:
+        return None
+    # M1: when screen text is available, confirm at least one question of the set is currently on screen.
+    if screen_text:
+        norm_screen = " ".join(ANSI.sub("", screen_text).split())
+        if not any(it["question"] in norm_screen or it["question"][:40] in norm_screen for it in items):
+            return None
+    return items
 
 
 def question(p, text, *, worker=False, why=None):
@@ -918,8 +977,7 @@ def question(p, text, *, worker=False, why=None):
         while start > marked and lines[start-1]:
             start -= 1
         ask = " ".join(lines[start:end]).lstrip(" ●⏺•")
-        msg_block = "\n".join(lines[marked:end])
-        if QUEUE_ID_REF.search(msg_block):
+        if QUEUE_ID_REF.search(ask):
             _set_why(why, "covered by approval request")
             return None
         if SENSITIVE.search(ask):
@@ -1373,7 +1431,8 @@ def auto_state():
 
 
 def auto_identity(p):
-    return [p.get(k) for k in ("pane_id", "tab", "label", "agent", "terminal_id", "session_id", "state_change_seq")]
+    return [p.get("pane_id"), p.get("tab"), p.get("label"), p.get("agent"),
+            p.get("terminal_id"), session_value(p) or None, p.get("state_change_seq")]
 
 
 def auto_candidate(p, lead, cfg, setup, text):
@@ -1723,8 +1782,9 @@ class Worker:
                 continue
             self.rows[pid] = fingerprint
             q_why = {}
-            multi_items = session_questions(p, why=q_why) if status == "blocked" else None
-            q = multi_items[0] if multi_items else question(p, text, worker=True, why=q_why)
+            multi_items = session_questions(p, text, why=q_why) if status == "blocked" else None
+            screen_q = question(p, text, worker=True, why=q_why)
+            q = screen_q or (multi_items[0] if multi_items else None)
             if not q and cfg.get("auto_answer_approvals") and status == "blocked":
                 candidate = question(p, text)
                 if candidate and any(auto_key(p, text, opt, cfg) for opt in candidate["options"]):
@@ -1745,7 +1805,8 @@ class Worker:
                 self.dialogs.pop(dialog_key, None)
             if multi_items:
                 self.question_sets[pid] = multi_items
-                self.questions[pid] = multi_items[0]
+                # M3: keep the on-screen question in self.questions[pid] so auto_round still matches it.
+                self.questions[pid] = screen_q or multi_items[0]
                 self.reasons.pop(dialog_key, None)
                 self.rechecks[pid] = [now + (4 if self.priority else 15)]
             elif q:
@@ -1818,6 +1879,8 @@ class Worker:
                     continue
             count, last = self.sent.get(key, [0, 0])
             self.keys[advice_key(item)] = key
+            if "question" in item and item.get("context"):
+                self.keys[digest(item["pane"] + ":" + " ".join((item["question"] + " " + item["context"]).split()))] = key
             times = self.times.setdefault(key, [now, last, 0])
             if times[2] and not self.priority:
                 continue
@@ -2001,7 +2064,7 @@ class Worker:
                         self.reasons[item_key] = "private pane"
                         continue
                     if item.get("call_id"):
-                        live_set = session_questions(panes[source]) or []
+                        live_set = session_questions(panes[source], screen(self.herdr, source)) or []
                         if item not in live_set:
                             self.seen.pop(source, None)
                             self.rechecks.pop(source, None)
@@ -2190,8 +2253,12 @@ class Worker:
                 for key in old:
                     del self.sent[key]
                     self.routes.pop(key, None)
+                    self.asked_by.pop(key, None)
+                    self.lead_asked.discard(key)
                 save("routes", self.routes)
                 save("sent", self.sent)
+                save("asked-by", self.asked_by)
+                save("lead-asked", {k: True for k in self.lead_asked})
         before = {key: list(t) for key, t in self.times.items()}
         self.times = {key: t for key, t in self.times.items() if now - t[0] <= 7 * 86400}
         self.keys.clear()
