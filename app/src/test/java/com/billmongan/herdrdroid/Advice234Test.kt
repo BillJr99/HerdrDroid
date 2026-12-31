@@ -815,6 +815,11 @@ class Advice234Test {
 
     @Test fun workingCodexQueueGetsOneNoticeEvenWithThePluginRunning() = adviceRig {
         startAdvicePlugin()
+        val checkedWaiting = java.util.concurrent.atomic.AtomicBoolean()
+        a.plugins.raw = { command, _ ->
+            if (command == "waiting") checkedWaiting.set(true)
+            null
+        }
         a.workerAgent = "codex"
         a.worker.status = "working"
         a.worker.frame = """
@@ -834,11 +839,13 @@ class Advice234Test {
         assertEquals(com.billmongan.herdrdroid.herdr.Status.NEEDS_YOU, pane.status)
         assertEquals(com.billmongan.herdrdroid.herdr.Status.WORKING, pane.sendStatus)
         assertEquals(EntryState.READY, entry(a).state)
+        checkNotNull(vm.questionNote(a.server.id, "p1", prompt))
         settle { a.prompts.isNotEmpty() }
         assertEquals(1, a.leadAnswers("Which fruit", "Pears"))
         later()
         assertEquals(listOf("Pears"), vm.questionAdvice(a.server.id, "p1", prompt)?.answers)
         assertEquals(1, a.prompts.size)
+        assertTrue("The scanner skips working panes", !checkedWaiting.get())
         assertTrue(a.keys.isEmpty())
     }
 
