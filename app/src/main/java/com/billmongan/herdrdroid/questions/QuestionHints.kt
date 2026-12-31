@@ -182,11 +182,15 @@ internal fun readQuestionHints(
 internal class QuestionHints(private val vm: AppViewModel) {
     private val turns = AdviceTurns()
 
+    // The server scanner skips working panes. Only use questions already confirmed by the phone.
+    private fun AdviceQuestion.phoneOnly() = permission ||
+        vm.paneOn(serverId, pane.id)?.status == com.billmongan.herdrdroid.herdr.Status.WORKING
+
     fun askAgain(server: String, matches: (AdviceQuestion) -> Boolean) {
         val q = known[server].orEmpty().singleOrNull(matches) ?: return
         if (!enabled(server) || lookup(server, matches) != null) return
         val service = vm.pluginChecks.recommendations
-        if (!q.permission && service.active(server)) service.askAgain(server, q.sourceKey)
+        if (!q.phoneOnly() && service.active(server)) service.askAgain(server, q.sourceKey)
         else {
             turns.retry(server, q.key)
             tend()
@@ -258,7 +262,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
         if (vm.coordinatorAdvice(server) == AdviceMode.ALWAYS) {
             val pane = vm.paneOn(server, paneId)
             val q = known[server].orEmpty().firstOrNull(matches) ?: pane?.let { asks(it).firstOrNull(matches) }
-            if (q != null && !q.permission) vm.viewModelScope.launch { vm.pluginChecks.recommendations.pull(server, paneId, q.question) }
+            if (q != null && !q.phoneOnly()) vm.viewModelScope.launch { vm.pluginChecks.recommendations.pull(server, paneId, q.question) }
         }
         val lead = vm.adviceLead(server) ?: return NO_COORDINATOR
         if (paneId == lead.id && asks(lead).any { !it.isProse && matches(it) } &&
@@ -267,7 +271,7 @@ internal class QuestionHints(private val vm: AppViewModel) {
             rejected[server]?.get(q.key)?.let { return it }
             if (q.permission && !vm.pluginChecks.recommendations.permissions(server))
                 return if (vm.pluginChecks.recommendations.outdated(server)) ADVICE_PLUGIN else ADVICE_CHECKING
-            if (!q.permission && vm.pluginChecks.recommendations.active(server)) {
+            if (!q.phoneOnly() && vm.pluginChecks.recommendations.active(server)) {
                 val progress = vm.pluginChecks.recommendations.progress(server, q.sourceKey)
                 if (progress == ADVICE_CHAT_ONLY || vm.coordinatorAdvice(server) == AdviceMode.ALWAYS)
                     return progress ?: ADVICE_SOON
@@ -500,19 +504,20 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     probes[server] = probe
                     val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(questions.filter { it !in found }, sent, SystemClock.elapsedRealtime()) { it.key }
                     late[server] = overdue
-                    val local = ready.filter { if (it.permission) service.permissions(server) else !service.handles(server) }
+                    fun localRequest(q: AdviceQuestion) = if (q.permission) service.permissions(server)
+                        else q.phoneOnly() || !service.handles(server)
+                    val local = ready.filter(::localRequest)
                     val skip = (sent - sent.toAskAgain(overdue)).filterNotTo(mutableSetOf()) { turns.requested(server, it) } + found.keys.map { it.key }
                     val batch = alternate?.let { questionNotice(it, local.filter { q -> q.dialogOfLead() }, skip) }
                         ?: questionNotice(lead, local, skip) ?: return@launch
                     val target = batch.target
                     val requested = raw.filterIndexed { i, _ -> questions[i].key in batch.keys }.map { it.key }
-                    val permissionsOnly = local.filter { it.key in batch.keys }.all { it.permission }
                     fun allowed() = current() && service.probe(server) != null &&
-                        (!service.handles(server) || permissionsOnly) && !CogloadPrefs.quiet(vm.getApplication()) &&
+                        !CogloadPrefs.quiet(vm.getApplication()) &&
                         !TypingHold.held(System.currentTimeMillis()) && vm.paneIsPrivate(server, target, probe) == false &&
                         (target.id == lead.id || backup(server, lead, probe)?.let { sameOccupant(it, target) } == true) &&
                         vm.coordinatorSync.files[server]?.target(panes())?.id == lead.id &&
-                        open().map { it.key }.containsAll(requested)
+                        open().filter(::localRequest).map { it.key }.containsAll(requested)
                     if (!allowed() || !vm.adviceReady(server, target, true)) return@launch
                     val fresh = client.coordinatorFile(connection, JSONObject()) ?: return@launch
                     if (fresh.target(panes())?.id != lead.id || target.id != lead.id && fresh != vm.coordinatorSync.files[server]) return@launch
@@ -592,6 +597,8 @@ internal const val ADVICE_LEFT_OUT = "Not sent to the coordinator: it may hold a
 internal const val ADVICE_PRIVATE = "Not sent to the coordinator: the pane is private."
 internal const val ADVICE_UNREADABLE = "Not sent to the coordinator: no readable question is in view."
 internal const val ADVICE_PLUGIN = "Recommendations on approvals need the newer plugin on this server. Update it under Plugins."
+internal const val ADVICE_UNSHARED = "The app cannot verify both panes are public and still match this request."
+internal const val ADVICE_UNTRACKED = "The server has no recommendation status for this request yet."
 internal const val ADVICE_CHECKING = "Checking the recommendations plugin on this server."
 internal const val ADVICE_READING = "No recommendation yet: the app is still reading this request."
 /** The true reason a card is left out. */
@@ -600,7 +607,7 @@ internal fun leftOutLine(isPrivate: Boolean): String = if (isPrivate) ADVICE_PRI
 /** Which of several reasons one line gives: first what stops all of them. */
 internal val adviceNotes = listOf(NO_COORDINATOR, ADVICE_PAUSED, ADVICE_OFFLINE, ADVICE_QUIET, ADVICE_QUOTA,
     ADVICE_LATE, ADVICE_WAITING, ADVICE_BUSY, ADVICE_SOON, ADVICE_OWN, ADVICE_LEFT_OUT, ADVICE_PRIVATE,
-    ADVICE_UNREADABLE, ADVICE_PLUGIN, ADVICE_CHECKING, ADVICE_READING, NONE_SET, ADVICE_OFF)
+    ADVICE_UNREADABLE, ADVICE_UNSHARED, ADVICE_UNTRACKED, ADVICE_PLUGIN, ADVICE_CHECKING, ADVICE_READING, NONE_SET, ADVICE_OFF)
 
 /** [note] as a card shows it. */
 internal fun onCard(note: String?): String? = note?.takeUnless { it == NONE_SET }

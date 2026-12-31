@@ -25,6 +25,14 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.21",
+        listOf(
+            WhatsNewItem("Get recommendations while the agent keeps working.", WhatsNewTarget.ADVICE),
+            WhatsNewItem("See why an approval has no recommendation yet.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("When local pace expires, see a fresh reading and its server name.", WhatsNewTarget.USAGE),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.20",
         listOf(
             WhatsNewItem("Paste one line into Terminal without pressing Enter."),
@@ -39,13 +47,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Keep reading queued Codex questions while the server reconnects.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Muse’s automatic command checks no longer appear as questions.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("See when Claude’s usage is too old to show your pace.", WhatsNewTarget.USAGE),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.18",
-        listOf(
-            WhatsNewItem("Sign-in and reconnect checks can run while the server answers background requests."),
-            WhatsNewItem("See queued questions in Waiting on you while Codex keeps working.", WhatsNewTarget.QUESTIONS),
         ),
     ),
 )

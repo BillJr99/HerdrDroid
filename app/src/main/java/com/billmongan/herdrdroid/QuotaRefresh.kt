@@ -16,6 +16,10 @@ import com.billmongan.herdrdroid.herdr.withNewest
 import com.billmongan.herdrdroid.quota.estimateQuota
 import com.billmongan.herdrdroid.quota.readQuotaReport
 import com.billmongan.herdrdroid.store.Server
+import com.billmongan.herdrdroid.herdr.itemsForModel
+import com.billmongan.herdrdroid.herdr.planForModel
+import com.billmongan.herdrdroid.ui.paceExpired
+import com.billmongan.herdrdroid.ui.paceStatus
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -122,4 +126,26 @@ private fun AppViewModel.shownQuotaBase(serverId: String, pane: Pane?, own: Sour
         val there = quotas[agentKey]?.takeIf { s.id == current?.id } ?: serverQuotas[s.id]?.get(agentKey)
         there?.current(now)?.takeIf { it.plan != null }?.let { SourcedQuota(s.id, it.copy(from = s.label, offline = quotaOffline(s.id))) }
     }.maxByOrNull { it.reading.at } ?: own
+}
+
+/** Only the drawer and tab cards borrow pace. Dispatch and holds still use the pane's own quota. */
+internal fun AppViewModel.panePaceFor(serverId: String, pane: Pane, isCurrent: Boolean): QuotaReading? {
+    val local = quotaFor(serverId, pane, isCurrent)
+    if (!showQuotas || QuotaProfiles.noPlan(pane.agent)) return local
+    val now = Instant.now()
+    val ms = now.toEpochMilli()
+    val model = modelFor(serverId, pane.id)
+    fun usable(r: QuotaReading) = !r.paceExpired(now) && r.planForModel(model) != null &&
+        paceStatus(r.itemsForModel(model), ms, r.estimated, r.at) != null
+    if (local != null && (usable(local) || local.plan?.manual == true ||
+            com.billmongan.herdrdroid.herdr.quotaHeldLabel(local, java.time.ZonedDateTime.now(), holdFor(serverId, pane), model) != null)) return local
+    val agentKey = QuotaProfiles.key(pane.agent) ?: return local
+    var paced: QuotaReading? = null
+    for (s in servers) {
+        if (s.id == serverId || quotaOffline(s.id)) continue
+        val there = if (s.id == current?.id) quotas else serverQuotas[s.id].orEmpty()
+        val r = there[agentKey]?.current(ms) ?: continue
+        if (r.from == null && r.at > (paced?.at ?: 0L) && usable(r)) paced = r.copy(from = s.label)
+    }
+    return paced ?: local
 }
