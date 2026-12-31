@@ -12795,7 +12795,8 @@ class AppViewModel internal constructor(
         // A running job can change the foreground folder without replacing the agent.
         // Only an ordinary message can follow it. Keep every other identity field pinned.
         if (!q.command && q.report == null && q.splitLabel == null && !q.steerWhenReady &&
-            Occupant.of(bound).stable && bound.copy(cwd = now.cwd).sameCardOccupant(now)) return false
+            !bound.agent.isNullOrBlank() && !bound.sessionId.isNullOrBlank() &&
+            bound.copy(cwd = now.cwd).sameCardOccupant(now)) return false
         if (q.splitLabel != null) return holdSplit(q)
         agentGone(q)
         return true
@@ -13354,22 +13355,22 @@ class AppViewModel internal constructor(
         // Only this attempt may send a row that is still queued.
         val now = queuedById(item.id) ?: return
         if (token != null && now.sendToken != token) return
-        if (item.report != null && !crashDelivery.permits(now, target))
-            return sayOnRow(item.id, "Waiting for the verified report recipient.")
+        if (now.report != null && !crashDelivery.permits(now, target))
+            return sayOnRow(now.id, "Waiting for the verified report recipient.")
         if (occupantChanged(now, target)) return
-        markSending(item.id)
-        updateQueued(item.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = false, note = null) }
+        markSending(now.id)
+        updateQueued(now.id) { it.copy(sending = true, leaving = true, sendingSince = System.currentTimeMillis(), sentAt = seenNow(), needsTap = false, note = null) }
         // Bind the write to the folder just checked. The fresh server read and final
         // occupant check must still match this entire snapshot before any text goes out.
-        val bound = if (item.report == null) now.bound()?.copy(occupant = target) else item.bound()?.copy(
-            admitted = { crashDelivery.permits(item, target) },
+        val bound = if (now.report == null) now.bound()?.copy(occupant = target) else now.bound()?.copy(
+            admitted = { crashDelivery.permits(now, target) },
             onDenied = {
-                updateQueued(item.id) { it.copy(leaving = false, sending = false) }
+                updateQueued(now.id) { it.copy(leaving = false, sending = false) }
                 true
             })
-        if (item.splitLabel != null) {
-            checkSplitDelivery(item, target) { sendQueuedBound(item, target, automatic, then, it) }
-        } else sendQueuedBound(item, target, automatic, then, bound)
+        if (now.splitLabel != null) {
+            checkSplitDelivery(now, target) { sendQueuedBound(now, target, automatic, then, it) }
+        } else sendQueuedBound(now, target, automatic, then, bound)
     }
 
     private fun sendQueuedBound(item: QueuedPrompt, target: Pane, automatic: Boolean, then: (() -> Unit)?, bound: BoundSend?) {
