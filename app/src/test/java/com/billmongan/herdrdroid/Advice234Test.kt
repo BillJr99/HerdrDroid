@@ -770,14 +770,14 @@ class Advice234Test {
         assertTrue(a.keys.isEmpty())
     }
 
-    private fun AdviceRig.startAdvicePlugin(keys: JSONObject = JSONObject()) {
+    private fun AdviceRig.startAdvicePlugin(keys: JSONObject = JSONObject(), times: JSONObject = JSONObject()) {
         vm.changeCoordinatorAdvice(a.server.id, AdviceMode.ALWAYS)
         a.plugins.listWorks = true
         a.plugins.herdr["herdrdroid.advice"] = FakePlugins.Entry("1.5.0", true, "/srv/advice")
         a.plugins.script = { command, _ ->
             JSONObject().put("ok", true).apply {
                 if (command == "info") put("id", "herdrdroid.advice").put("interface", 1)
-                    .put("version", "1.5.0").put("keys", keys)
+                    .put("version", "1.5.0").put("keys", keys).put("times", times)
                     .put("running", true).put("last_round", System.currentTimeMillis() / 1000)
             }
         }
@@ -786,6 +786,29 @@ class Advice234Test {
         settle { service.active(a.server.id) }
         assertTrue(service.active(a.server.id))
         assertTrue(a.prompts.isEmpty())
+    }
+
+    @Test fun thePhoneTakesOverOnlyRequestsTheWorkerNeverSent() = adviceRig {
+        val keys = JSONObject()
+        val times = JSONObject()
+        val now = System.currentTimeMillis() / 1000
+        for (id in listOf("Q-stalled", "Q-asked", "Q-answered")) {
+            a.ask(id)
+            val source = id + ":" + a.items.getValue(id).getString("digest")
+            val hash = com.billmongan.herdrdroid.plugins.adviceHash(source)
+            keys.put(hash, hash)
+            times.put(hash, JSONArray().put(now).put(if (id == "Q-asked") now else 0L)
+                .put(if (id == "Q-answered") now else 0L))
+        }
+        startAdvicePlugin(keys, times)
+        look(); later(35)
+        assertTrue(a.prompts.isEmpty())
+        later(30); later(1)
+        settle { a.prompts.isNotEmpty() }
+        assertEquals(1, a.leadAnswers("Q-stalled", "no"))
+        assertEquals(0, a.leadAnswers("Q-asked", "no"))
+        assertEquals(0, a.leadAnswers("Q-answered", "no"))
+        assertTrue(a.keys.isEmpty())
     }
 
     @Test fun aTrackedApprovalStaysWithThePlugin() = adviceRig {
