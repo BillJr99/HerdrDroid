@@ -154,6 +154,7 @@ class HuntCards0101Test {
             }
             assertTrue(lines() > 2)
             restore.emulateSavedInstanceStateRestore()
+            rule.waitForIdle()
             assertTrue(lines() > 2)
         } finally { rig.close() }
     }
