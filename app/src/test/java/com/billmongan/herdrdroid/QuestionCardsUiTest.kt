@@ -1,6 +1,5 @@
 package com.billmongan.herdrdroid
 
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -13,6 +12,9 @@ import com.billmongan.herdrdroid.questions.QuestionPrompt
 import com.billmongan.herdrdroid.ui.QuestionDefaulted
 import com.billmongan.herdrdroid.ui.QuestionDraft
 import com.billmongan.herdrdroid.ui.QuestionField
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,6 +59,4 @@ class QuestionCardsUiTest {
         rule.onNodeWithTag("question-defaulted-QN-0123abcd").assertExists()
     }
 
-    private fun assertTrue(value: Boolean) = org.junit.Assert.assertTrue(value)
-    private fun assertEquals(a: Any?, b: Any?) = org.junit.Assert.assertEquals(a, b)
 }
