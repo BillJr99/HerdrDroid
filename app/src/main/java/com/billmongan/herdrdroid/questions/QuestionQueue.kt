@@ -13,6 +13,7 @@ import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.shq
 import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.WriteCommand
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -135,8 +136,9 @@ internal fun parseQuestionList(json: String): QuestionList? = runCatching {
     val all = (0 until items.length()).mapNotNull(items::optJSONObject)
     val parsed = all.mapNotNull { row ->
         val id = row.text("id").takeIf { QUESTION_ID.matches(it) } ?: return@mapNotNull null
-        val digest = row.text("digest").takeIf { QUESTION_DIGEST.matches(it) } ?: return@mapNotNull null
         val priv = row.optBoolean("private", false)
+        // A redacted row (a private question for a caller without --private) keeps only its place and status.
+        val digest = row.text("digest").takeIf { QUESTION_DIGEST.matches(it) } ?: if (priv) "" else return@mapNotNull null
         val promptsJson = row.optJSONArray("questions")
         // A private item redacted for anyone but the app has no words at all; it still counts as a question.
         val prompts = promptsJson?.let { arr -> (0 until arr.length()).mapNotNull { prompt(arr.optJSONObject(it)) } }
@@ -150,7 +152,9 @@ internal fun parseQuestionList(json: String): QuestionList? = runCatching {
         val occupant = occupantJson?.let { arr -> (0 until arr.length()).mapNotNull { i -> if (arr.isNull(i)) null else arr.optString(i) } }.orEmpty()
         QuestionItem(
             id, digest, row.text("pane"), row.text("tab"), row.text("agent"), row.text("card"),
-            row.optBoolean("holds_work", false), row.optLong("created"), row.optLong("expires"), row.text("state"),
+            row.optBoolean("holds_work", false), row.optLong("created"), row.optLong("expires"),
+            // The server's status is what it shows: a question past its time is expired even before a write runs expire.
+            row.text("status").ifEmpty { row.text("state") },
             prompts, answers,
             row.text("decided_by").ifEmpty { null }, row.optBoolean("delivered", false), row.optBoolean("acked", false),
             priv, defaultChoices = defaults, isUserAnswer = row.optBoolean("is_user_answer", false),
@@ -176,30 +180,41 @@ internal fun questionQueueCommand(vararg args: String): String = questionQueueSc
 
 private const val QUESTION_SECONDS = 15L
 
-private suspend fun Herdr.questionQueue(connection: Any, vararg args: String): ExecResult {
-    val command = questionQueueCommand(*args)
+private suspend fun Herdr.questionQueue(connection: Any, cards: Boolean = false, vararg args: String): ExecResult {
+    val command = (if (cards) "HERDRDROID_QUESTION_CARDS=1 " else "") + questionQueueCommand(*args)
     return commands?.immediate(command, QUESTION_SECONDS, connection) ?: ssh.execNow(command, QUESTION_SECONDS, connection)
 }
 
 /**
- * The queue's list for the app, with the private questions' words: only the app's SSH login may ask for them, and a
- * server that refuses falls back to the redacted list.
+ * The queue's list for the app: `HERDRDROID_QUESTION_CARDS=1` is part of the `list` command only, so the server
+ * marks the phone's poll and the hook can file live prompts; `--private` brings a private question's words, with a
+ * redacted-list fallback for an older tool.
  */
 internal suspend fun Herdr.questionQueueList(connection: Any): ExecResult {
-    val full = questionQueue(connection, "list", "--json", "--private")
-    return if (full.exit == 0) full else questionQueue(connection, "list", "--json")
+    val full = questionQueue(connection, "list", "--json", "--private", cards = true)
+    return if (full.exit == 0) full else questionQueue(connection, "list", "--json", cards = true)
 }
 
+/** The answer payload the tool reads from a file: one object per question, the same fields it accepts. */
+internal fun questionAnswersJson(answers: List<QuestionAnswer>): String = JSONArray().apply {
+    answers.forEach { a -> put(JSONObject().apply {
+        put("question", a.question)
+        if (a.skipped) put("skipped", true) else { a.label?.let { put("label", it) }; a.text?.let { put("text", it) } }
+    }) }
+}.toString()
+
 /**
- * One answer, sent once. [answers] is the JSON the tool takes on `--answers`, which keeps the choices out of a file
- * and out of any shell history.
+ * One answer, sent once. The choices go in on standard input into a private temporary file, never on the process
+ * list, and the file is removed after the tool answers. The plugin on main takes `--file`, not inline choices.
  */
-internal suspend fun Herdr.questionAnswer(connection: Any, item: QuestionItem, answers: List<QuestionAnswer>): ExecResult =
-    questionQueue(connection, "answer", item.id, "--digest", item.digest, "--answers",
-        JSONArray().apply { answers.forEach { a -> put(JSONObject().apply {
-            put("question", a.question)
-            if (a.skipped) put("skipped", true) else { a.label?.let { put("label", it) }; a.text?.let { put("text", it) } }
-        }) } }.toString(), "--via", "app")
+internal suspend fun Herdr.questionAnswer(connection: Any, item: QuestionItem, answers: List<QuestionAnswer>): ExecResult {
+    val body = questionAnswersJson(answers)
+    val script = "umask 077; f=$(mktemp "${'$'}HOME/.local/state/herdrdroid-question-answer.XXXXXX"); cat > "${'$'}f"; " +
+        questionQueueCommand("answer", item.id, "--digest", item.digest, "--file", "\"${'$'}f\"", "--via", "app") +
+        "; rc=${'$'}?; rm -f "${'$'}f"; exit ${'$'}rc"
+    val typed = body.toByteArray()
+    return withContext(WriteCommand.MARK) { commands?.input(script, typed, connection) ?: ssh.execInputNow(script, typed, QUESTION_SECONDS, connection) }
+}
 
 /** What the tool's answer said: accepted, or why not. */
 internal sealed interface QuestionSaid {

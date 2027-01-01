@@ -1,0 +1,49 @@
+{
+  "items": [
+    {
+      "acked": false,
+      "agent": "helper",
+      "answers": [
+        {
+          "label": "Later",
+          "question": 0,
+          "skipped": false,
+          "text": null
+        }
+      ],
+      "card": "",
+      "created": 1700000000,
+      "decided_by": "app",
+      "default_choices": [],
+      "delivered": false,
+      "delivery": "answered",
+      "delivery_note": null,
+      "digest": "d3f003bdedb894960dae1f6e220bcb8dc57dad4275d80c046120c37d8e7a968f",
+      "expires": 1700086400,
+      "holds_work": false,
+      "id": "QN-7f402bce",
+      "is_user_answer": true,
+      "note": null,
+      "pane": "w9:p1",
+      "private": true,
+      "questions": [
+        {
+          "default": null,
+          "free_text": true,
+          "header": "A choice",
+          "multi": false,
+          "options": [
+            {
+              "description": "go on anyway",
+              "label": "Later"
+            }
+          ],
+          "text": "Ship it?"
+        }
+      ],
+      "state": "answered",
+      "status": "answered",
+      "tab": "w9:t1"
+    }
+  ]
+}
