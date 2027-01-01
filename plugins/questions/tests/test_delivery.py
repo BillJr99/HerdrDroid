@@ -26,7 +26,11 @@ class DeliveryTest(unittest.TestCase):
         spec.loader.exec_module(self.worker)
         self.store = self.worker.store
         self.store.home = lambda: tmp.name
-        self.worker.loop.CONFIG = self.home / "setup.json"
+        self.worker.loop.CONFIG = self.home.joinpath(*self.store.CONFIG)
+        self.worker.loop.CONFIG.parent.mkdir(parents=True)
+        fake = patch.object(self.worker.loop, "herdr_bin", return_value=FAKE)
+        fake.start()
+        self.addCleanup(fake.stop)
         self.agent = dict(agent="codex", pane_id="p1", tab_id="t1", terminal_id="a",
                           agent_session={"value": "first"}, agent_status="idle")
         self.snapshot()
@@ -148,3 +152,57 @@ class DeliveryTest(unittest.TestCase):
         self.assertLessEqual(len(line.split("\t", 1)[1]), 1024)
         self.assertIn("a b", line)
 
+    def test_multi_and_skipped(self):
+        self.row["questions"].append(dict(text="When?"))
+        self.row["answers"].extend([dict(question=0, label="Red", skipped=False),
+                                    dict(question=1, skipped=True)])
+        self.save()
+        self.run_once()
+        self.assertEqual(["p1\tAnswer to QN-12345678: Which color? = Blue, Red | When? = (skipped)"], self.sent())
+
+    def test_already_read_or_wrong_source(self):
+        self.save(acked=True)
+        self.run_once()
+        self.save(acked=False, decided_by="default")
+        self.run_once()
+        self.assertFalse(self.sent())
+
+    def test_private_after_filing(self):
+        self.worker.loop.CONFIG.write_text(json.dumps({"private_panes": ["t1"]}))
+        self.run_once()
+        self.assertFalse(self.sent())
+        self.assertFalse((self.home / "reads").exists())
+
+    def test_ack_during_screen_read(self):
+        read = self.worker.loop.screen
+
+        def acknowledge(pid):
+            self.save(acked=True)
+            return read(pid)
+
+        with patch.object(self.worker.loop, "screen", acknowledge):
+            self.run_once()
+        self.assertFalse(self.sent())
+
+    def test_prompt_above_an_idle_editor(self):
+        self.put("screen.txt", "Choose one. Enter to select\n" + EMPTY)
+        self.run_once()
+        self.assertFalse(self.sent())
+
+    def test_expiry_during_durable_write(self):
+        write = self.store.write
+        now = [120]
+
+        def delayed(row):
+            write(row)
+            now[0] = 1000
+
+        with patch.object(self.store, "write", delayed), patch.object(self.worker.time, "time", lambda: now[0]):
+            self.worker.once()
+        self.assertFalse(self.sent())
+
+    def test_worker_stops_when_disabled(self):
+        with patch.object(self.worker, "enabled", side_effect=[True, False]), patch.object(self.worker.time, "sleep"), \
+                patch.object(self.worker.time, "time", return_value=120):
+            self.worker.worker()
+        self.assertEqual(1, len(self.sent()))

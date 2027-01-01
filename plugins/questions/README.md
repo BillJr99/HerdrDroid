@@ -1,7 +1,7 @@
 # Questions
 
 A queue for questions an agent files while it keeps working. The agent writes a question file, gets an id at once,
-and goes on. The app shows the question in Waiting for you. the user answers there, and the answer is written back into
+and goes on. The app shows the question in Waiting for you. The user answers there, and the answer is written back into
 the question's file. An agent can read the answer with `show`, and acknowledge that it arrived with `ack`.
 
 The tool runs nothing and types into no pane. A choice is recorded; no command is built from it. Answering is refused
@@ -91,9 +91,26 @@ means every pane is public; a file that cannot be read closes everything.
 `list --json` leaves a private question's pane, tab, agent, card, questions and answers out, and keeps only its id
 and status. `--private` prints them, and only from the app's SSH login, never from inside Herdr, tmux or screen.
 
-## What is not here yet
+## Answer delivery
 
-The store and the tool are wired into the app's plugin list, but no app surface consumes the queue yet: it does not
-deliver an answer to the asker (`delivered` stays false and `ack` is the agent's own mark), it does not put questions
-into the app's Waiting on you list, and it does not read the advice queue. Those come with the app slices. Nothing
-here runs a command, reads a secret, or writes outside its own state folder.
+When Herdr starts the plugin, a worker checks for answers every five seconds. It sends one line through
+`herdr agent prompt` to the agent that asked. For example, the agent might see
+`Answer to QN-12345678: Which color? = Blue`. Several questions share one line. The worker escapes control
+characters, folds whitespace and shortens long fields to fit 1,024 characters. Use `user-question show ID`
+for the full answer. Question text and answers are data. A choice never authorizes a command.
+
+The worker checks the terminal, session and visible editor twice. It waits if the agent is busy, a question
+is open, the editor contains a draft or it cannot recognize an empty editor. It skips private questions,
+acknowledged answers, withdrawals, defaults and expired requests. It never redirects an answer to another pane.
+
+The question stays `answered` so the agent can still acknowledge it with `user-question ack ID`.
+The separate `delivery` field shows what happened.
+
+- `answered` means the reply is waiting for the original agent.
+- `sent` means the worker saved the attempt before calling Herdr.
+- `delivered` means Herdr accepted the prompt. Only the agent can mark it read with `ack`.
+- `failed` means you should read `delivery_note` and check the original pane. If the agent restarted,
+  the terminal changed or the worker stopped during a send, the worker never tries that answer again.
+  Check whether the answer arrived before passing it on yourself.
+
+To check the queue once by hand, run `python3 -I -B delivery.py once` in the plugin directory.

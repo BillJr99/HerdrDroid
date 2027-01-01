@@ -21,11 +21,23 @@ sha256 = "4bd770d82122f0afc16e0b234f4dfddd2b161ecfc00b7eee66cd0dfe6ca0d8a2"
 
 [[files]]
 path = "herdr-plugin.toml"
-sha256 = "32c6ba4ada3473a06c1bac6c167a933e4d74caaa74559bc4d0ced123a54883ff"
+sha256 = "1235c8fa421f4ed996512f36cd3e516a966a4c7d6031b94caed859b461a642ac"
 
 [[files]]
 path = "README.md"
-sha256 = "0ad1dad8ab2ca5319bd28a44336ec9e03f09a9d11f0566396383c625039844e5"
+sha256 = "9c0534ae7b82cd829360313a07053dadc330a9d7f80f7a07d6263dedbd8b6b43"
+
+[[files]]
+path = "delivery.py"
+sha256 = "9db2100817c9df94bcdd3a6ba0a31f9f936fa12e08445300c9665a510f7c17db"
+
+[[files]]
+path = "loop.py"
+sha256 = "dea1da934457f99fe85a4011b1038b8532572636f425b0795298d25a5066f2ac"
+
+[[files]]
+path = "private_panes.py"
+sha256 = "f2d448364fca0fa4e0c0e1cffd350f04a8bf37dbf835460ccec4c3f944c1b793"
 
 [[links]]
 name = "user-question"
