@@ -168,7 +168,7 @@ internal const val ASK_WAITED = "Your answer was not sent: the computer was away
 
 /**
  * 2.3.4: whether [now] is the same request as [old], filed or written anew: an answer to one is an answer to the other.
- * Only the times and the digest may differ. A text that the app has not in full proves nothing.
+ * Legacy servers may refresh the digest when only the timestamps differ. A text that the app has not in full proves nothing.
  */
 internal fun sameRequest(old: AskItem, now: AskItem): Boolean = old.copy(digest = now.digest, created = now.created, expires = now.expires) == now &&
     !now.cut && !now.masked && now.command.isNotBlank() && MASK !in now.command

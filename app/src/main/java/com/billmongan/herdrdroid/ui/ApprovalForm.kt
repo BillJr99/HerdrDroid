@@ -90,7 +90,7 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, m
     val batch = vm.waiting.batch
     val cards = (rows + batch.leftOver(place, rows)).sortedBy { it.item.created }
     val coding = batch.pendingAt(place).isNotEmpty()
-    if (cards.isEmpty() && !coding) return
+    if (cards.isEmpty() && !coding && !batch.frozen) return
     // Measure the controls first. Only the cards take the remaining height above the keyboard.
     Column(Modifier.heightIn(max = maxHeight).testTag("ask-form")) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).fillMaxWidth()

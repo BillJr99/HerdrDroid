@@ -96,20 +96,23 @@ class BatchCode224UiTest {
         try {
             val vm = rig.vm
             val batch = vm.waiting.batch
-            val chat = "${rig.a.server.id}|p2"
-            rig.a.ask("Q-1")
-            rig.a.ask("Q-2", tab = "other")
+            rig.a.ask("Q-1", tab = "other")
             rig.read()
             rig.send(rig.row("Q-1") to true, place = "list")
             batch.leave("list")
-            vm.screen = Screen.Agent("p2")
-            batch.enter(chat)
-            rule.setContent { ApprovalForm(vm, chat, listOf(rig.row("Q-2")), 900.dp) }
+            vm.screen = Screen.Agent("p1")
+            rule.setContent { AppScreens(vm) }
             rule.onNodeWithText("A batch waits for your code in Waiting on you.").assertIsDisplayed()
             rule.onNodeWithText("Open batch").performClick()
+            rule.onNodeWithTag("code-field").assertIsDisplayed().performTextInput("123")
             rule.runOnIdle {
                 assertEquals(Screen.Questions, vm.screen)
                 assertEquals("Q-1", batch.pendingAt("list").single().row.item.id)
+                assertEquals("123", batch.digits(rig.a.server.id))
+            }
+            rule.onNodeWithTag("code-back").performClick()
+            rule.runOnIdle {
+                assertEquals("", batch.digits(rig.a.server.id))
                 assertEquals(0, rig.a.answers.size + rig.a.decided.size)
             }
         } finally { rig.close() }
