@@ -255,14 +255,16 @@ def unsafe(record):
 
 
 def expire(records, now):
-    """An open question past its time ends. A complete, harmless default becomes its own state, never an answer."""
+    """An open question past its time ends. A complete, harmless default is its own state, never an answer: the
+    choice goes to `default_choices` and `answers` stays empty, so nothing reads it as the user's reply."""
     for record in records.values():
         if record["state"] != "open" or now < record["expires"]:
             continue
         chosen = [{"question": i, "label": q["default"], "text": None, "skipped": False}
                   for i, q in enumerate(record["questions"]) if q.get("default")]
         if not record["holds_work"] and len(chosen) == len(record["questions"]) and not unsafe(record):
-            record.update(state="defaulted", answers=chosen, decided_by="default", decided_at=int(now))
+            record.update(state="defaulted", answers=[], default_choices=chosen,
+                          note=DEFAULT_NOTE.strip(), decided_by="default", decided_at=int(now))
         else:
             record["state"] = "expired"
 
@@ -298,8 +300,10 @@ def item(record, now, full):
         return {"id": record["id"], "status": status, "private": True}
     row = {k: record[k] for k in ("id", "pane", "tab", "agent", "card", "holds_work", "created", "expires",
                                   "state", "questions", "answers", "decided_by", "delivered", "acked")}
-    row.update(status=status, private=priv, digest=digest({k: record[k] for k in CORE_KEYS}))
-    return row
+    row.update(status=status, private=priv, digest=digest({k: record[k] for k in CORE_KEYS}),
+               is_user_answer=record["state"] == "answered",
+               default_choices=record.get("default_choices") or [], note=record.get("note"),
+               delivery=delivery_of(record), delivery_note=delivery_note(record))
 
 
 def told(row, now):

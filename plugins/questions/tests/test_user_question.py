@@ -300,6 +300,66 @@ class Queue(unittest.TestCase):
         self.assertIn("default", text)
         self.assertIn("Question from helper", text)
 
+    def testADefaultKeepsTheAnswersEmptyInJsonAndSaysWhoDecided(self):
+        said = self.ask(one(label="Later", default="Later"))
+        self.now += 24 * 60 * 60 + 1
+        row = self.pick(said["id"])
+        # D1: a consumer that keys on a non-empty answers must not read the agent's own default as Bill's answer.
+        self.assertEqual("defaulted", row["status"])
+        self.assertEqual([], row["answers"])
+        self.assertEqual([{"question": 0, "label": "Later"}], row["default_choices"])
+        self.assertEqual(False, row["is_user_answer"])
+        self.assertIn("default", row["note"].lower())
+        # A real answer still carries its label in answers and says so.
+        asked = self.ask(one(label="Ship"))
+        self.answer(asked["id"])
+        answered = self.pick(asked["id"])
+        self.assertEqual([{"question": 0, "label": "Ship", "text": None, "skipped": False}], answered["answers"])
+        self.assertEqual(True, answered["is_user_answer"])
+        self.assertEqual([], answered.get("default_choices") or [])
+
+    def testAnsweredAndWithdrawnRecordsCarryNoFalseUserAnswer(self):
+        asked = self.ask(one(label="Ship"))
+        self.answer(asked["id"], answers=({"text": "go"},))
+        row = self.pick(asked["id"])
+        self.assertEqual("answered", row["status"])
+        self.assertEqual(True, row["is_user_answer"])
+        withdrawn = self.ask(one(label="Other"))
+        self.run_tool("withdraw", withdrawn["id"], env=APP)
+        gone = self.pick(withdrawn["id"])
+        self.assertEqual("withdrawn", gone["status"])
+        self.assertEqual([], gone["answers"])
+        self.assertEqual(False, gone["is_user_answer"])
+
+    def testAskStoresTheOccupantAndRefusesDeliveryWhenAnyPartIsMissing(self):
+        # D7: delivery needs the whole occupant. Old records without it still read.
+        full = dict(PANE, terminal="w9:tty1", session="sess-1")
+        pane = mock.patch.object(q, "current_pane", lambda: dict(full))
+        pane.start()
+        said = json.loads(self.run_tool("ask", "--file", self.ask_file(one()))[1])
+        record = self.records()[said["id"]]
+        self.assertEqual(["helper", "w9:tty1", "sess-1"], record["occupant"])
+        row = self.pick(said["id"])
+        self.assertEqual(["helper", "w9:tty1", "sess-1"], row["delivery"])
+        self.assertIsNone(row["delivery_note"])
+        self.answer(said["id"])
+        after = self.pick(said["id"])
+        self.assertEqual("answered", after["status"])
+        self.assertEqual(["helper", "w9:tty1", "sess-1"], after["delivery"])
+        pane.stop()
+        # One missing part: stored as missing, so delivery refuses rather than guessing a pane.
+        for broken in ({"agent": "", "pane": "w9:p1", "tab": "w9:t1", "terminal": "tty", "session": "s"},
+                       {"agent": "helper", "pane": "", "tab": "", "terminal": "", "session": ""}):
+            held = mock.patch.object(q, "current_pane", lambda b=broken: dict(b))
+            held.start()
+            made = json.loads(self.run_tool("ask", "--file", self.ask_file(one()))[1])
+            kept = self.records()[made["id"]]
+            self.assertIsNone(kept["occupant"])
+            seen = self.pick(made["id"])
+            self.assertIsNone(seen["delivery"])
+            self.assertIn("missing", (seen["delivery_note"] or "").lower())
+            held.stop()
+
     def testAPartialDefaultOrAnActionWordNeverFires(self):
         partial = self.ask(one(label="Later", default="Later"), one(label="Other"))
         action = self.ask(one(text="Merge the branch?", label="Go"))
