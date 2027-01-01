@@ -38,6 +38,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Let a running command's note leave its card by itself once the command starts."),
             WhatsNewItem("See a working pace for every agent by month, not only Claude and Codex.", WhatsNewTarget.USAGE),
             WhatsNewItem("Install the app's plugins from the Plugins screen, with no Manage step.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Approve a command with a hidden part by entering the code on the card.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Keep usage readings with relative reset labels merged under one account.", WhatsNewTarget.USAGE),
             WhatsNewItem("Stop Kiro's working line and Oh My Pi's shake meter suggestion from reading as drafts in the pane."),
             WhatsNewItem("Copy the text on the Draft in the pane card to the clipboard."),

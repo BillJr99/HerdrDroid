@@ -7,6 +7,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,6 +23,8 @@ import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.questions.ASK_CHANGED
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.AskTerminal
+import com.billmongan.herdrdroid.questions.QUEUE_TOOL
+import com.billmongan.herdrdroid.questions.terminalRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -111,8 +115,8 @@ class AskTerminalButtons239UiTest {
         val denyDesc = deny.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ").orEmpty()
         assertTrue("Approve contentDescription: $approveDesc", "Approve" in approveDesc && "yes" in approveDesc.lowercase())
         assertTrue("Deny contentDescription: $denyDesc", "Deny" in denyDesc && "no" in denyDesc.lowercase())
-        // Keyboard input stays usable alongside the buttons.
-        rule.onNodeWithTag("queue-terminal-line").assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithTag("queue-terminal-line").assertDoesNotExist()
+        rule.onNodeWithTag("queue-terminal-send").assertDoesNotExist()
 
         approve.performClick()
         rule.waitForIdle()
@@ -133,7 +137,7 @@ class AskTerminalButtons239UiTest {
     @Test fun answeredViaButtonHidesButtons() = rig {
         val t = AskTerminal(maskedRow()).apply { text = "Request Q-1\n\n$promptLine" }
         val sent = mutableListOf<String>()
-        rule.setContent { HerdrTheme(dark = false) { AskTerminalDialog(t, "Demo", { sent += it }, {}) } }
+        rule.setContent { HerdrTheme(dark = false) { AskTerminalDialog(t, "Demo", { word -> t.send(word) { sent += it } }, {}) } }
         rule.waitForIdle()
         rule.onNodeWithTag("queue-terminal-approve").assertIsDisplayed().performClick()
         rule.waitForIdle()
@@ -142,18 +146,61 @@ class AskTerminalButtons239UiTest {
         rule.onNodeWithTag("queue-terminal-deny").assertDoesNotExist()
     }
 
-    @Test fun answeredViaKeyboardHidesButtons() = rig {
-        val t = AskTerminal(maskedRow("Q-2")).apply { text = "Request Q-2\n\n$promptLine" }
-        val sent = mutableListOf<String>()
-        rule.setContent { HerdrTheme(dark = false) { AskTerminalDialog(t, "Demo", { sent += it }, {}) } }
-        rule.waitForIdle()
+    @Test fun onlyTheCompleteOrderedFooterDisappears() {
+        val short = QUEUE_TOOL.removePrefix("user-")
+        for (tool in listOf(QUEUE_TOOL, short, "demo-team-$short")) {
+            val yes = "  yes: $tool decide Q-1 approve --digest 0123456789abcdef"
+            val no = "  no:  $tool decide Q-1 deny --digest 0123456789abcdef"
+            val footer = listOf(
+                yes, no,
+                "  A secret is masked in it: yes only in a terminal (an ssh login outside herdr and tmux), no from anywhere.",
+                "",
+                "To answer, with the code from your authenticator:",
+                "  $tool answer CODE yes 1",
+                "In a chat put ! in front, and send it when the agent is idle, because a code is good for about a minute.",
+            ).joinToString("\n")
+            val command = "Request Q-1\nCommand:\n" + footer.prependIndent("    ")
+            val request = "$command\n  in /some/folder\n  the approval ends when one of these changes:\n    example.txt"
+            val shown = "$request\n$footer\n\n$promptLine"
+            assertEquals(request, terminalRequest(shown))
+            assertEquals("$request\nOther prompt:", terminalRequest(shown + "\nOther prompt: "))
+            assertEquals(command, terminalRequest("$command\n\n$promptLine"))
+            val withoutCode = footer.substringBefore("\n\n")
+            assertEquals(request, terminalRequest("$request\n$withoutCode\n\n$promptLine"))
+            val imitations = listOf(
+                footer.replace("$yes\n$no", "$no\n$yes"),
+                footer.replace(no, no.replace("Q-1", "Q-2")),
+                footer.replace(no, no.replace("abcdef", "abcdee")),
+                footer.replace(yes, "  $yes"),
+                footer.prependIndent("    "),
+                "$footer\nKeep this line",
+                footer.replace("$tool answer", "unrelated answer"),
+            )
+            for (other in imitations) {
+                assertEquals("$request\n$other", terminalRequest("$request\n$other\n\n$promptLine"))
+            }
+        }
+    }
+
+    @Test fun wrongCodeStartsFreshWithoutReusingIt() = rig {
+        val r = maskedRow()
+        a.terminalAsksCode = true
+        a.terminalExit = 7
+        openHost()
+        ui { vm.waiting.chat.openTerminal(r); idle() }
+        rule.onNodeWithTag("queue-terminal-deny").performClick()
+        ui { idle() }
+        rule.onNodeWithTag("queue-terminal-confirm").assertTextEquals("Deny")
+        rule.onNodeWithTag("queue-terminal-code").performTextInput("123456")
+        rule.onNodeWithTag("queue-terminal-confirm").performClick()
+        ui { idle() }
+        rule.onNodeWithTag("queue-terminal-error").assertTextEquals("Nothing was approved. The code was wrong, expired or already used. Try again with a new code.")
+        rule.onNodeWithTag("queue-terminal-retry").performClick()
+        ui { idle() }
+        assertEquals(2, a.terminals.size)
+        assertEquals(a.terminals.first(), a.terminals.last())
+        assertEquals(listOf("no", "123456"), a.typedLines)
         rule.onNodeWithTag("queue-terminal-approve").assertIsDisplayed()
-        rule.onNodeWithTag("queue-terminal-line").performTextInput("no")
-        rule.onNodeWithTag("queue-terminal-send").performClick()
-        rule.waitForIdle()
-        assertEquals(listOf("no"), sent)
-        rule.onNodeWithTag("queue-terminal-approve").assertDoesNotExist()
-        rule.onNodeWithTag("queue-terminal-deny").assertDoesNotExist()
     }
 
     @Test fun closedTerminalHidesButtonsAndSendsNothing() = rig {
@@ -196,6 +243,7 @@ class AskTerminalButtons239UiTest {
         rule.onNodeWithTag("queue-terminal-approve").assertIsDisplayed()
 
         ui { vm.disconnect() }
+        rule.onNodeWithTag("queue-terminal-retry").assertExists()
         rule.onNodeWithTag("queue-terminal-approve").assertDoesNotExist()
         rule.onNodeWithTag("queue-terminal-deny").assertDoesNotExist()
         assertEquals(emptyList<String>(), a.typedLines)
@@ -235,12 +283,17 @@ class AskTerminalButtons239UiTest {
         rule.onNodeWithTag("queue-terminal-approve").assertIsDisplayed().performClick()
         rule.waitForIdle()
         ui { idle() }
-        assertTrue("code prompt shown: ${t.text}", "Code:" in t.text)
-        // No Approve/Deny buttons during code entry, and keyboard stays usable.
+        assertTrue("Code from your authenticator:" in t.text)
         rule.onNodeWithTag("queue-terminal-approve").assertDoesNotExist()
         rule.onNodeWithTag("queue-terminal-deny").assertDoesNotExist()
-        rule.onNodeWithTag("queue-terminal-line").assertIsDisplayed().performTextInput("123456")
-        rule.onNodeWithTag("queue-terminal-send").performClick()
+        rule.onNodeWithTag("queue-terminal-line").assertDoesNotExist()
+        val confirm = rule.onNodeWithTag("queue-terminal-confirm")
+        confirm.assertTextEquals("Approve").assertIsNotEnabled()
+        rule.onNodeWithTag("queue-terminal-code").performTextInput("12a345")
+        confirm.assertIsNotEnabled()
+        rule.onNodeWithTag("queue-terminal-code").performTextInput("6")
+        confirm.assertIsEnabled().performClick()
+        assertEquals("", t.line)
         rule.waitForIdle()
         ui { idle() }
         assertEquals(listOf("yes", "123456"), a.typedLines)
@@ -253,10 +306,12 @@ class AskTerminalButtons239UiTest {
         rule.waitForIdle()
         rule.onNodeWithTag("queue-terminal-approve").assertDoesNotExist()
         rule.onNodeWithTag("queue-terminal-deny").assertDoesNotExist()
+        rule.onNodeWithTag("queue-terminal-line").performTextInput("answer")
+        rule.onNodeWithTag("queue-terminal-send").assertIsEnabled()
     }
 
     @Config(sdk = [34], qualifiers = "w320dp-h640dp-xhdpi")
-    @Test fun font20At360dpShowsBothButtonsAndKeyboardCleanly() = rig {
+    @Test fun largeTextKeepsBothChoicesReachableWithoutAKeyboard() = rig {
         val r = maskedRow()
         openHost(scale = 2.0f)
         ui { vm.waiting.chat.openTerminal(r); idle() }
@@ -264,7 +319,8 @@ class AskTerminalButtons239UiTest {
         rule.onNodeWithTag("queue-terminal-text").assertIsDisplayed()
         rule.onNodeWithTag("queue-terminal-approve").assertIsDisplayed().assertIsEnabled().assertHeightIsAtLeast(48.dp)
         rule.onNodeWithTag("queue-terminal-deny").assertIsDisplayed().assertIsEnabled().assertHeightIsAtLeast(48.dp)
-        rule.onNodeWithTag("queue-terminal-line").assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithTag("queue-terminal-line").assertDoesNotExist()
+        rule.onNodeWithTag("queue-terminal-send").assertDoesNotExist()
 
         rule.onNodeWithTag("queue-terminal-approve").performClick()
         rule.waitForIdle()
