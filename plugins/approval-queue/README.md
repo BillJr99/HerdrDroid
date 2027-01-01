@@ -64,9 +64,15 @@ it, the answer is refused. A request that expired or has an answer takes no othe
 **Without a code.** `decide` answers only over an SSH login, outside Herdr, tmux and screen.
 
 **With a code.** Once the [Approval code plugin](../approval-code/README.md), or another `user-totp`, has a code set up,
-every answer needs a code. In a terminal, `decide` asks for it there and does not show it. Without a terminal, `decide`
-ends with 5, and `answer` takes the code on standard input. If the code tool is there but does not work, nothing can be
+every yes needs a code. One code covers all the answers you send together: the app asks for it once, after **Send**, and
+`answer` reads it once from standard input. The code is checked before anything is decided. If it is wrong, expired or
+already used, nothing is answered. A request that changed in the meantime is left out and stays open, and the others go
+through. In a terminal, `decide` asks for the code there and does not show it. Without a terminal, `decide` ends with 5
+for a yes. A no lets nothing run, so it needs no code, only your own SSH login outside Herdr, tmux and screen. If the code tool is there but does not work, nothing can be
 answered until it is put right or removed.
+
+`list --json` has `"batch_code": true` when a code is set up, so the app knows that one code covers them all. It is true
+as well when the code tool is there but does not work.
 
 **Hidden parts.** A part of a command that looks like a password, token or key shows as `[masked]`. Such a request can't
 be approved from the app's card. Approve it in a terminal, also the one that **Approve in a terminal** opens in the app.
@@ -82,7 +88,7 @@ The hiding works from the shape of the text, so it does not find every secret. D
 | 2 | Unknown command or a bad argument |
 | 3 | The request changed, expired or is gone |
 | 4 | It already has an answer |
-| 5 | Not from this login, or a code is needed |
+| 5 | Not from this login, or a yes needs a code |
 | 6 | A part is hidden: approve it in a terminal |
 | 7 | The code was not accepted |
 | 20, 21, 22 | `result` only: open, denied, expired |
@@ -109,7 +115,8 @@ A program that runs as your user and sets out to get around the queue can do it.
 - edit the file and mark a request approved,
 - replace the queue, the code tool or their links,
 - read the code tool's key and work out codes,
-- open an SSH login of its own, if it can use one of your SSH keys, and answer without a code.
+- open an SSH login of its own, if it can use one of your SSH keys, and answer without a code. With a code set up, it
+  can still say no that way.
 
 The login check also passes an agent that you start in a plain SSH login, outside Herdr, tmux and screen. Set up a code
 to close that. If you need protection from a program that sets out to get around the queue, run it under another user.
@@ -118,6 +125,7 @@ to close that. If you need protection from a program that sets out to get around
 
 ```sh
 python3 -I -B plugins/approval-queue/tests/test_user_ask_queue.py
+python3 -I -B plugins/approval-queue/tests/test_batch_code.py
 ```
 
 The tests load the program as a Python module and replace its `home()` function in memory with a temporary folder. No
