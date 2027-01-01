@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.UsageChange
 import com.billmongan.herdrdroid.herdr.isEstimableWindow
 import com.billmongan.herdrdroid.herdr.resetMillis
+import com.billmongan.herdrdroid.herdr.resetTolerance
 import com.billmongan.herdrdroid.herdr.sameResetTime
 import com.billmongan.herdrdroid.herdr.shortReset
 import com.billmongan.herdrdroid.herdr.usageChange
@@ -90,8 +91,8 @@ internal data class UsageAccount(val agent: String, val readings: List<SourcedQu
 
 /**
  * 2.3.0: merges every server's saved readings into one entry per agent and one per account. Two readings of the
- * same window stay one entry, taking the newest; a different plan name, or the same window with reset times more than
- * ten minutes apart that are both still ahead, is a different account and gets its own named entry. History points from
+ * same window stay one entry, taking the newest; a different plan name, or the same window with reset times further
+ * apart than the label's precision and both still ahead, is a different account and gets its own named entry. History points from
  * every server are merged and identical points are kept once.
  */
 internal fun buildUsageAccounts(
@@ -126,7 +127,7 @@ internal fun buildUsageAccounts(
 
 /**
  * Same account by its windows, not just the fullest one (2.3.0): a shared label with any matching reset is the same
- * account; a shared label whose future resets are more than ten minutes apart is a different account; no shared
+ * account; a shared label whose future resets are further apart than the label's precision is a different account; no
  * window at all is a different account. A reset that has already passed says nothing and does not split them.
  */
 private fun sameAccount(a: QuotaReading, b: QuotaReading, nowMs: Long): Boolean {
@@ -137,10 +138,12 @@ private fun sameAccount(a: QuotaReading, b: QuotaReading, nowMs: Long): Boolean 
     for (label in shared) {
         val ls = left.getValue(label); val rs = right.getValue(label)
         if (ls.any { l -> rs.any { r -> sameResetTime(l.resets, a.at, r.resets, b.at) } }) return true
+        val tolerance = (ls.mapNotNull { it.resets } + rs.mapNotNull { it.resets })
+            .maxOfOrNull { resetTolerance(it) } ?: 10 * 60_000L
         val times = (ls.mapNotNull { it.resets?.let { t -> resetMillis(t, a.at) } } +
                 rs.mapNotNull { it.resets?.let { t -> resetMillis(t, b.at) } }).distinct()
         if (times.size > 1 && times.all { it > nowMs } &&
-            times.zipWithNext().any { kotlin.math.abs(it.first - it.second) > 10 * 60_000L }) return false
+            times.zipWithNext().any { kotlin.math.abs(it.first - it.second) > tolerance }) return false
     }
     return true
 }

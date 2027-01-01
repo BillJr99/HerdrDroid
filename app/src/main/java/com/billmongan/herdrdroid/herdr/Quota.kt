@@ -100,12 +100,22 @@ internal fun QuotaReading.real(): QuotaReading = copy(
     estimated = false,
 )
 
-/** Whether two reset texts name the same window: parsed times within ten minutes (the wording can differ by seconds, 2.3.0). */
+/** How far apart two readings of one reset may be and still be that reset: the label's own precision (2.3.23).
+ *  Minutes or a clock time stay ten minutes, an hour-only label gets an hour, a day-only label a day. */
+internal fun resetTolerance(reset: String): Long = when {
+    Regex("""(?i)\d+\s*(?:m|min|mins|minute|minutes)\b""").containsMatchIn(reset) -> 10 * 60_000L
+    Regex("""(?i)\d{1,2}:\d{2}|\d{1,2}\s*[ap]\.?m\.?").containsMatchIn(reset) -> 10 * 60_000L
+    Regex("""(?i)\d+\s*(?:h|hr|hrs|hour|hours)\b""").containsMatchIn(reset) -> 60 * 60_000L
+    Regex("""(?i)\d+\s*(?:d|day|days)\b""").containsMatchIn(reset) -> 24 * 3600_000L
+    else -> 10 * 60_000L
+}
+
+/** Whether two reset texts name the same window: parsed times within the label's precision (the wording can differ, 2.3.0; 2.3.23). */
 internal fun sameResetTime(left: String?, atLeft: Long, right: String?, atRight: Long): Boolean {
     if (left == null || right == null) return left == right
     val a = resetMillis(left, atLeft) ?: return left == right
     val b = resetMillis(right, atRight) ?: return left == right
-    return kotlin.math.abs(a - b) <= 10 * 60_000L
+    return kotlin.math.abs(a - b) <= maxOf(resetTolerance(left), resetTolerance(right))
 }
 
 internal fun resetMillis(reset: String, at: Long): Long? =
