@@ -1470,6 +1470,8 @@ The **Draft in the pane** card has a **Copy** button. It puts the text the card 
 
 No app path can save or put back Oh My Pi's or Kiro's own line. Every path that writes a saved draft into a pane first reads the box with colors, and those lines are not a draft on that read, so there is nothing to save. The app cannot have turned either line into typed text.
 
+A note that only says a command was sent, is running or finished well goes away by itself after a few seconds, so you do not have to tap **Dismiss**, and a screen reader keeps it up longer to read it. A note about a failed, unsure or waiting command, a changed question, an approval or a command that did not run stays until you dismiss it.
+
 ### 2.3.23
 
 **Waiting on you** shows the agent’s suggested choice while you wait for the coordinator’s recommendation. When you tap an answer, the card shows **Sending** right away. The next question can appear as soon as the screen changes. If the same question stays open for about two seconds, check it before tapping **Retry**.

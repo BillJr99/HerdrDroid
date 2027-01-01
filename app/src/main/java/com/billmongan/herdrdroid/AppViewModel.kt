@@ -91,6 +91,7 @@ import com.billmongan.herdrdroid.ui.leadsBackTo
 import com.billmongan.herdrdroid.ui.paneAttention
 import com.billmongan.herdrdroid.ui.pendingMessagePaneIds
 import com.billmongan.herdrdroid.ui.stuckPaneDraftIds
+import com.billmongan.herdrdroid.ui.wentThrough
 import androidx.compose.runtime.mutableStateMapOf
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.Transcript
@@ -104,6 +105,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import android.os.Build
 import android.os.SystemClock
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -175,6 +177,9 @@ private const val NOTICE_TICK_MS = 30_000L
 private const val KEY_REREADS = 7
 private const val SUBMIT_RECEIPT_MS = 700L
 private const val SUBMIT_STABLE_MS = 400L
+/** 2.3.24: how long a note that only says a command ran stays up, and how long a screen reader gets to read it. */
+private const val RUN_NOTE_MS = 6_000L
+private const val SPOKEN_RUN_NOTE_MS = 15_000L
 
 internal fun needText(n: Int): String = if (n == 1) "1 needs you" else "$n need you"
 
@@ -9757,8 +9762,11 @@ class AppViewModel internal constructor(
         readAfter(server, paneId)
     }
 
-    /** A short note on the screen that goes by itself after 5 seconds (1.4.3). */
+    /** A short note on the screen. */
     @Volatile private var flashCount = 0
+
+    /** The job that takes a self-dismissing note off by itself, so a newer note cancels the older one's clear. */
+    private var noticeJob: Job? = null
 
     private fun currentCardNote(feedback: ((String) -> Unit)?) {
         if (feedback != null) feedback.invoke(CURRENT_CARD_NOTE) else flash(CURRENT_CARD_NOTE)
@@ -9778,7 +9786,28 @@ class AppViewModel internal constructor(
         if (text in OVER_NOTES) return warn(text, current?.id, (screen as? Screen.Agent)?.paneId?.let(::pane))
         notice = text
         // Only a changed occupant loses the card that would show the refusal.
-        if (held == null) viewModelScope.launch { delay(5_000); if (notice == text) notice = null }
+        if (held == null) armNoticeClear(text)
+    }
+
+    /** A note that only says a command was sent, is running or finished well (2.3.24). */
+    private fun isRunNote(text: String) =
+        text.startsWith("Command sent to ") || text.startsWith("Running in Command tab ") || text.contains(" ran the command")
+
+    /**
+     * A note that nothing is left to do about goes away by itself: what went through ([wentThrough]), and a run note,
+     * which a screen reader gets longer to read ([ApprovalBatch.scheduleClear]). Every other note stays until it is dismissed.
+     */
+    private fun armNoticeClear(text: String) {
+        noticeJob?.cancel()
+        val run = isRunNote(text)
+        if (!run && !wentThrough(text)) return
+        var ms = 5_000L
+        if (run) {
+            val am = getApplication<Application>().getSystemService(AccessibilityManager::class.java)
+            ms = if (am.isTouchExplorationEnabled) SPOKEN_RUN_NOTE_MS else RUN_NOTE_MS
+            if (Build.VERSION.SDK_INT >= 29) ms = maxOf(ms, am.getRecommendedTimeoutMillis(ms.toInt(), AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS).toLong())
+        }
+        noticeJob = viewModelScope.launch { delay(ms); if (notice == text) notice = null }
     }
 
     /** A key as the card names it: "↓", "Enter", "Esc". */
