@@ -48,8 +48,8 @@ class HermesCompleteOnlyReply1231Test {
         }
     }
 
-    private suspend fun event(gw: Gateway, type: String, text: String, alreadyStreamed: Boolean? = null) {
-        val payload = JSONObject().put("text", text)
+    private suspend fun event(gw: Gateway, type: String, text: String?, alreadyStreamed: Boolean? = null) {
+        val payload = JSONObject().put("text", text ?: JSONObject.NULL)
         if (alreadyStreamed != null) payload.put("already_streamed", alreadyStreamed)
         gw.frames.emit(
             JSONObject().put("method", "event").put(
@@ -114,6 +114,65 @@ class HermesCompleteOnlyReply1231Test {
             event(gw, "message.complete", "Note")
             delay(20)
             assertEquals(listOf("Note"), texts(chat))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun textAfterAnInterimNoteStartsItsOwnReply() = runBlocking {
+        val gw = Gateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gw, scope, pollDelayMs = 60_000)
+            chat.start()
+            delay(20)
+            chat.newChat()
+            delay(20)
+            event(gw, "message.interim", "Looking.", alreadyStreamed = false)
+            event(gw, "message.delta", "Found it.")
+            event(gw, "message.complete", "Found it.")
+            delay(20)
+            assertEquals(listOf("Looking.", "Found it."), texts(chat))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun aStreamThatClosedItsTextIsNotRepeatedByItsComplete() = runBlocking {
+        val gw = Gateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gw, scope, pollDelayMs = 60_000)
+            chat.start()
+            delay(20)
+            chat.newChat()
+            delay(20)
+            event(gw, "message.delta", "Hel")
+            event(gw, "message.delta", "lo")
+            event(gw, "message.delta", null)
+            event(gw, "message.delta", " again")
+            event(gw, "message.complete", "Hello again")
+            delay(20)
+            assertEquals(listOf("Hello", " again"), texts(chat))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun theAnswerAfterAToolIsShownWithoutADelta() = runBlocking {
+        val gw = Gateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gw, scope, pollDelayMs = 60_000)
+            chat.start()
+            delay(20)
+            chat.newChat()
+            delay(20)
+            event(gw, "message.delta", "Let me look.")
+            event(gw, "tool.start", "")
+            event(gw, "message.complete", "All good.")
+            delay(20)
+            assertEquals(listOf("Let me look.", "All good."), texts(chat))
         } finally {
             scope.cancel()
         }
