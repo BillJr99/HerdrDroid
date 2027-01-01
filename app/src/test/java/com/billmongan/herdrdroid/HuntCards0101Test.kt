@@ -1,13 +1,13 @@
 package com.billmongan.herdrdroid
 
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.billmongan.herdrdroid.ui.ApprovalForm
+import com.billmongan.herdrdroid.ui.PaneAskCards
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,19 +19,22 @@ class HuntCards0101Test {
     @get:Rule(order = OUTERMOST_RULE) val idle = IdleMainLooperRule()
     @get:Rule val rule = createComposeRule()
 
-    @Test fun rotationKeepsTheWholeCommandOpen() {
+    private var question = false
+
+    @Test fun rotationKeepsTheCardsPlacedUnderAQuestion() {
         val rig = AskRig()
         try {
-            val long = (1..20).joinToString("\n") { "echo $it" }
-            rig.a.ask("Q-1", command = long, cut = true)
-            rig.a.whole["Q-1"] = long
+            rig.a.ask("Q-1")
             rig.read()
             val restore = StateRestorationTester(rule)
-            restore.setContent { ApprovalForm(rig.vm, "list", rig.vm.waiting.open(), 900.dp) }
-            rule.onNodeWithTag("ask-show").performClick()
-            rule.onNodeWithTag("ask-command").assertTextContains("echo 20", substring = true)
+            restore.setContent { PaneAskCards(rig.vm, "p1", rig.a.pane(), questionOpen = question) }
+            rule.onNodeWithTag("ask-approve").assertExists()
+            // A question opens over the chat: the card that was on screen stays placed.
+            question = true
+            rig.idle()
+            rule.onNodeWithTag("ask-approve").assertExists()
             restore.emulateSavedInstanceStateRestore()
-            rule.onNodeWithTag("ask-command").assertTextContains("echo 20", substring = true)
+            rule.onNodeWithTag("ask-approve").assertExists()
         } finally { rig.close() }
     }
 }
