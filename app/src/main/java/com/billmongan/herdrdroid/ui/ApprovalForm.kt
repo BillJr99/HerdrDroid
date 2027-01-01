@@ -336,7 +336,7 @@ private fun adviceRoom(): Dp = maxOf(48.dp, with(LocalDensity.current) { (ADVICE
  */
 @Composable
 private fun Recommendation(hint: AskHint, own: Boolean) {
-    var all by rememberSaveable(hint) { mutableStateOf(false) }
+    var all by rememberSaveable { mutableStateOf(false) }
     var cut by remember(hint) { mutableStateOf(false) }
     val lead = hint.coordinator
     val line = if (lead) "${quoted(hint.reason)} (coordinator${if (own) ", the agent that asks" else ""})"
