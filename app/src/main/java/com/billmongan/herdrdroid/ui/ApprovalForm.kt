@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -238,7 +239,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, now: Lo
     val own = hint != null && ownName(hint, item, name)
     val suggested = hint?.let { suggestedText(it, item, name) }
     val advice = com.billmongan.herdrdroid.questions.onCard(waiting.batch.advice.note(row))
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     /** The tool takes a yes only in a terminal. */
     val terminal = hidden
     val odd = listOfNotNull(item.command, whole).any { it.isNotBlank() && !BangCommands.valid(it) }
@@ -335,7 +336,7 @@ private fun adviceRoom(): Dp = maxOf(48.dp, with(LocalDensity.current) { (ADVICE
  */
 @Composable
 private fun Recommendation(hint: AskHint, own: Boolean) {
-    var all by remember(hint) { mutableStateOf(false) }
+    var all by rememberSaveable(hint) { mutableStateOf(false) }
     var cut by remember(hint) { mutableStateOf(false) }
     val lead = hint.coordinator
     val line = if (lead) "${quoted(hint.reason)} (coordinator${if (own) ", the agent that asks" else ""})"

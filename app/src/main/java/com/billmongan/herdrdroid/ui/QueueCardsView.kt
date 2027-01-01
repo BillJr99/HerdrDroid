@@ -164,7 +164,7 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     val waiting = vm.waiting
     val chat = waiting.chat
     /** The cards that were on screen, which a question does not send away. */
-    val placed = remember(server, paneId) { HashSet<String>() }
+    var placed by rememberSaveable(server, paneId) { mutableStateOf(setOf<String>()) }
     val text = vm.newestText(pane)
     val all = chat.rows(server, pane, text)
     val done = chat.done(server, pane, placed)
@@ -174,7 +174,7 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     DisposableEffect(place) { batch.enter(place); onDispose { batch.exit(place) } }
     chat.stalled(server, pane).forEach { r -> key(r.key) { AskNudge(chat, r) } }
     val rows = all.filter { !questionOpen || it.noteKey in placed }
-    rows.forEach { placed += it.noteKey }
+    if (rows.any { it.noteKey !in placed }) placed = placed + rows.map { it.noteKey }
     val sent = batch.resultsAt(place)
     if (!batch.frozen && all.isEmpty() && done.isEmpty() && others == 0 && sent.isEmpty()) {
         // The queue's command has no Run card here, so its place says why there is nothing.
