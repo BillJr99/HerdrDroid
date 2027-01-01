@@ -131,6 +131,8 @@ internal class HermesPromptOpenTokens(
  */
 internal class HermesQuestionWatch(private val gateway: HermesGatewayPort) {
     private val lane = Mutex()
+    private val resumes = com.billmongan.herdrdroid.hermes.GatewayResumes(gateway)
+    private var previous = emptyList<GatewayPrompt>()
     @Volatile private var closed = false
 
     data class Snapshot(val states: List<HermesLiveState>, val prompts: List<GatewayPrompt>)
@@ -139,16 +141,25 @@ internal class HermesQuestionWatch(private val gateway: HermesGatewayPort) {
 
     suspend fun readState(skip: Set<String>): Snapshot? = observe {
         val active = gatewayStep("watch list") { gateway.request("session.active_list", timeoutMs = 15_000) }
-        Snapshot(HermesLiveState.fromResult(active), listGatewayQuestions(gateway, skip, active))
+        checkNotNull(active.optJSONArray("sessions"))
+        val prompts = listGatewayQuestions(gateway, skip, active, previous, resumes)
+        if (prompts.size != previous.size) com.billmongan.herdrdroid.diag.DiagLog.log("hermes", "watch prompts=${prompts.size}")
+        previous = prompts
+        Snapshot(HermesLiveState.fromResult(active), prompts)
     }
 
     suspend fun contains(session: HermesSession, key: GatewayPromptKey): Boolean =
-        observe { readGatewayQuestions(gateway, session).any { it.key == key } } == true
+        observe { readGatewayQuestions(gateway, session, resumes).any { it.key == key } } == true
 
     private suspend fun <T> observe(read: suspend () -> T): T? = lane.withLock {
         if (closed) return@withLock null
         try {
-            if (!gateway.open) gateway.connect()
+            if (!gateway.open) try {
+                gateway.connect()
+            } catch (e: CancellationException) {
+                gateway.close()
+                throw e
+            }
             if (closed) {
                 gateway.close()
                 return@withLock null
@@ -167,6 +178,7 @@ internal class HermesQuestionWatch(private val gateway: HermesGatewayPort) {
 
     fun close() {
         closed = true
+        resumes.close()
         gateway.close()
     }
 }

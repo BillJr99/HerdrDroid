@@ -152,6 +152,20 @@ class HermesQuestionWatch2212Test {
         watch.close()
     }
 
+    @Test fun fastWatchLogsOnlyCountChanges() = kotlinx.coroutines.test.runTest {
+        val watch = HermesQuestionWatch(Gateway())
+        val log = com.billmongan.herdrdroid.diag.DiagLog
+        log.clear()
+        watch.read(emptySet())
+        val before = log.text()
+        assertTrue(before.contains("watch prompts=2"))
+        repeat(100) { watch.read(emptySet()) }
+        assertEquals(before, log.text())
+        watch.read(setOf("tg-two"))
+        assertTrue(log.text().contains("watch prompts=1"))
+        watch.close()
+    }
+
     @Test fun aLateConversationKeepsItsAlertAndDetachesOnce() = kotlinx.coroutines.test.runTest {
         val gateway = Gateway()
         val watch = HermesQuestionWatch(gateway)

@@ -120,6 +120,20 @@ class HermesGatewayPrompts2212Test {
         observer.close()
     }
 
+    @Test fun aViewerWithoutAReplyExpiresWithItsSocket() = runTest {
+        val gw = Fake { method, _ ->
+            if (method == "session.active_list") activeList else kotlinx.coroutines.awaitCancellation()
+        }
+        val observer = HermesGatewayPromptObserver(gw)
+        assertTrue(observer.read()!!.prompts.isEmpty())
+        assertEquals(10_000L, testScheduler.currentTime)
+        assertTrue(gw.open)
+        advanceTimeBy(50_001)
+        assertFalse(gw.open)
+        assertEquals(1, gw.closes)
+        observer.close()
+    }
+
     @Test fun unchangedFastPollsAreSilent() = runTest {
         val observer = HermesGatewayPromptObserver(gateway())
         val log = com.billmongan.herdrdroid.diag.DiagLog

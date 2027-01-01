@@ -5239,8 +5239,9 @@ class AppViewModel internal constructor(
         val wake = hermesWake
         val watch = hermesPromptWatch(s)
         val read = watch.readState(setOfNotNull(hermes?.externalPromptSnapshotSession?.id))
-        if (hermesQuestionWatch !== watch || ssh !== s || wake != hermesWake) return
+        if (hermesQuestionWatch !== watch || ssh !== s) return
         if (read == null) {
+            if (wake != hermesWake) return
             hermesLiveStates = emptyList()
             hermesFeedFailures = (hermesFeedFailures + 1).coerceAtMost(10)
             hermesFeedRetryAt = System.currentTimeMillis() +

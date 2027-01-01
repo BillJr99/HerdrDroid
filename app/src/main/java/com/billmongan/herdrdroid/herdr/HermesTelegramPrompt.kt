@@ -45,7 +45,8 @@ internal object HermesTelegramPrompt {
     /** Message headers cannot introduce an actionable prompt. */
     private fun isBotHeader(row: String): Boolean = row.trimEnd() in BOT_HEADERS
 
-    /** Plugin notes that withhold answers on a still-pending prompt. */
+    /** Known notes withhold answers. An unknown note ends note collection and leaves the card open.
+     * Only a matching receipt or an older unnumbered receipt settles the request. */
     private fun isLivePromptNote(note: String): Boolean {
         val s = squash(note).lowercase()
         return "onlybeansweredintelegram" in s ||

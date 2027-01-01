@@ -8,7 +8,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -219,14 +218,16 @@ internal suspend fun <T> gatewayStep(step: String, action: suspend () -> T): T {
         failure = " ${e.javaClass.simpleName}"
         throw e
     } finally {
-        DiagLog.log("hermes", "$step ${(System.nanoTime() - start) / 1_000_000} ms$failure")
+        val elapsed = (System.nanoTime() - start) / 1_000_000
+        if (failure.isNotEmpty() || elapsed > 1_000) DiagLog.log("hermes", "$step $elapsed ms$failure")
     }
 }
 
 /** A successful empty read clears that session. A failed read cannot settle a prompt. */
 internal suspend fun readGatewayPrompts(
     gw: HermesGatewayPort, states: List<HermesLiveState>, ownKey: String? = null,
-    previous: List<GatewayPrompt> = emptyList(), publish: (List<GatewayPrompt>) -> Unit = {},
+    previous: List<GatewayPrompt> = emptyList(), resumes: GatewayResumes = GatewayResumes(gw),
+    publish: (List<GatewayPrompt>) -> Unit = {},
 ): List<GatewayPrompt> = coroutineScope {
     val sessions = waitingMessagingSessions(states, ownKey).distinctBy { it.id }
     val bySession = sessions.associate { it.id to previous.filter { p -> p.sessionId == it.id } }.toMutableMap()
@@ -236,31 +237,22 @@ internal suspend fun readGatewayPrompts(
     sessions.map { session ->
         async {
             val sid = checkNotNull(session.id)
-            var snap: JSONObject? = null
-            try {
-                val fresh = try {
-                    gatewayStep("resume") {
-                        val reply = withTimeout(10_000) {
-                            gw.request("session.resume", JSONObject().put("session_id", sid).put("omit_messages", true), timeoutMs = 10_000)
-                        }
-                        snap = reply
-                        checkNotNull(gatewayPromptsFromSnapshot(reply, sid, session.source.orEmpty()))
-                    }
-                } catch (e: Exception) {
-                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
-                    currentCoroutineContext().ensureActive()
-                    null
+            val fresh = try {
+                gatewayStep("resume") {
+                    checkNotNull(gatewayPromptsFromSnapshot(resumes.snapshot(sid), sid, session.source.orEmpty()))
                 }
-                updates.withLock {
-                    if (fresh == null) {
-                        skipped++
-                        DiagLog.log("hermes", "resume skipped=$skipped")
-                    }
-                    bySession[sid] = fresh ?: bySession.getValue(sid).map { it.copy(checking = true) }
-                    publish(bySession.values.flatten())
+            } catch (e: Exception) {
+                if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                currentCoroutineContext().ensureActive()
+                null
+            }
+            updates.withLock {
+                if (fresh == null) {
+                    skipped++
+                    DiagLog.log("hermes", "resume skipped=$skipped")
                 }
-            } finally {
-                if (snap != null) withContext(NonCancellable) { detach(gw, sid, snap) }
+                bySession[sid] = fresh ?: bySession.getValue(sid).map { it.copy(checking = true) }
+                publish(bySession.values.flatten())
             }
         }
     }.awaitAll()
@@ -274,11 +266,11 @@ internal class HermesGatewayPromptObserver(private val gateway: HermesGatewayPor
     private val lane = Mutex()
     @Volatile private var closed = false
     private var expiry: Job? = null
-    private var epoch = 0L
+    private val resumes = GatewayResumes(gateway)
+    private var count = 0
 
     fun pause(scope: CoroutineScope) {
         if (expiry != null || closed) return
-        epoch++
         expiry = scope.launch {
             delay(60_000)
             gateway.close()
@@ -292,10 +284,14 @@ internal class HermesGatewayPromptObserver(private val gateway: HermesGatewayPor
 
     suspend fun read(previous: List<GatewayPrompt> = emptyList(), publish: (List<GatewayPrompt>) -> Unit = {}): Snapshot? = lane.withLock {
         if (closed || expiry != null) return@withLock null
-        val started = epoch
-        fun current() = !closed && started == epoch
+        fun current() = !closed && expiry == null
         try {
-            if (!gateway.open) gateway.connect()
+            if (!gateway.open) try {
+                gateway.connect()
+            } catch (e: CancellationException) {
+                gateway.close()
+                throw e
+            }
             if (closed || expiry?.isCompleted == true) gateway.close()
             if (!current()) return@withLock null
             val states = gatewayStep("list") {
@@ -304,7 +300,11 @@ internal class HermesGatewayPromptObserver(private val gateway: HermesGatewayPor
                 HermesLiveState.fromResult(response)
             }
             if (!current()) return@withLock null
-            val prompts = readGatewayPrompts(gateway, states, previous = previous) { if (current()) publish(it) }
+            val prompts = readGatewayPrompts(gateway, states, previous = previous, resumes = resumes) { if (current()) publish(it) }
+            if (current() && prompts.size != count) {
+                count = prompts.size
+                DiagLog.log("hermes", "prompts=$count")
+            }
             if (current()) Snapshot(states, prompts) else null
         } catch (e: Exception) {
             if (e is CancellationException && e !is TimeoutCancellationException) throw e
@@ -316,6 +316,7 @@ internal class HermesGatewayPromptObserver(private val gateway: HermesGatewayPor
 
     fun close() {
         closed = true
+        resumes.close()
         expiry?.cancel()
         gateway.close()
     }
