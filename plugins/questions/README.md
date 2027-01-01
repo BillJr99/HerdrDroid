@@ -157,8 +157,22 @@ The advice reader does not read this queue.
 
 ## Question hooks
 
-You can send a choice to **Waiting on you** while the agent continues other work. Install the Questions
-plugin and open the queue on your phone first. The plugin does not change any agent settings.
+Install or update **Questions** in the app and open **Waiting on you**. Claude Code can now
+send an `AskUserQuestion` dialog to the phone and keep working. Only Claude Code queues
+questions automatically. Codex, OpenCode, Gemini CLI, Pi and all other agents keep their usual dialogs.
+
+Before you confirm, the app names the file it will edit on the server. It adds one
+`^AskUserQuestion$` entry under `hooks.PreToolUse` in `~/.claude/settings.json`.
+If the file exists, the app saves a dated copy beside it before replacing it. It keeps the
+file permissions and the order of existing entries. A second install leaves the entry alone.
+Turning Questions off or uninstalling it removes only the entry the app added.
+If you added the example below yourself, remove it yourself when you no longer need it.
+
+Check the Questions row for the current setting. [Claude Code watches for settings changes](https://code.claude.com/docs/en/hooks-guide).
+If `/hooks` still does not list the new hook after a few seconds, restart Claude Code.
+If the settings file contains invalid JSON, is a link or changed during the edit, the app
+leaves it alone. Check the file on the server and follow the manual steps below.
+The server reports the result without sending the settings to your phone.
 
 The phone sets `HERDRDROID_QUESTION_CARDS=1` when its card reader calls `user-question list --json`
 over SSH, with or without `--private`. The server records the poll time in `cards-ready`. The hook checks that the poll and the
@@ -175,7 +189,7 @@ and tells the agent the queue id in one line. The answer arrives separately.
 
 ### Claude Code
 
-Add this entry to the existing [PreToolUse hooks](https://code.claude.com/docs/en/hooks#pretooluse).
+For manual setup, add this entry to the existing [PreToolUse hooks](https://code.claude.com/docs/en/hooks#pretooluse).
 Keep other hooks in place. Remove this entry to return to live questions.
 
 ```json

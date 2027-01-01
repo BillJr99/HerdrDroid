@@ -26,6 +26,7 @@ import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.PluginWork
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -133,6 +134,23 @@ class PluginsSettings2233UiTest {
         assertEquals(install, pluginButton(AppPlugin.HERDR_BRIDGE, own, null))
         assertEquals(install, pluginButton(AppPlugin.HERDR_BRIDGE, own.copy(own = AppPlugin.HERDR_BRIDGE.folder), null))
         assertTrue(checkNotNull(pluginStateText(p, PluginState.Unknown("why"))).startsWith("Could not check"))
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
+    fun questionsNamesTheSettingsFileAndShowsQueueing() = screen(AppPlugin.QUESTIONS) {
+        settled()
+        button(AppPlugin.QUESTIONS).performClick()
+        rule.onNodeWithTag("plugin-confirm-text").assertTextContains("~/.claude/settings.json", substring = true)
+            .assertTextContains("AskUserQuestion", substring = true)
+        assertFalse(a.plugins.questionsOn)
+        rule.onNodeWithTag("plugin-confirm").performClick()
+        rule.waitUntil(10_000) { rule.runOnIdle { vm.pluginChecks.work(a.server.id, AppPlugin.QUESTIONS)?.running == false } }
+        rule.onNodeWithTag("question-hooks-questions-fixture-a").performScrollTo()
+            .assertTextContains("Questions queue by themselves: on", substring = true)
+        com.github.takahirom.roborazzi.captureScreenRoboImage("build/reports/tests/questions/automatic.png",
+            roborazziOptions = com.github.takahirom.roborazzi.RoborazziOptions(taskType = com.github.takahirom.roborazzi.RoborazziTaskType.Record))
     }
 
     @Test fun installAsksOnceThenRunsAndTheButtonGoes() = screen {

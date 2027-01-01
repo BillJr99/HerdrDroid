@@ -67,6 +67,51 @@ class DeliveryTest(unittest.TestCase):
         path = self.home / "typed.txt"
         return path.read_text().splitlines() if path.exists() else []
 
+    def test_installed_hook_to_phone_and_back_to_same_pane(self):
+        self.save(delivered=True)
+        script = ROOT.parents[1] / "app/src/main/assets/question_hooks.py"
+        spec = importlib.util.spec_from_file_location("settings_editor", script)
+        editor = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(editor)
+        self.assertEqual("ok", editor.configure(self.home, "on"))
+        settings = json.loads((self.home / ".claude/settings.json").read_bytes())
+        entry, = settings["hooks"]["PreToolUse"]
+        self.assertEqual("^AskUserQuestion$", entry["matcher"])
+        self.assertEqual('exec "$HOME/.local/bin/user-question" hook', entry["hooks"][0]["command"])
+        self.snapshot(agent="claude")
+        self.put("screen.txt", "Earlier output\n────────\n❯ \n────────\n  claude-3.7\n")
+        who = dict(agent="claude", tab="t1", pane="p1", occupant=["claude", "a", "first"])
+        event = dict(hook_event_name="PreToolUse", tool_name="AskUserQuestion", tool_input=dict(questions=[
+            dict(header="Color", question="Which color?", options=[dict(label="Blue"), dict(label="Red")]),
+            dict(header="Size", question="Which size?", options=[dict(label="Large"), dict(label="Small")]),
+        ]))
+        env = {"SSH_CONNECTION": "test", "HERDRDROID_QUESTION_CARDS": "1"}
+
+        def app(args):
+            rc, out, _ = self.store.run(args, None, env, lambda: ["sshd"], lambda: 120)
+            self.assertEqual(0, rc)
+            return json.loads(out)
+
+        with patch.object(self.worker.time, "time", return_value=120), self.worker.sender_lock() as fd:
+            os.write(fd, b"1")
+            os.utime(fd, (120, 120))
+            app(["list", "--json"])
+            with patch.object(self.store, "current_pane", return_value=who):
+                result = self.store.question_hook(json.dumps(event).encode(), 120)
+            item, = [i for i in app(["list", "--json"])["items"] if i["status"] == "open"]
+            self.assertIn(item["id"], result["hookSpecificOutput"]["permissionDecisionReason"])
+            self.assertEqual(2, len(item["questions"]))
+            self.put("answer.json", json.dumps(dict(answers=[dict(question=0, label="Blue"), dict(question=1, label="Small")])))
+            rc, _, _ = self.store.run(["answer", item["id"], "--digest", item["digest"], "--via", "app",
+                                       "--file", str(self.home / "answer.json")], None, env, lambda: ["sshd"], lambda: 120)
+            self.assertEqual(0, rc)
+            self.worker.deliver_pending()
+        sent, = self.sent()
+        self.assertTrue(sent.startswith("p1\tAnswer to " + item["id"]))
+        self.assertIn("Blue", sent)
+        self.assertIn("Small", sent)
+        self.assertEqual("ok", editor.configure(self.home, "off"))
+
     def test_delivers_once(self):
         self.run_once()
         row = self.run_once()
