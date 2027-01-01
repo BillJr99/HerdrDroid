@@ -231,6 +231,26 @@ class QuestionDeckTest {
         assertEquals(2, tool.calls.count { "'info'" in it })
     }
 
+    @Test fun pluginUpgradeIsDetectedAfterOneMinuteOnSameConnection() = rig { tool, _ ->
+        tool.rejectPrivate = true
+        tool.modern = false
+        load(tool)
+        load(tool)
+        assertFalse(deck.visible().single().canAnswer)
+        tool.rejectPrivate = false
+        tool.modern = true
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(59))
+        load(tool)
+        assertEquals(1, tool.calls.count { "'--private'" in it })
+        assertEquals(1, tool.calls.count { "'info'" in it })
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(1))
+        load(tool)
+        assertEquals(2, tool.calls.count { "'--private'" in it })
+        assertEquals(2, tool.calls.count { "'info'" in it })
+        assertEquals(4, tool.calls.count { "'list'" in it })
+        assertTrue(deck.visible().single().canAnswer)
+    }
+
     @Test fun approvalsFinishWhileQuestionIsStillReading() = rig { tool, _ ->
         tool.waitList = CompletableDeferred()
         try {
