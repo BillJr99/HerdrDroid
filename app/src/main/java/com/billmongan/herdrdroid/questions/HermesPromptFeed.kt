@@ -7,7 +7,6 @@ import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
 import com.billmongan.herdrdroid.hermes.hermesClarifyLabelIsUnchanged
 import com.billmongan.herdrdroid.hermes.isHermesMessagingSource
 import com.billmongan.herdrdroid.hermes.visibleHermesCommand
-import com.billmongan.herdrdroid.hermes.gatewayStep
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -62,11 +61,12 @@ internal suspend fun listGatewayQuestions(
         // Keep the source only. The native title and preview may carry gateway routing metadata.
         sessions += HermesSession(id, "${hermesSessionSourceLabel(source)} conversation", "", 0.0, source, true, null)
     }
+    resumes.retainSessions(sessions.map { it.id }.toSet())
     val prompts = coroutineScope {
         sessions.distinctBy { it.id }.map { session ->
             async {
                 try {
-                    gatewayStep("watch resume") { readGatewayQuestions(gateway, session, resumes) }
+                    readGatewayQuestions(gateway, session, resumes)
                 } catch (e: Exception) {
                     if (e is CancellationException && e !is TimeoutCancellationException) throw e
                     currentCoroutineContext().ensureActive()
@@ -75,7 +75,7 @@ internal suspend fun listGatewayQuestions(
             }
         }.awaitAll().flatten()
     }
-    return if (gateway.connectionIdentity === connection) prompts else previous.filter { old -> sessions.any { it.id == old.key.sessionId } }
+    return if (gateway.connectionIdentity == null || gateway.connectionIdentity === connection) prompts else previous.filter { old -> sessions.any { it.id == old.key.sessionId } }
 }
 
 /** A fresh, transcript-free snapshot. Detach the observer without ending or resetting the session. */

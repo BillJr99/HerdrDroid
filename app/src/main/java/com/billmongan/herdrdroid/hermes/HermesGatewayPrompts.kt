@@ -230,27 +230,21 @@ internal suspend fun readGatewayPrompts(
     publish: (List<GatewayPrompt>) -> Unit = {},
 ): List<GatewayPrompt> = coroutineScope {
     val sessions = waitingMessagingSessions(states, ownKey).distinctBy { it.id }
-    val bySession = sessions.associate { it.id to previous.filter { p -> p.sessionId == it.id } }.toMutableMap()
+    val bySession = sessions.associate { checkNotNull(it.id) to previous.filter { p -> p.sessionId == it.id } }.toMutableMap()
     val updates = Mutex()
-    var skipped = 0
+    resumes.retainSessions(bySession.keys)
     publish(bySession.values.flatten())
     sessions.map { session ->
         async {
             val sid = checkNotNull(session.id)
             val fresh = try {
-                gatewayStep("resume") {
-                    checkNotNull(gatewayPromptsFromSnapshot(resumes.snapshot(sid), sid, session.source.orEmpty()))
-                }
+                checkNotNull(gatewayPromptsFromSnapshot(resumes.snapshot(sid), sid, session.source.orEmpty()))
             } catch (e: Exception) {
                 if (e is CancellationException && e !is TimeoutCancellationException) throw e
                 currentCoroutineContext().ensureActive()
                 null
             }
             updates.withLock {
-                if (fresh == null) {
-                    skipped++
-                    DiagLog.log("hermes", "resume skipped=$skipped")
-                }
                 bySession[sid] = fresh ?: bySession.getValue(sid).map { it.copy(checking = true) }
                 publish(bySession.values.flatten())
             }

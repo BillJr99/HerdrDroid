@@ -191,6 +191,25 @@ class HermesQuestionWatch2212Test {
         watch.close()
     }
 
+    @Test fun aFailedDetachDoesNotWithdrawTheNotificationSnapshot() = kotlinx.coroutines.test.runTest {
+        val gateway = Gateway().apply { failDetach = true }
+        val watch = HermesQuestionWatch(gateway)
+        val cards = checkNotNull(watch.read(setOf("tg-two")))
+        assertEquals("tg-one", cards.single().key.sessionId)
+        assertFalse(gateway.open)
+        watch.close()
+    }
+
+    @Test fun replacementWatchPreservesAlertsOnItsFirstFailure() = kotlinx.coroutines.test.runTest {
+        val first = HermesQuestionWatch(Gateway())
+        val previous = checkNotNull(first.read(emptySet()))
+        first.close()
+        val watch = HermesQuestionWatch(Gateway().apply { slowMiddle = true }, previous)
+        val next = checkNotNull(watch.read(emptySet()))
+        assertTrue(next.containsAll(previous))
+        watch.close()
+    }
+
     @Test fun transientFailureDoesNotWithdrawAnAlert() = kotlinx.coroutines.test.runTest {
         val gateway = Gateway()
         val watch = HermesQuestionWatch(gateway)
@@ -206,6 +225,7 @@ class HermesQuestionWatch2212Test {
         override val frames = MutableSharedFlow<JSONObject>()
         val calls = mutableListOf<Pair<String, JSONObject>>()
         val declines = mutableListOf<Pair<Any, String>>()
+        var failDetach = false
         var failList = false
         var slowList = false
         var slowMiddle = false
@@ -233,7 +253,7 @@ class HermesQuestionWatch2212Test {
                     .put("subscription_id", "sub").put("execution_generation", 2)
                     .put("prompts", JSONArray().put(JSONObject().put("kind", "approval").put("prompt_id", "p")
                         .put("execution_generation", 2)))
-                "session.detach" -> JSONObject()
+                "session.detach" -> if (failDetach) error("detach failed") else JSONObject()
                 else -> error("Unexpected request: $method")
             }
         }

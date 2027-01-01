@@ -5256,7 +5256,7 @@ class AppViewModel internal constructor(
     }
 
     private fun hermesPromptWatch(link: HerdrSsh): HermesQuestionWatch =
-        hermesQuestionWatch ?: HermesQuestionWatch(HermesGateway.observer(link)).also { hermesQuestionWatch = it }
+        hermesQuestionWatch ?: HermesQuestionWatch(HermesGateway.observer(link), hermesFeedPrompts).also { hermesQuestionWatch = it }
 
     private fun stopHermesPromptWatch() {
         hermesQuestionWatch?.close()

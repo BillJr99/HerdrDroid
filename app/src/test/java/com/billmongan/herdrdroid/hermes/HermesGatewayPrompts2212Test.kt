@@ -120,6 +120,58 @@ class HermesGatewayPrompts2212Test {
         observer.close()
     }
 
+    @Test fun failedDetachDoesNotLoseTheSnapshot() = checkDetach(false)
+
+    @Test fun stalledDetachDoesNotDelayTheSnapshot() = checkDetach(true)
+
+    private fun checkDetach(stalled: Boolean) = runTest {
+        val gw = Fake { method, _ ->
+            when (method) {
+                "session.active_list" -> activeList
+                "session.resume" -> { delay(55); snapshot(approval()) }
+                else -> if (stalled) kotlinx.coroutines.awaitCancellation() else error("detach failed")
+            }
+        }
+        val observer = HermesGatewayPromptObserver(gw)
+        val cards = observer.read()!!.prompts
+        assertEquals(55L, testScheduler.currentTime)
+        assertEquals(sid, cards.single().sessionId)
+        if (stalled) {
+            observer.read(cards)
+            assertEquals(1, gw.methods.count { it == "session.resume" })
+            advanceTimeBy(3_001)
+        }
+        assertFalse(gw.open)
+        observer.close()
+    }
+
+    @Test fun repeatedFailuresAndPendingReadsLogOnlyTransitions() = runTest {
+        var attempt = 0
+        val gw = Fake { method, _ ->
+            when (method) {
+                "session.active_list" -> activeList
+                "session.resume" -> {
+                    if (++attempt <= 2) error("invented")
+                    if (attempt == 3) delay(25_000)
+                    snapshot(approval())
+                }
+                else -> JSONObject()
+            }
+        }
+        val observer = HermesGatewayPromptObserver(gw)
+        val log = com.billmongan.herdrdroid.diag.DiagLog
+        log.clear()
+        observer.read()
+        val failure = log.text()
+        assertTrue(failure.contains("resume skipped=1"))
+        repeat(5) { observer.read() }
+        assertEquals(failure, log.text())
+        advanceTimeBy(15_001)
+        observer.read()
+        assertTrue(log.text().contains("resume recovered"))
+        observer.close()
+    }
+
     @Test fun aViewerWithoutAReplyExpiresWithItsSocket() = runTest {
         val gw = Fake { method, _ ->
             if (method == "session.active_list") activeList else kotlinx.coroutines.awaitCancellation()

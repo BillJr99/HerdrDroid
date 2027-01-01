@@ -129,10 +129,12 @@ internal class HermesPromptOpenTokens(
  * frame consumer: it cannot mistake an incoming approval, clarification or secret request for
  * an operator's decision.
  */
-internal class HermesQuestionWatch(private val gateway: HermesGatewayPort) {
+internal class HermesQuestionWatch(
+    private val gateway: HermesGatewayPort,
+    private var previous: List<GatewayPrompt> = emptyList(),
+) {
     private val lane = Mutex()
     private val resumes = com.billmongan.herdrdroid.hermes.GatewayResumes(gateway)
-    private var previous = emptyList<GatewayPrompt>()
     @Volatile private var closed = false
 
     data class Snapshot(val states: List<HermesLiveState>, val prompts: List<GatewayPrompt>)
