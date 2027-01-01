@@ -72,6 +72,7 @@ class HermesGatewayPrompts2212Test {
     private fun gateway(snap: JSONObject = snapshot(approval()), status: JSONObject? = bridgeOk,
         markToken: ((JSONObject) -> String?)? = null, respondStatus: String = "resolved") = Fake { method, params ->
         when (method) {
+            "session.active_list" -> activeList
             "session.resume" -> snap
             "session.detach" -> JSONObject()
             BRIDGE_STATUS -> status ?: throw HermesError("unknown method", errorKind = "unknown_method")
