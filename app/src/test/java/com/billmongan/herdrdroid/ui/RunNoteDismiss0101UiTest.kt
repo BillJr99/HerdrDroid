@@ -1,0 +1,72 @@
+package com.billmongan.herdrdroid.ui
+
+import android.app.Application
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.clearForTest
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * 2.3.24: a run note has no **Dismiss** button, on an agent screen ([OverChat]) and on a server screen
+ * ([ServerBanners]); a near miss keeps it. See [RunNoteDismiss0101Test] for the timing.
+ */
+@RunWith(AndroidJUnit4::class)
+class RunNoteDismiss0101UiTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val made = mutableListOf<AppViewModel>()
+    private var notice by mutableStateOf<String?>(null)
+
+    @After fun close() = rule.runOnUiThread { made.forEach { it.clearForTest() } }
+
+    private val commandSent = "Command sent to Claude. Check the chat for the result."
+    private val nearMiss = "Could not send. Claude ran the command: no"
+
+    @Test fun overChatDrawsARunNoteWithNoDismissButton() {
+        rule.setContent { OverChat(notice, onDismiss = {}) }
+        rule.runOnUiThread { notice = commandSent }
+        rule.waitForIdle()
+        rule.onNodeWithText(commandSent).assertIsDisplayed()
+        rule.onNodeWithText("Dismiss").assertDoesNotExist()
+    }
+
+    @Test fun overChatKeepsTheDismissButtonForANearMiss() {
+        rule.setContent { OverChat(notice, onDismiss = {}) }
+        rule.runOnUiThread { notice = nearMiss }
+        rule.waitForIdle()
+        rule.onNodeWithText(nearMiss).assertIsDisplayed()
+        rule.onNodeWithText("Dismiss").assertIsDisplayed()
+    }
+
+    @Test fun settingsDrawsNoDismissButtonForARunNote() {
+        val vm = rule.runOnUiThread { AppViewModel(app).also { made += it } }.also { rule.waitForIdle() }
+        rule.setContent { ServerBanners(vm) }
+        rule.runOnUiThread { vm.notice = commandSent }
+        rule.waitForIdle()
+        rule.onNodeWithText("Dismiss").assertDoesNotExist()
+    }
+
+    @Test fun settingsKeepsTheDismissButtonForANearMiss() {
+        val vm = rule.runOnUiThread { AppViewModel(app).also { made += it } }.also { rule.waitForIdle() }
+        rule.setContent { ServerBanners(vm) }
+        rule.runOnUiThread { vm.notice = nearMiss }
+        rule.waitForIdle()
+        rule.onNodeWithText(nearMiss).assertIsDisplayed()
+        rule.onNodeWithText("Dismiss").assertIsDisplayed()
+    }
+}
