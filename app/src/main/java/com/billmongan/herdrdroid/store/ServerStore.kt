@@ -703,6 +703,7 @@ class AppPrefs(context: Context) {
                                 )
                             },
                         )
+                    }
                 )
             }
         }.getOrDefault(emptyMap())

@@ -11,7 +11,7 @@ internal data class SeenReset(val at: Long, val reset: Long)
  * The window pace is measured against (2.3.24). It is the provider's own start and end when they are known,
  * else the agent's default month or a length inferred from earlier resets; [estimated] says which.
  */
-internal data class PaceWindow(val start: Long, val end: Long, val estimated: Boolean)
+data class PaceWindow(val start: Long, val end: Long, val estimated: Boolean)
 
 /**
  * Vibe and Kiro report a plan without naming its window length, so their pace uses the calendar month
