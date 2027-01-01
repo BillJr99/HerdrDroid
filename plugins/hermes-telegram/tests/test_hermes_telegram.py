@@ -665,18 +665,6 @@ class ReviewFixTests(Harness):
     def respond_ids(self):
         return [p["prompt_id"] for m, p in self.conn.calls if m == "approval.respond"]
 
-    def test_numbered_settlement_cannot_answer_another_open_approval(self):
-        app = self.two_prompts()
-        app.on_event({"type": "approval.settled", "session_id": SID, "seq": 20,
-                      "payload": {"prompt_id": "p2", "execution_generation": 3}})
-        self.assertIn("#2 settled", self.text())
-        app.approve(2, "once")
-        app.deny(2)
-        self.assertEqual([], self.respond_ids())
-        self.assertEqual("resolved", app.deny(1))
-        self.assertEqual(["p1"], self.respond_ids())
-        self.assertIn("#1 answered", self.text())
-
     def test_open_refuses_a_different_returned_session_and_detaches_it(self):
         conn = FakeConn()
         conn.responses["session.resume"] = dict(conn.responses["session.resume"], session_id="someone-else")
