@@ -1446,8 +1446,6 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 ## Version history
 
-### 2.3.23
-
 ### 2.3.24
 
 Every question a pane asks joins one ordered line, so a new question waits behind the open card instead of covering it; a card shows "1 of 3" with **Next** and **Skip**, and a tap carries the card it was drawn for.
