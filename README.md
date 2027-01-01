@@ -1447,7 +1447,15 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 ### 2.3.23
 
-A key or paste pressed while the Terminal view draws kept rows waits for the live screen, and goes when neither screen shows a question or both show the same one. If the screen changed, the line names the key and offers a Send button.
+**Waiting on you** shows the agent’s suggested choice while you wait for the coordinator’s recommendation. When you tap an answer, the card shows **Sending** right away. The next question can appear as soon as the screen changes. If the same question stays open for about two seconds, check it before tapping **Retry**.
+
+When an agent asks several questions on one card, the recommendations plugin requests advice for each unanswered question it can read. It groups those requests into one notice for the adviser. If the plugin can only read the screen, it saves each question as you reach it. If it skips a question, you can see why in **Waiting on you**.
+
+Tap **Run** to close the command card in Chat and **Waiting on you**. If the command has to wait, Chat shows why and offers **Cancel**. For a list of commands, **Cancel** stops the remaining commands. A command already on its way may still run.
+
+When you return to the app, pending Hermes cards show **Checking…** until Hermes confirms they still need an answer. You can answer a confirmed request while another conversation loads. In Hermes Telegram, later messages and tool output no longer hide the latest open request.
+
+Terminal waits for the live screen before sending a key or paste. If the question changes, review your input and tap **Send**. Hermes can accept a message while it works, even when an earlier message looks like a draft.
 
 ### 2.3.22
 
