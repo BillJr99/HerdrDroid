@@ -78,9 +78,9 @@ internal class QuestionAdviceSource(
         val advice = prompt(p) ?: pickerAdvice(p)
         if (advice == null && refreshPermission != null && com.billmongan.herdrdroid.asksPermission(p)) {
             LaunchedEffect(this, p) {
-                repeat(30) {
+                while (true) {
                     refreshPermission.invoke(p)
-                    kotlinx.coroutines.delay(2_000)
+                    kotlinx.coroutines.delay(1_000)
                 }
             }
         }
