@@ -59,7 +59,7 @@ class ToolPlugin231Test {
     @Test fun aRemoveTakesTheLinkFirstAndSaysThatTheKeyStays() = rig {
         assertFalse(run(PluginAct.INSTALL).failed)
         assertEquals(setOf("user-totp"), a.plugins.links)
-        assertEquals("the link is made last", true, "# link-make" in a.plugins.ran.last())
+        assertEquals("the link is made last", true, "# end-check" in a.plugins.ran.last() && a.plugins.ran.any { "# link-make" in it })
         a.plugins.ran.clear()
         assertEquals("Removed. The key for your codes is still on the server.", run(PluginAct.REMOVE).text)
         assertEquals(emptySet<String>(), a.plugins.links)
@@ -240,17 +240,17 @@ class ToolPlugin231Test {
             assertEquals(what, probe, sh(home, linkProbe(p)).second)
         }
         File(home, p.home + "/user-totp").setExecutable(true)
-        tool(link(home)); kept("a foreign program", "theirs-user-totp")
+        tool(link(home)); kept("a foreign program", "theirs-user-totp\nserver-own-user-totp")
         link(home).setExecutable(false); kept("a file that can't run", "")
-        link(home).delete(); Files.createSymbolicLink(link(home).toPath(), tool(File(home, "mine/totp")).toPath()); kept("a link to a foreign program", "theirs-user-totp")
+        link(home).delete(); Files.createSymbolicLink(link(home).toPath(), tool(File(home, "mine/totp")).toPath()); kept("a link to a foreign program", "theirs-user-totp\nserver-own-user-totp")
         link(home).delete(); Files.createSymbolicLink(link(home).toPath(), File(home, "gone").toPath()); kept("a link to nothing", "")
     }
 
     @Test fun aToolUnderAnotherNameIsTheServersOwn() = home { home ->
         install(home); tool(File(home, "bin/demo-totp"))
-        assertEquals("theirs-user-totp", sh(home, linkProbe(p)).second)
-        tool(File(home, "bin/demo-totp"), "#!/bin/sh\necho '{\"copies\": true}'\n")
-        assertEquals("theirs-user-totp", sh(home, linkProbe(p)).second)
+        assertEquals("theirs-user-totp\nserver-own-user-totp", sh(home, linkProbe(p)).second)
+        tool(File(home, "bin/demo-totp"), "#!/bin/sh\necho '{\"plugin_id\": \"herdrdroid.approval-code\", \"copies\": true}'\n")
+        assertEquals("theirs-user-totp\napp-id-user-totp", sh(home, linkProbe(p)).second)
     }
 
     @Test fun aProgramThatDoesNotStartGetsNoLink() = home { home ->

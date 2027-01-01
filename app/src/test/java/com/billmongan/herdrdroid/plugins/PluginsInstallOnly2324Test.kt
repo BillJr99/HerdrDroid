@@ -317,20 +317,71 @@ class PluginsInstallOnly2324Test {
         assertTrue("shared folder untouched", File(shared, "unrelated-notes.txt").isFile)
     }
 
-    @Test fun realShellMovesOwnCommandAndRefusesForeignFileWithoutSudo() = home { home ->
+    @Test fun serverOwnQueueProtectsBothQueueAndCodeToolWithoutMovingAnything() = rig {
+        a.plugins.theirs += "user-ask-queue"
+        a.plugins.serverOwn += "user-ask-queue"
+        a.plugins.theirs += "user-totp"
+        val qState = check(AppPlugin.APPROVAL_QUEUE) as PluginState.Installed
+        val cState = check(AppPlugin.APPROVAL_CODE) as PluginState.Installed
+
+        assertTrue("queue marked serverOwn", qState.serverOwn)
+        assertTrue("code marked serverOwn when server runs its own queue", cState.serverOwn)
+        assertEquals(PluginButton("Installed", false), pluginButton(AppPlugin.APPROVAL_QUEUE, qState, null))
+        assertEquals(PluginButton("Installed", false), pluginButton(AppPlugin.APPROVAL_CODE, cState, null))
+        assertEquals("This server uses its own approval tool.", pluginStateText(AppPlugin.APPROVAL_QUEUE, qState))
+        assertEquals("Used by this server's own approval tool.", pluginStateText(AppPlugin.APPROVAL_CODE, cState))
+
+        // Direct Install calls on either approval-queue or approval-code refuse without touching anything.
+        val qRes = runAct(AppPlugin.APPROVAL_QUEUE, PluginAct.INSTALL)
+        assertTrue(qRes.text, qRes.failed && "uses its own approval tool" in qRes.text)
+        val cRes = runAct(AppPlugin.APPROVAL_CODE, PluginAct.INSTALL)
+        assertTrue(cRes.text, cRes.failed && "own approval tool" in cRes.text)
+        assertTrue("nothing uploaded", a.plugins.uploaded.isEmpty())
+        assertTrue("no commands moved", a.plugins.movedLinks.isEmpty())
+        assertTrue("both commands remain untouched", "user-ask-queue" in a.plugins.theirs && "user-totp" in a.plugins.theirs)
+    }
+
+    @Test fun bothAppsApprovalToolsMoveCleanlyAndEndCheckFailureRollsEverythingBack() {
+        // Both are app's own -> install succeeds and runs end-check.
+        rig {
+            a.plugins.theirs += "user-ask-queue"
+            a.plugins.theirs += "user-totp"
+            check(AppPlugin.APPROVAL_QUEUE)
+            val qDone = runAct(AppPlugin.APPROVAL_QUEUE, PluginAct.INSTALL)
+            assertFalse(qDone.text, qDone.failed)
+            assertTrue("end-check ran for queue", a.plugins.ran.any { "# end-check approval-queue" in it })
+            val cDone = runAct(AppPlugin.APPROVAL_CODE, PluginAct.INSTALL)
+            assertFalse(cDone.text, cDone.failed)
+            assertTrue("end-check ran for code", a.plugins.ran.any { "# end-check approval-code" in it })
+            assertEquals(setOf("user-ask-queue", "user-totp"), a.plugins.links)
+            assertTrue(a.plugins.theirs.isEmpty())
+        }
+        // End-check fails after move -> everything put back!
+        rig {
+            a.plugins.theirs += "user-totp"
+            a.plugins.endCheckError = "Approval code tool did not answer status after replacement."
+            check(AppPlugin.APPROVAL_CODE)
+            val done = runAct(AppPlugin.APPROVAL_CODE, PluginAct.INSTALL)
+            assertTrue(done.text, done.failed && "Everything is again as it was." in done.text)
+            assertTrue("old code tool restored", "user-totp" in a.plugins.theirs)
+            assertTrue("app link removed on rollback", a.plugins.links.isEmpty())
+        }
+    }
+
+    @Test fun realShellMovesOwnCommandAndRefusesForeignOrServerOwnQueueWithoutSudo() = home { home ->
         val p = AppPlugin.APPROVAL_CODE
         val stamp = "20270101-101501"
         val localBin = File(home, ".local/bin/user-totp").apply {
             parentFile.mkdirs()
-            writeText("#!/bin/sh\necho '{\"ok\": true}'\n")
+            writeText("#!/bin/sh\necho '{\"ok\": true, \"plugin_id\": \"herdrdroid.approval-code\"}'\n")
             setExecutable(true)
         }
         val checkCmd = checkForeignLinksCommand(p)
         val moveCmd = moveOldLinksCommand(p, stamp)
         val restoreCmd = moveOldLinksCommand(p, stamp, restore = true)
-        for (cmd in listOf(checkCmd, moveCmd, restoreCmd)) assertFalse("no sudo allowed", "sudo" in cmd)
+        for (cmd in listOf(checkCmd, moveCmd, restoreCmd, endCheckCommand(p))) assertFalse("no sudo allowed", "sudo" in cmd)
 
-        // Own command answering JSON info passes foreign check, moves to replaced/, and restores cleanly.
+        // Own command answering JSON info with matching plugin_id passes foreign check, moves to replaced/, and restores cleanly.
         assertEquals(0 to "", sh(home, checkCmd))
         assertEquals(0 to "moved-links", sh(home, moveCmd))
         assertFalse(Files.exists(localBin.toPath(), LinkOption.NOFOLLOW_LINKS))
@@ -340,12 +391,37 @@ class PluginsInstallOnly2324Test {
         assertEquals(0, sh(home, restoreCmd).first)
         assertTrue(localBin.isFile)
 
-        // Foreign file (not answering JSON info) is refused with exit 3 and exact inode untouched.
-        localBin.writeText("#!/bin/sh\necho 'hello world'\n")
+        // Arbitrary JSON without matching plugin_id is rejected as foreign (exit 3), inode untouched!
+        localBin.writeText("#!/bin/sh\necho '{\"ok\": true}'\n")
         val inode = Files.readAttributes(localBin.toPath(), "unix:ino", LinkOption.NOFOLLOW_LINKS)
-        val (exit, out) = sh(home, checkCmd)
-        assertEquals(3, exit)
-        assertTrue(out, "leaves it as it is" in out)
+        val (exitWrongId, outWrongId) = sh(home, checkCmd)
+        assertEquals(3, exitWrongId)
+        assertTrue(outWrongId, "leaves it as it is" in outWrongId)
         assertEquals(inode, Files.readAttributes(localBin.toPath(), "unix:ino", LinkOption.NOFOLLOW_LINKS))
+
+        // Server-owned approval queue without info in ~/.local/bin + code tool in ~/bin -> approval-code check refuses (exit 4)!
+        localBin.delete()
+        val binTotp = File(home, "bin/user-totp").apply {
+            parentFile.mkdirs()
+            writeText("#!/bin/sh\nif [ \"\$1\" = info ]; then echo '{\"ok\": true, \"plugin_id\": \"herdrdroid.approval-code\"}'; else echo '{\"code\": \"set\"}'; fi\n")
+            setExecutable(true)
+        }
+        val ownQueue = File(home, ".local/bin/user-ask-queue").apply {
+            writeText("#!/bin/sh\nexit 2\n")
+            setExecutable(true)
+        }
+        val (qExit, qOut) = sh(home, checkForeignLinksCommand(AppPlugin.APPROVAL_QUEUE))
+        assertEquals(4, qExit)
+        assertTrue(qOut, "uses its own approval tool" in qOut)
+        val (cExit, cOut) = sh(home, checkForeignLinksCommand(AppPlugin.APPROVAL_CODE))
+        assertEquals(4, cExit)
+        assertTrue(cOut, "own approval tool" in cOut)
+        assertTrue("code tool in ~/bin untouched", binTotp.isFile)
+
+        // When queue IS app's own and code answers status, endCheckCommand passes; when status fails, endCheckCommand fails!
+        ownQueue.writeText("#!/bin/sh\necho '{\"ok\": true, \"plugin_id\": \"herdrdroid.approval-queue\"}'\n")
+        assertEquals(0 to "", sh(home, endCheckCommand(AppPlugin.APPROVAL_CODE)))
+        binTotp.writeText("#!/bin/sh\nexit 1\n")
+        assertEquals(1, sh(home, endCheckCommand(AppPlugin.APPROVAL_CODE)).first)
     }
 }

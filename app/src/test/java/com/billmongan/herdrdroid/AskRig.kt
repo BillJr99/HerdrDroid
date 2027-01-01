@@ -317,6 +317,8 @@ internal class FakePlugins {
     val theirs = mutableSetOf<String>()
     /** Foreign non-plugin files occupying ~/.local/bin/<name>: left alone and refused. */
     val foreignLinks = mutableSetOf<String>()
+    /** Server-owned approval tools (e.g. "user-ask-queue") that do not answer info with this app's plugin_id. */
+    val serverOwn = mutableSetOf<String>()
     /** Those of [theirs] that are older than the app's, and the app's programs that lie beside one. */
     val older = mutableSetOf<String>()
     val beside = mutableSetOf<String>()
@@ -324,6 +326,7 @@ internal class FakePlugins {
     var programError: String? = null
     var moveLinksError: String? = null
     var moveFolderError: String? = null
+    var endCheckError: String? = null
     /** What # folder-move reports ("moved-folder", "moved-link", "kept-git", "kept-shared"). */
     var moveFolderOutcome: String = "moved-folder"
     val movedLinks = mutableSetOf<String>()
@@ -379,9 +382,20 @@ internal class FakePlugins {
             onNeeds(); needsEnd
         }
         "# link-foreign-check" in command -> {
-            val bad = linkNames(command).firstOrNull { it in foreignLinks }
-            if (bad != null) ExecResult(3, "", "Something else has the name $bad in ~/.local/bin. The app leaves it as it is.")
-            else ExecResult(0, "", "")
+            val isApproval = "'herdrdroid.approval-queue'" in command || "'herdrdroid.approval-code'" in command
+            if (isApproval && "user-ask-queue" in serverOwn) {
+                val msg = if ("'herdrdroid.approval-code'" in command) "Used by this server's own approval tool. The app leaves it as it is."
+                    else "This server uses its own approval tool. The app leaves it as it is."
+                ExecResult(4, "", msg)
+            } else {
+                val bad = linkNames(command).firstOrNull { it in foreignLinks }
+                if (bad != null) ExecResult(3, "", "Something else has the name $bad in ~/.local/bin. The app leaves it as it is.")
+                else ExecResult(0, "", "")
+            }
+        }
+        "# end-check" in command -> {
+            ran += command
+            endCheckError?.let { ExecResult(1, "", it) } ?: ExecResult(0, "", "")
         }
         "# program-check" in command -> {
             ran += command
@@ -446,7 +460,7 @@ internal class FakePlugins {
             }))).toString(), "")
         }
         "plugins list --json" in command -> hermes?.let { ExecResult(0, it, "") } ?: ExecResult(1, "", "broken")
-        "probe-done" in command -> if (probeWorks) ExecResult(0, (there + (if ("python3" in there) setOf("python3.12", "usr-python3", "ps") else emptySet()) - lacks + links.map { "link-$it" } + theirs.map { "theirs-$it" } + older.map { "older-$it" } + beside.map { "beside-$it" } + "probe-done").joinToString("\n"), "") else ExecResult(1, "", "")
+        "probe-done" in command -> if (probeWorks) ExecResult(0, (there + (if ("python3" in there) setOf("python3.12", "usr-python3", "ps") else emptySet()) - lacks + links.map { "link-$it" } + theirs.map { "theirs-$it" } + serverOwn.map { "server-own-$it" } + older.map { "older-$it" } + beside.map { "beside-$it" } + "probe-done").joinToString("\n"), "") else ExecResult(1, "", "")
         " plugin link " in command -> { ran += command; linkError?.let { ExecResult(1, "", it) } ?: run {
             val key = command.substringAfterLast('/').trim('"', '\'')
             val text = uploaded.getValue("$key/herdr-plugin.toml").toString(Charsets.UTF_8)

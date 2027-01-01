@@ -85,6 +85,7 @@ internal fun pluginButton(plugin: AppPlugin, state: PluginState, work: PluginWor
     work?.running == true -> PluginButton("Working…", false)
     state is PluginState.Unknown -> PluginButton("Retry", true)
     state is PluginState.Absent -> PluginButton("Install", state.missing == null || state.lacks.isNotEmpty(), PluginAct.INSTALL)
+    state is PluginState.Installed && state.serverOwn -> PluginButton("Installed", false)
     state is PluginState.Installed && (state.theirs || state.own != null) -> PluginButton("Install", true, PluginAct.INSTALL)
     state is PluginState.Installed && !state.changed && replaceable(state) -> PluginButton(updateButton(state), true, PluginAct.UPDATE)
     state is PluginState.Installed && !state.enabled -> PluginButton("Turn on", true, PluginAct.ENABLE)
@@ -97,7 +98,10 @@ internal fun pluginStateText(plugin: AppPlugin, state: PluginState, known: Boole
     PluginState.Checking -> if (known == true) "It was there at the last look." else "Looking on the server."
     is PluginState.Unknown -> listOfNotNull("Could not check. ${state.why}", when (known) { true -> "It was there at the last look."; false -> "It was not there at the last look."; null -> null }).joinToString(" ")
     is PluginState.Absent -> state.missing?.let { if (state.lacks.isEmpty()) it else "$it Tap Install to add it." } ?: listOfNotNull("Not installed.", state.less).joinToString(" ")
-    is PluginState.Installed -> if (state.theirs) "Installed outside the app. Tap Install to use the app's copy." else listOfNotNull(
+    is PluginState.Installed -> if (state.serverOwn) when (plugin) {
+        AppPlugin.APPROVAL_CODE -> "Used by this server's own approval tool."
+        else -> "This server uses its own approval tool."
+    } else if (state.theirs) "Installed outside the app. Tap Install to use the app's copy." else listOfNotNull(
         "Installed, changed on this server.".takeIf { state.changed },
         (state.version?.let { "Version $it" } ?: "Installed") + (if (state.enabled) "." else ", turned off."),
         state.newer?.let { if (it == state.version && !state.changed) "This app has a newer copy of it." else "This app has version $it." },
@@ -309,7 +313,7 @@ internal fun PluginDetails(vm: AppViewModel, plugin: AppPlugin, servers: List<Se
 internal fun removalReason(plugin: AppPlugin, state: PluginState, connected: Boolean, busy: Boolean): String? = when {
     !connected -> "Connect to check whether the app can remove this plugin."
     state !is PluginState.Installed -> "Removal needs a current installation check."
-    state.theirs || state.own != null -> "The app can only remove copies it installed."
+    state.serverOwn || state.theirs || state.own != null -> "The app can only remove copies it installed."
     plugin == AppPlugin.BOARD -> "The app does not remove Board."
     busy -> "Wait for the current operation to finish."
     plugin.host == PluginHost.HERMES && !state.enabled -> "Turn on the Hermes plugin before removing it."

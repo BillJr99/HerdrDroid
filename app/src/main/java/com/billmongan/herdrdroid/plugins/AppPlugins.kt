@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.plugins
 
+import com.billmongan.herdrdroid.questions.CODE_TOOL
 import com.billmongan.herdrdroid.questions.QUEUE_TOOL
 import com.billmongan.herdrdroid.questions.askToolFinder
 import com.billmongan.herdrdroid.herdr.Backend
@@ -272,8 +273,10 @@ internal sealed interface PluginState {
      */
     data class Installed(val version: String?, val enabled: Boolean, val own: String? = null, val newer: String? = null, val changed: Boolean = false,
         val less: String? = null,
-        /** The server has a program of this kind that the app did not put there. The app uses it and changes nothing. */
-        val theirs: Boolean = false) : PluginState
+        /** The server has a program of this kind that the app did not put there. */
+        val theirs: Boolean = false,
+        /** The server runs its own non-app approval tool (or a code tool used by it): never moved or replaced. */
+        val serverOwn: Boolean = false) : PluginState
 }
 
 private const val PROBE_END = "probe-done"
@@ -290,24 +293,58 @@ private fun PluginLink.at() = "\"\$HOME/.local/bin/$name\""
 /** Whether the link is there and is the app's: it points to exactly the plugin's own file. */
 private fun PluginLink.ours(plugin: AppPlugin) = "{ [ -L ${at()} ] && [ \"\$(readlink ${at()})\" = \"\$HOME/${plugin.home}/$file\" ]; }"
 
-/** Says of each link whether it is the app's, and whether the server has an external command in its place. It only looks. */
+/** Says of each link whether it is the app's, and whether an external command answers `info` with this plugin's id. It only looks. */
 internal fun linkProbe(plugin: AppPlugin): String = plugin.links.joinToString("") { l ->
+    val idCheck = """python3 -I -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if isinstance(d,dict) and d.get("plugin_id")==sys.argv[1] else 1)' ${shq(plugin.id)}"""
     "${l.ours(plugin)} && echo link-${l.name}; " +
-        "for q in ${askToolFinder(l.name)}; do if [ -x \"\$q\" ]; then if [ \"\$q\" = ${l.at()} ] && ${l.ours(plugin)}; then :; else echo theirs-${l.name}; fi; break; fi; done; "
+        "for q in ${askToolFinder(l.name)}; do if [ -x \"\$q\" ]; then if [ \"\$q\" = ${l.at()} ] && ${l.ours(plugin)}; then :; else echo theirs-${l.name}; \"\$q\" info </dev/null 2>/dev/null | $idCheck && echo app-id-${l.name} || echo server-own-${l.name}; fi; break; fi; done; "
 }
 
 private const val LINK_TAKEN = 3
+private const val SERVER_OWN_TOOL = 4
 
 /**
  * Checks fixed paths ~/.local/bin/<name> and ~/bin/<name> without following symlinks.
- * Fails with exit 3 (leaving everything alone) if a foreign non-plugin file occupies the name.
+ * Requires any existing external command to answer `info` with the expected plugin_id.
+ * For approval-queue and approval-code, also refuses if the server runs its own non-app queue tool.
  */
 internal fun checkForeignLinksCommand(plugin: AppPlugin): String {
     val pairs = plugin.links.joinToString(" ") { shq("${it.name}:${it.file}") }
-    val py = """import json, os, subprocess, sys
+    val checkQueue = if (plugin == AppPlugin.APPROVAL_QUEUE || plugin == AppPlugin.APPROVAL_CODE) "1" else "0"
+    val queueMsg = if (plugin == AppPlugin.APPROVAL_CODE) "Used by this server's own approval tool. The app leaves it as it is."
+        else "This server uses its own approval tool. The app leaves it as it is."
+    val py = """import glob, json, os, subprocess, sys
 home = os.environ.get("HOME", "")
-phome = sys.argv[1]
-for spec in sys.argv[2:]:
+phome, pid, check_q, q_home, q_id, q_msg = sys.argv[1:7]
+def has_id(path, expected):
+    if not (os.path.isfile(path) and os.access(path, os.X_OK)):
+        return False
+    try:
+        r = subprocess.run([path, "info"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
+        if r.returncode != 0:
+            return False
+        d = json.loads(r.stdout.decode("utf-8", "replace"))
+        return isinstance(d, dict) and d.get("plugin_id") == expected
+    except Exception:
+        return False
+def find_tool(default):
+    short = default[5:] if default.startswith("user-") else default
+    dirs = [os.path.join(home, ".local/bin"), os.path.join(home, "bin"), "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"]
+    cands = [os.path.join(d, default) for d in dirs] + [os.path.join(d, short) for d in dirs]
+    for rel in (".local/bin", "bin"):
+        cands.extend(sorted(glob.glob(os.path.join(home, rel, f"*-{short}"))))
+    for p in cands:
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+if check_q == "1":
+    q_ours = os.path.join(home, q_home, "$QUEUE_TOOL")
+    qp = find_tool("$QUEUE_TOOL")
+    if qp and not (os.path.islink(qp) and os.readlink(qp) == q_ours):
+        if not has_id(qp, q_id):
+            sys.stderr.write(q_msg + "\n")
+            sys.exit($SERVER_OWN_TOOL)
+for spec in sys.argv[7:]:
     name, fname = spec.split(":", 1)
     ours = os.path.join(home, phome, fname)
     for rel in (".local/bin", "bin"):
@@ -319,19 +356,49 @@ for spec in sys.argv[2:]:
         if os.path.isdir(p) and not os.path.islink(p):
             sys.stderr.write(f"Something else has the name {name} in ~/{rel}. The app leaves it as it is.\n")
             sys.exit($LINK_TAKEN)
-        ok = False
-        if os.path.isfile(p) and os.access(p, os.X_OK):
-            try:
-                r = subprocess.run([p, "info"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
-                if r.returncode == 0 and isinstance(json.loads(r.stdout.decode("utf-8", "replace")), dict):
-                    ok = True
-            except Exception:
-                ok = False
-        if not ok:
+        if not has_id(p, pid):
             sys.stderr.write(f"Something else has the name {name} in ~/{rel}. The app leaves it as it is.\n")
             sys.exit($LINK_TAKEN)
 """
-    return "python3 -I -c ${shq(py)} ${shq(plugin.home)} $pairs # link-foreign-check"
+    return "python3 -I -c ${shq(py)} ${shq(plugin.home)} ${shq(plugin.id)} $checkQueue ${shq(AppPlugin.APPROVAL_QUEUE.home)} ${shq(AppPlugin.APPROVAL_QUEUE.id)} ${shq(queueMsg)} $pairs # link-foreign-check"
+}
+
+/** Read-only end check after replacing approval-queue or approval-code: verifies queue `info` and code `status`. */
+internal fun endCheckCommand(plugin: AppPlugin): String {
+    val py = """import glob, json, os, subprocess, sys
+home = os.environ.get("HOME", "")
+q_id = sys.argv[1]
+def find_tool(default):
+    short = default[5:] if default.startswith("user-") else default
+    dirs = [os.path.join(home, ".local/bin"), os.path.join(home, "bin"), "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"]
+    cands = [os.path.join(d, default) for d in dirs] + [os.path.join(d, short) for d in dirs]
+    for rel in (".local/bin", "bin"):
+        cands.extend(sorted(glob.glob(os.path.join(home, rel, f"*-{short}"))))
+    for p in cands:
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+qp = find_tool("$QUEUE_TOOL")
+if qp:
+    r = subprocess.run([qp, "info"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
+    if r.returncode != 0:
+        sys.stderr.write("Approval queue did not answer info after replacement.\n")
+        sys.exit(1)
+    try:
+        d = json.loads(r.stdout.decode("utf-8", "replace"))
+    except Exception:
+        d = None
+    if not isinstance(d, dict) or d.get("plugin_id") != q_id:
+        sys.stderr.write("Approval queue returned an unexpected plugin_id after replacement.\n")
+        sys.exit(1)
+cp = find_tool("$CODE_TOOL")
+if cp:
+    r = subprocess.run([cp, "status"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
+    if r.returncode != 0:
+        sys.stderr.write("Approval code tool did not answer status after replacement.\n")
+        sys.exit(1)
+"""
+    return "python3 -I -c ${shq(py)} ${shq(AppPlugin.APPROVAL_QUEUE.id)} # end-check ${plugin.key}"
 }
 
 /** Checks that the newly placed program in the app's plugin folder starts and answers read-only `info`. */
@@ -525,6 +592,13 @@ internal fun unlinkCommand(plugin: AppPlugin): String = "sh -c " + shq(plugin.li
 /** [state], as herdr's list gives it, with what [there] says of the plugin's commands: without them it does nothing. */
 private fun withLinks(plugin: AppPlugin, state: PluginState, there: Set<String>?): PluginState {
     if (plugin.links.isEmpty() || there == null) return state
+    val serverOwnQueue = "server-own-$QUEUE_TOOL" in there
+    if (serverOwnQueue && (plugin == AppPlugin.APPROVAL_QUEUE || plugin == AppPlugin.APPROVAL_CODE)) {
+        return when (state) {
+            is PluginState.Installed -> state.copy(theirs = true, serverOwn = true, less = null)
+            else -> PluginState.Installed(null, true, theirs = true, serverOwn = true)
+        }
+    }
     val theirs = plugin.links.any { "theirs-${it.name}" in there }
     val linked = plugin.links.all { "link-${it.name}" in there }
     return when {
@@ -893,6 +967,11 @@ private suspend fun install(
         val made = herdr.now(linkCommand(plugin), connection)
         if (LINK_MADE in made.out) undo.addFirst(unlinkCommand(plugin))
         if (made.exit != 0) return failed("Adding its command", made.said("Could not add the command in ~/.local/bin"))
+        if (plugin == AppPlugin.APPROVAL_QUEUE || plugin == AppPlugin.APPROVAL_CODE) {
+            if (!stillCurrent()) return disconnected()
+            val endCheck = herdr.now(endCheckCommand(plugin), connection)
+            if (endCheck.exit != 0) return failed("Checking approval tools", endCheck.said("Approval tools did not pass the end check"))
+        }
     }
 
     // Move standalone external plugin folder (git checkouts and shared folders are only unregistered).
