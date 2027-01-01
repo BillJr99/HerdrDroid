@@ -65,7 +65,7 @@ internal suspend fun AppViewModel.sendQuestionAnswer(serverId: String, item: Que
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
         val said = reply?.let { questionSaid(it, item.id) }
         if (said == QuestionSaid.Accepted) queue.accepted(this, serverId, item)
-        else queue.round(this, serverId, serverId)
+        else queue.round(this, serverId, servers.firstOrNull { it.id == serverId }?.label ?: serverId)
         return said ?: QuestionSaid.Refused("the connection ended before confirmation")
     } finally {
         queue.finish(serverId, item)

@@ -144,6 +144,22 @@ class QuestionDeckTest {
         rule.onNodeWithText("1 more waiting").assertDoesNotExist()
     }
 
+    @Test fun draftSurvivesLeavingAndNewArrivalDoesNotCoverIt() = rig { tool, _ ->
+        load(tool)
+        val showing = androidx.compose.runtime.mutableStateOf(true)
+        rule.setContent { if (showing.value) QuestionDeck(vm) }
+        rule.onNodeWithTag("question-text-0").performTextInput("unfinished")
+        rule.runOnIdle { showing.value = false }
+        rule.onNodeWithTag("question-deck").assertDoesNotExist()
+        rule.runOnIdle {
+            tool.page = tool.list(tool.item(), tool.item(2).replace("\"created\":2", "\"created\":0"))
+            load(tool)
+            showing.value = true
+        }
+        rule.onNodeWithText("unfinished").assertExists()
+        rule.onNodeWithText("1 more waiting").assertExists()
+    }
+
     @Test fun endedOrMalformedRowsLeaveTheLastPane() = rig { tool, _ ->
         val line = vm.waiting.cardLine.line(cardLineKey(tool.server.id, "p1"))
         for (page in listOf(tool.list(), tool.list(tool.item(state = "withdrawn")), tool.list(tool.item(state = "answered")),

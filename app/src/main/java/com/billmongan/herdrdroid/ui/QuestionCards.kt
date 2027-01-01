@@ -24,8 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
@@ -77,18 +76,16 @@ internal data class QuestionDraft(
 internal fun QuestionDeck(vm: AppViewModel) {
     val queue = vm.waiting.questionRows
     val rows = queue.visible()
-    val holder = rememberSaveableStateHolder()
-    val live = rows.map { it.identity }.toSet()
-    var previous by remember { mutableStateOf(emptySet<String>()) }
-    LaunchedEffect(live) {
-        (previous - live).forEach { holder.removeState(it) }
-        previous = live
-    }
+    // Save by exact identity. The same map serves the sheet and the full page.
+    rememberSaveable(saver = Saver<androidx.compose.runtime.snapshots.SnapshotStateMap<String, QuestionDraft>, HashMap<String, QuestionDraft>>(
+        save = { drafts -> HashMap(drafts) },
+        restore = { saved -> queue.drafts.apply { putAll(saved) } }
+    )) { queue.drafts }
     val row = queue.shown(rows) ?: return
     Column(Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp)
         .padding(horizontal = 12.dp, vertical = 6.dp).testTag("question-deck")) {
         if (rows.size > 1) Text("${rows.size - 1} more waiting", color = Palette.Muted)
-        holder.SaveableStateProvider(row.identity) { QuestionCard(vm, row, rows.size > 1) }
+        key(row.identity) { QuestionCard(vm, row, rows.size > 1) }
     }
 }
 
@@ -96,13 +93,13 @@ internal fun QuestionDeck(vm: AppViewModel) {
 private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: Boolean) {
     val item = row.item
     val queue = vm.waiting.questionRows
-    var draft by rememberSaveable(row.identity) { mutableStateOf(QuestionDraft()) }
+    val draft = queue.drafts[row.identity] ?: QuestionDraft()
     var note by remember(row.identity) { mutableStateOf("") }
     val busy = queue.busy(row)
     Surface(color = Palette.Card, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().testTag("question-card-${item.id}")) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Question from ${item.agent.ifBlank { "an agent" }}", color = Palette.Ink, fontSize = 15.sp)
+            Text("Question from ${item.agent.ifBlank { "an agent" }} on ${row.serverLabel}", color = Palette.Ink, fontSize = 15.sp)
             if (item.private) Text("(private)", color = Palette.Muted, fontSize = 12.sp)
             if (item.holdsWork && !item.defaulted) Text("This agent is waiting on this question.", color = Palette.OrangeInk, fontSize = 12.sp)
             when {
@@ -112,7 +109,7 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
                     Text("Update the Questions plugin on this server to answer here.", color = Palette.OrangeInk)
                 }
                 else -> item.questions.forEachIndexed { i, q ->
-                    QuestionField(i, q, draft) { if (!busy) { draft = it; note = "" } }
+                    QuestionField(i, q, draft) { if (!busy) { queue.drafts[row.identity] = it; note = "" } }
                 }
             }
             if (note.isNotBlank()) Text(note, color = Palette.OrangeInk, fontSize = 12.sp,
@@ -125,7 +122,7 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
                     if (answers == null) {
                         note = "Every question needs an answer or a skip."
                     } else {
-                        vm.viewModelScope.launch {
+                        vm.viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                             if (vm.sendQuestionAnswer(row.serverId, item, answers) is QuestionSaid.Refused)
                                 note = "Answer unconfirmed. Check the question before trying again."
                         }

@@ -12,6 +12,7 @@ import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.shq
 import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ui.QuestionDraft
 import com.billmongan.herdrdroid.ssh.WriteCommand
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
@@ -244,8 +245,10 @@ data class CardQueue(val identity: String, val since: Long, val blocks: Boolean,
 
 internal class QuestionRows {
     internal data class QuestionRow(val serverId: String, val paneId: String, val item: QuestionItem,
-        val identity: String, val canAnswer: Boolean)
+        val identity: String, val canAnswer: Boolean, val serverLabel: String)
 
+    // The screen can leave composition while the queue continues to receive questions.
+    val drafts = mutableStateMapOf<String, QuestionDraft>()
     private val rows = mutableStateMapOf<String, List<QuestionRow>>()
     private val reads = mutableMapOf<String, Any>()
     private val sending = mutableStateMapOf<String, Boolean>()
@@ -278,6 +281,8 @@ internal class QuestionRows {
         val before = rows[server].orEmpty()
         val pinned = shown(visible())?.identity
         if (fresh.isEmpty()) rows.remove(server) else rows[server] = fresh
+        val live = fresh.filter { !it.item.defaulted }.map { it.identity }.toSet()
+        before.filter { it.identity !in live }.forEach { drafts.remove(it.identity) }
         val groups = fresh.groupBy { it.paneId }
         // An empty group removes the last queue card from a pane without touching chat or approvals.
         for (pane in before.map { it.paneId }.toSet() + groups.keys) {
@@ -317,7 +322,7 @@ internal class QuestionRows {
             val list = if (result.exit == 0) parseQuestionList(result.out) else null
             val live = list?.items.orEmpty().filter { it.pane.isNotBlank() && (it.state == "open" || it.defaulted) }
             val supported = live.any { !it.defaulted } && client.acceptsStdin(connection)
-            live.map { QuestionRow(serverId, it.pane, it, questionIdentity(serverId, it), supported) }
+            live.map { QuestionRow(serverId, it.pane, it, questionIdentity(serverId, it), supported, label) }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
         if (reads[serverId] !== read) return
         if (!enabled() || vm.clientFor(serverId)?.connectionIdentity !== connection) return clear(vm, serverId)
