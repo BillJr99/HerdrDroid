@@ -207,6 +207,13 @@ class Advice(unittest.TestCase):
         # A '?' at the end of a URL is still one.
         card = self.a.question(pane, "● Is it https://example.org/a?")
         self.assertEqual(("Is it https://example.org/a?", []), (card["question"], card["options"]))
+        # Closing punctuation after a real '?' does not hide the question.
+        for text in ("Shall I merge it?**", "(merge now?)", 'Merge now?"', "Ready?(y/n)", "Really?!"):
+            card = self.a.question(pane, "● " + text)
+            self.assertIsNotNone(card, text)
+        # A '?' followed by a space ends the address and asks something.
+        card = self.a.question(pane, "● Open https://x.org/a? It is safe.")
+        self.assertIsNotNone(card)
 
     def test_always_retries_single_adviser_and_stops_when_gone(self):
         self.step(0, 59, 60, 359, 360, 660)

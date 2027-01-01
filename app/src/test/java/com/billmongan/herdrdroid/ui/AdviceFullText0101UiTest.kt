@@ -100,6 +100,7 @@ class AdviceFullText0101UiTest {
             rule.waitForIdle()
             rule.onNodeWithTag("ask-recommend").performClick()
             rule.waitForIdle()
+            assertEquals("opened, label was ${label()}", "Show less", label())
             // The whole reason is in the text a screen reader reads.
             val text = rule.onNodeWithTag("ask-recommend").fetchSemanticsNode()
                 .config[androidx.compose.ui.semantics.SemanticsProperties.Text].single().text
@@ -108,7 +109,7 @@ class AdviceFullText0101UiTest {
             assertTrue("a scroll box of its own", scrollsInside())
             rule.onNodeWithTag("ask-approve").assertExists()
             rule.onNodeWithTag("ask-deny").assertExists()
-            assertTrue(lines() > 6)
+            assertTrue("more than six lines, lines=${lines()} label=${label()}", lines() > 6)
             restore.emulateSavedInstanceStateRestore()
             rule.waitForIdle()
             assertTrue("rotation keeps the long reason open", lines() > 6)

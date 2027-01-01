@@ -696,17 +696,17 @@ def _set_why(why, reason):
 
 
 def _last_question_mark(text):
-    """The index of the last '?' that asks something. A '?' inside a web address is not one: a '?' followed
-    by a non-space (a query, ?utm_campaign=...) is part of the address, and a '?' followed by a space whose
-    token starts with http is too. A '?' at the end of the text is one, even after a URL."""
+    """The index of the last '?' that asks something. A '?' inside a web address is not one: skip it
+    only when its own token starts with http:// or https:// and the next character belongs to the
+    address rather than whitespace, the end, or closing punctuation. Everything else is a question."""
     for i in range(len(text) - 1, -1, -1):
         if text[i] != "?":
             continue
         nxt = text[i + 1] if i + 1 < len(text) else ""
-        if nxt and not nxt.isspace():
-            continue
         start = max(text.rfind(" ", 0, i), text.rfind("\n", 0, i)) + 1
-        if text[start:i].lower().startswith("http") and nxt and nxt.isspace():
+        token = text[start:i].lstrip("([<\"'`*")
+        address = nxt and not nxt.isspace() and nxt not in ")]>\"'`*!.,"
+        if token.lower().startswith(("http://", "https://")) and address:
             continue
         return i
     return -1
