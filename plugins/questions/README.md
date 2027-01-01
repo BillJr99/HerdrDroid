@@ -1,7 +1,7 @@
 # Questions
 
 A queue for questions an agent files while it keeps working. The agent writes a question file, gets an id at once,
-and goes on. The app shows the question in Waiting for you. the user answers there, and the answer is written back into
+and goes on. The app shows the question in Waiting for you. The user answers there, and the answer is written back into
 the question's file. An agent can read the answer with `show`, and acknowledge that it arrived with `ack`.
 
 The tool runs nothing and types into no pane. A choice is recorded; no command is built from it. Answering is refused
@@ -22,10 +22,11 @@ user-question answer ID --digest D --file F --via app
 user-question info
 ```
 
-`ask` reads a question file and prints the id, the digest, the expiry and the authorization reminder. The pane, tab
-and agent name come from `herdr pane current`, never from the environment or the question file. If herdr cannot be
-asked, the question is stored private. The same question from the same pane, by content, keeps the same id. A pane
-has at most 8 open questions.
+`ask` reads a question file and prints the id, the digest, the expiry and the authorization reminder. The tool uses
+`HERDR_PANE_ID` to look up the pane with Herdr from a fixed installation folder. It checks that the pane's
+shell is an ancestor of the caller. If it cannot verify that link, it refuses the request. It never picks the
+focused pane. A pane without a detected agent stays private. Repeating a question in the same session returns
+the same id. Each pane can have eight open questions.
 
 `list` prints the open questions oldest first, then the ones that ended recently. `--json` prints the whole list as
 JSON. `show ID` prints one. `withdraw ID` takes back an open question, and only the pane that asked can withdraw it.
@@ -34,7 +35,7 @@ JSON. `show ID` prints one. `withdraw ID` takes back an open question, and only 
 `answer` is the app's path. `--via app` is required, and the caller must be an SSH login outside Herdr, tmux and
 screen. It checks the digest, that every question has one answer or an explicit skip, the option labels, the free
 text rule and the state, then records the choice. It refuses a wrong digest, an unknown label, repeated labels, text
-where none is allowed, a partially answered set, a closed or expired question, and any caller inside Herdr, tmux or
+where none is allowed, a skip mixed with any other entry for that question, a partially answered set, a closed or expired question, and any caller inside Herdr, tmux or
 screen or without an SSH login.
 
 ## The question file
@@ -59,7 +60,7 @@ screen or without an SSH login.
 ```
 
 One to four questions. Each has a header, text, one to eight options with a label and a description, whether any
-number may be chosen, whether typed text is allowed, and a default option label or null. A label may not read
+number may be chosen, whether typed text is allowed, and a default option label or null. A label may not contain the words
 `Approve`, `Deny`, `Allow` or `Not now`: a question is not an approval. `holds_work` says the asking agent cannot go
 on until this is answered.
 
@@ -71,15 +72,19 @@ fsynced, so a reader never sees half of one and a power cut does not lose a reco
 
 Fields: `id`, `v`, `digest`, `pane`, `tab`, `agent`, `card`, `private`, `holds_work`, `created`, `expires`, `state`,
 `questions`, `answers`, `decided_by`, `delivered`, `acked`. The digest is over the whole question (version, pane,
-tab, agent, card, private mark, holds_work and the questions), worked out at each read and never saved in the file.
+tab, agent, card, private mark, holds_work and the questions), stored when filed and checked when answered.
+The store keeps the agent, terminal and session together in `occupant` when all three are available.
+The app sees `delivery` and `delivery_note`. The session identifier stays in the store.
 
-`state` is `open`, `answered`, `withdrawn`, `expired` or `defaulted`. When an open question passes `expires` it ends:
-if it holds work, if only some questions have a default, or if a default reads like permission to run, delete, send,
-publish, merge, pay or allow something, it becomes `expired`. Otherwise a complete default becomes `defaulted`, which
-is never called an answer: the text and the JSON say `No answer from the user. The agent goes on with its default:
-...`, and the record names who decided. Withdrawn, defaulted and old finished records go after seven days, and the
-store keeps a total cap by dropping the oldest finished record. A file that cannot be read as a record is skipped and
-reported on standard error, so one bad file never locks the queue.
+`state` is `open`, `answered`, `withdrawn`, `expired` or `defaulted`. When a question times out,
+a default applies only if every question has one, the request does not hold work and the choices and
+descriptions pass the safety checks. Otherwise it expires. A default leaves `answers` empty. The app receives
+`default_choices`, a note explaining that the user did not answer and `is_user_answer: false`.
+
+The store keeps finished records for up to seven days, with limits of 64 records per pane and 400 overall.
+It keeps open questions and removes older finished records first, saving unread answers for last.
+Commands that read the queue report unreadable records on standard error. `list --json` includes a
+`skipped` count.
 
 ## Privacy
 
