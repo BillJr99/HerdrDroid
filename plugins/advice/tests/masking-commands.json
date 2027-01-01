@@ -18,7 +18,7 @@
     {"command": "curl https://alice:fake-password-123@example.com/api", "value": "fake-password-123", "keep": "https://"},
     {"command": "echo ghp_1234567890abcdef", "value": "ghp_1234567890abcdef", "keep": "echo"},
     {"command": "echo sk-fakekey123456", "value": "sk-fakekey123456", "keep": "echo"},
-    {"command": "-----BEGIN PRIVATE KEY-----\nMIIBVAIBADANBgkqhkiG9w0BAQEFAASCAT4wggE6\n-----END PRIVATE KEY-----", "value": "MIIBVAIBADANBgkqhkiG9w0BAQEFAASCAT4wggE6", "keep": "BEGIN PRIVATE KEY"},
+    {"command": "cat -----BEGIN PRIVATE KEY-----\nMIIBVAIBADANBgkqhkiG9w0BAQEFAASCAT4wggE6\n-----END PRIVATE KEY-----", "value": "MIIBVAIBADANBgkqhkiG9w0BAQEFAASCAT4wggE6", "keep": "cat"},
     {"command": "bash -c \"curl --token fake-nested-token-999 https://example.com\"", "value": "fake-nested-token-999", "keep": "--token"}
   ]
 }

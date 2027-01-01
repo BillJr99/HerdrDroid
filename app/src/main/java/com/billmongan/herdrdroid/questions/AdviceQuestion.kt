@@ -232,7 +232,8 @@ internal fun adviceForPrompt(
         val raw = permissionText(p) ?: return emptyList()
         // A command keeps its words; only a real secret value is masked, and the rest of the command still travels.
         val maskedRaw = maskedCommandText(raw)
-        val commandSecret = maskedRaw != raw || commandHoldsSecret(p.approvalIdentity.orEmpty()) ||
+        val commandSecret = maskedRaw != raw || raw.contains("[masked]") || p.approvalIdentity.orEmpty().contains("[masked]") ||
+            commandHoldsSecret(p.approvalIdentity.orEmpty()) ||
             p.parts?.blocks?.any { commandHoldsSecret(it.text) } == true
         val asked = if (maskedRaw != raw) maskedRaw else raw
         // A redraw can change both the pane sequence and the list generation.
