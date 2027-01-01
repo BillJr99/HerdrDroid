@@ -62,6 +62,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.questions.ASK_MASKED
@@ -88,27 +91,52 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, m
     val cards = (rows + batch.leftOver(place, rows)).sortedBy { it.item.created }
     val coding = batch.pendingAt(place).isNotEmpty()
     if (cards.isEmpty() && !coding) return
-    // The box for the code is under what scrolls, so it is in view whichever card was tapped.
-    // Leave room before the first mark, including when the chat anchors the form at the bottom.
-    val footer = !coding && rows.any { it.batchCode }
-    val room = if (coding) maxHeight / 2 else if (footer) (maxHeight - 56.dp).coerceAtLeast(0.dp) else maxHeight
-    Column(Modifier.testTag("ask-form")) {
-        Column(Modifier.heightIn(max = room).verticalScroll(rememberScrollState()).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Measure the controls first. Only the cards take the remaining height above the keyboard.
+    Column(Modifier.heightIn(max = maxHeight).testTag("ask-form")) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             cards.forEach { r -> key(r.key) { AskCard(vm, place, r, open = r in rows) } }
         }
-        if (footer) Box(Modifier.heightIn(min = 56.dp).padding(horizontal = 12.dp)) { SendMarked(vm, place, rows) }
-        if (coding) Box(Modifier.heightIn(max = room).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) { AskCode(vm, place, rows) }
+        ApprovalControls(vm, place, rows, maxHeight)
     }
 }
 
+/** The same controls in a chat, the sheet over it and Waiting on you. */
 @Composable
-internal fun SendMarked(vm: AppViewModel, place: String, rows: List<AskRow>) {
+internal fun ApprovalControls(vm: AppViewModel, place: String, rows: List<AskRow>, room: Dp) {
     val batch = vm.waiting.batch
-    val count = batch.markedIn(rows).size
-    if (count > 0 && batch.pending.isEmpty()) {
-        Button(onClick = { batch.sendMarked(place, rows) }, enabled = !batch.busy,
-            modifier = Modifier.fillMaxWidth().testTag("send-marked")) {
-            Text(if (count == 1) "Send 1 answer" else "Send $count answers")
+    if (vm.locked) return
+    val first = batch.pending.firstOrNull()?.row
+    val local = batch.pendingAt(place).isNotEmpty()
+    if (first != null && (local || batch.frozen)) {
+        Box(Modifier.heightIn(max = room / 2).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
+            if (local) AskCode(vm, place, rows)
+            else {
+                val pane = vm.waiting.chat.paneFor(first)?.takeIf {
+                    vm.current?.id == first.serverId && batch.pendingAt("${first.serverId}|${it.id}").isNotEmpty()
+                }
+                val name = pane?.let { inertLine(it.tabName) } ?: "Waiting on you"
+                Column {
+                    Text("A batch waits for your code in $name.", color = Palette.Ink, modifier = Modifier.polite())
+                    Row(Modifier.fillMaxWidth()) {
+                        TextButton({ vm.waitingSheet = false; vm.screen = pane?.let { Screen.Agent(it.id) } ?: Screen.Questions }, Modifier.weight(1f)) {
+                            Text("Open batch")
+                        }
+                        TextButton(batch::stopCode, Modifier.weight(1f), enabled = !batch.busy) { Text("Do not send") }
+                    }
+                }
+            }
+        }
+    } else if (first == null && rows.any { it.batchCode }) {
+        val count = batch.markedIn(rows).size
+        val label = if (count == 1) "Send 1 answer" else "Send $count answers"
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            // Measure the button at this width and font scale even before the first tap.
+            Button({}, Modifier.fillMaxWidth().alpha(0f).clearAndSetSemantics {}, enabled = false) {
+                Text("Send ${rows.size.coerceAtLeast(2)} answers")
+            }
+            if (count > 0) Button(onClick = { batch.sendMarked(place, rows) }, enabled = !batch.busy,
+                modifier = Modifier.fillMaxWidth().testTag("send-marked")) { Text(label) }
         }
     }
 }
