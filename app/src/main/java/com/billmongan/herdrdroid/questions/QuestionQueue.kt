@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.dismissCardQueue
 import com.billmongan.herdrdroid.fileCardQueue
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginState
@@ -13,6 +12,8 @@ import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.shq
 import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ssh.WriteCommand
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -131,6 +132,7 @@ private fun answer(o: JSONObject): QuestionAnswer = QuestionAnswer(
 internal fun parseQuestionList(json: String): QuestionList? = runCatching {
     val o = JSONObject(json.trim())
     if (o.optInt("v") != 1) return null
+    val now = o.getLong("now")
     val items = o.getJSONArray("items")
     val all = (0 until items.length()).mapNotNull(items::optJSONObject)
     val parsed = all.mapNotNull { row ->
@@ -138,9 +140,8 @@ internal fun parseQuestionList(json: String): QuestionList? = runCatching {
         val digest = row.text("digest").takeIf { QUESTION_DIGEST.matches(it) } ?: return@mapNotNull null
         val priv = row.optBoolean("private", false)
         val promptsJson = row.optJSONArray("questions")
-        // A private item redacted for anyone but the app has no words at all; it still counts as a question.
         val prompts = promptsJson?.let { arr -> (0 until arr.length()).mapNotNull { prompt(arr.optJSONObject(it)) } }
-        if (prompts == null || (!priv && (prompts.isEmpty() || prompts.size != promptsJson.length()))) return@mapNotNull null
+        if (prompts == null || prompts.isEmpty() || prompts.size != promptsJson.length()) return@mapNotNull null
         val answersJson = row.optJSONArray("answers")
         val answers = answersJson?.let { arr -> (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i) }.map(::answer) }.orEmpty()
         val defaultsJson = row.optJSONArray("default_choices")
@@ -150,7 +151,13 @@ internal fun parseQuestionList(json: String): QuestionList? = runCatching {
         val occupant = occupantJson?.let { arr -> (0 until arr.length()).mapNotNull { i -> if (arr.isNull(i)) null else arr.optString(i) } }.orEmpty()
         QuestionItem(
             id, digest, row.text("pane"), row.text("tab"), row.text("agent"), row.text("card"),
-            row.optBoolean("holds_work", false), row.optLong("created"), row.optLong("expires"), row.text("state"),
+            row.optBoolean("holds_work", false), row.optLong("created"), row.optLong("expires"),
+            when {
+                row.text("state") != "open" -> row.text("state")
+                row.text("status").isNotEmpty() && row.text("status") != "open" -> row.text("status")
+                now >= row.optLong("expires") -> "expired"
+                else -> "open"
+            },
             prompts, answers,
             row.text("decided_by").ifEmpty { null }, row.optBoolean("delivered", false), row.optBoolean("acked", false),
             priv, defaultChoices = defaults, isUserAnswer = row.optBoolean("is_user_answer", false),
@@ -158,7 +165,7 @@ internal fun parseQuestionList(json: String): QuestionList? = runCatching {
             deliveryNote = row.text("delivery_note").ifEmpty { null }, occupant = occupant,
         )
     }
-    QuestionList(o.getLong("now"), parsed.distinctBy { it.id })
+    QuestionList(now, parsed.distinctBy { it.id })
 }.getOrNull()
 
 /** The tool's folder search, the same shape as the approval queue's, so a link or a copy both work. */
@@ -177,7 +184,7 @@ internal fun questionQueueCommand(vararg args: String): String = questionQueueSc
 private const val QUESTION_SECONDS = 15L
 
 private suspend fun Herdr.questionQueue(connection: Any, vararg args: String): ExecResult {
-    val command = questionQueueCommand(*args)
+    val command = (if (args.first() == "list") "HERDRDROID_QUESTION_CARDS=1 " else "") + questionQueueCommand(*args)
     return commands?.immediate(command, QUESTION_SECONDS, connection) ?: ssh.execNow(command, QUESTION_SECONDS, connection)
 }
 
@@ -187,19 +194,31 @@ private suspend fun Herdr.questionQueue(connection: Any, vararg args: String): E
  */
 internal suspend fun Herdr.questionQueueList(connection: Any): ExecResult {
     val full = questionQueue(connection, "list", "--json", "--private")
-    return if (full.exit == 0) full else questionQueue(connection, "list", "--json")
+    return if (full.exit == 2 || full.exit == 5) questionQueue(connection, "list", "--json") else full
 }
 
-/**
- * One answer, sent once. [answers] is the JSON the tool takes on `--answers`, which keeps the choices out of a file
- * and out of any shell history.
- */
-internal suspend fun Herdr.questionAnswer(connection: Any, item: QuestionItem, answers: List<QuestionAnswer>): ExecResult =
-    questionQueue(connection, "answer", item.id, "--digest", item.digest, "--answers",
-        JSONArray().apply { answers.forEach { a -> put(JSONObject().apply {
-            put("question", a.question)
-            if (a.skipped) put("skipped", true) else { a.label?.let { put("label", it) }; a.text?.let { put("text", it) } }
-        }) } }.toString(), "--via", "app")
+private suspend fun Herdr.acceptsStdin(connection: Any): Boolean {
+    val info = questionQueue(connection, "info")
+    if (info.exit != 0) return false
+    return runCatching {
+        val o = JSONObject(info.out)
+        o.optInt("v") == 1 && o.optString("plugin_id") == "herdrdroid.questions" &&
+            o.opt("ok") == true && o.opt("answer_stdin") == true
+    }.getOrDefault(false)
+}
+
+/** Only the request id and digest travel in arguments. Keep the private reply on standard input. */
+internal suspend fun Herdr.questionAnswer(connection: Any, item: QuestionItem, answers: List<QuestionAnswer>): ExecResult {
+    val command = questionQueueCommand("answer", item.id, "--digest", item.digest, "--stdin", "--via", "app")
+    val input = """{"answers":${item.copy(answers = answers).answersJson()}}""".toByteArray()
+    return try {
+        withContext(WriteCommand.MARK) {
+            commands?.input(command, input, connection) ?: ssh.execInputNow(command, input, QUESTION_SECONDS, connection)
+        }
+    } finally {
+        input.fill(0)
+    }
+}
 
 /** What the tool's answer said: accepted, or why not. */
 internal sealed interface QuestionSaid {
@@ -208,84 +227,100 @@ internal sealed interface QuestionSaid {
 }
 
 internal fun questionSaid(r: ExecResult, id: String): QuestionSaid {
-    if (r.out.lineSequence().any { it.startsWith("$id answered by app") }) return QuestionSaid.Accepted
+    if (r.exit == 0 && r.out.lineSequence().any { it.startsWith("$id answered by app") }) return QuestionSaid.Accepted
     val err = (r.err + r.out).lineSequence().firstOrNull { it.contains(id) || it.contains("user-question:") }.orEmpty()
     return QuestionSaid.Refused(when {
         "is already" in err || "closed" in err -> "closed"
         "has changed" in err || "gone" in err -> "changed"
         "only over an SSH login" in err || "not from inside" in err -> "not the app"
-        else -> err.ifBlank { "not accepted" }
+        else -> "not accepted"
     })
 }
 
-/** The identity a queue card carries in the one line: its text, so the same ask from chat or a dialog is one card. */
-internal fun questionIdentity(paneId: String, item: QuestionItem): String =
-    if (item.private) "qn|${item.id}" else "$paneId|${cardQuestionKey(item.questions.first().text)}"
+/** The text and pane can stay the same while the request or its choices change. */
+internal fun questionIdentity(serverId: String, item: QuestionItem) = "qn|$serverId|${item.id}|${item.digest}"
 
-/** One row the line is fed. */
 data class CardQueue(val identity: String, val since: Long, val blocks: Boolean, val title: String, val private: Boolean = false)
 
-/**
- * The queue's rows, read once a round like the approval queue and filed into the same lines. A server where the
- * plugin is not installed is asked for nothing and shows nothing.
- */
 internal class QuestionRows {
-    var tick by mutableStateOf(0L)
-        private set
+    internal data class QuestionRow(val serverId: String, val paneId: String, val item: QuestionItem,
+        val identity: String, val canAnswer: Boolean)
 
-    private val rows = LinkedHashMap<String, List<QuestionRow>>()
-    private val items = HashMap<String, QuestionItem>()
+    private val rows = mutableStateMapOf<String, List<QuestionRow>>()
+    private val reads = mutableMapOf<String, Any>()
+    private val sending = mutableStateMapOf<String, Boolean>()
+    private var current by mutableStateOf<String?>(null)
 
-    internal data class QuestionRow(val serverId: String, val paneId: String, val item: QuestionItem, val identity: String)
+    fun visible() = rows.values.flatten().sortedWith(compareByDescending<QuestionRow> { it.item.holdsWork }
+        .thenBy { it.item.sortAt }.thenBy { it.identity })
 
-    /** Every open or recently ended row, holds-work first, then oldest. */
-    fun visible(): List<QuestionRow> = rows.values.flatten()
-        .filter { it.item.state != "expired" }
-        .sortedWith(compareByDescending<QuestionRow> { it.item.holdsWork }.thenBy { it.item.sortAt })
+    fun shown(all: List<QuestionRow>) = all.firstOrNull { it.identity == current } ?: all.firstOrNull()
 
-    fun item(identity: String): QuestionItem? = items[identity]
-
-    fun byId(id: String): QuestionItem? = items.values.firstOrNull { it.id == id }
-
-    fun clear(serverId: String) {
-        rows -= serverId
-        val live = rows.values.flatten().map { it.identity }.toSet()
-        items.keys.retainAll(live)
-        tick++
+    fun later(row: QuestionRow) {
+        val all = visible()
+        if (shown(all) != row) return
+        current = all[(all.indexOf(row) + 1) % all.size].identity
     }
 
-    /** Reads one server's queue and files it into the line. Same round, same route as the approvals. */
-    suspend fun round(vm: AppViewModel, serverId: String, label: String) {
-        val client = vm.clientFor(serverId) ?: return clear(serverId)
-        val connection = client.connectionIdentity ?: return
-        val installed = vm.pluginChecks.state(serverId, AppPlugin.QUESTIONS) is PluginState.Installed
-        if (!installed || !vm.serverLive(serverId)) return clear(serverId)
-        val r = try { client.questionQueueList(connection) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
-        if (vm.pluginChecks.state(serverId, AppPlugin.QUESTIONS) !is PluginState.Installed) return clear(serverId)
-        val list = r?.takeIf { it.exit == 0 }?.let { parseQuestionList(it.out) }
-        if (list == null) { if (r?.exit == NO_QUESTION_QUEUE) clear(serverId); return }
-        val mine = list.items.filter { it.pane.isNotBlank() }
-        val fresh = mine.map { item ->
-            val identity = questionIdentity(item.pane, item)
-            items[identity] = item
-            QuestionRow(serverId, item.pane, item, identity)
-        }
-        rows[serverId] = fresh
-        // A source that stops asking withdraws its card; the line keeps the identity if another source has it.
-        val live = fresh.map { it.identity }.toHashSet()
-        mine.groupBy { it.pane }.forEach { (pane, items) ->
-            vm.fileCardQueue(serverId, pane, items.map { item ->
-                val identity = questionIdentity(pane, item)
-                CardQueue(identity, item.sortAt, blocks = item.holdsWork, title = if (item.private) "" else item.questions.first().text,
-                    private = item.private)
+    fun busy(row: QuestionRow) = row.identity in sending
+
+    fun start(server: String, item: QuestionItem): Boolean {
+        val key = questionIdentity(server, item)
+        val open = shown(visible()) ?: return false
+        if (key != open.identity || !open.canAnswer || item.defaulted || key in sending) return false
+        sending[key] = true
+        return true
+    }
+
+    fun finish(server: String, item: QuestionItem) { sending.remove(questionIdentity(server, item)) }
+
+    private fun replace(vm: AppViewModel, server: String, fresh: List<QuestionRow>) {
+        val before = rows[server].orEmpty()
+        val pinned = shown(visible())?.identity
+        if (fresh.isEmpty()) rows.remove(server) else rows[server] = fresh
+        val groups = fresh.groupBy { it.paneId }
+        // An empty group removes the last queue card from a pane without touching chat or approvals.
+        for (pane in before.map { it.paneId }.toSet() + groups.keys) {
+            vm.fileCardQueue(server, pane, groups[pane].orEmpty().map { row ->
+                val safe = row.item.redacted()
+                CardQueue(row.identity, safe.sortAt, safe.holdsWork, safe.questions.first().text, safe.private)
             })
-            // Gone from the queue and not answered: the card leaves unless a chat or dialog holds the same words.
-            val gone = rows[serverId].orEmpty().filter { it.paneId == pane && it.identity !in live }.map { it.identity }
-            vm.dismissCardQueue(serverId, pane, gone)
         }
-        tick++
+        val all = visible()
+        current = pinned?.takeIf { key -> all.any { it.identity == key } } ?: all.firstOrNull()?.identity
     }
 
-    /** Drops every row of a server whose line the caller cleared. */
-    fun forget(serverId: String) = clear(serverId)
+    fun clear(vm: AppViewModel, server: String) {
+        reads.remove(server)
+        replace(vm, server, emptyList())
+    }
+
+    fun retain(vm: AppViewModel, servers: Set<String>) {
+        (rows.keys + reads.keys).filterNot { it in servers }.forEach { clear(vm, it) }
+    }
+
+    fun accepted(vm: AppViewModel, server: String, item: QuestionItem) {
+        reads.remove(server)
+        replace(vm, server, rows[server].orEmpty().filterNot { it.identity == questionIdentity(server, item) })
+    }
+
+    suspend fun round(vm: AppViewModel, serverId: String, label: String) {
+        fun enabled() = !vm.locked && vm.serverLive(serverId) &&
+            (vm.pluginChecks.state(serverId, AppPlugin.QUESTIONS) as? PluginState.Installed)?.enabled == true
+        if (!enabled()) return clear(vm, serverId)
+        val client = vm.clientFor(serverId) ?: return clear(vm, serverId)
+        val connection = client.connectionIdentity ?: return clear(vm, serverId)
+        val read = Any()
+        reads[serverId] = read
+        val fresh = try {
+            val result = client.questionQueueList(connection)
+            val list = if (result.exit == 0) parseQuestionList(result.out) else null
+            val live = list?.items.orEmpty().filter { it.pane.isNotBlank() && (it.state == "open" || it.defaulted) }
+            val supported = live.any { !it.defaulted } && client.acceptsStdin(connection)
+            live.map { QuestionRow(serverId, it.pane, it, questionIdentity(serverId, it), supported) }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        if (reads[serverId] !== read) return
+        if (!enabled() || vm.clientFor(serverId)?.connectionIdentity !== connection) return clear(vm, serverId)
+        replace(vm, serverId, fresh)
+    }
 }

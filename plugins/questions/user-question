@@ -508,7 +508,7 @@ def file_question(data, now, hook_agent=None):
         for record in records.values():
             if record["state"] == "open" and same_asker(record, pane, tab, agent, occupant) and record["digest"] == given:
                 return 0, json.dumps({"v": 1, "id": record["id"], "digest": given,
-                                      "expires": record["expires"], "authorization": AUTHORIZATION}), ""
+                                      "expires": record["expires"], "answer_stdin": True, "authorization": AUTHORIZATION}), ""
         if sum(r["state"] == "open" and r["pane"] == pane for r in records.values()) >= MAX_OPEN:
             raise Stop(TROUBLE, "this pane already has %d open questions" % MAX_OPEN)
         if sum(r["state"] == "open" for r in records.values()) >= MAX_RECORDS:
@@ -520,7 +520,7 @@ def file_question(data, now, hook_agent=None):
                   "occupant": occupant, "state": "open", "answers": [], "decided_by": None, "delivered": False, "acked": False, **core}
         records[ident] = record
         return 0, json.dumps({"v": 1, "id": ident, "digest": given, "expires": record["expires"],
-                              "authorization": AUTHORIZATION}), ""
+                              "answer_stdin": True, "authorization": AUTHORIZATION}), ""
 
 
 @contextlib.contextmanager
@@ -670,21 +670,20 @@ def ack(args, env, now):
 def answer(args, read_file, env, names, now):
     if len(args) < 4 or not ID.fullmatch(args[0]) or args[1] != "--digest":
         raise Stop(USAGE, USAGE_TEXT)
-    got = options(args[3:], ("--file", "--answers", "--via"))
-    if got.get("--via") != "app" or ("--file" in got) == ("--answers" in got):
+    got = options(args[3:], ("--file", "--via"), ("--stdin",))
+    if got.get("--via") != "app" or ("--file" in got) == ("--stdin" in got):
         raise Stop(USAGE, USAGE_TEXT)
     refuse_agents(env, names)
-    if "--answers" in got:
-        given = got["--answers"]
-        raw = given.encode("utf-8", "replace") if isinstance(given, str) else None
-        if raw is None or len(raw) > 64 * 1024:
-            raise Stop(USAGE, "the answers are empty or too long")
-    else:
-        try:
+    try:
+        if "--stdin" in got:
+            raw = sys.stdin.buffer.read(65537)
+        else:
             with open(got["--file"], "rb") as f:
-                raw = f.read(64 * 1024 + 1)
-        except OSError:
-            raise Stop(USAGE, "the answer file could not be read")
+                raw = f.read(65537)
+    except OSError:
+        raise Stop(USAGE, "the answers could not be read")
+    if not raw or len(raw) > 65536:
+        raise Stop(USAGE, "the answers are empty or too long")
     try:
         data = json.loads(raw.decode("utf-8")) if raw else None
     except (ValueError, UnicodeDecodeError):
@@ -740,7 +739,7 @@ def answer(args, read_file, env, names, now):
 
 
 USAGE_TEXT = ("usage: user-question ask --file F | list [--json] [--private] | show ID [--json] [--private]"
-              " | withdraw ID | ack ID | answer ID --digest D (--file F | --answers JSON) --via app | info")
+              " | withdraw ID | ack ID | answer ID --digest D (--file F | --stdin) --via app | info")
 
 
 def run(args, read_file, env, names, clock=time.time):
@@ -749,7 +748,7 @@ def run(args, read_file, env, names, clock=time.time):
     verb, rest = (args[0], args[1:]) if args else ("list", [])
     if args == ["info"]:
         return 0, json.dumps({"v": 1, "ok": True, "plugin_id": PLUGIN_ID, "boundary": BOUNDARY,
-                              "authorization": AUTHORIZATION}), ""
+                              "answer_stdin": True, "authorization": AUTHORIZATION}), ""
     if verb in ("list", "--json"):
         return listing_command(args[1:] if verb == "list" else args, env, names, now, "list")
     if verb == "show":

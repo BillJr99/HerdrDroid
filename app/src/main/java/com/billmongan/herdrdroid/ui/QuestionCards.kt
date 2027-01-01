@@ -23,7 +23,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.cardLineNext
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalConfiguration
 import com.billmongan.herdrdroid.questions.QuestionAnswer
 import com.billmongan.herdrdroid.questions.QuestionItem
 import com.billmongan.herdrdroid.questions.QuestionPrompt
@@ -47,86 +53,97 @@ internal data class QuestionDraft(
     val picks: Map<Int, Set<String>> = emptyMap(),
     val texts: Map<Int, String> = emptyMap(),
     val skipped: Set<Int> = emptySet(),
-) {
-    /** The answers to send, or null while any question has neither an answer nor a skip. */
+) : java.io.Serializable {
     fun answers(item: QuestionItem): List<QuestionAnswer>? {
         val rows = mutableListOf<QuestionAnswer>()
         item.questions.forEachIndexed { i, q ->
-            when {
-                i in skipped -> rows += QuestionAnswer(i, null, null, skipped = true)
-                !q.multi && picks[i]?.singleOrNull() != null -> rows += QuestionAnswer(i, picks[i]!!.first(), null)
-                q.multi && !q.freeText && picks[i].orEmpty().isNotEmpty() ->
-                    picks[i].orEmpty().forEach { rows += QuestionAnswer(i, it, null) }
-                q.freeText && texts[i]?.orBlank() != null -> rows += QuestionAnswer(i, picks[i]?.singleOrNull(), texts[i])
-                else -> return null
+            if (i in skipped) {
+                rows += QuestionAnswer(i, null, null, skipped = true)
+                return@forEachIndexed
             }
+            val labels = picks[i].orEmpty()
+            val text = texts[i]?.takeIf { it.isNotBlank() }
+            val count = labels.size + if (text == null) 0 else 1
+            if (count == 0 || !q.multi && count > 1 || text != null && !q.freeText) return null
+            labels.forEach { rows += QuestionAnswer(i, it, null) }
+            if (text != null) rows += QuestionAnswer(i, null, text)
         }
         return rows
     }
 }
 
-internal fun String.orBlank(): String? = takeIf { it.isNotBlank() }
-
-/** One queue card. Private items keep their words on the phone only; their identity never carries the words. */
+/** Keep each draft with its own server, request and digest while another card is open. */
 @Composable
 internal fun QuestionDeck(vm: AppViewModel) {
-    val rows = vm.waiting.questionRows.visible()
-    if (rows.isEmpty()) return
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("question-deck"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        rows.forEach { row -> key(row.identity) { QuestionCard(vm, row) } }
+    val queue = vm.waiting.questionRows
+    val rows = queue.visible()
+    val holder = rememberSaveableStateHolder()
+    val live = rows.map { it.identity }.toSet()
+    var previous by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(live) {
+        (previous - live).forEach { holder.removeState(it) }
+        previous = live
+    }
+    val row = queue.shown(rows) ?: return
+    Column(Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp)
+        .padding(horizontal = 12.dp, vertical = 6.dp).testTag("question-deck")) {
+        if (rows.size > 1) Text("${rows.size - 1} more waiting", color = Palette.Muted)
+        holder.SaveableStateProvider(row.identity) { QuestionCard(vm, row, rows.size > 1) }
     }
 }
 
 @Composable
-private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow) {
+private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: Boolean) {
     val item = row.item
-    var draft by remember(row.identity) { mutableStateOf(QuestionDraft()) }
+    val queue = vm.waiting.questionRows
+    var draft by rememberSaveable(row.identity) { mutableStateOf(QuestionDraft()) }
     var note by remember(row.identity) { mutableStateOf("") }
-    var sent by remember(row.identity) { mutableStateOf(false) }
+    val busy = queue.busy(row)
     Surface(color = Palette.Card, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().testTag("question-card-${item.id}")) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Question from ${item.agent.ifBlank { "an agent" }}", color = Palette.Ink, fontSize = 15.sp)
             if (item.private) Text("(private)", color = Palette.Muted, fontSize = 12.sp)
-            if (item.holdsWork) Text("This agent is waiting on this question.", color = Palette.OrangeInk, fontSize = 12.sp)
-            if (item.defaulted) {
-                QuestionDefaulted(item)
-            } else if (item.isUserAnswer) {
-                Text("Answered by the user.", color = Palette.Ink, fontSize = 13.sp,
-                    modifier = Modifier.testTag("question-user-answer-${item.id}"))
-            } else {
-                item.questions.forEachIndexed { i, q -> QuestionField(i, q, draft) { copy -> draft = copy } }
+            if (item.holdsWork && !item.defaulted) Text("This agent is waiting on this question.", color = Palette.OrangeInk, fontSize = 12.sp)
+            when {
+                item.defaulted -> QuestionDefaulted(item)
+                !row.canAnswer -> {
+                    Text(item.questions.first().text, color = Palette.Ink)
+                    Text("Update the Questions plugin on this server to answer here.", color = Palette.OrangeInk)
+                }
+                else -> item.questions.forEachIndexed { i, q ->
+                    QuestionField(i, q, draft) { if (!busy) { draft = it; note = "" } }
+                }
             }
             if (note.isNotBlank()) Text(note, color = Palette.OrangeInk, fontSize = 12.sp,
                 modifier = Modifier.testTag("question-note-${item.id}"))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { vm.cardLineNext(row.serverId, row.paneId) },
+                if (more) OutlinedButton(onClick = { queue.later(row) }, enabled = !busy,
                     modifier = Modifier.testTag("question-later-${item.id}")) { Text("Answer later") }
-                Button(onClick = {
+                if (row.canAnswer && !item.defaulted) Button(onClick = {
                     val answers = draft.answers(item)
                     if (answers == null) {
                         note = "Every question needs an answer or a skip."
                     } else {
                         vm.viewModelScope.launch {
-                            when (val said = vm.sendQuestionAnswer(row.serverId, item, answers)) {
-                                is QuestionSaid.Accepted -> { sent = true; note = ""; vm.cardLineNext(row.serverId, row.paneId) }
-                                is QuestionSaid.Refused -> note = "Not sent: ${said.reason}. Your choices stay here."
-                            }
+                            if (vm.sendQuestionAnswer(row.serverId, item, answers) is QuestionSaid.Refused)
+                                note = "Answer unconfirmed. Check the question before trying again."
                         }
                     }
-                }, enabled = !sent && !item.defaulted && !item.isUserAnswer,
-                    modifier = Modifier.testTag("question-answer-${item.id}")) { Text("Answer") }
+                }, enabled = !busy, modifier = Modifier.testTag("question-answer-${item.id}")) {
+                    Text(if (busy) "Sending…" else "Answer")
+                }
             }
         }
     }
 }
 
-/** A defaulted card says so in words; it never reads as an answer Bill gave. */
+/** A defaulted card says so in words; it never reads as a user answer. */
 @Composable
 internal fun QuestionDefaulted(item: QuestionItem) {
     val choices = item.defaultChoices.map { it.label }.ifEmpty { item.answers.mapNotNull { it.label ?: it.text } }
-    Text("No answer from the user. The agent goes on with its default: " + choices.joinToString("; "),
+    Text(if (choices.isEmpty()) "No answer from the user. The agent skipped this question."
+        else "No answer from the user. The agent goes on with its default: " + choices.joinToString("; "),
         color = Palette.Ink, fontSize = 13.sp, modifier = Modifier.testTag("question-defaulted-${item.id}"))
 }
 
@@ -145,15 +162,16 @@ internal fun QuestionField(index: Int, q: QuestionPrompt, draft: QuestionDraft, 
                         })
                 } else {
                     RadioButton(selected = option.label == draft.picks[index]?.singleOrNull(),
-                        onClick = { change(draft.copy(picks = draft.picks + (index to setOf(option.label)))) })
+                        onClick = { change(draft.copy(picks = draft.picks + (index to setOf(option.label)), texts = draft.texts - index)) })
                 }
                 Text(option.label + if (option.label == q.default) " (recommended)" else "",
                     color = Palette.Ink, fontSize = 13.sp)
                 if (option.description.isNotBlank()) Text(" - " + option.description, color = Palette.Muted, fontSize = 12.sp)
             }
         } }
-        if (q.freeText) OutlinedTextField(value = draft.texts[index].orEmpty(), onValueChange = { change(draft.copy(texts = draft.texts + (index to it))) },
-            label = { Text("Or type an answer") }, modifier = Modifier.fillMaxWidth().testTag("question-text-$index"))
+        if (q.freeText) OutlinedTextField(value = draft.texts[index].orEmpty(), onValueChange = { change(draft.copy(texts = draft.texts + (index to it),
+            picks = if (!q.multi && it.isNotBlank()) draft.picks - index else draft.picks)) },
+            label = { Text(if (q.multi) "Additional answer" else "Or type an answer") }, modifier = Modifier.fillMaxWidth().testTag("question-text-$index"))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (q.default != null) Text("If you do not answer: ${q.default}", color = Palette.Muted, fontSize = 12.sp)
             OutlinedButton(onClick = { change(draft.copy(skipped = if (index in draft.skipped) draft.skipped - index else draft.skipped + index)) },

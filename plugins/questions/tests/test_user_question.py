@@ -1,6 +1,7 @@
 """Tests of the question queue, on a made-up home folder: nothing here reads or writes the real one."""
 import importlib.util
 import json
+import io
 import os
 import stat
 import sys
@@ -233,20 +234,38 @@ class Queue(unittest.TestCase):
         self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--file",
                      self.answer_file(), "--via", "shell", env=APP)
 
-    def testAnInlineAnswerFileIsNotNeeded(self):
+    def testPhoneListAnnouncesCardsAndInfoAdvertisesStdin(self):
+        self.run_tool("list", "--json", "--private", env=dict(APP, HERDRDROID_QUESTION_CARDS="1"))
+        with q.marker("cards-ready") as fd:
+            self.assertEqual(self.now, os.fstat(fd).st_mtime)
+        self.assertIs(json.loads(self.run_tool("info")[1])["answer_stdin"], True)
+
+    def testAnswerReadsBoundedStdinAfterLogin(self):
         said = self.ask(one())
-        path = self.answer_file({"label": "Yes"})
-        out = self.run_tool("answer", said["id"], "--digest", self.pick(said["id"])["digest"],
-                         "--answers", '{"answers":[{"question":0,"label":"Yes"}]}', "--via", "app", env=APP)
-        self.assertEqual(0, out[0])
-        self.assertEqual("answered", self.records()[said["id"]]["state"])
+        args = ["answer", said["id"], "--digest", self.pick(said["id"])["digest"], "--stdin", "--via", "app"]
+        raw = json.dumps({"answers": [{"question": 0, "text": "typed reply"}]}).encode()
+        with mock.patch.object(q.sys, "stdin", mock.Mock(buffer=io.BytesIO(raw))) as stream:
+            with self.assertRaises(q.Stop):
+                self.run_tool(*args)
+            self.assertEqual(0, stream.buffer.tell())
+            self.assertEqual(0, self.run_tool(*args, env=APP)[0])
+        self.assertEqual("typed reply", self.records()[said["id"]]["answers"][0]["text"])
+
+    def testNoInlineAnswersOrOversizedStdin(self):
+        said = self.ask(one())
+        args = ["answer", said["id"], "--digest", self.pick(said["id"])["digest"], "--via", "app"]
+        raw = json.dumps({"answers": [{"question": 0, "label": "Yes"}]})
+        self.stopped(q.USAGE, *args, "--answers", raw, env=APP)
+        with mock.patch.object(q.sys, "stdin", mock.Mock(buffer=io.BytesIO(raw.encode() + b" " * 65536))):
+            self.stopped(q.USAGE, *args, "--stdin", env=APP)
+        self.assertEqual("open", self.records()[said["id"]]["state"])
 
     def testAnAnswerNeedsExactlyOneSource(self):
         said = self.ask(one())
         ident, digest = said["id"], self.pick(said["id"])["digest"]
         both = self.answer_file({"label": "Yes"})
         self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--file", both,
-                     "--answers", '{"answers":[]}', "--via", "app", env=APP)
+                     "--stdin", "--via", "app", env=APP)
         self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--via", "app", env=APP)
 
     def testAWrongDigestIsGone(self):

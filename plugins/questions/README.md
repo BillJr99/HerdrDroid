@@ -1,7 +1,7 @@
 # Questions
 
 A queue for questions an agent files while it keeps working. The agent writes a question file, gets an id at once,
-and goes on. The app shows the question in Waiting for you. The user answers there, and the answer is written back into
+and goes on. The app shows the question in Waiting on you. The user answers there, and the answer is written back into
 the question's file. An agent can read the answer with `show`, and acknowledge that it arrived with `ack`.
 
 The tool runs nothing and types into no pane. A choice is recorded; no command is built from it. Answering is refused
@@ -18,6 +18,7 @@ user-question list [--json] [--private]
 user-question show ID [--json] [--private]
 user-question withdraw ID
 user-question ack ID
+user-question answer ID --digest D --stdin --via app
 user-question answer ID --digest D --file F --via app
 user-question info
 ```
@@ -33,7 +34,9 @@ JSON. `show ID` prints one. `withdraw ID` takes back an open question, and only 
 `ack ID` marks the answer of an answered question as read, and only that pane can acknowledge it.
 
 `answer` is the app's path. `--via app` is required, and the caller must be an SSH login outside Herdr, tmux and
-screen. It takes the choices from `--file F` or from `--answers JSON`, never both. It checks the digest, that
+screen. The app checks for `"answer_stdin": true` in `info` and sends the answer file as JSON on standard input
+with `--stdin`. The tool also accepts `--file F` on its own. Answer text stays out of command arguments.
+The tool checks the digest, that
 every question has one answer or an explicit skip, the option labels, the free text rule and the state, then
 records the choice. It refuses a wrong digest, an unknown label, repeated labels, text
 where none is allowed, a skip mixed with any other entry for that question, a partially answered set, a closed or expired question, and any caller inside Herdr, tmux or
@@ -130,22 +133,21 @@ When the worker is stopped, you can check the queue once by running `python3 -I 
 
 ## In the app
 
-The app reads this queue in the same round as the approval queue, only where the plugin is installed, and shows one
-card per question set in **Waiting on you**, beside the chat and dialog cards. A card carries every question of the
-set, marks the recommended option, allows typed text where it is allowed and several choices where it allows them,
-and gives each question an explicit skip. A card that holds an agent's work sorts first, then oldest; Answer later
-never answers. A default is shown as `If you do not answer: ...`, and a defaulted card never looks answered.
+The app polls enabled servers in parallel. Only the list command sets `HERDRDROID_QUESTION_CARDS=1`.
+The app requests private questions over its SSH login. Private words stay out of the shared card title,
+logs and advice. If the tool cannot accept answers over standard input, update the plugin before answering.
 
-An answer is one call of `answer` with the id and digest, sent once and accepted only after the tool confirms it.
-A lost connection keeps the picks, marks the card not sent and never sends a second answer; a changed or closed
-question is named. A choice needs no code, and nothing on the card reads like an approval of a command. Private
-questions are shown on the phone and go to no log, report or adviser. When the user answers, the card shows the
-answer as theirs; delivery itself is the server worker above.
+**Waiting on you** shows one set of questions and how many more are waiting. A new arrival leaves the open
+card in place. **Answer later** opens the next set without sending anything. Your draft follows the request
+across a rotation. A different server, request id or digest starts a fresh draft.
 
-## What is not here yet
+Pick an option or type a reply where allowed. For multiple choices, you can also add text. Use **Skip**
+for an individual question you choose to leave unanswered. Tap **Answer** once for the set. A question
+needs no approval code. If the connection drops, the app checks the queue again without resending.
+Answered, expired and withdrawn questions leave the list. The card distinguishes an agent’s default
+from your own answer and says when the agent skipped a question.
 
-The advice reader does not read this queue yet. That comes with the later slice. Nothing here runs a command, reads a secret, or writes outside its own
-state folder.
+The advice reader does not read this queue.
 
 ## Question hooks
 

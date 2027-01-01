@@ -55,12 +55,21 @@ internal fun AppViewModel.dismissCardQueue(serverId: String, paneId: String, ide
  * question. No code and nothing that reads like an approval of a command.
  */
 internal suspend fun AppViewModel.sendQuestionAnswer(serverId: String, item: QuestionItem, answers: List<QuestionAnswer>): QuestionSaid {
-    val client = clientFor(serverId) ?: return QuestionSaid.Refused("not connected")
-    val connection = client.connectionIdentity ?: return QuestionSaid.Refused("not connected")
-    val r = try { client.questionAnswer(connection, item, answers) }
-    catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
-        ?: return QuestionSaid.Refused("not sent")
-    return questionSaid(r, item.id)
+    val queue = waiting.questionRows
+    if (!queue.start(serverId, item)) return QuestionSaid.Refused("check the current card")
+    try {
+        val client = clientFor(serverId)
+        val connection = client?.connectionIdentity
+        val reply = try {
+            if (connection == null) null else client.questionAnswer(connection, item, answers)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        val said = reply?.let { questionSaid(it, item.id) }
+        if (said == QuestionSaid.Accepted) queue.accepted(this, serverId, item)
+        else queue.round(this, serverId, serverId)
+        return said ?: QuestionSaid.Refused("the connection ended before confirmation")
+    } finally {
+        queue.finish(serverId, item)
+    }
 }
 
 /**

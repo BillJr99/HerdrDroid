@@ -206,6 +206,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     /** Keep just the count for the public notification that replaces the private one. */
     fun locked(): Int {
         val count = vm.openQuestionCount()
+        questionRows.retain(vm, emptySet())
         code.locked()
         vm.questionsFeed.hide(forget = true)
         visit++
@@ -302,7 +303,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         job = vm.viewModelScope.launch {
             val reading = mutableSetOf<String>()
             while (isActive) {
-                val woken = withTimeoutOrNull(if (vm.inFront || vm.watching) OPEN_MS else QUIET_MS) { wake.receive() } != null
+                val woken = withTimeoutOrNull(if (shown && vm.inFront) 2_000L else if (vm.inFront || vm.watching) OPEN_MS else QUIET_MS) { wake.receive() } != null
                 if (vm.locked) chat.closeTerminal()
                 if (if (vm.locked) vm.watching else vm.inFront || vm.watching) {
                     val all = woken || shown
@@ -326,13 +327,15 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         com.billmongan.herdrdroid.store.KeyWorker.off { com.billmongan.herdrdroid.store.Vaults.locked() }
         // An offline server's rows stay for its chats, where a tap waits for the connection; [open] leaves them out.
         rows = rows.filterKeys { id -> servers.any { it.id == id } }
+        questionRows.retain(vm, servers.map { it.id }.toSet())
         coroutineScope {
-            servers.filter { only == null || it.id == only }.map { s ->
-                async { read(s.id, s.label, all, withHints = true) }
-            }.awaitAll()
+            for (s in servers) {
+                if (!vm.serverLive(s.id)) questionRows.clear(vm, s.id)
+                if (only != null && only != s.id) continue
+                launch { questionRows.round(vm, s.id, s.label) }
+                launch { read(s.id, s.label, all, withHints = true) }
+            }
         }
-        // hd-async-questions-1231 part 4: the question queue rides the same round and route as the approvals.
-        servers.filter { vm.serverLive(it.id) }.forEach { s -> questionRows.round(vm, s.id, s.label) }
         val keys = rows.values.flatten().map { it.key }.toSet()
         batch.tidy(keys)
         hints.keys.filter { it !in keys }.forEach(hints::remove)
@@ -661,7 +664,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     }
 
     /** The queue tool of [serverId] may have come or gone: it is asked anew. */
-    fun forget(serverId: String) { reads.remove(serverId); rows = rows - serverId; wantsCode.remove(serverId); elsewhereDecided.keys.removeAll { it.first == serverId }; poke() }
+    fun forget(serverId: String) { questionRows.clear(vm, serverId); reads.remove(serverId); rows = rows - serverId; wantsCode.remove(serverId); elsewhereDecided.keys.removeAll { it.first == serverId }; poke() }
 
     /** Why [row] can't be approved now, or null. [row] is what was on screen at the tap. */
     fun refusal(row: AskRow, approve: Boolean): String? {

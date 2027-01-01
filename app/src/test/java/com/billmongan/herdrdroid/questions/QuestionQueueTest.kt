@@ -13,7 +13,7 @@ import org.junit.Test
 class QuestionQueueTest {
     private fun item(private: Boolean = false, state: String = "open") = """
         {"v":1,"now":100,"items":[{"id":"QN-0123abcd","digest":"${"0".repeat(64)}",
-        "pane":"w9:p1","tab":"w9:t1","agent":"helper","card":"c1","holds_work":false,"created":5,"expires":9,
+        "pane":"w9:p1","tab":"w9:t1","agent":"helper","card":"c1","holds_work":false,"created":5,"expires":900,
         "state":"$state","questions":[{"header":"Head","text":"Ship it?","options":[{"label":"Yes","description":"go"},
         {"label":"No","description":"wait"}],"multi":false,"free_text":true,"default":null}],
         "answers":[],"decided_by":null,"delivered":false,"acked":false,"private":$private}]}
@@ -26,7 +26,7 @@ class QuestionQueueTest {
         assertEquals("QN-0123abcd", q.id)
         assertEquals("Ship it?", q.questions.single().text)
         assertFalse(q.defaulted)
-        assertTrue(questionIdentity("w9:p1", q).endsWith("|Shipit"))
+        assertEquals("qn|server|${q.id}|${q.digest}", questionIdentity("server", q))
     }
 
     @Test fun aDefaultedItemKeepsItsChoicesOutOfTheAnswers() {
