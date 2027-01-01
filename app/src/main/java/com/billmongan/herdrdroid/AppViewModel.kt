@@ -8357,6 +8357,8 @@ class AppViewModel internal constructor(
     @Volatile internal var answerRereads = 3
     @Volatile internal var answerRereadMs = 250L
 
+    @Volatile internal var answerWait: suspend (Long) -> Unit = { ms -> withContext(Dispatchers.Default) { delay(ms) } }
+
     /**
      * hd236 B: Hermes redraws up to a minute late, so a cut approval's moves wait up to 90 s for the
      * highlight, polling every step. Test knobs; production stays at 45 steps of 2 s.
