@@ -179,7 +179,7 @@ class Advice(unittest.TestCase):
             pane = self.pane("omp", status)
             self.assertFalse(self.a.dialog_open(pane, output))
             self.assertIsNone(self.a.question(pane, output))
-            self.assertIsNone(self.a.question(pane, "● " + "word " * 80 + "now?"))
+            self.assertIsNone(self.a.question(pane, "● " + "word " * 210 + "now?"))
         self.assertIsNone(self.a.question(self.pane("opencode", "blocked"),
                                           "┃ " + self.permission("echo sample").replace("\n", "\n┃ ")))
 

@@ -1,6 +1,6 @@
 id = "herdrdroid.hermes-telegram"
 name = "Hermes Telegram"
-version = "1.0.3"
+version = "1.0.4"
 runs = "herdr"
 description = "Adds a herdr tab where you read and answer Hermes's Telegram conversations."
 min_herdr_version = "0.9.5"
@@ -25,7 +25,7 @@ sha256 = "5c444b0a5744c84684c03ba2b4f75f4ca23139b55e2b7f8d85dcc479eb94a1ed"
 
 [[files]]
 path = "herdr-plugin.toml"
-sha256 = "ab21833a8bace72870d8ac8c6a37bd281867bffd989206a42c74a65b82e78065"
+sha256 = "b78a5409445d64067012b4cfbdcb1744495b3b78ae1521fc2f4591be3e403884"
 
 [[files]]
 path = "README.md"
