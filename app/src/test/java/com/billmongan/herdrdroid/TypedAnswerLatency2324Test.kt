@@ -144,6 +144,44 @@ class TypedAnswerLatency2324Test {
         """.trimIndent()
     }
 
+    /** The made-up server's clock: every command charges [rtt], and the app's own waits count too. */
+    private class Server(private val f: Fixture, private val rtt: Long, private val redrawMs: Long) {
+        var commands = 0
+        val waits = mutableListOf<Long>()
+        private var virtualMs = 0L
+        private var pending: String? = null
+        private var showAt = 0L
+
+        fun wire(baseKeys: ((String) -> String?)?, baseText: String?, baseTextFn: ((String) -> String?)?) {
+            f.vm.answerWait = { ms -> waits.add(ms); virtualMs += ms; applyFrame() }
+            f.vm.submitReceiptPause = { }
+            f.vm.heldAnswerPause = { }
+            f.roundTrip = {
+                virtualMs += rtt
+                commands += 1
+                applyFrame()
+            }
+            f.afterKeys = { keys -> schedule(baseKeys?.invoke(keys)) ; null }
+            f.afterTextFn = { text -> schedule(baseTextFn?.invoke(text) ?: baseText) }
+            f.afterText = null
+        }
+
+        private fun applyFrame() {
+            val next = pending
+            if (next != null && virtualMs >= showAt) {
+                f.frame = next
+                pending = null
+            }
+        }
+
+        private fun schedule(next: String?) {
+            if (next != null) {
+                pending = next
+                showAt = if (redrawMs == Long.MAX_VALUE) Long.MAX_VALUE else virtualMs + redrawMs
+            }
+        }
+    }
+
     private class Outcome(val row: Row, val sent: List<String>, val notice: String?, val heldText: String?)
 
     /**
@@ -152,41 +190,13 @@ class TypedAnswerLatency2324Test {
      */
     private fun run(name: String, rtt: Long, redrawMs: Long): Outcome {
         val f = Fixture(agentOf(name), frame(name))
-        var virtualMs = 0L
-        var pending: String? = null
-        var showAt = 0L
         try {
-            val rec = mutableListOf<Long>()
-            fun applyFrame() {
-                if (pending != null && virtualMs >= showAt) {
-                    f.frame = pending!!
-                    pending = null
-                }
-            }
-            f.vm.answerWait = { rec.add(it); virtualMs += it; applyFrame() }
-            f.vm.submitReceiptPause = { }
-            f.vm.heldAnswerPause = { }
-            var commands = 0
-            f.roundTrip = {
-                virtualMs += rtt
-                commands += 1
-                applyFrame()
-            }
-            fun later(next: String?): String? {
-                if (next != null) {
-                    pending = next
-                    showAt = if (redrawMs == Long.MAX_VALUE) Long.MAX_VALUE else virtualMs + redrawMs
-                }
-                return null // the old frame stays until its time comes
-            }
+            val server = Server(f, rtt, redrawMs)
             val p = plan(f, name)
             val baseKeys = f.afterKeys
-            var keysAt = -1L
-            f.afterKeys = { keys -> keysAt = System.nanoTime() / 1_000_000; later(baseKeys?.invoke(keys)) }
             val baseText = f.afterText
             val baseTextFn = f.afterTextFn
-            f.afterText = null
-            f.afterTextFn = { text -> later(baseTextFn?.invoke(text) ?: baseText) }
+            server.wire(baseKeys, baseText, baseTextFn)
             val target = checkNotNull(f.vm.cardTarget("p1"))
             val draft = AppViewModel.ChatAnswerDraft(target, p.card, p.choice, p.text)
             val t0 = System.nanoTime() / 1_000_000
@@ -195,8 +205,51 @@ class TypedAnswerLatency2324Test {
             assertTrue("$name: the typed answer started", started)
             f.drainAnswer()
             val goneAt = System.nanoTime() / 1_000_000
-            val row = Row(name, commands, rec.sum(), goneAt - t0, visibleAt - t0, keysAt - t0, goneAt - t0)
+            val row = Row(name, server.commands, server.waits.sum(), goneAt - t0, visibleAt - t0, visibleAt - t0, goneAt - t0)
             return Outcome(row, f.sent.toList(), f.vm.notice, f.vm.heldAnswer("fixture", "p1")?.choice?.label)
+        } finally {
+            f.vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    /** omp's Cancel: the first Esc may only hand the keys to the composer; a late redraw must be waited out. */
+    @Test fun ompCancelWaitsForTheLateRedraw() {
+        for (delay in listOf(0L, 120L, 300L, 900L)) {
+            val f = Fixture("omp", res("/screens/omp/live-2026-11-24-ask/ask-open-first.ansi"))
+            val server = Server(f, 60, delay)
+            try {
+                f.status(Status.IDLE)
+                f.readSelectedPane()
+                val card = f.displayed()
+                val choice = card.choices.single { it.label == com.billmongan.herdrdroid.herdr.OmpAsk.CANCEL_LABEL }
+                val unfocused = res("/screens/omp/live-2026-11-24-ask/ask-open-first.ansi").replace("❯ ◉ Leave", "  ◉ Leave")
+                server.wire({ keys -> unfocused.takeIf { keys == "esc" } }, null, null)
+                f.vm.answerChoice("p1", card, choice, target = checkNotNull(f.vm.cardTarget("p1")))
+                f.drainWithTime { !f.vm.answerInFlight("p1") }
+                println("TYPED-LATENCY omp-cancel redraw=${delay}ms commands ${server.commands} fixed ${server.waits.sum()}ms sent ${f.sent}")
+                assertEquals("omp cancel at $delay ms: two Escapes", listOf("esc", "esc"), f.sent)
+                assertTrue("omp cancel at $delay ms: no refusal, was ${f.vm.notice}", f.vm.notice.isNullOrBlank())
+            } finally {
+                f.vm.clearForTest()
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+        }
+        // A redraw that never comes: one Esc, nothing more, and the card says to tap again.
+        val f = Fixture("omp", res("/screens/omp/live-2026-11-24-ask/ask-open-first.ansi"))
+        try {
+            val server = Server(f, 60, Long.MAX_VALUE)
+            f.status(Status.IDLE)
+            f.readSelectedPane()
+            val card = f.displayed()
+            val choice = card.choices.single { it.label == com.billmongan.herdrdroid.herdr.OmpAsk.CANCEL_LABEL }
+            val unfocused = res("/screens/omp/live-2026-11-24-ask/ask-open-first.ansi").replace("❯ ◉ Leave", "  ◉ Leave")
+            server.wire({ keys -> unfocused.takeIf { keys == "esc" } }, null, null)
+            f.vm.answerChoice("p1", card, choice, target = checkNotNull(f.vm.cardTarget("p1")))
+            f.drainWithTime { !f.vm.answerInFlight("p1") }
+            println("TYPED-LATENCY omp-cancel never commands ${server.commands} fixed ${server.waits.sum()}ms sent ${f.sent}")
+            assertEquals(listOf("esc"), f.sent)
+            assertEquals("Ask still open; tap Cancel again when omp is idle", f.vm.notice)
         } finally {
             f.vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
