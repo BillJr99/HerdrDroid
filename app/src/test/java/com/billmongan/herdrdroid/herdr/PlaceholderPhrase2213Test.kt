@@ -174,7 +174,7 @@ class PlaceholderPhrase2213Test {
         "Kiro is working $dot $time$tail"
 
     @Test fun `kiro working line is a placeholder in each glyph set and time form`() {
-        for ((enter, dot, left) in listOf("\u21B5" to "\u00B7" to "\u2190", "enter" to "." to "<-", "Enter" to "|" to "left")) {
+        for ((enter, dot, left) in listOf(Triple("\u21B5", "\u00B7", "\u2190"), Triple("enter", ".", "<-"), Triple("Enter", "|", "left"))) {
             for (time in listOf("42s", "3m 42s", "1h 2m 3s")) {
                 val line = kiroWorking(dot, time)
                 assertEquals(line, true, isPlaceholderPhrase("kiro", line))

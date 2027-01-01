@@ -89,11 +89,11 @@ class DraftFalseAlarm2217Test {
     // ---- hd-kiro-draft-copy-0101 part 3: omp 19.6.1 draws its hint meter in its accent colour ----
 
     private val ompBand = " π > ◑ sample-model > 📁 ~/work ▶──28%────1M ×6─"
-    private const val ompMeter = "🫨 Shake ❄ <64k"
-    private const val ompAccent = "\u001B[1m\u001B[38;2;0;180;255m"
-    private const val ompMuted = "\u001B[38;2;141;148;163m"
-    private const val ompTyped = "\u001B[38;2;229;229;231m"
-    private const val ompOff = "\u001B[0m"
+    private val ompMeter = "🫨 Shake ❄ <64k"
+    private val ompAccent = "\u001B[1m\u001B[38;2;0;180;255m"
+    private val ompMuted = "\u001B[38;2;141;148;163m"
+    private val ompTyped = "\u001B[38;2;229;229;231m"
+    private val ompOff = "\u001B[0m"
 
     /** omp's band over a "╰─" gutter row; [body] is the styled text that follows the gutter. */
     private fun ompRow(body: String) = "\u001B[0m\u001B[38;2;119;245;108m╰─ \u001B[0m$body"
