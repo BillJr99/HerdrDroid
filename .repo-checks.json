@@ -246,6 +246,18 @@
         "77c77640ca50ac2e"
       ],
       "reason": "fake sk-proj- string built from the alphabet, used to check that Hermes redacts a key-shaped choice label (reviewed 2026-12-04)"
+    },
+    {
+      "paths": [
+        "plugins/advice/tests/masking-commands.json"
+      ],
+      "rules": [
+        "private-key"
+      ],
+      "lines": [
+        "1b73e3b3d8997d93"
+      ],
+      "reason": "made-up PEM block in the shared command-masking table: it is test data, not a key"
     }
   ],
   "loop_key_exceptions": [

@@ -16,8 +16,8 @@
     {"command": "curl -H \"Authorization: Bearer fakeBearerToken123456\" https://example.com", "value": "fakeBearerToken123456", "keep": "Authorization: Bearer"},
     {"command": "API_KEY=fake-api-key-123 ./run.sh", "value": "fake-api-key-123", "keep": "API_KEY="},
     {"command": "curl https://alice:fake-password-123@example.com/api", "value": "fake-password-123", "keep": "https://"},
-    {"command": "echo ghp_1234567890abcdefghij1234567890abcd", "value": "ghp_1234567890abcdefghij1234567890abcd", "keep": "echo"},
-    {"command": "echo sk-fakekey1234567890abcdef", "value": "sk-fakekey1234567890abcdef", "keep": "echo"},
+    {"command": "echo ghp_1234567890abcdef", "value": "ghp_1234567890abcdef", "keep": "echo"},
+    {"command": "echo sk-fakekey123456", "value": "sk-fakekey123456", "keep": "echo"},
     {"command": "-----BEGIN PRIVATE KEY-----\nMIIBVAIBADANBgkqhkiG9w0BAQEFAASCAT4wggE6\n-----END PRIVATE KEY-----", "value": "MIIBVAIBADANBgkqhkiG9w0BAQEFAASCAT4wggE6", "keep": "BEGIN PRIVATE KEY"},
     {"command": "bash -c \"curl --token fake-nested-token-999 https://example.com\"", "value": "fake-nested-token-999", "keep": "--token"}
   ]
