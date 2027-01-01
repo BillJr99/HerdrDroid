@@ -875,9 +875,9 @@ stay on the server. To bring the feature back, turn the same switch on.
 | **Retry** | The app could not check, or the server is not connected. That does not mean that the plugin is missing |
 | **Sign in** | The app has no saved login for this server. It opens the server list, where you sign in |
 
-The app compares program files against shipped versions and ignores README edits. It saves replaced files in a dated folder under `~/.local/share/herdrdroid/replaced/`.
+The app compares program files against shipped versions and ignores README edits. If a backup is needed, the server must support Linux’s `renameat2` with `RENAME_NOREPLACE` so a restore cannot overwrite another file.
 
-Tap **Install** to replace an older copy of a plugin. Check the server name and the folder in the confirmation. The app keeps the original files under `~/.local/share/herdrdroid/replaced/`. If the old folder is a Git checkout or contains other files, the app leaves that folder in place and changes the registration. An update keeps a plugin that you turned off disabled.
+Tap **Install** to replace an older copy of a plugin. Check the server name and the folder in the confirmation. The app keeps the original files in a dated folder under `~/.local/share/herdrdroid/replaced/`. If the old folder is a Git checkout or contains other files, the app leaves that folder in place and changes the registration. An update keeps a plugin that you turned off disabled.
 
 If the connection drops, reconnect and refresh the Plugins page. The server finishes the switch or restores the previous copy. If a file has changed in the meantime, the app leaves it alone and reports the conflict. Keep the backup until you resolve it.
 

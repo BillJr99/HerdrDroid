@@ -150,7 +150,7 @@ if home and os.path.realpath(stage) == stage and os.path.isdir(stage):
      * Fixed Python 3 stdlib program for both `recover` and `switch`.
      * Never interpolates server text into any shell command (uses subprocess with argv lists only).
      */
-    internal const val PYTHON_PROGRAM: String = """import errno, fcntl, glob, hashlib, json, os, shutil, signal, stat, subprocess, sys, tempfile, time
+    internal const val PYTHON_PROGRAM: String = """import ctypes, errno, fcntl, glob, hashlib, json, os, shutil, signal, stat, subprocess, sys, tempfile, time
 
 signal.signal(signal.SIGHUP, signal.SIG_IGN)
 
@@ -164,6 +164,40 @@ def emit(obj, code=0):
     sys.stdout.write(json.dumps(obj) + "\n")
     sys.stdout.flush()
     sys.exit(code)
+
+# A check followed by rename can overwrite a file created between the two.
+renameat2 = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+
+def open_parent(path):
+    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in os.path.dirname(path).split("/"):
+            if part:
+                child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                os.close(fd)
+                fd = child
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+def move_exclusive(src, dst):
+    if not renameat2:
+        raise OSError("This server cannot move files without risking an overwrite.")
+    a = open_parent(src)
+    try:
+        b = open_parent(dst)
+        try:
+            # Linux RENAME_NOREPLACE applies to directories and symlinks too.
+            if renameat2(a, os.fsencode(os.path.basename(src)), b, os.fsencode(os.path.basename(dst)), 1):
+                err = ctypes.get_errno()
+                raise OSError(err, os.strerror(err))
+            os.fsync(a)
+            os.fsync(b)
+        finally:
+            os.close(b)
+    finally:
+        os.close(a)
 
 def fsync_dir(path):
     try:
@@ -482,7 +516,7 @@ def rollback(journal_path, j, reason):
             parent = os.path.dirname(src)
             if parent:
                 os.makedirs(parent, exist_ok=True)
-            os.rename(dst, src)
+            move_exclusive(dst, src)
             if not same_identity(src, ident):
                 unrestored.append(f"{src}: restored identity mismatch")
             else:
@@ -825,6 +859,8 @@ def do_switch(cfg):
                 if os.path.lexists(src):
                     items.append({"kind": "file", "src": src, "dst": os.path.join(prev_dir, fname), "identity": item_identity(src), "moved": False})
 
+        if items and not renameat2:
+            emit({"ok": False, "message": "This server cannot safely back up the old plugin."}, 1)
         # Write where.txt and journal.json BEFORE first mutation!
         if where_lines:
             wpath = os.path.join(backup_dir, "where.txt")
@@ -891,7 +927,7 @@ def do_switch(cfg):
                 fail("Moving old copy", f"Backup destination already exists: {dst}")
             os.makedirs(os.path.dirname(dst), mode=0o700, exist_ok=True)
             try:
-                os.rename(src, dst)
+                move_exclusive(src, dst)
             except OSError as e:
                 fail("Moving old copy", f"Could not move {src}: {e}")
             item["moved"] = True

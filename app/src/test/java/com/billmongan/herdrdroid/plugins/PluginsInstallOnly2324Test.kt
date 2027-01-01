@@ -366,6 +366,12 @@ sys.exit(2)
 
         // 2. Once obstacle is cleared, recovery restores original folder BEFORE relinking and marks journal restored!
         oldDir.delete()
+        val recovery = PluginSwitch.recoverCommand(h.herdr, p)
+        val race = recovery.replace("            move_exclusive(dst, src)", "            os.mkdir(src)\n            move_exclusive(dst, src)")
+        assertEquals(1, h.sh(race).first)
+        assertTrue(oldDir.isDirectory && oldDir.list()!!.isEmpty())
+        assertTrue(File(journalFile.parentFile, "original/herdr-plugin.toml").isFile)
+        oldDir.delete()
         val (eRec, oRec) = h.sh(PluginSwitch.recoverCommand(h.herdr, p))
         assertEquals(oRec, 0, eRec)
         assertTrue("old manifest restored", File(oldDir, "herdr-plugin.toml").isFile)
