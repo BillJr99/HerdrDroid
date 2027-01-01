@@ -197,6 +197,24 @@ class Advice(unittest.TestCase):
         self.assertEqual(("Should I merge?", []), (card["question"], card["options"]))
         self.assertIsNone(self.a.question(dict(pane, agent_status="blocked"), screen))
 
+    def test_a_question_mark_inside_a_web_address_is_not_a_question(self):
+        pane = self.pane("agy", "done")
+        # The out-of-quota text: the '?' is a URL query, so no card.
+        self.assertIsNone(self.a.question(pane, "● Upgrade to AI Ultra:\n  https://antigravity.google/g1-upgrade?utm_campaign=argon_cli_limit"))
+        # A '?' inside a URL that a sentence ends after is still the whole question.
+        card = self.a.question(pane, "● Should I open https://example.org/a?b=1 now?")
+        self.assertEqual(("Should I open https://example.org/a?b=1 now?", []), (card["question"], card["options"]))
+        # A '?' at the end of a URL is still one.
+        card = self.a.question(pane, "● Is it https://example.org/a?")
+        self.assertEqual(("Is it https://example.org/a?", []), (card["question"], card["options"]))
+        # Closing punctuation after a real '?' does not hide the question.
+        for text in ("Shall I merge it?**", "(merge now?)", 'Merge now?"', "Ready?(y/n)", "Really?!"):
+            card = self.a.question(pane, "● " + text)
+            self.assertIsNotNone(card, text)
+        # A '?' followed by a space ends the address and asks something.
+        card = self.a.question(pane, "● Open https://x.org/a? It is safe.")
+        self.assertIsNotNone(card)
+
     def test_always_retries_single_adviser_and_stops_when_gone(self):
         self.step(0, 59, 60, 359, 360, 660)
         self.assertEqual(["lead"] * 4, self.log("targets").split())

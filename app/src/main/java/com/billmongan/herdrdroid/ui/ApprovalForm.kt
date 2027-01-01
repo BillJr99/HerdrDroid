@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -325,25 +326,34 @@ private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: B
     if (chosen) Text("✓", color = Palette.Blue, fontSize = 16.sp, fontWeight = FontWeight.Bold)
 }
 
-/** Two lines of [Recommendation], or a note that can be tapped. */
+/** Two lines of [Recommendation] kept free while the advice is on its way, so a short one moves nothing. */
 @Composable
 private fun adviceRoom(): Dp = maxOf(48.dp, with(LocalDensity.current) { (ADVICE_LINE * 2).sp.toDp() })
 
+/** The most of the reason drawn at once; past this it scrolls inside its own box, so the card never grows without end. */
+@Composable
+private fun adviceMost(): Dp = with(LocalDensity.current) { (ADVICE_LINE * ADVICE_MOST_LINES).sp.toDp() }
+
 /**
- * Why an answer is recommended, and by whom. The coordinator's answer itself is marked on its button, so here is only the
- * reason, two lines of it until it is tapped.
+ * Why an answer is recommended, and by whom. Two lines until it is tapped; the tap opens the whole reason, and one
+ * longer than [ADVICE_MOST_LINES] lines scrolls in its own box. [all] is saveable, so rotation keeps the opened reason.
  */
 @Composable
 private fun Recommendation(hint: AskHint, own: Boolean) {
-    var all by remember(hint) { mutableStateOf(false) }
-    var cut by remember(hint) { mutableStateOf(false) }
+    var all by rememberSaveable(hint) { mutableStateOf(false) }
+    var cut by rememberSaveable(hint) { mutableStateOf(false) }
     val lead = hint.coordinator
     val line = if (lead) "${quoted(hint.reason)} (coordinator${if (own) ", the agent that asks" else ""})"
         else "Recommended: ${if (hint.approve) "Approve" else "Deny"}. ${recommender(hint.by, false, own)}: ${quoted(hint.reason)}"
+    val scroll = rememberScrollState()
     Column(Modifier.fillMaxWidth().heightIn(min = adviceRoom()), verticalArrangement = Arrangement.Center) {
-        Text(line, color = if (lead) Palette.Green else Palette.Blue, fontSize = 13.sp, lineHeight = ADVICE_LINE.sp, fontWeight = FontWeight.SemiBold,
-            maxLines = if (all) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, onTextLayout = { if (!all) cut = it.hasVisualOverflow },
-            modifier = (if (cut || all || lead) Modifier.clickable(role = Role.Button, onClickLabel = if (all) "Show less" else "Show the whole reason") { all = !all } else Modifier).polite().testTag("ask-recommend"))
+        if (all) Box(Modifier.fillMaxWidth().heightIn(max = adviceMost()).scrollMark(scroll).verticalScroll(scroll)) {
+            Text(line, color = if (lead) Palette.Green else Palette.Blue, fontSize = 13.sp, lineHeight = ADVICE_LINE.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth().polite().testTag("ask-recommend")
+                    .clickable(role = Role.Button, onClickLabel = "Show less") { all = false })
+        } else Text(line, color = if (lead) Palette.Green else Palette.Blue, fontSize = 13.sp, lineHeight = ADVICE_LINE.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow },
+            modifier = (if (cut || lead) Modifier.clickable(role = Role.Button, onClickLabel = "Show the whole reason") { all = true } else Modifier).polite().testTag("ask-recommend"))
         if (hint.odd) Text(ODD_HINT, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-odd"))
         if (!lead || all) Text(HINT_NOTE, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("ask-suggest-note"))
     }
@@ -422,6 +432,8 @@ internal fun CommandText(text: String, lines: Int, tag: String = "ask-command") 
 private const val CODE_DIGITS = 6
 private const val SHORT_LINES = 3
 private const val ADVICE_LINE = 18
+/** Lines of a reason drawn before it scrolls in its own box. */
+private const val ADVICE_MOST_LINES = 6
 private const val NAME_MOST = 40
 /** The title bar, the message box and the system's bars, roughly. */
 private val SCREEN_EDGES = 160.dp
