@@ -1,21 +1,22 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,14 +29,15 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,7 +62,6 @@ import com.billmongan.herdrdroid.transcript.UserItem
  */
 
 /** The terminal for a request that the computer lets you approve only there. Approve/Deny appear once the prompt line stands. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) -> Unit, onClose: () -> Unit,
                                linkLive: Boolean = true, onRetry: () -> Unit = {}) {
@@ -70,14 +71,16 @@ internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) 
     fun send(word: String) {
         if (linkLive && t.running && step == t.step) onType(word)
     }
-    AlertDialog(
-        // 2.3.2: Back is Close. A touch beside the dialog is not.
+    // 2.3.24: the same orange card as the six-digit code, and the whole request on its first page. Back is Close; a touch
+    // beside it is not.
+    Dialog(
         onDismissRequest = onClose,
-        properties = DialogProperties(dismissOnClickOutside = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
-        modifier = Modifier.testTag("queue-terminal-dialog"),
-        title = { Text("Terminal on $server") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false,
+            securePolicy = SecureFlagPolicy.SecureOn),
+    ) {
+        Box(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            FormCard(t.row.key, Modifier.testTag("queue-terminal-dialog"), scroll = true) {
+                Title(if (step == TerminalStep.CODE) "Code for $server" else "Approve for $server?")
                 val scroll = rememberScrollState()
                 // 2.3.2: new lines move the view only when it is at the end already.
                 var end by rememberSaveable { mutableIntStateOf(0) }
@@ -87,24 +90,20 @@ internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) 
                     end = scroll.maxValue
                     if (follow) scroll.scrollTo(scroll.maxValue)
                 }
-                Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)) {
                     Text(inert(terminalRequest(t.text)).ifBlank { "Opening…" }, color = Palette.Ink, fontSize = 12.5.sp, fontFamily = Fonts.Mono,
                         modifier = Modifier.verticalScroll(scroll).padding(8.dp).testTag("queue-terminal-text"))
                 }
-                if (step == TerminalStep.CHOOSE) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        AskTerminalChoice("Approve", "Approve. Types yes and sends it to the terminal. It may run this once", "queue-terminal-approve") { send("yes") }
-                        AskTerminalChoice("Deny", "Deny. Types no and sends it to the terminal. It is not run", "queue-terminal-deny") { send("no") }
-                    }
-                }
                 when {
                     failed -> Text(t.failure ?: t.linkFailure(), color = Palette.OrangeInk,
-                        modifier = Modifier.polite().verticalScroll(rememberScrollState()).testTag("queue-terminal-error"))
-                    step == TerminalStep.CODE -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                        modifier = Modifier.polite().testTag("queue-terminal-error"))
+                    step == TerminalStep.CHOOSE -> {
+                        AskChoice("Approve", "Approve. Types yes and sends it to the terminal. It may run this once", false, true,
+                            "queue-terminal-approve", "answer 1 of 2. Approve for $server") { send("yes") }
+                        AskChoice("Deny", "Deny. Types no and sends it to the terminal. It is not run", false, true,
+                            "queue-terminal-deny", "answer 2 of 2. Deny for $server") { send("no") }
+                    }
+                    step == TerminalStep.CODE -> {
                         Text("One code for this request only. Enter the six digits from your authenticator, then tap $action.",
                             color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.polite())
                         ApprovalDigits(server, t.line, { t.line = it.filter { c -> c in '0'..'9' }.take(6) },
@@ -117,29 +116,20 @@ internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) 
                     }
                     t.codeSent -> Text("Sending…", modifier = Modifier.polite())
                 }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    when {
+                        failed -> Button(onClick = onRetry, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("queue-terminal-retry")) { Text("Try again") }
+                        step == TerminalStep.CODE -> Button(onClick = { send(t.line) }, enabled = t.line.length == 6,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("queue-terminal-confirm")) { Text(action) }
+                        step == TerminalStep.OTHER -> TextButton(onClick = { send(t.line) }, enabled = t.line.isNotBlank(),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("queue-terminal-send")) { Text("Send") }
+                    }
+                    TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-terminal-close")) { Text("Close") }
+                }
             }
-        },
-        confirmButton = {
-            when {
-                failed -> Button(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-terminal-retry")) { Text("Try again") }
-                step == TerminalStep.CODE -> Button(onClick = { send(t.line) }, enabled = t.line.length == 6,
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("queue-terminal-confirm")) { Text(action) }
-                step == TerminalStep.OTHER -> TextButton(onClick = { send(t.line) }, enabled = t.line.isNotBlank(),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("queue-terminal-send")) { Text("Send") }
-            }
-        },
-        dismissButton = { TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-terminal-close")) { Text("Close") } },
-    )
+        }
+    }
 }
-
-@Composable
-private fun AskTerminalChoice(label: String, spoken: String, tag: String, onClick: () -> Unit) = OutlinedButton(
-    onClick = onClick,
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-    shape = RoundedCornerShape(14.dp),
-    border = BorderStroke(1.dp, Palette.Line),
-    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = spoken }.testTag(tag),
-) { Text(label, color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
 
 @Composable
 internal fun AskTerminalHost(vm: AppViewModel) {

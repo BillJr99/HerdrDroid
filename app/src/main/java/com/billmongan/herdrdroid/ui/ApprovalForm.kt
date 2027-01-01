@@ -199,19 +199,26 @@ internal fun AskCode(vm: AppViewModel, place: String, rows: List<AskRow>) {
         batch.digits(server.serverId), { batch.type(server.serverId, it) }, batch::stopCode) } }
 }
 
-/** [identity]: what a tap on it means now; a card that changed under the finger takes no tap. */
+/**
+ * [identity]: what a tap on it means now; a card that changed under the finger takes no tap. A non-null one gives the
+ * orange edge of a request that waits for you. [scroll] lets its whole body be reached when the screen is short.
+ */
 @Composable
-private fun FormCard(identity: Any?, content: @Composable () -> Unit) = Surface(
+internal fun FormCard(identity: Any?, modifier: Modifier = Modifier, scroll: Boolean = false, content: @Composable () -> Unit) = Surface(
     shape = RoundedCornerShape(18.dp), color = Palette.Card, border = if (identity == null) BorderStroke(1.dp, Palette.Line) else BorderStroke(2.dp, Palette.Orange),
-    modifier = Modifier.fillMaxWidth().sameCardTaps(identity ?: Unit),
-) { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() } }
+    modifier = Modifier.fillMaxWidth().sameCardTaps(identity ?: Unit).then(modifier),
+) {
+    Column(Modifier.fillMaxWidth().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+}
 
 /** How tall the form may be, so that a question and its answers are on the screen at once. */
 @Composable
 internal fun formRoom(): Dp = (LocalConfiguration.current.screenHeightDp.dp - SCREEN_EDGES).coerceAtLeast(MIN_ROOM)
 
+/** The card's own title, in the orange ink of the approval cards. */
 @Composable
-private fun Title(text: String) = Text(text, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-title"))
+internal fun Title(text: String) = Text(text, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-title"))
 
 /**
  * One request as a question: the question, what it does and why it asks, the command, whether it can be undone, what is
@@ -292,7 +299,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, now: Lo
         val who = "$name on ${row.serverLabel}"
         // A choice that waits for its code says how far it is.
         fun under(answer: AskPick, does: String) = if (pick != answer || failed != null) does else if (busy) "Sending…" else if (batch.onItsWay(row)) "It goes out with the code" else if (row.batchCode) "Selected. Tap Send to confirm." else "Nothing is sent yet. Tap to send"
-        if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, enabled, "ask-terminal", "answer 1 of 3. Approve in a terminal for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { waiting.chat.openTerminal(row) }
+        if (terminal) AskChoice("Show it all and approve", "It may run this once", false, enabled, "ask-terminal", "answer 1 of 3. Show it all and approve for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { waiting.chat.openTerminal(row) }
         else AskChoice("Approve", under(AskPick.YES, "It may run this once"), pick == AskPick.YES, enabled, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { onPick(AskPick.YES) }
         AskChoice("Deny", under(AskPick.NO, "It is not run"), pick == AskPick.NO, enabled, "ask-deny", "answer 2 of 3. Deny for $who", no, mark.takeIf { no != null }, lead && no != null) { onPick(AskPick.NO) }
         AskChoice("Not now", "Nothing is sent. It asks again later", false, enabled, "ask-later", "answer 3 of 3. Not now for $who") { onPick(AskPick.LATER) }
@@ -308,7 +315,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, now: Lo
 /** [mark]: who recommends this answer. It is on the label's own line, so the button is as tall with it as without, and under it only where large letters leave no room. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: Boolean, tag: String, spoken: String, hint: String? = null, mark: String? = null,
+internal fun AskChoice(label: String, under: String?, chosen: Boolean, enabled: Boolean, tag: String, spoken: String, hint: String? = null, mark: String? = null,
     /** The coordinator recommends this one: the same outline as on a question card. */
     coordinator: Boolean = false, onClick: () -> Unit) = OutlinedButton(
     onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), shape = RoundedCornerShape(14.dp), border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) Palette.Blue else Palette.Line),
