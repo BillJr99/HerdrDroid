@@ -268,4 +268,46 @@ class BatchCode224Test {
         assertEquals(1, b.answers.size)
         assertTrue(batch.pending.isEmpty())
     }
+
+    @Test fun lockDuringFinalReadCannotSendOrRestorePending() = rig { tool ->
+        a.ask("Q-1"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true)
+        tool.onList = { vm.waiting.locked() }
+        batch.code("123456"); idle()
+        assertTrue(a.stdin.isEmpty() && batch.pending.isEmpty())
+        assertTrue(batch.digits(a.server.id).isEmpty())
+    }
+
+    @Test fun refreshDropsChangedRowWithoutReplacingIt() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true, row("Q-2") to true)
+        a.items.getValue("Q-1").put("digest", "a".repeat(64))
+        read()
+        assertEquals("Q-2", batch.pending.single().row.item.id)
+        assertEquals("Q-1", batch.results.single().row.item.id)
+        assertNull(batch.chosen(row("Q-1")))
+    }
+
+    @Test fun anotherServerCanUseTheSameDigitsAfterAMinute() = rig {
+        a.ask("Q-1"); b.ask("Q-2"); b.decideExit = 5; read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true, row("Q-2", b) to true)
+        batch.code("123456"); idle()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(61))
+        batch.code("123456"); idle()
+        assertEquals(1, b.answers.size)
+    }
+
+    @Test fun connectionLossLeavesTheCardAndHistoryUnconfirmed() = rig {
+        a.ask("Q-1"); read()
+        val request = row("Q-1")
+        a.answerBreaks = true
+        send(request to true, codes = mapOf(a.server.id to "123456"))
+        assertNull(vm.waiting.batch.chosen(request))
+        assertEquals(vm.waiting.batch.results.single().text, vm.waiting.noteOf(request))
+        val history = answerHistory(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        assertEquals(com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED, history.single().arrival)
+    }
 }
