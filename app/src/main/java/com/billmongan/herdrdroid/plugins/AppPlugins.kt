@@ -80,6 +80,8 @@ internal enum class AppPlugin(
         keeps = "The key for your codes"),
     APPROVAL_QUEUE("approval-queue", "herdrdroid.approval-queue", "Approval queue", PluginHost.HERDR, "herdr and Python 3 at /usr/bin/python3",
         keeps = "The record of your requests"),
+    QUESTIONS("questions", "herdrdroid.questions", "Questions", PluginHost.HERDR, "herdr and Python 3 at /usr/bin/python3",
+        keeps = "The record of your questions"),
     HERDR_BRIDGE("herdr-bridge", "herdr-bridge", "Hermes bridge", PluginHost.HERMES, "Hermes");
 
     /** The manifest, as read at startup. */

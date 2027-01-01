@@ -30,9 +30,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** A request in one server's queue. [skew]: how far that server's clock is ahead of the phone's (milliseconds). */
-internal data class AskRow(val serverId: String, val serverLabel: String, val item: AskItem, val skew: Long) {
+internal data class AskRow(val serverId: String, val serverLabel: String, val item: AskItem, val skew: Long, val batchCode: Boolean = false) {
     /** Another text under the same id is another row: nothing opened or tapped on the old one counts for it. */
-    val key: String get() = "$serverId|${item.id}|${item.digest}"
+    val key: String get() = "$serverId|${item.id}|${item.digest}" + if (batchCode) "|batch" else ""
     val sourceKey get() = item.id + ":" + item.digest
     val agentName: String get() = item.pane.ifBlank { item.agent.ifBlank { "An agent" } }
     /** The request itself, whatever its text is now. */
@@ -168,7 +168,7 @@ internal const val ASK_WAITED = "Your answer was not sent: the computer was away
 
 /**
  * 2.3.4: whether [now] is the same request as [old], filed or written anew: an answer to one is an answer to the other.
- * Only the times and the digest may differ. A text that the app has not in full proves nothing.
+ * Legacy servers may refresh the digest when only the timestamps differ. A text that the app has not in full proves nothing.
  */
 internal fun sameRequest(old: AskItem, now: AskItem): Boolean = old.copy(digest = now.digest, created = now.created, expires = now.expires) == now &&
     !now.cut && !now.masked && now.command.isNotBlank() && MASK !in now.command
@@ -200,9 +200,14 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     val preview = com.billmongan.herdrdroid.WaitingPreview(vm)
     private var visit = 0L
 
+    /** hd-async-questions-1231 part 7: the one question line per pane, shared with every screen. */
+    internal val cardLine by lazy { CardLineFeed() }
+
     /** Keep just the count for the public notification that replaces the private one. */
     fun locked(): Int {
         val count = vm.openQuestionCount()
+        questionRows.retain(vm, emptySet())
+        batch.locked()
         code.locked()
         vm.questionsFeed.hide(forget = true)
         visit++
@@ -222,6 +227,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     val chat = QueueCards(vm, this)
     /** The answers marked in the list, and what came of them. */
     val batch = ApprovalBatch(vm, this)
+
+    /** hd-async-questions-1231 part 4: the server question queue, read in the same round as the approval queue. */
+    val questionRows = com.billmongan.herdrdroid.questions.QuestionRows()
     /** What the tools are called on each server, and the key behind the codes. */
     val code = ApprovalCode(vm)
     private var rows by mutableStateOf<Map<String, List<AskRow>>>(emptyMap())
@@ -296,7 +304,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         job = vm.viewModelScope.launch {
             val reading = mutableSetOf<String>()
             while (isActive) {
-                val woken = withTimeoutOrNull(if (vm.inFront || vm.watching) OPEN_MS else QUIET_MS) { wake.receive() } != null
+                val woken = withTimeoutOrNull(if (shown && vm.inFront) 2_000L else if (vm.inFront || vm.watching) OPEN_MS else QUIET_MS) { wake.receive() } != null
                 if (vm.locked) chat.closeTerminal()
                 if (if (vm.locked) vm.watching else vm.inFront || vm.watching) {
                     val all = woken || shown
@@ -320,10 +328,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         com.billmongan.herdrdroid.store.KeyWorker.off { com.billmongan.herdrdroid.store.Vaults.locked() }
         // An offline server's rows stay for its chats, where a tap waits for the connection; [open] leaves them out.
         rows = rows.filterKeys { id -> servers.any { it.id == id } }
+        questionRows.retain(vm, servers.map { it.id }.toSet())
+        val selected = servers.filter { only == null || it.id == only }
+        for (s in selected) questionRows.poll(vm, s.id, s.label)
         coroutineScope {
-            servers.filter { only == null || it.id == only }.map { s ->
-                async { read(s.id, s.label, all, withHints = true) }
-            }.awaitAll()
+            for (s in selected) launch { read(s.id, s.label, all, withHints = true) }
         }
         val keys = rows.values.flatten().map { it.key }.toSet()
         batch.tidy(keys)
@@ -368,7 +377,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         // A decision went out meanwhile: this list may still have its row.
         if (began != visit || asOf != (decisions[serverId] ?: 0)) return poke()
         val live = vm.serverLive(serverId) && vm.clientFor(serverId)?.connectionIdentity === connection
-        val fresh = list?.items?.map { AskRow(serverId, label, it, list.now * 1000 - System.currentTimeMillis()) }
+        val fresh = list?.items?.map { AskRow(serverId, label, it, list.now * 1000 - System.currentTimeMillis(), list.batchCode) }
         // While the app is locked a read only tells that something waits: nothing of it is kept.
         reads[serverId] = LastRead(connection, clock(), without = r?.exit == NO_ASK_QUEUE, ok = fresh != null && live && !vm.locked)
         if (vm.locked) return chat.alert(serverId, label, fresh.orEmpty())
@@ -382,7 +391,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         for (id in fresh.orEmpty().map { it.item.id }) elsewhereDecided.remove(serverId to id)
         for (old in before) {
             val now = fresh?.firstOrNull { it.item.id == old.item.id }
-            if (now != null && now.key != old.key) { if (sameRequest(old.item, now.item)) batch.moved(old, now) else note(now, changed(old)) }
+            if (now != null && now.key != old.key) { if (!old.batchCode && !now.batchCode && sameRequest(old.item, now.item)) batch.moved(old, now) else note(now, changed(old)) }
             else if (now == null) list?.decided?.get(old.item.id)?.let { d ->
                 elsewhereDecided[old.serverId to old.item.id] = d
                 chat.endedElsewhere(old, d)
@@ -450,7 +459,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun current(row: AskRow): AskRow? = rows[row.serverId].orEmpty().firstOrNull { it.item.id == row.item.id }
 
     /** 2.3.4: [row] as it stands now, when it is still the same request, so that an answer to it goes on; else null. */
-    fun follow(row: AskRow): AskRow? = current(row)?.takeIf { it.key == row.key || sameRequest(row.item, it.item) }
+    fun follow(row: AskRow): AskRow? = current(row)?.takeIf { it.key == row.key || !row.batchCode && !it.batchCode && sameRequest(row.item, it.item) }
 
     /** Says what is different in [row]'s request since it was on screen. */
     private fun changed(row: AskRow): String = current(row).also { now ->
@@ -569,10 +578,6 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun lineOf(serverId: String, pane: Pane, panes: List<Pane>): String? = rows[serverId].orEmpty().let { all ->
         if (vm.locked || all.isEmpty() || !fresh(serverId)) null else askLine(all.filterNot(::busy), pane, panes, System.currentTimeMillis())
     }
-    /** The requests that the queue took an answer of ours for, until the form has asked. */
-    private val taken = HashSet<String>()
-    fun took(row: AskRow): Boolean = taken.remove(row.noteKey)
-
     /** Reads all of a shortened command, for exactly the request that is on screen. */
     fun openWhole(row: AskRow) {
         if (vm.locked || !row.item.cut || row.key in whole || busy(row)) return
@@ -603,13 +608,19 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
      * Returns what came of each row, by its key; none when another send is on its way or [code] is no code; null when the server's
      * tool does not know such an answer, so that nothing was decided.
      */
-    suspend fun answerWithCode(serverId: String, picks: List<Pair<AskRow, Boolean>>, code: String): Map<String, String>? {
+    suspend fun answerWithCode(serverId: String, picks: List<Pair<AskRow, Boolean>>, code: String, onTaken: (String) -> Unit = {}): Map<String, String>? {
         if (coding[serverId] == true || picks.isEmpty() || !Regex("[0-9]{6}").matches(code)) return emptyMap()
         val stopped = picks.mapNotNull { (row, yes) -> (refusal(row, yes) ?: "It is being answered already.".takeIf { busy(row) })?.let { note(row, it); row.key to it } }.toMap()
         val client = vm.clientFor(serverId)
         val connection = client?.connectionIdentity
         val go = picks.filter { it.first.key !in stopped }
-        fun all(text: String): Map<String, String> = stopped + go.associate { it.first.key to text }
+        fun all(text: String, uncertain: Boolean = false): Map<String, String> = stopped + go.associate { (row, yes) ->
+            if (uncertain) {
+                note(row, text)
+                record(row, yes, com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED)
+            }
+            row.key to text
+        }
         if (go.isEmpty() || connection == null) { poke(); return all(ASK_OFFLINE) }
         coding[serverId] = true
         go.forEach { deciding[it.first.noteKey] = true }
@@ -617,22 +628,28 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         try {
             suspend fun send() = try { client.askQueueAnswer(connection, go.map { it.first.item to it.second }, code) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            val batchCode = go.any { it.first.batchCode }
             var r = send()
             // 2.3.4: the computer had no free channel, so the code never left the phone and may still go, for what is still the same.
             for (again in 1..RESENDS) {
-                if (r?.exit != NO_CHANNEL) break
+                if (batchCode || r?.exit != NO_CHANNEL) break
                 delay(PLACE_MS)
                 if (client.connectionIdentity !== connection || go.any { (row, yes) -> refusal(row, yes) != null }) break
                 r = send()
             }
-            val ends = go.map { (row, _) -> r?.let { answeredExit(it, row.item.id) } }
+            if (r?.exit == CODE_EXIT) {
+                val reason = if (batchCode) null else r.err.substringAfter("the code was not accepted: ", "")
+                    .substringBefore(". Nothing changed").takeIf { it.isNotBlank() && code !in it }
+                return all("The $CODE_REFUSED: " + (reason?.let { inertLine(it).take(160) }
+                    ?: "it is wrong, too old or already used") + ". Nothing changed.")
+            }
+            val ends = go.map { (row, yes) -> r?.let { answeredExit(it, row.item.id, yes) } }
             return when {
                 ends.any { it != null } -> stopped + go.zip(ends).associate { (pick, exit) ->
-                    pick.first.key to outcome(pick.first, pick.second, exit, client, connection, words = r?.let { answeredText(it, pick.first.item.id) }) }
+                    pick.first.key to outcome(pick.first, pick.second, exit, client, connection, words = if (batchCode) null else r?.let { answeredText(it, pick.first.item.id) }) { onTaken(pick.first.key) } }
                 r?.exit == NO_CHANNEL -> all(ASK_NO_PLACE)
-                r == null || r.exit < 0 -> all("The code was sent, but no answer to it came back. The list is read again. Use a new code for what is still here.")
-                r.exit == CODE_EXIT -> all("The $CODE_REFUSED" + (r.err.substringAfter("the code was not accepted: ", "").substringBefore(". Nothing changed")
-                    .takeIf { it.isNotBlank() }?.let { ": ${inertLine(it).take(160)}" } ?: "") + ". Nothing changed.")
+                r == null || r.exit < 0 -> all("The code was sent, but no answer to it came back. The list is read again. Use a new code for what is still here.", uncertain = true)
+                batchCode -> all(ASK_UNSURE, uncertain = true)
                 r.exit == 2 || r.exit == NO_ASK_QUEUE -> null
                 else -> all(ASK_TROUBLE)
             }
@@ -653,7 +670,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     }
 
     /** The queue tool of [serverId] may have come or gone: it is asked anew. */
-    fun forget(serverId: String) { reads.remove(serverId); rows = rows - serverId; wantsCode.remove(serverId); elsewhereDecided.keys.removeAll { it.first == serverId }; poke() }
+    fun forget(serverId: String) { questionRows.clear(vm, serverId); reads.remove(serverId); rows = rows - serverId; wantsCode.remove(serverId); elsewhereDecided.keys.removeAll { it.first == serverId }; poke() }
 
     /** Why [row] can't be approved now, or null. [row] is what was on screen at the tap. */
     fun refusal(row: AskRow, approve: Boolean): String? {
@@ -674,8 +691,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
      * Sends one decision, once. 2.3.4: when the computer says that the request changed, nothing was decided: the list is
      * read again, and the same request goes with its new digest, at most [RESENDS] times. What came of it, or null when one is already on its way.
      */
-    suspend fun settle(row: AskRow, approve: Boolean, hold: Int? = null): String? {
+    suspend fun settle(row: AskRow, approve: Boolean, hold: Int? = null, onTaken: () -> Unit = {}): String? {
         if (busy(row)) return null
+        if (row.batchCode && approve) return ASK_CODE
         refusal(row, approve)?.let {
             if (hold != null && (it == ASK_OFFLINE || it == ASK_STALE)) { chat.hold(row, approve, hold); poke(); return null }
             record(row, approve, com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT)
@@ -690,7 +708,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             var r = send(row)
             val until = clock() + RESEND_MS
             for (again in 1..RESENDS) {
-                if (r?.exit != CHANGED_EXIT) break
+                if (row.batchCode || r?.exit != CHANGED_EXIT) break
                 read(row.serverId, row.serverLabel, true)
                 val now = follow(row)?.takeIf { it.key != row.key && refusal(it, approve) == null } ?: break
                 if (clock() > until || client.connectionIdentity !== connection) break
@@ -701,18 +719,18 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             // 2.3.4: with no free channel nothing was sent, so that is no try.
             if (hold != null && r?.exit == NO_CHANNEL) { chat.hold(row, approve, hold); null }
             else if (hold != null && (r == null || r.exit < 0) && hold + 1 < TRIES) { chat.hold(row, approve, hold + 1); null }
-            else outcome(row, approve, r?.exit, client, connection, again = (hold ?: 0) > 0)
+            else outcome(row, approve, r?.exit, client, connection, again = (hold ?: 0) > 0, onTaken = onTaken)
         }
     }
 
     /** What the tool's answer to a decision means for [row]. [again]: an earlier try may have arrived. [words]: the tool's own. */
-    suspend fun outcome(row: AskRow, approve: Boolean, exit: Int?, client: com.billmongan.herdrdroid.herdr.Herdr, connection: Any, again: Boolean = false, words: String? = null): String {
+    suspend fun outcome(row: AskRow, approve: Boolean, exit: Int?, client: com.billmongan.herdrdroid.herdr.Herdr, connection: Any, again: Boolean = false, words: String? = null, onTaken: () -> Unit = {}): String {
         // A list read that began before this may still have the row.
         decided(row.serverId)
         val by = if (exit != ALREADY_EXIT) null else
             try { parseAskList(client.askQueueList(connection).out)?.decided?.get(row.item.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         val mine = exit == 0 || again && by?.by == "app" && by.approved == approve
-        if (mine) taken += row.noteKey
+        if (mine) onTaken()
         val text = when {
             mine -> words ?: if (approve) APPROVED else DENIED
             exit == CHANGED_EXIT -> changed(row)
