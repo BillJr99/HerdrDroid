@@ -156,9 +156,8 @@ class PluginsInstallOnly2324Test {
         assertTrue("user-ask-queue" in a.plugins.theirs && "user-totp" in a.plugins.theirs)
 
         // Retained server tool still lists requests in the app!
-        vm.waiting.read(a.server.id)
-        until("listed from retained server tool") { vm.waiting.open.any { it.item.id == "Q-1" } }
-        assertTrue(vm.waiting.open.any { it.item.id == "Q-1" })
+        val rows = read()
+        assertTrue("listed from retained server tool", rows.any { it.item.id == "Q-1" })
     }
 
     @Test fun secondTapTwoServersAndConnectionLostThenRetry() = rig {
@@ -195,7 +194,7 @@ class PluginsInstallOnly2324Test {
         val home: File = Files.createTempDirectory("switch-real-home").toFile()
         val herdrBin: File = File(home, "fake-herdr")
         val stateFile: File = File(home, ".fake-herdr-state.json")
-        val herdr: Herdr = Herdr(AskSide("real").ssh, herdrBin.path, Backend.HERDR, null, AskSide("real"))
+        val herdr: Herdr = Herdr(AskSide("real").ssh, herdrBin.path, Backend.TUI, null, AskSide("real"))
 
         init {
             herdrBin.writeText(
