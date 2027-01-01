@@ -1,6 +1,11 @@
 package com.billmongan.herdrdroid.ui
 
+import android.graphics.BitmapFactory
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -12,7 +17,9 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -21,11 +28,17 @@ import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.questions.ASK_CHANGED
+import com.billmongan.herdrdroid.questions.AUTH_PROMPT
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.AskTerminal
 import com.billmongan.herdrdroid.questions.QUEUE_TOOL
 import com.billmongan.herdrdroid.questions.terminalRequest
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -36,9 +49,10 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * 2.3.9 (hd239-terminal-buttons): Approve and Deny buttons under the approval queue terminal once
  * the whole request and the tool's own yes/no prompt line are on screen. Made-up text only.
+ * 2.3.24 (hd-orange-code-card): the same window is the orange approval card of the six-digit code,
+ * with its own title on every page.
  */
-// Run at 320dp width (stricter than 360dp): under Robolectric an AlertDialog with a full-width
-// OutlinedTextField never goes idle at >=340dp (robolectric#8460), as in KeptInput232UiTest.
+@OptIn(ExperimentalRoborazziApi::class)
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w320dp-h800dp-xhdpi")
@@ -67,14 +81,25 @@ class AskTerminalButtons239UiTest {
         return row(id)
     }
 
-    private fun AskRig.openHost(scale: Float = 1f) {
+    private fun AskRig.openHost(scale: Float = 1f, dark: Boolean = false) {
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
-                HerdrTheme(dark = false) { AskTerminalHost(vm) }
+                HerdrTheme(dark = dark) { AskTerminalHost(vm) }
             }
         }
         rule.waitForIdle()
     }
+
+    /** The whole screen as drawn, so a colour can be looked for anywhere in it. */
+    private fun screen(name: String): IntArray {
+        val path = "build/reports/tests/orange-terminal/$name.png"
+        rule.waitForIdle()
+        captureScreenRoboImage(path, roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+        val bitmap = checkNotNull(BitmapFactory.decodeFile(path)) { path }
+        return IntArray(bitmap.width * bitmap.height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) }
+    }
+
+    private fun orange(pixels: IntArray): Int = pixels.count { it == Palette.Orange.toArgb() }
 
     @Test fun promptAbsentShowsNoButtons() = rig {
         val t = AskTerminal(maskedRow())
@@ -177,6 +202,20 @@ class AskTerminalButtons239UiTest {
                 footer.replace("$tool answer", "unrelated answer"),
             )
             for (other in imitations) {
+                assertEquals("$request\n$other", terminalRequest("$request\n$other\n\n$promptLine"))
+            }
+            // The server numbers every request and only upwards: the answer names that same number.
+            for (n in listOf(1, 27, 214)) {
+                val footerN = footer.replace("$tool answer CODE yes 1", "$tool answer CODE yes $n")
+                val commandN = "[$n]  Q-1\nCommand:\n" + footerN.prependIndent("    ")
+                val requestN = "$commandN\n  in /some/folder"
+                val shownN = "$requestN\n$footerN\n\n$promptLine"
+                val kept = terminalRequest(shownN)
+                assertEquals(requestN, kept)
+                assertTrue("the numbered first line stays: $kept", kept.startsWith("[$n]  Q-1"))
+            }
+            for (answer in listOf("yes 27 no 28", "yes x")) {
+                val other = footer.replace("$tool answer CODE yes 1", "$tool answer CODE $answer")
                 assertEquals("$request\n$other", terminalRequest("$request\n$other\n\n$promptLine"))
             }
         }
@@ -350,5 +389,80 @@ class AskTerminalButtons239UiTest {
         assertEquals(ASK_CHANGED, vm.waiting.noteOf(r))
         assertEquals(emptyList<List<String>>(), a.decided)
         assertEquals("open", a.items.getValue("Q-2").getString("status"))
+    }
+
+    @Test fun everyPageCarriesTheApprovalCardsTitle() = rig {
+        val t = AskTerminal(maskedRow()).apply { text = "Request Q-1\nCommand: demo-cli --token=real" }
+        rule.setContent { HerdrTheme(dark = false) { AskTerminalDialog(t, "Demo", {}, {}) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("ask-title").assertTextEquals("Approve for Demo?")
+
+        ui { t.text = "Request Q-1\nCommand: demo-cli --token=real\n\n$promptLine" }
+        rule.onNodeWithTag("ask-title").assertTextEquals("Approve for Demo?")
+        rule.onNodeWithTag("queue-terminal-approve").assertIsDisplayed()
+
+        // The code page, as a terminal that asks for one shows it.
+        ui { t.text = "Request Q-1\n$promptLine\n$AUTH_PROMPT"; t.last = "yes" }
+        rule.onNodeWithTag("ask-title").assertTextEquals("Code for Demo")
+
+        // A prompt the app does not know keeps the same first-page title and shows its own line.
+        ui { t.text = "Request Q-3\nEnter 6-digit code: " }
+        rule.onNodeWithTag("ask-title").assertTextEquals("Approve for Demo?")
+    }
+
+    @Test fun yesNoAndCodePagesOfferNoSendButton() = rig {
+        val t = AskTerminal(maskedRow()).apply { text = "Request Q-1\n\n$promptLine" }
+        rule.setContent { HerdrTheme(dark = false) { AskTerminalDialog(t, "Demo", {}, {}) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("queue-terminal-send").assertDoesNotExist()
+        rule.onNodeWithText("Send").assertDoesNotExist()
+
+        ui { t.text = "Request Q-1\n$promptLine\n$AUTH_PROMPT"; t.last = "yes" }
+        rule.onNodeWithTag("queue-terminal-send").assertDoesNotExist()
+        rule.onNodeWithText("Send").assertDoesNotExist()
+        rule.onNodeWithTag("queue-terminal-line").assertDoesNotExist()
+    }
+
+    @Test fun theCardHasTheOrangeEdgeOfTheApprovalCard() = rig {
+        val t = AskTerminal(maskedRow()).apply { text = "Request Q-1\nCommand: demo-cli --token=real\n\n$promptLine" }
+        rule.setContent { HerdrTheme(dark = false) { AskTerminalDialog(t, "Demo", {}, {}) } }
+        assertTrue("orange edge of the card", orange(screen("orange-edge")) > 50)
+    }
+
+    /** Both pages, in light and dark, recorded from made-up requests. */
+    @Test fun bothPagesAreRecordedLightAndDark() = rig {
+        val choose = AskTerminal(maskedRow()).apply { text = "Request Q-1\nCommand: demo-cli --token=[masked]\n\n$promptLine" }
+        val code = AskTerminal(maskedRow("Q-2")).apply { text = "Request Q-2\n$promptLine\n$AUTH_PROMPT"; last = "yes" }
+        var dark by mutableStateOf(false)
+        var codePage by mutableStateOf(false)
+        rule.setContent {
+            HerdrTheme(dark = dark) {
+                if (codePage) AskTerminalDialog(code, "Demo", {}, {}) else AskTerminalDialog(choose, "Demo", {}, {})
+            }
+        }
+        rule.waitForIdle()
+        for (d in listOf(false, true)) {
+            ui { dark = d }
+            screen("orange-terminal-choose-${if (d) "dark" else "light"}")
+            ui { codePage = true }
+            screen("orange-terminal-code-${if (d) "dark" else "light"}")
+            ui { codePage = false }
+        }
+    }
+
+    @Config(sdk = [34], qualifiers = "w640dp-h320dp-xhdpi")
+    @Test fun landscapeReachesEveryControlByScrolling() = rig {
+        val r = maskedRow()
+        openHost()
+        ui { vm.waiting.chat.openTerminal(r); idle() }
+        rule.onNodeWithTag("ask-title").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("queue-terminal-text").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("queue-terminal-approve").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithTag("queue-terminal-deny").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithTag("queue-terminal-close").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("queue-terminal-approve").performScrollTo().performClick()
+        rule.waitForIdle()
+        ui { idle() }
+        assertEquals(listOf("yes"), a.typedLines)
     }
 }

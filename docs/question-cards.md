@@ -122,12 +122,12 @@ A long command shows its first lines, and **Show the whole command** opens the r
 | The request changed (exit 3) | It shows the new one and says that it changed. Nothing was decided. |
 | Already decided (exit 4) | It says how and where it was decided. |
 | Not taken without a code (exit 5) | It asks for a code from your authenticator, for all answers to that server. |
-| Needs a terminal (exit 6) | It offers **Approve in a terminal**. |
+| Needs a terminal (exit 6) | It offers **Show it all and approve**. |
 | The queue has a problem (exit 1) | It says so, reads again and keeps your choice. |
 | No connection | In the chat it keeps your answer for up to ten minutes. It sends it when connected again if the digest is still the same. |
 | The connection broke during an answer | It reads the list first. It repeats the answer only while the same request is still open, three times at most. An answer with a code is never repeated. |
 
-The terminal is a program of its own over the app's SSH connection, not the agent's pane. It runs `ask-queue show ID --digest D`, asks for yes or no, and passes on only what you type.
+The card opens on the app's SSH connection, not on the agent's pane. It runs `ask-queue show ID --digest D`, asks for yes or no, and passes on only what you type.
 
 ### Suggested answers
 

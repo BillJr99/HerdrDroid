@@ -157,7 +157,7 @@ internal const val ASK_ALREADY = "It was already decided somewhere else."
 internal const val ASK_UNSURE = "The app couldn't tell whether the decision arrived. The list is read again."
 internal const val ASK_NO_WHOLE = "The computer didn't give the whole command. Only its beginning is shown."
 
-internal const val ASK_MASKED = "Part of this command is hidden. Approve it separately in the terminal. A code for the other requests cannot approve this one."
+internal const val ASK_MASKED = "Part of this command is hidden on this card. Tap Show it all and approve to see all of it; that page answers by itself with its own code."
 /** Exit 5: the tool does not take this login as the user's own. */
 internal const val ASK_CODE = "The computer takes this only with a code from your authenticator."
 internal const val ASK_NOT_YOU = "Nothing was decided. The computer didn't take this connection for your own login. In the server's settings, use the account you sign in with yourself, connect again, and tap again."
