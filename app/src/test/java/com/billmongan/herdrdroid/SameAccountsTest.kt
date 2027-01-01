@@ -76,14 +76,14 @@ class SameAccountsTest {
     }
 
     @Test fun everyProviderOverTheHoldShowsItsBadgeAnd949DoesNot() {
+        val now = ZonedDateTime.now()
         val parsed = parseQuotaReport(report(
             Triple("claude", 95.0, "in 2h"),
             Triple("codex", 95.0, null),
             Triple("copilot", 100.0, null),
-            Triple("kiro", 100.0, "2027-01-01"),
+            Triple("kiro", 100.0, now.toLocalDate().plusDays(2).toString()),
             Triple("vibe", 98.0, null),
         ))
-        val now = ZonedDateTime.now()
         val held = parsed.readings.mapValues { (_, r) -> quotaHeldLabel(r, now) }
         assertEquals(setOf("claude", "codex", "copilot", "kiro", "vibe"), held.keys)
         assertTrue("every provider at or over the hold shows a badge: $held", held.values.all { it != null })
