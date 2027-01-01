@@ -5,8 +5,11 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.billmongan.herdrdroid.AppViewModel
+import com.billmongan.herdrdroid.dismissCardQueue
+import com.billmongan.herdrdroid.fileCardQueue
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginState
+import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.shq
 import com.billmongan.herdrdroid.ssh.ExecResult
@@ -193,7 +196,7 @@ internal fun questionIdentity(paneId: String, item: QuestionItem): String =
     if (item.private) "qn|${item.id}" else "$paneId|${cardQuestionKey(item.questions.first().text)}"
 
 /** One row the line is fed. */
-internal data class CardQueue(val identity: String, val since: Long, val blocks: Boolean, val title: String, val private: Boolean)
+data class CardQueue(val identity: String, val since: Long, val blocks: Boolean, val title: String, val private: Boolean)
 
 /**
  * The queue's rows, read once a round like the approval queue and filed into the same lines. A server where the
@@ -215,7 +218,7 @@ internal class QuestionRows {
 
     fun item(identity: String): QuestionItem? = items[identity]
 
-    fun item(id: String): QuestionItem? = items.values.firstOrNull { it.id == id }
+    fun byId(id: String): QuestionItem? = items.values.firstOrNull { it.id == id }
 
     fun clear(serverId: String) {
         rows -= serverId
@@ -250,7 +253,7 @@ internal class QuestionRows {
                     private = item.private)
             })
             // Gone from the queue and not answered: the card leaves unless a chat or dialog holds the same words.
-            val gone = rows[serverId].orEmpty().filter { it.pane == pane && it.identity !in live }.map { it.identity }
+            val gone = rows[serverId].orEmpty().filter { it.paneId == pane && it.identity !in live }.map { it.identity }
             vm.dismissCardQueue(serverId, pane, gone)
         }
         tick++

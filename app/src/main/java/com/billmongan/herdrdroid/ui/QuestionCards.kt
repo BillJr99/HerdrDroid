@@ -30,6 +30,7 @@ import com.billmongan.herdrdroid.questions.QuestionPrompt
 import com.billmongan.herdrdroid.questions.QuestionRows
 import com.billmongan.herdrdroid.questions.QuestionSaid
 import com.billmongan.herdrdroid.sendQuestionAnswer
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 
 /*
@@ -56,7 +57,7 @@ internal data class QuestionDraft(
                 !q.multi && picks[i]?.singleOrNull() != null -> rows += QuestionAnswer(i, picks[i]!!.first(), null)
                 q.multi && !q.freeText && picks[i].orEmpty().isNotEmpty() ->
                     picks[i].orEmpty().forEach { rows += QuestionAnswer(i, it, null) }
-                q.freeText && texts[i].orBlank() != null -> rows += QuestionAnswer(i, picks[i]?.singleOrNull(), texts[i])
+                q.freeText && texts[i]?.orBlank() != null -> rows += QuestionAnswer(i, picks[i]?.singleOrNull(), texts[i])
                 else -> return null
             }
         }
