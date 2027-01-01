@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginFiles
+import com.billmongan.herdrdroid.plugins.PluginHost
 import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.Backend
@@ -436,17 +437,19 @@ internal class FakePlugins {
                     if (l.name in theirs) { theirs -= l.name; movedLinks += l.name; movedAny = true }
                     links += l.name
                 }
+                val replacedFiles = edited.keys.any { it.startsWith("${p.key}/") }
                 edited.keys.removeAll { it.startsWith("${p.key}/") }
                 val ver = uploaded["${p.key}/${p.manifest}"]?.let { com.billmongan.herdrdroid.plugins.manifestVersion(it.toString(Charsets.UTF_8)) } ?: "1.0.0"
                 val keepOff = "\"update\":true" in command && !outside &&
                     (if (p.host == PluginHost.HERMES) "\"status\":\"disabled\"" in hermes.orEmpty() else oldEntry?.enabled == false)
-                if (p.host == com.billmongan.herdrdroid.plugins.PluginHost.HERMES) {
+                if (p.host == PluginHost.HERMES) {
                     hermes = """[{"name":"${p.id}","status":"${if (keepOff) "disabled" else "enabled"}","version":"$ver"}]"""
                 } else {
                     herdr[p.id] = Entry(ver, !keepOff, "/home/dev/${p.home}", PluginFiles.SAME)
                 }
                 val keptReason = if (outside) when (moveFolderOutcome) { "kept-git" -> "git"; "kept-shared" -> "shared"; else -> "" } else ""
-                val keptPath = if (movedAny) "~/.local/share/herdrdroid/replaced/${p.key}-20270101-101500-demo" else ""
+                val backup = "~/.local/share/herdrdroid/replaced/${p.key}-20270101-101500-demo"
+                val keptPath = if (movedAny) backup else if (replacedFiles) "$backup/ours-prev" else ""
                 ExecResult(0, JSONObject().put("ok", true).put("version", ver).put("enabled", !keepOff).put("root", "/home/dev/${p.home}").put("kept", keptPath).put("kept_reason", keptReason).put("moved_any", movedAny).toString() + "\n", "")
             }
         }

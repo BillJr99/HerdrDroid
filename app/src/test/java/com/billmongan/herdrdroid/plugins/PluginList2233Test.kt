@@ -140,8 +140,8 @@ class PluginList2233Test {
         assertFalse("an update turns on nothing", "turns on" in own)
         val changed = PluginState.Installed("1.0.0", true, newer = "1.2.0", changed = true)
         val board = pluginConfirmation(AppPlugin.BOARD, PluginAct.UPDATE, changed, "Desk", "dev", "1.2.0")
-        for (part in listOf("was changed on Desk", "keeps the changed files in a folder named backup", "still writes \"todo\" gets \"backlog\"")) assertTrue(board, part in board)
-        assertFalse("no backup of a folder that is not written to", "named backup" in pluginConfirmation(AppPlugin.BOARD, PluginAct.UPDATE, changed.copy(own = "/work/mine"), "Desk", "dev", "1.2.0"))
+        for (part in listOf("was changed on Desk", "keeps the changed files under $REPLACED_DIR", "still writes \"todo\" gets \"backlog\"")) assertTrue(board, part in board)
+        assertFalse("no backup of a folder that is not written to", "keeps the changed files under" in pluginConfirmation(AppPlugin.BOARD, PluginAct.UPDATE, changed.copy(own = "/work/mine"), "Desk", "dev", "1.2.0"))
         assertTrue("Its settings stay as they are, and show again if you install it again." in pluginConfirmation(AppPlugin.APPROVALS, PluginAct.REMOVE, changed, "Desk", "dev", "1.0.0"))
         assertFalse("a remove turns nothing off", "turns off" in pluginConfirmation(AppPlugin.APPROVALS, PluginAct.REMOVE, changed, "Desk", "dev", "1.0.0"))
     }

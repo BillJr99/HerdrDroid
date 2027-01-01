@@ -299,7 +299,7 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
         val newer = files(p).mapValues { (n, b) -> if (n == "cogload.py") b + "\n# newer\n".toByteArray() else b }
         // Its hash is in no list, so the app does not start it.
         val r = install(p, had = PluginState.Installed("1.0.0", true), files = newer) as PluginInstallResult.Failure
-        assertTrue(r.message, "again as it was" in r.message)
+        assertEquals(PLUGIN_CHANGED, r.message)
         assertEquals(tree, tree())
         assertTrue((state(p) as PluginState.Installed).enabled)
     }

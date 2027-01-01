@@ -460,13 +460,13 @@ class PluginChecks2233Test {
         assertEquals("the same version number does not hide it", PluginState.Installed("1.0.0", true, newer = "1.0.0", changed = true), state(AppPlugin.COGLOAD))
         a.plugins.herdr.getValue("herdrdroid.cogload").files = PluginFiles.SAME
         run(AppPlugin.COGLOAD, PluginAct.UPDATE)
-        val kept = a.plugins.ran.single { "b=backup-" in it }
+        val kept = a.plugins.ran.single { "# plugin-switch cogload" in it }
         for (name in AppPlugin.COGLOAD.files) assertTrue(kept, name in kept)
         a.plugins.ran.clear(); a.plugins.herdr.getValue("herdrdroid.cogload").files = PluginFiles.OLD
         check()
         assertEquals(PluginState.Installed("1.0.0", true, newer = "1.0.0"), state(AppPlugin.COGLOAD))
         run(AppPlugin.COGLOAD, PluginAct.UPDATE)
-        assertTrue(a.plugins.ran.none { "b=backup-" in it })
+        assertFalse("Your old files are in" in vm.pluginChecks.work(a.server.id, AppPlugin.COGLOAD)!!.text)
     }
 
     @Test fun withoutTheFilesOnlyTheVersionTells() = rig {

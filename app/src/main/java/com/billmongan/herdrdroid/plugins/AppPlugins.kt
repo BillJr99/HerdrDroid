@@ -543,6 +543,10 @@ private suspend fun install(
     if (update && was?.installed == true && !was.ours(plugin))
         return cleanupAndFail("Checking plugin", "Use Install to replace an external copy.")
     val toStage = plugin.files.filter { !(keepReadme && it == "README.md") }.associateWith { sha256(files.getValue(it)) }
+    plugin.answersInfo?.let { script ->
+        if (!ShippedPlugins.has(plugin, script, toStage.getValue(script)))
+            return cleanupAndFail("Checking bundle", PLUGIN_CHANGED)
+    }
     if (was?.installed == true && !was.ours(plugin) && had?.own != was.root) {
         val root = was.root ?: return cleanupAndFail("Checking plugin", "The old plugin folder could not be verified.")
         val clash = PluginClash("root $root", root, plugin.folder, root = root)
@@ -552,16 +556,6 @@ private suspend fun install(
     if (restartLoop) {
         stopLoops(herdr, connection, stillCurrent)?.let { return cleanupAndFail("Stopping loops", it) }
         if (!stillCurrent()) return disconnected()
-    }
-
-    var kept: String? = null
-    if (changed || clashes.any { it.file != null }) {
-        onProgress("Keeping a copy of the changed files...")
-        if (!stillCurrent()) return disconnected()
-        val dir = plugin.shellFolder
-        val copy = herdr.now("cd $dir && b=backup-\$(date +%Y%m%d-%H%M%S) && mkdir \"\$b\" && for f in ${plugin.files.joinToString(" ")}; do [ ! -e \"\$f\" ] && [ ! -L \"\$f\" ] || cp -P -p \"\$f\" \"\$b/\" || exit 1; done && echo \"\$b\"", connection)
-        if (copy.exit != 0) return cleanupAndFail("Keeping the changed files", copy.said("Nothing was replaced. The copy could not be made"))
-        kept = plugin.folder + "/" + copy.out.trim().lines().last()
     }
 
     val sid = java.util.UUID.randomUUID().toString()
@@ -601,7 +595,7 @@ private suspend fun install(
         root = res.optString("root").ifBlank { null },
         version = res.optString("version").ifBlank { bundledVersion },
     )
-    return PluginInstallResult.Success(info, res.optBoolean("initialized"), kept ?: movedKept, note)
+    return PluginInstallResult.Success(info, res.optBoolean("initialized"), movedKept, note)
 }
 
 /** What a tap on a plugin's row can do. */
@@ -754,7 +748,7 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
             val own = had?.own
             val replacing = had?.theirs == true || own != null
             listOfNotNull(
-                "The app copies version ${version ?: "in this app"} of the ${plugin.label} plugin to $server$who. It writes ${plugin.files.dropLast(1).joinToString(", ")} and ${plugin.files.last()} into ${plugin.folder}${if (plugin.links.isEmpty()) "" else ", and puts a link to its program in ~/.local/bin"}, and nothing else.",
+                "The app copies version ${version ?: "in this app"} of the ${plugin.label} plugin to $server$who. It writes ${plugin.files.dropLast(1).joinToString(", ")} and ${plugin.files.last()} into ${plugin.folder}${if (plugin.links.isEmpty()) "" else ", and puts a link to its program in ~/.local/bin"}.",
                 if (replacing) buildString {
                     append("This replaces the existing copy on $server")
                     if (own != null) append(" (currently at $own)")
@@ -764,7 +758,7 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
                 "Then it runs:\n" + if (hermes) "$command validate ${plugin.folder}\n$command enable --no-allow-tool-override ${plugin.id}"
                     else "$command link ${plugin.folder}" + if (plugin.answersInfo != null) "\npython3 ${plugin.folder}/${plugin.answersInfo} info" else "",
                 "This copy was changed on $server, and the app's copy does not have those changes.".takeIf { had?.changed == true },
-                "The app first keeps the changed files in a folder named backup and the time, inside ${plugin.folder}.".takeIf { had?.changed == true && own == null },
+                "The app keeps the changed files under $REPLACED_DIR.".takeIf { had?.changed == true && own == null },
                 "The cards and their history stay where they are. The new version has no \"todo\" column: a card there is shown in \"backlog\", and an agent that still writes \"todo\" gets \"backlog\". If the new copy does not open the same board, the install stops and puts everything back.".takeIf { plugin == AppPlugin.BOARD && (act == PluginAct.UPDATE || replacing) },
                 "If you set a coordinator, the app asks it about approval requests and open questions by default. You can turn this off for each server under Coordinator recommendations.".takeIf { PluginSetting.COORDINATOR_ADVICE in plugin.settings },
                 turnsOn(plugin, server).takeIf { act == PluginAct.INSTALL },

@@ -875,7 +875,7 @@ stay on the server. To bring the feature back, turn the same switch on.
 | **Retry** | The app could not check, or the server is not connected. That does not mean that the plugin is missing |
 | **Sign in** | The app has no saved login for this server. It opens the server list, where you sign in |
 
-The app compares program files against shipped versions and ignores README edits. It saves changed files in a dated `backup-` folder.
+The app compares program files against shipped versions and ignores README edits. It saves replaced files in a dated folder under `~/.local/share/herdrdroid/replaced/`.
 
 Tap **Install** to replace an older copy of a plugin. Check the server name and the folder in the confirmation. The app keeps the original files under `~/.local/share/herdrdroid/replaced/`. If the old folder is a Git checkout or contains other files, the app leaves that folder in place and changes the registration. An update keeps a plugin that you turned off disabled.
 
@@ -920,8 +920,8 @@ Hermes is not installed this way, and neither is an approval queue, which is a p
 One tap on **Install** does the whole job on the server, with the first setup: the QR code for Approval code, the tab for Hermes Telegram. The app starts the program once and says **Installed** only when that worked.
 
 - **What it can't do.** The plugin's own install never uses `sudo` and downloads nothing. If the server lacks something, such as Python, the row says so, and [a question of its own](#when-the-server-lacks-something) comes first. You restart Hermes yourself after a change of its bridge, because that can interrupt a conversation.
-- **What is already there.** If a file was edited, or something of yours has its place, the app writes nothing and asks once: **Keep mine** or **Replace**. **Replace** first copies your files into a folder beside them, named `backup-` and the date, and says where. Your key stays on the server.
-- **When a step fails.** The app names the step and takes back the ones before it. If the connection breaks, it can't: tap **Install** again.
+- **What is already there.** If a file was edited, or something of yours has its place, the app writes nothing and asks once: **Keep mine** or **Replace**. **Replace** saves the originals in the replacement folder and shows you the path. Your key stays on the server.
+- **When a step fails.** The app names the step and takes back the ones before it. If the connection breaks, reconnect and refresh the Plugins page to check the result and recover unfinished changes.
 
 ### Install by hand
 

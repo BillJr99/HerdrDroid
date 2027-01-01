@@ -68,7 +68,7 @@ os.mkdir(stage, 0o700)
 home = os.environ.get("HOME", "")
 key, sid = sys.argv[1:3]
 stage = os.path.join(home, ".local/share/herdrdroid/replaced", f".stage-{key}-{sid}")
-if os.path.isdir(stage) and not os.path.islink(stage):
+if home and os.path.realpath(stage) == stage and os.path.isdir(stage):
     shutil.rmtree(stage, ignore_errors=True)
 """
         return "python3 -I -c ${shq(py)} ${shq(plugin.key)} ${shq(stageId)} # switch-stage-clean"
@@ -379,7 +379,9 @@ def valid_journal(jp, j):
     names = set(spec["files"])
     links = {(os.path.join(HOME, ".local/bin", n), os.path.join(ours, f))
              for n, f in (x.split(":", 1) for x in spec["links"])}
-    if (j["v"] != 2 or j["plugin_id"] != spec["id"] or j["ours_dir"] != ours
+    if (j["host"] not in ("herdr", "hermes") or j["backup_dir"] != base
+            or j["phase"] not in ("planned", "moving_old", "placing_new", "linking_commands", "registering", "verifying", "rollback_incomplete")
+            or j["v"] != 2 or j["plugin_id"] != spec["id"] or j["ours_dir"] != ours
             or (j["host"] == "hermes") != (key == "herdr-bridge")
             or not os.path.basename(base).startswith(key + "-")
             or os.path.dirname(stage) != REPLACED_BASE or not os.path.basename(stage).startswith(".stage-" + key + "-")
@@ -388,6 +390,8 @@ def valid_journal(jp, j):
     if any((lk["path"], lk["target"]) not in links for lk in j["planned_links"]):
         return False
     root = j["old_root"]
+    if j["host"] == "herdr" and bool(root) != j["old_registered"]:
+        return False
     if root and (not root.startswith(HOME + "/") or root != os.path.normpath(root) or check_no_symlink_parents(root)):
         return False
     for item in j["items"]:
@@ -413,6 +417,19 @@ def rollback(journal_path, j, reason):
     if not valid_journal(journal_path, j):
         return False, ["The recovery record could not be verified."]
     unrestored = []
+    # A fresh registration still needs its manifest when Herdr processes unlink.
+    if j["host"] == "herdr" and not j["old_registered"]:
+        pid = j["plugin_id"]
+        cur, err = herdr_reg(HERDR, pid)
+        if err:
+            return False, [err]
+        if cur["installed"]:
+            if cur["root"] != j["ours_dir"]:
+                return False, ["The plugin registration changed during recovery."]
+            run_argv([HERDR, "plugin", "unlink", pid])
+            cur, err = herdr_reg(HERDR, pid)
+            if err or cur["installed"]:
+                return False, ["Could not unregister the new plugin."]
     # Remove only links created by this transaction.
     for lk in j["planned_links"]:
         p, tgt = lk["path"], lk["target"]
@@ -484,20 +501,11 @@ def rollback(journal_path, j, reason):
                 r = run_argv([herdr_path, "plugin", "link", old_root])
                 if r.returncode != 0:
                     unrestored.append(f"register {old_root}: link failed")
-            if old_en:
-                run_argv([herdr_path, "plugin", "enable", pid])
-            else:
-                run_argv([herdr_path, "plugin", "disable", pid])
+            if not unrestored:
+                run_argv([herdr_path, "plugin", "enable" if old_en else "disable", pid])
             cur, err = herdr_reg(herdr_path, pid)
             if err or not cur or not cur["installed"] or os.path.normpath(cur["root"]) != os.path.normpath(old_root) or cur["enabled"] != old_en:
                 unrestored.append(f"registration verify failed for {pid}")
-        else:
-            cur, _ = herdr_reg(herdr_path, pid)
-            if cur and cur["installed"]:
-                run_argv([herdr_path, "plugin", "unlink", pid])
-            cur2, err2 = herdr_reg(herdr_path, pid)
-            if err2 or (cur2 and cur2["installed"]):
-                unrestored.append(f"unlink verify failed for {pid}")
     else:
         if old_reg:
             if old_en:
@@ -555,7 +563,10 @@ def recover_pending(herdr_path, target_key):
         if not os.path.isdir(d) or os.path.islink(d):
             continue
         jp = os.path.join(d, "journal.json")
-        if not os.path.isfile(jp) or os.path.islink(jp):
+        if os.path.islink(jp):
+            failed.append({"journal": jp, "left": ["The recovery record is a link."]})
+            continue
+        if not os.path.isfile(jp):
             continue
         try:
             with open(jp, "r", encoding="utf-8") as f:
@@ -580,6 +591,8 @@ def recover_pending(herdr_path, target_key):
     return len(failed) == 0, recovered, failed
 
 def do_recover(herdr_path, target_key):
+    if check_no_symlink_parents(REPLACED_BASE, check_self=True):
+        emit({"ok": False, "message": "The backup location is a link."}, 1)
     if not os.path.lexists(REPLACED_BASE):
         emit({"ok": True, "recovered": []})
     fd, lerr = acquire_lock()
@@ -603,7 +616,6 @@ def do_switch(cfg):
     stage_id = cfg["stage_id"]
     herdr_path = HERDR
     update = bool(cfg["update"])
-    keep_readme = bool(cfg["keep_readme"])
     want_ver = cfg.get("version") or ""
     answers_info = cfg.get("answers_info") or ""
     want_init = bool(cfg.get("initialize"))
@@ -834,7 +846,7 @@ def do_switch(cfg):
             "plugin_key": key,
             "plugin_id": pid,
             "host": host,
-                "phase": "planned",
+            "phase": "planned",
             "backup_dir": backup_dir,
             "ours_dir": ours_dir,
             "stage_dir": stage_dir,
@@ -844,7 +856,7 @@ def do_switch(cfg):
             "created_ours_dir": not os.path.lexists(ours_dir) or bridge_link,
             "items": items,
             "planned_files": {fn: dict(item_identity(os.path.join(stage_dir, fn)), sha=sh) for fn, sh in file_specs},
-                "planned_links": planned_links,
+            "planned_links": planned_links,
         }
         if not valid_journal(journal_path, journal):
             emit({"ok": False, "message": "The plugin paths could not be verified."}, 1)
@@ -925,6 +937,12 @@ def do_switch(cfg):
         journal["phase"] = "registering"
         write_json_atomic(journal_path, journal)
         if host == "herdr":
+            if check_no_symlink_parents(ours_dir, True):
+                fail("Verifying files", "The plugin folder changed during installation.")
+            for name, ident in journal["planned_files"].items():
+                path = os.path.join(ours_dir, name)
+                if not same_identity(path, ident) or file_token(path) != ident["sha"]:
+                    fail("Verifying files", "A plugin file changed during installation.")
             r = run_argv([herdr_path, "plugin", "link", ours_dir])
             if r.returncode != 0:
                 fail("Linking plugin", r.stderr.decode("utf-8", "replace").strip() or f"Could not link {pid}.")
@@ -1003,7 +1021,8 @@ def do_switch(cfg):
             shutil.rmtree(stage_dir, ignore_errors=True)
         journal["phase"] = "done"
         write_json_atomic(journal_path, journal)
-        rel_backup = "~/" + os.path.relpath(backup_dir, HOME) if items else ""
+        kept_dir = backup_dir if moved_external else os.path.join(backup_dir, "ours-prev")
+        rel_backup = "~/" + os.path.relpath(kept_dir, HOME) if items else ""
         emit({
             "ok": True,
             "version": cur.get("version") or want_ver,
@@ -1014,7 +1033,7 @@ def do_switch(cfg):
             "kept_reason": kept_reason,
             "moved_any": moved_external,
         }, 0)
-    except Exception as exc:
+    except Exception:
         if "journal" in locals() and journal["phase"] not in ("done", "restored", "rollback_incomplete"):
             fail("Installing plugin", "The server could not finish the switch.")
         emit({"ok": False, "message": "The installation could not be verified. Refresh before retrying."}, 1)

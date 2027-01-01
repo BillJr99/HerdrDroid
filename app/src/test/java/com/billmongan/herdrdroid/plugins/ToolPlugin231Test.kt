@@ -153,7 +153,7 @@ class ToolPlugin231Test {
         assertEquals("a yes counts only for the file that was shown", 1, go(asks.id).asks.size)
         val done = go("approvals.py " + "1".repeat(64))
         assertFalse(done.text, done.failed)
-        assertTrue(done.text, "Your old files are in ~/.local/share/herdrdroid/plugins/approvals/backup-20260102-030405." in done.text)
+        assertTrue(done.text, "Your old files are in ~/.local/share/herdrdroid/replaced/approvals-20270101-101500-demo/ours-prev." in done.text)
     }
 
     @Test fun anEditedReadmeCanStay() = rig {
