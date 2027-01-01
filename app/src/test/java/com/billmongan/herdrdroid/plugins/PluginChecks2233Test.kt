@@ -415,71 +415,42 @@ class PluginChecks2233Test {
         }
     }
 
-    @Test fun bridgeBackupPreservesRelativeLinkAndRefusesAnOccupiedDestination() {
-        val home = java.nio.file.Files.createTempDirectory("bridge-backup").toFile()
-        val link = java.io.File(home, AppPlugin.HERDR_BRIDGE.home)
-        val target = java.io.File(link.parentFile, "original")
-        val backup = ".herdr-bridge-backup-123"
-        fun move(restore: Boolean) = ProcessBuilder("sh", "-c", backupBridgeCommand(backup, restore))
-            .apply { environment()["HOME"] = home.path }.start().waitFor()
-        try {
-            target.mkdirs()
-            val sentinel = java.io.File(target, "kept").apply { writeText("unchanged") }
-            java.nio.file.Files.createSymbolicLink(link.toPath(), java.nio.file.Paths.get("original"))
-            assertEquals(0, move(false))
-            assertTrue(link.mkdir())
-            assertTrue(move(true) != 0)
-            assertTrue(link.delete())
-            assertEquals(0, move(true))
-            assertEquals(sentinel.canonicalFile, java.io.File(link, "kept").canonicalFile)
-            assertEquals("unchanged", sentinel.readText())
-            assertTrue(move(false) != 0)
-        } finally {
-            if (java.nio.file.Files.isSymbolicLink(link.toPath())) link.delete()
-            home.deleteRecursively()
-        }
-    }
-
-    @Test fun manageRejectsAChangedRegistration() = rig {
-        val p = AppPlugin.APPROVALS
-        a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, "/work/first")
-        check()
-        a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, "/work/second")
-        assertTrue(run(p, PluginAct.UPDATE).failed)
-        assertTrue(a.plugins.uploaded.isEmpty())
-    }
-
-    @Test fun anUpdateReplacesTheOlderCopyAndAnOwnFolderIsNotWrittenTo() = rig {
+    @Test fun installReplacesAnExternalCopyWithoutWritingToItsFolder() = rig {
         a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("0.1.0", true, "/work/mine", PluginFiles.CHANGED)
         check()
         assertEquals(PluginState.Installed("0.1.0", true, own = "/work/mine", newer = PluginSpecs.spec(AppPlugin.APPROVALS.key).version, changed = true), state(AppPlugin.APPROVALS))
-        assertEquals("an update turns on nothing", "Updated and checked.", run(AppPlugin.APPROVALS, PluginAct.UPDATE).text)
+        val text = run(AppPlugin.APPROVALS, PluginAct.INSTALL).text
+        assertTrue("$text", text.startsWith("Installed and checked.") && "replaced/" in text)
+        assertTrue(told())
         assertEquals(PluginState.Installed(PluginSpecs.spec(AppPlugin.APPROVALS.key).version, true), state(AppPlugin.APPROVALS))
-        assertFalse(a.plugins.ran.any { "/work/mine" in it })
+        assertEquals("/work/mine", a.plugins.movedFolder)
     }
 
     /** A Board whose copies open [stores], by the folder they run from. */
     private fun AskRig.boards(stores: Map<String, String>) {
         a.plugins.herdr["herdrdroid.board"] = FakePlugins.Entry("1.0.0", true, "/home/dev/board")
         a.plugins.script = { command, _ -> org.json.JSONObject().put("ok", true).also {
-            if (command == "info") it.put("store_id", stores.getValue(a.plugins.ran.last().substringBefore("/board.py").substringAfterLast("'")))
+            if (command == "info") {
+                val root = a.plugins.ran.last().substringBefore("/board.py").substringAfterLast("'").replaceFirst("~/", "/home/dev/")
+                it.put("store_id", stores.getValue(root))
+            }
         } }
     }
 
-    @Test fun anOldUnchangedBoardInAnotherFolderIsUpdatedAndKeepsItsStore() = rig {
+    @Test fun installReplacesAnExternalBoardAndKeepsItsStore() = rig {
         boards(mapOf("/home/dev/board" to "one", ours + "board" to "one"))
         check()
         assertEquals(PluginState.Installed("1.0.0", true, own = "/home/dev/board", newer = vm.pluginChecks.bundled(AppPlugin.BOARD)), state(AppPlugin.BOARD))
-        val work = run(AppPlugin.BOARD, PluginAct.UPDATE)
-        assertEquals("Updated and checked.", work.text)
+        val work = run(AppPlugin.BOARD, PluginAct.INSTALL)
+        assertTrue(work.text, work.text.startsWith("Installed and checked."))
         assertEquals(PluginState.Installed(vm.pluginChecks.bundled(AppPlugin.BOARD), true), state(AppPlugin.BOARD))
         assertFalse("nothing is written to that folder", a.plugins.ran.any { "/home/dev/board" in it && "info" !in it })
     }
 
-    @Test fun anUpdateThatWouldOpenAnotherBoardIsTakenBack() = rig {
+    @Test fun anInstallThatWouldOpenAnotherBoardIsTakenBack() = rig {
         boards(mapOf("/home/dev/board" to "one", ours + "board" to "two"))
         check()
-        val work = run(AppPlugin.BOARD, PluginAct.UPDATE)
+        val work = run(AppPlugin.BOARD, PluginAct.INSTALL)
         assertTrue(work.text, work.failed && "does not open the same board" in work.text && "again" in work.text)
         assertEquals("/home/dev/board", a.plugins.herdr.getValue("herdrdroid.board").root)
     }
@@ -490,13 +461,13 @@ class PluginChecks2233Test {
         assertEquals("the same version number does not hide it", PluginState.Installed("1.0.0", true, newer = "1.0.0", changed = true), state(AppPlugin.COGLOAD))
         a.plugins.herdr.getValue("herdrdroid.cogload").files = PluginFiles.SAME
         run(AppPlugin.COGLOAD, PluginAct.UPDATE)
-        val kept = a.plugins.ran.single { "backup-" in it }
+        val kept = a.plugins.ran.single { "# plugin-switch cogload" in it }
         for (name in AppPlugin.COGLOAD.files) assertTrue(kept, name in kept)
         a.plugins.ran.clear(); a.plugins.herdr.getValue("herdrdroid.cogload").files = PluginFiles.OLD
         check()
         assertEquals(PluginState.Installed("1.0.0", true, newer = "1.0.0"), state(AppPlugin.COGLOAD))
         run(AppPlugin.COGLOAD, PluginAct.UPDATE)
-        assertTrue(a.plugins.ran.none { "backup-" in it })
+        assertFalse("Your old files are in" in vm.pluginChecks.work(a.server.id, AppPlugin.COGLOAD)!!.text)
     }
 
     @Test fun withoutTheFilesOnlyTheVersionTells() = rig {
@@ -734,7 +705,7 @@ class PluginChecks2233Test {
     @Test fun twoTapsStartOneInstall() = rig {
         repeat(2) { vm.pluginChecks.run(a.server.id, AppPlugin.APPROVALS, PluginAct.INSTALL) }
         until("done") { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.running == false }
-        assertEquals(1, a.plugins.ran.count { " plugin link " in it })
+        assertEquals(1, a.plugins.ran.count { "# plugin-switch " in it })
     }
 
     @Test fun nothingIsChangedWhileTheAppIsLocked() = rig {

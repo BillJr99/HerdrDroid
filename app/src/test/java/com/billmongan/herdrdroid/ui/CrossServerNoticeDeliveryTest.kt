@@ -635,6 +635,7 @@ class CrossServerNoticeDeliveryTest {
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             val id = rows.firstOrNull { "'${it.id}'" in command }?.id
             return when {
+                "# switch-recover" in command -> ExecResult(0, """{"ok":true,"recovered":[]}""", "")
                 "'plugin' 'list'" in command && plugins != null -> ExecResult(0, """{"result":{"plugins":[$plugins]}}""", "")
                 "probe-done" in command -> ExecResult(0, "python3\nprobe-done", "")
                 " ask-queue " in command && "'list'" in command -> if (queue) ExecResult(0, """{"v":1,"now":1,"items":[]}""", "") else ExecResult(127, "", "")
