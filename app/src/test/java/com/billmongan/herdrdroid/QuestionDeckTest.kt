@@ -24,7 +24,7 @@ class QuestionDeckTest {
 
     private class Tool(id: String) : AskSide(id) {
         val calls = mutableListOf<String>()
-        var stdin = ""
+        var replyBody = ""
         var modern = true
         var waitList: CompletableDeferred<Unit>? = null
         var onWrite: suspend () -> Unit = {}
@@ -44,7 +44,7 @@ class QuestionDeckTest {
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             if (" question-queue " !in command) return super.input(command, input, expectedConnection)
             calls += command
-            stdin = input.decodeToString()
+            replyBody = input.decodeToString()
             onWrite()
             return ExecResult(0, "QN-00000001 answered by app", "")
         }
@@ -86,7 +86,7 @@ class QuestionDeckTest {
         val cmd = tool.calls.single { "'answer'" in it }
         assertFalse("typed reply" in cmd || "HERDRDROID_QUESTION_CARDS" in cmd)
         assertTrue("'--stdin'" in cmd && row.item.digest in cmd)
-        assertEquals("typed reply", JSONObject(tool.stdin).getJSONArray("answers").getJSONObject(0).getString("text"))
+        assertEquals("typed reply", JSONObject(tool.replyBody).getJSONArray("answers").getJSONObject(0).getString("text"))
     }
 
     @Test fun oldToolOffersUpdateInsteadOfAnswer() = rig { tool, _ ->
