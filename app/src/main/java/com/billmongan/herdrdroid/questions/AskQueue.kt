@@ -137,8 +137,11 @@ internal suspend fun Herdr.askQueueAnswer(connection: Any, picks: List<Pair<AskI
  * How [id] ended in what the tool printed to an answer, as the exit code that one decision would have had; null when it
  * says nothing of it.
  */
-internal fun answeredExit(r: ExecResult, id: String): Int? {
-    if (r.out.lineSequence().any { it.startsWith("$id approved: ") || it.startsWith("$id denied: ") }) return 0
+internal fun answeredExit(r: ExecResult, id: String, approve: Boolean): Int? {
+    val expected = if (approve) "approved" else "denied"
+    val opposite = if (approve) "denied" else "approved"
+    if (r.out.lineSequence().any { it.startsWith("$id $opposite: ") }) return 1
+    if (r.out.lineSequence().any { it.startsWith("$id $expected: ") }) return 0
     val why = r.err.lineSequence().firstOrNull { it.startsWith("NOT answered: $id ") } ?: return null
     return when { "already decided" in why -> 4; "masked" in why -> 6; "changed" in why -> 3; else -> 1 }
 }

@@ -89,12 +89,14 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, m
     val coding = batch.pendingAt(place).isNotEmpty()
     if (cards.isEmpty() && !coding) return
     // The box for the code is under what scrolls, so it is in view whichever card was tapped.
-    val room = if (coding) maxHeight / 2 else maxHeight
+    // Leave room before the first mark, including when the chat anchors the form at the bottom.
+    val footer = !coding && rows.any { it.batchCode }
+    val room = if (coding) maxHeight / 2 else if (footer) (maxHeight - 56.dp).coerceAtLeast(0.dp) else maxHeight
     Column(Modifier.testTag("ask-form")) {
         Column(Modifier.heightIn(max = room).verticalScroll(rememberScrollState()).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SendMarked(vm, place, rows)
             cards.forEach { r -> key(r.key) { AskCard(vm, place, r, open = r in rows) } }
         }
+        if (footer) Box(Modifier.heightIn(min = 56.dp).padding(horizontal = 12.dp)) { SendMarked(vm, place, rows) }
         if (coding) Box(Modifier.heightIn(max = room).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) { AskCode(vm, place, rows) }
     }
 }
@@ -102,7 +104,7 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, m
 @Composable
 internal fun SendMarked(vm: AppViewModel, place: String, rows: List<AskRow>) {
     val batch = vm.waiting.batch
-    val count = batch.markedAt(place, rows).size
+    val count = batch.markedIn(rows).size
     if (count > 0 && batch.pending.isEmpty()) {
         Button(onClick = { batch.sendMarked(place, rows) }, enabled = !batch.busy,
             modifier = Modifier.fillMaxWidth().testTag("send-marked")) {
@@ -152,8 +154,18 @@ internal fun AskCode(vm: AppViewModel, place: String, rows: List<AskRow>) {
     val coding = batch.pendingAt(place)
     val server = coding.firstOrNull()?.row ?: return
     val more = coding.map { it.row.serverId to it.row.serverLabel }.distinct().drop(1).map { it.second }
-    val others = !server.batchCode && rows.any { it.serverId == server.serverId && !batch.onItsWay(it) && !batch.putOff(it) && vm.waiting.chat.heldFor(it) == null }
-    key(server.serverId) { FormCard("code") { CodePage(server.serverLabel, coding.count { it.row.serverId == server.serverId }, more, others, batch.busy, batch.codeNote,
+    val answers = coding.filter { it.row.serverId == server.serverId }
+    val others = !batch.frozen && !server.batchCode && rows.any { it.serverId == server.serverId && !batch.onItsWay(it) && !batch.putOff(it) && vm.waiting.chat.heldFor(it) == null }
+    key(server.serverId) { FormCard(answers) {
+        if (batch.frozen) {
+            val approvals = answers.count { it.approve }
+            Title("Approve $approvals, deny ${answers.size - approvals}")
+            answers.forEach {
+                val verb = if (it.approve) "Approve" else "Deny"
+                Text("$verb: ${inertLine(it.row.item.summary)}", color = Palette.Ink, fontSize = 14.sp)
+            }
+        }
+        CodePage(server.serverLabel, answers.size, more, others, batch.busy, batch.codeNote,
         batch.digits(server.serverId), { batch.type(server.serverId, it) }, batch::stopCode) } }
 }
 
@@ -187,6 +199,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, now: Lo
     val whole = waiting.wholeOf(row)
     val batch = waiting.batch
     val busy = batch.sending(row) || waiting.busy(row)
+    val enabled = !busy && !batch.frozen
     // What is only recommended has its mark and its outline, and no tick: that is for what you chose.
     val pick = batch.chosen(row)
     val private = item.command.isBlank()
@@ -249,14 +262,14 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, now: Lo
         val who = "$name on ${row.serverLabel}"
         // A choice that waits for its code says how far it is.
         fun under(answer: AskPick, does: String) = if (pick != answer || failed != null) does else if (busy) "Sending…" else if (batch.onItsWay(row)) "It goes out with the code" else if (row.batchCode) "Selected. Tap Send to confirm." else "Nothing is sent yet. Tap to send"
-        if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, !busy, "ask-terminal", "answer 1 of 3. Approve in a terminal for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { waiting.chat.openTerminal(row) }
-        else AskChoice("Approve", under(AskPick.YES, "It may run this once"), pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { onPick(AskPick.YES) }
-        AskChoice("Deny", under(AskPick.NO, "It is not run"), pick == AskPick.NO, !busy, "ask-deny", "answer 2 of 3. Deny for $who", no, mark.takeIf { no != null }, lead && no != null) { onPick(AskPick.NO) }
-        AskChoice("Not now", "Nothing is sent. It asks again later", false, !busy, "ask-later", "answer 3 of 3. Not now for $who") { onPick(AskPick.LATER) }
+        if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, enabled, "ask-terminal", "answer 1 of 3. Approve in a terminal for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { waiting.chat.openTerminal(row) }
+        else AskChoice("Approve", under(AskPick.YES, "It may run this once"), pick == AskPick.YES, enabled, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { onPick(AskPick.YES) }
+        AskChoice("Deny", under(AskPick.NO, "It is not run"), pick == AskPick.NO, enabled, "ask-deny", "answer 2 of 3. Deny for $who", no, mark.takeIf { no != null }, lead && no != null) { onPick(AskPick.NO) }
+        AskChoice("Not now", "Nothing is sent. It asks again later", false, enabled, "ask-later", "answer 3 of 3. Not now for $who") { onPick(AskPick.LATER) }
     }
     // 2.3.4: its room is there from the start, so the button moves nothing when the advice comes.
     val recommended = hint?.takeIf { it.coordinator && !it.odd && !(it.approve && terminal) }
-    if (recommended != null && !row.batchCode) SendRecommended(if (recommended.approve) "Approve" else "Deny", !busy && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
+    if (recommended != null && !row.batchCode) SendRecommended(if (recommended.approve) "Approve" else "Deny", enabled && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
     // 2.3.5: grey and not empty, and only while advice is on its way.
     else if (!row.batchCode && hint == null && (advice?.startsWith(ADVICE_WAITING) == true || advice == ADVICE_SOON)) Button(onClick = {}, enabled = false, shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("recommended-soon")) { Text("Send recommended: none yet", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }

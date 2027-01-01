@@ -179,11 +179,11 @@ class BatchCode224Test {
         val batch = vm.waiting.batch
         send(row("Q-1") to true)
         batch.stopCode()
-        assertEquals(listOf(row("Q-1")), batch.markedAt("list", rows))
+        assertEquals(listOf(row("Q-1")), batch.markedIn(rows))
         batch.sendMarked("list", rows); idle()
         batch.type(a.server.id, "123")
         vm.waiting.locked()
-        assertTrue(batch.pending.isEmpty() && batch.markedAt("list", rows).isEmpty())
+        assertTrue(batch.pending.isEmpty() && batch.markedIn(rows).isEmpty())
         assertTrue(rows.all { batch.chosen(it) == null })
         assertEquals("", batch.digits(a.server.id))
     }
@@ -193,7 +193,7 @@ class BatchCode224Test {
         val batch = vm.waiting.batch
         batch.choose("list", rows.single(), AskPick.YES)
         vm.waiting.locked()
-        assertTrue(batch.markedAt("list", rows).isEmpty())
+        assertTrue(batch.markedIn(rows).isEmpty())
         assertNull(batch.chosen(rows.single()))
     }
 

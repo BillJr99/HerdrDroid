@@ -207,6 +207,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun locked(): Int {
         val count = vm.openQuestionCount()
         questionRows.retain(vm, emptySet())
+        batch.locked()
         code.locked()
         vm.questionsFeed.hide(forget = true)
         visit++
@@ -617,7 +618,13 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         val client = vm.clientFor(serverId)
         val connection = client?.connectionIdentity
         val go = picks.filter { it.first.key !in stopped }
-        fun all(text: String): Map<String, String> = stopped + go.associate { it.first.key to text }
+        fun all(text: String, uncertain: Boolean = false): Map<String, String> = stopped + go.associate { (row, yes) ->
+            if (uncertain) {
+                note(row, text)
+                record(row, yes, com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED)
+            }
+            row.key to text
+        }
         if (go.isEmpty() || connection == null) { poke(); return all(ASK_OFFLINE) }
         coding[serverId] = true
         go.forEach { deciding[it.first.noteKey] = true }
@@ -634,14 +641,19 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
                 if (client.connectionIdentity !== connection || go.any { (row, yes) -> refusal(row, yes) != null }) break
                 r = send()
             }
-            val ends = go.map { (row, _) -> r?.let { answeredExit(it, row.item.id) } }
+            val ends = go.map { (row, yes) -> r?.let { answeredExit(it, row.item.id, yes) } }
             return when {
                 ends.any { it != null } -> stopped + go.zip(ends).associate { (pick, exit) ->
                     pick.first.key to outcome(pick.first, pick.second, exit, client, connection, words = if (batchCode) null else r?.let { answeredText(it, pick.first.item.id) }) }
                 r?.exit == NO_CHANNEL -> all(ASK_NO_PLACE)
-                r == null || r.exit < 0 -> all("The code was sent, but no answer to it came back. The list is read again. Use a new code for what is still here.")
-                r.exit == CODE_EXIT -> all("The $CODE_REFUSED: it is wrong, too old or already used. Nothing changed.")
-                batchCode -> all(ASK_TROUBLE)
+                r == null || r.exit < 0 -> all("The code was sent, but no answer to it came back. The list is read again. Use a new code for what is still here.", uncertain = true)
+                r.exit == CODE_EXIT -> {
+                    val reason = if (batchCode) null else r.err.substringAfter("the code was not accepted: ", "")
+                        .substringBefore(". Nothing changed").takeIf { it.isNotBlank() && code !in it }
+                    all("The $CODE_REFUSED: " + (reason?.let { inertLine(it).take(160) }
+                        ?: "it is wrong, too old or already used") + ". Nothing changed.")
+                }
+                batchCode -> all(ASK_UNSURE, uncertain = true)
                 r.exit == 2 || r.exit == NO_ASK_QUEUE -> null
                 else -> all(ASK_TROUBLE)
             }
