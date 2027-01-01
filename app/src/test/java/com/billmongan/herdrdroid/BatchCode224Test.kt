@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.questions.AskPick
+import com.billmongan.herdrdroid.questions.AskAnswer
 import com.billmongan.herdrdroid.ssh.ExecResult
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -15,7 +16,7 @@ import org.robolectric.annotation.Config
 class BatchCode224Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
-    private class Tool : AskSide("fixture-a") {
+    internal class Tool : AskSide("fixture-a") {
         var flag: Any? = true
         var onList: () -> Unit = {}
         var beforeAnswer: () -> Unit = {}
@@ -43,7 +44,7 @@ class BatchCode224Test {
         AskRig(tool).run { try { test(tool) } finally { close() } }
     }
 
-    @Test fun oneExplicitSendBindsThePicksAndOnlyUsesStdin() = rig { tool ->
+    @Test fun oneExplicitSendBindsThePicksAndClearsTheInputBuffer() = rig { tool ->
         a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3")
         val rows = read()
         val batch = vm.waiting.batch
@@ -151,5 +152,120 @@ class BatchCode224Test {
         assertEquals(2, a.answers.size)
         assertTrue(a.decided.isEmpty() && batch.pending.isEmpty())
         assertTrue(tool.bytes!!.all { it == 0.toByte() })
+    }
+
+    @Test fun recommendationsAndTapsCannotReplaceOrGrowThePendingSet() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to false, row("Q-2") to true)
+        val original = batch.pending
+        val callbacks = mutableListOf<Boolean>()
+        batch.sendAlone("list", listOf(AskAnswer(row("Q-1"), true), AskAnswer(row("Q-3"), true))) { _, ok -> callbacks += ok }
+        idle()
+        assertEquals(original, batch.pending)
+        assertEquals(listOf(false, false), callbacks)
+        batch.choose("list", row("Q-2"), AskPick.LATER)
+        batch.choose("list", row("Q-1"), AskPick.YES)
+        batch.leave("list")
+        assertEquals(original, batch.pending)
+        batch.code("123456"); idle()
+        assertEquals(2, batch.results.count { it.done })
+        assertFalse(batch.results.single { it.row.item.id == "Q-1" }.approve)
+        assertFalse(a.answers.single().any { it.startsWith("Q-3:") })
+    }
+
+    @Test fun cancellingRestoresSendAndLockClearsAllChoices() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); val rows = read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true)
+        batch.stopCode()
+        assertEquals(listOf(row("Q-1")), batch.markedAt("list", rows))
+        batch.sendMarked("list", rows); idle()
+        batch.type(a.server.id, "123")
+        vm.waiting.locked()
+        assertTrue(batch.pending.isEmpty() && batch.markedAt("list", rows).isEmpty())
+        assertTrue(rows.all { batch.chosen(it) == null })
+        assertEquals("", batch.digits(a.server.id))
+    }
+
+    @Test fun lockWhileMarkedClearsSend() = rig {
+        a.ask("Q-1"); val rows = read()
+        val batch = vm.waiting.batch
+        batch.choose("list", rows.single(), AskPick.YES)
+        vm.waiting.locked()
+        assertTrue(batch.markedAt("list", rows).isEmpty())
+        assertNull(batch.chosen(rows.single()))
+    }
+
+    @Test fun leavingAnotherPageDoesNotDiscardTheCode() = rig { tool ->
+        a.ask("Q-1"); read()
+        send(row("Q-1") to true)
+        tool.onList = { vm.waiting.batch.leave("chat") }
+        vm.waiting.batch.code("123456"); idle()
+        assertEquals(1, a.answers.size)
+    }
+
+    @Test fun changedChoiceAndNotNowApplyBeforeSend() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); val rows = read()
+        val batch = vm.waiting.batch
+        rows.forEach { batch.choose("list", it, AskPick.YES) }
+        batch.choose("list", row("Q-1"), AskPick.NO)
+        batch.choose("list", row("Q-2"), AskPick.LATER)
+        batch.sendMarked("list", rows); idle()
+        assertFalse(batch.results.single().approve)
+        assertTrue(batch.pending.isEmpty() && a.stdin.isEmpty())
+    }
+
+    @Test fun missingResultAndOppositeVerbNeverCountAsSuccess() = rig { tool ->
+        a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3"); read()
+        tool.reply = ExecResult(7, "Q-1 approved: ok\nQ-2 approved: ok", "")
+        send(row("Q-1") to true, row("Q-2") to false, row("Q-3") to true, codes = mapOf(a.server.id to "123456"))
+        val batch = vm.waiting.batch
+        assertEquals("Q-1", batch.results.single { it.done }.row.item.id)
+        assertEquals(com.billmongan.herdrdroid.questions.ASK_UNSURE, batch.results.single { it.row.item.id == "Q-3" }.text)
+        assertNull(batch.chosen(row("Q-2")))
+        assertTrue(batch.pending.isEmpty())
+    }
+
+    @Test fun flagChangeDropsOnlyThatRequest() = rig { tool ->
+        a.ask("Q-1"); read()
+        send(row("Q-1") to true)
+        tool.flag = false
+        vm.waiting.batch.code("123456"); idle()
+        assertTrue(a.stdin.isEmpty() && a.decided.isEmpty())
+        assertFalse(vm.waiting.batch.results.single().done)
+    }
+
+    @Test fun noChannelDoesNotRetry() = rig { tool ->
+        a.ask("Q-1"); read()
+        var calls = 0
+        tool.beforeAnswer = { calls++ }
+        tool.reply = ExecResult(-3, "", "")
+        send(row("Q-1") to true, codes = mapOf(a.server.id to "123456"))
+        assertEquals(1, calls)
+        assertEquals(1, vm.waiting.batch.pending.size)
+    }
+
+    @Test fun legacyLockoutKeepsTheReason() = rig { tool ->
+        tool.flag = false
+        a.ask("Q-1"); a.decideExit = 5; read()
+        tool.reply = ExecResult(7, "", "the code was not accepted: wait 30 seconds. Nothing changed.")
+        send(row("Q-1") to true, codes = mapOf(a.server.id to "123456"))
+        assertTrue(vm.waiting.batch.codeNote.orEmpty().contains("wait 30 seconds"))
+    }
+
+    @Test fun mixedServersNeedDistinctCodes() = rig {
+        a.ask("Q-1"); b.ask("Q-2"); b.decideExit = 5; read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true, row("Q-2", b) to true)
+        batch.code("123456"); idle()
+        assertEquals(1, a.answers.size)
+        batch.code("123456"); idle()
+        assertTrue(b.stdin.isEmpty())
+        assertEquals(b.server.id, batch.pending.single().row.serverId)
+        b.code = "654321"
+        batch.code("654321"); idle()
+        assertEquals(1, b.answers.size)
+        assertTrue(batch.pending.isEmpty())
     }
 }
