@@ -27,7 +27,7 @@ resolve_pane = q.current_pane
 
 APP = {"SSH_CONNECTION": "192.0.2.1 5 192.0.2.2 22"}
 LOGIN = ["sh", "sshd", "sshd"]
-PANE = {"agent": "helper", "pane": "w9:p1", "tab": "w9:t1"}
+PANE = {"occupant": ["helper", "tty1", "session"], "agent": "helper", "pane": "w9:p1", "tab": "w9:t1"}
 AGENTS = (
     ({}, LOGIN),
     ({"HERDR_PANE_ID": "w9:p1"}, LOGIN),
@@ -348,7 +348,15 @@ class Queue(unittest.TestCase):
         new = self.ask(one())
         self.assertNotEqual(old["id"], new["id"])
         self.stopped(q.LOGIN, "withdraw", old["id"])
-        self.assertIsNone(self.records()[new["id"]]["occupant"])
+
+    def testMissingSessionCannotMatchAnotherMissingSession(self):
+        with mock.patch.object(q, "current_pane", return_value=dict(PANE, occupant=None)):
+            said = self.ask(one())
+            self.assertIsNone(self.records()[said["id"]]["occupant"])
+            self.assertNotEqual(said["id"], self.ask(one())["id"])
+            self.stopped(q.LOGIN, "withdraw", said["id"])
+            self.answer(said["id"])
+            self.stopped(q.LOGIN, "ack", said["id"])
 
     def testTrustedHerdrRequiresThePaneShellInTheParentChain(self):
         tool = self.write("herdr", {})

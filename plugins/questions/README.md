@@ -26,7 +26,7 @@ user-question info
 `HERDR_PANE_ID` to look up the pane with Herdr from a fixed installation folder. It checks that the pane's
 shell is an ancestor of the caller. If it cannot verify that link, it refuses the request. It never picks the
 focused pane. A pane without a detected agent stays private. Repeating a question in the same session returns
-the same id. Each pane can have eight open questions.
+the same id. If the terminal or session is missing, the tool cannot reuse, withdraw or acknowledge a question. Each pane can have eight open questions.
 
 `list` prints the open questions oldest first, then the ones that ended recently. `--json` prints the whole list as
 JSON. `show ID` prints one. `withdraw ID` takes back an open question, and only the pane that asked can withdraw it.
@@ -98,7 +98,8 @@ and status. `--private` prints them, and only from the app's SSH login, never fr
 
 ## Answer delivery
 
-When Herdr starts the plugin, a worker checks for answers every five seconds. It sends one line through
+When Herdr starts the plugin, a worker checks for answers every five seconds. If Herdr stops responding,
+the worker waits and checks again. It stops when the plugin is disabled or removed. It sends one line through
 `herdr agent prompt` to the agent that asked. For example, the agent might see
 `Answer to QN-12345678: Which color? = Blue`. Several questions share one line. The worker escapes control
 characters, folds whitespace and shortens long fields to fit 1,024 characters. Use `user-question show ID`
@@ -106,7 +107,13 @@ for the full answer. Question text and answers are data. A choice never authoriz
 
 The worker checks the terminal, session and visible editor twice. It waits if the agent is busy, a question
 is open, the editor contains a draft or it cannot recognize an empty editor. It skips private questions,
-acknowledged answers, withdrawals, defaults and expired requests. It never redirects an answer to another pane.
+acknowledged answers, withdrawals, defaults and unanswered questions that have expired.
+If a pane becomes private, delivery stops with a note. The worker never redirects an answer to another pane.
+
+An answer recorded before the question expires can wait up to 24 hours from the time you answered.
+If the question's time limit passes while the agent is busy, the message starts with
+`Answer to QN-12345678 (after the time limit):` so the agent can check whether it already used a default.
+After 24 hours the worker marks delivery as failed and leaves a note for you.
 
 The question stays `answered` so the agent can still acknowledge it with `user-question ack ID`.
 The separate `delivery` field shows what happened.
@@ -118,4 +125,4 @@ The separate `delivery` field shows what happened.
   the terminal changed or the worker stopped during a send, the worker never tries that answer again.
   Check whether the answer arrived before passing it on yourself.
 
-To check the queue once by hand, run `python3 -I -B delivery.py once` in the plugin directory.
+When the worker is stopped, you can check the queue once by running `python3 -I -B delivery.py once` in the plugin directory.

@@ -1,4 +1,5 @@
 """Exercise delivery with the Loop plugin's fake Herdr and a temporary question store."""
+import fcntl
 import importlib.util
 import json
 import os
@@ -56,10 +57,10 @@ class DeliveryTest(unittest.TestCase):
         with self.store.queue(120) as rows:
             rows[self.row["id"]] = self.row
 
-    def run_once(self):
-        with patch.object(self.worker.time, "time", return_value=120):
+    def run_once(self, now=120):
+        with patch.object(self.worker.time, "time", return_value=now):
             self.worker.once()
-        with self.store.queue(120) as rows:
+        with self.store.queue(now) as rows:
             return rows[self.row["id"]]
 
     def sent(self):
@@ -139,7 +140,7 @@ class DeliveryTest(unittest.TestCase):
             self.run_once()
         self.save(state="answered", private=True)
         self.run_once()
-        self.save(private=False, expires=120)
+        self.save(private=False, expires=110)
         self.run_once()
         self.assertFalse(self.sent())
 
@@ -169,7 +170,9 @@ class DeliveryTest(unittest.TestCase):
 
     def test_private_after_filing(self):
         self.worker.loop.CONFIG.write_text(json.dumps({"private_panes": ["t1"]}))
-        self.run_once()
+        row = self.run_once()
+        self.assertEqual("failed", row["delivery"])
+        self.assertIn("private", row["delivery_note"])
         self.assertFalse(self.sent())
         self.assertFalse((self.home / "reads").exists())
 
@@ -184,10 +187,43 @@ class DeliveryTest(unittest.TestCase):
             self.run_once()
         self.assertFalse(self.sent())
 
-    def test_prompt_above_an_idle_editor(self):
-        self.put("screen.txt", "Choose one. Enter to select\n" + EMPTY)
+    def test_prompt_controls_in_history_do_not_block_a_clear_editor(self):
+        self.put("screen.txt", 'The manual says "Enter to confirm".\n' + EMPTY)
+        self.run_once()
+        self.assertEqual(1, len(self.sent()))
+
+    def test_current_prompt_controls_still_block_an_idle_editor(self):
+        self.put("screen.txt", EMPTY.replace("? for shortcuts", "? for shortcuts   Esc to cancel"))
         self.run_once()
         self.assertFalse(self.sent())
+
+    def test_queue_lock_is_free_while_prompt_is_in_flight(self):
+        call = self.worker.loop.call
+        free = []
+
+        def inspect(*args, **kwargs):
+            if args[:2] == ("agent", "prompt"):
+                with open(Path(self.store.folder()) / "lock") as lock:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        free.append(False)
+                    else:
+                        free.append(True)
+                if free[-1]:
+                    self.worker.once()
+                    with self.store.queue(120) as rows:
+                        row = rows[self.row["id"]]
+                        self.assertEqual("sent", row["delivery"])
+                        row["acked"] = True
+            return call(*args, **kwargs)
+
+        with patch.object(self.worker.loop, "call", inspect):
+            row = self.run_once()
+        self.assertEqual([True], free)
+        self.assertTrue(row["acked"])
+        self.assertTrue(row["delivered"])
+        self.assertEqual(1, len(self.sent()))
 
     def test_expiry_during_durable_write(self):
         write = self.store.write
@@ -195,11 +231,34 @@ class DeliveryTest(unittest.TestCase):
 
         def delayed(row):
             write(row)
-            now[0] = 1000
+            now[0] = self.row["decided_at"] + 86400
 
         with patch.object(self.store, "write", delayed), patch.object(self.worker.time, "time", lambda: now[0]):
             self.worker.once()
         self.assertFalse(self.sent())
+
+    def test_busy_agent_gets_timely_answer_after_question_deadline(self):
+        self.snapshot(agent_status="working")
+        self.run_once()
+        self.snapshot()
+        self.run_once(7200)
+        self.run_once(7205)
+        self.assertEqual(["p1\tAnswer to QN-12345678 (after the time limit): Which color? = Blue"], self.sent())
+
+    def test_one_day_from_answer_is_too_late_even_with_long_question_deadline(self):
+        self.save(expires=200000)
+        row = self.run_once(self.row["decided_at"] + 86400)
+        self.assertEqual("failed", row["delivery"])
+        self.assertIn("24 hours", row["delivery_note"])
+        self.assertFalse(self.sent())
+
+    def test_worker_recovers_after_enable_check_timeout(self):
+        with patch.object(self.worker, "enabled", side_effect=[TimeoutError(), True, True, False]), \
+                patch.object(self.worker, "time") as clock:
+            clock.time.return_value = 120
+            self.worker.worker()
+        self.assertEqual(3, clock.sleep.call_count)
+        self.assertEqual(1, len(self.sent()))
 
     def test_worker_stops_when_disabled(self):
         with patch.object(self.worker, "enabled", side_effect=[True, False]), patch.object(self.worker.time, "sleep"), \
@@ -207,7 +266,7 @@ class DeliveryTest(unittest.TestCase):
             self.worker.worker()
         self.assertEqual(1, len(self.sent()))
 
-    def test_other_worker_finishes_during_screen_read(self):
+    def test_other_worker_cannot_send_during_screen_read(self):
         read = self.worker.loop.screen
 
         def race(pid):

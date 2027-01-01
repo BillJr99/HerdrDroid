@@ -468,7 +468,8 @@ def identity():
 
 
 def same_asker(record, pane, tab, agent, occupant):
-    return (record["pane"], record["tab"], record["agent"], record.get("occupant")) == (pane, tab, agent, occupant)
+    return (occupant is not None and record.get("occupant") == occupant
+            and (record["pane"], record["tab"], record["agent"]) == (pane, tab, agent))
 
 
 def ask(args, read_file, env, now):

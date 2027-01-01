@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Return app answers to an idle editor. Never repeat an uncertain submission."""
+from contextlib import contextmanager
 import fcntl
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
@@ -20,17 +21,21 @@ loader.exec_module(store)
 
 UNCLEAR = "Check the pane before passing on this answer. Submission could not be confirmed."
 CHANGED = "Check the original request. The asking agent or terminal is gone or has changed."
+PRIVATE = "Check this private or changed question."
+DELIVERY_WINDOW = 24 * 60 * 60
+TOO_OLD = "The answer waited 24 hours for delivery. Check with the original asker."
 ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError,
           loop.Failure, loop.private_panes.Unreadable)
 
 
-def message(row):
+def message(row, now):
     """Share the space between questions so a long title cannot crowd out its answer."""
     def field(value, limit):
         text = store.line(value)
         return text if len(text) <= limit else text[:limit - 1] + "…"
 
-    prefix = "Answer to " + row["id"] + ": "
+    late = " (after the time limit)" if now >= row["expires"] else ""
+    prefix = "Answer to " + row["id"] + late + ": "
     questions = row["questions"]
     if not 1 <= len(questions) <= 4:
         raise ValueError("invalid question count")
@@ -60,12 +65,10 @@ def check(row):
     names, ids = loop.private_lists()
     if store.is_private(pid, row["tab"], row["agent"]) or loop.private_panes.is_private(
             names, ids, pane["agent"], pane["tab"], pane["label"], pid):
-        return "private"
+        return PRIVATE
     if pane.get("agent_status") not in ("idle", "done"):
         return "busy"
     text = loop.screen(pid)
-    if loop.DIALOG.search(loop.SGR.sub("", text)):
-        return "question"
     return loop.ready(row, pane, text, names, ids)
 
 
@@ -75,7 +78,7 @@ def pending(row):
             and row.get("delivery", "answered") in ("answered", "sent"))
 
 
-def once():
+def deliver_pending():
     with store.queue(time.time()) as records:
         waiting = sorted(filter(pending, records.values()), key=lambda r: r["created"])
     seen = set()
@@ -86,19 +89,21 @@ def once():
         seen.add(pid)
         if row.get("delivery") == "sent":
             reason = UNCLEAR
-        elif row["expires"] <= time.time():
-            reason = "The question timed out before delivery."
+        elif not row.get("decided_at") or row["decided_at"] >= row["expires"]:
+            reason = "No timely answer was recorded."
+        elif time.time() >= row["decided_at"] + DELIVERY_WINDOW:
+            reason = TOO_OLD
         elif row["private"] or row["digest"] != store.digest({k: row[k] for k in store.CORE_KEYS}):
-            reason = "Check this private or changed question."
+            reason = PRIVATE
         else:
             try:
-                body = message(row)
                 reason = check(row) or check(row)
             except ERRORS:
                 continue
-            if reason and reason != CHANGED:
+            if reason and reason not in (CHANGED, PRIVATE):
                 continue
-        # Another worker or an acknowledgement may have won during the screen reads.
+        # Queue exit replaces and fsyncs the record before Herdr can take input.
+        # The sender lock keeps other passes from treating a live attempt as a crash.
         with store.queue(time.time()) as records:
             current = records.get(row["id"])
             if current != row:
@@ -106,43 +111,77 @@ def once():
             if reason:
                 failed(current, reason)
                 continue
-            # Write and fsync before Herdr can take any input. A crash leaves a visible
-            # uncertain attempt, even if it happens before the command returns.
             current.update(delivery="sent", delivery_note=UNCLEAR)
-            store.write(current)
-            if current["expires"] <= time.time():
-                failed(current, "The question timed out before delivery.")
-                continue
+
+        now = time.time()
+        if now >= row["decided_at"] + DELIVERY_WINDOW:
+            reason = TOO_OLD
+        else:
             try:
-                loop.call("agent", "prompt", pid, "--", body)
+                loop.call("agent", "prompt", pid, "--", message(row, now))
             except ERRORS:
-                failed(current, UNCLEAR)
+                reason = UNCLEAR
+
+        # Preserve any acknowledgement made while the prompt was in flight.
+        with store.queue(time.time()) as records:
+            current = records.get(row["id"])
+            if not current or current.get("delivery") != "sent" or current["digest"] != row["digest"]:
+                continue
+            if reason:
+                failed(current, reason)
             else:
                 current.update(delivery="delivered", delivery_note="", delivered=True)
 
 
 def enabled():
     plugins = json.loads(loop.call("plugin", "list", "--json", timeout=4))["result"]["plugins"]
-    return any(p.get("plugin_id") == store.PLUGIN_ID and p.get("enabled") is True
-               and p.get("plugin_root") == str(ROOT) for p in plugins)
+    if not isinstance(plugins, list):
+        raise ValueError("unreadable plugin list")
+    for plugin in plugins:
+        if plugin["plugin_id"] == store.PLUGIN_ID:
+            if not isinstance(plugin["enabled"], bool):
+                raise ValueError("unknown plugin state")
+            if not plugin["enabled"]:
+                return False
+            if not isinstance(plugin["plugin_root"], str) or not plugin["plugin_root"]:
+                raise ValueError("unknown plugin directory")
+            return plugin["plugin_root"] == str(ROOT)
+    return False
 
 
-def worker():
+@contextmanager
+def sender_lock():
     with store.queue(time.time()):
         fd = os.open(Path(store.folder()) / "delivery.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            yield False
+        else:
+            yield True
+    finally:
+        os.close(fd)
+
+
+def once():
+    with sender_lock() as acquired:
+        if acquired:
+            deliver_pending()
+
+
+def worker():
+    with sender_lock() as acquired:
+        if not acquired:
             return
-        while enabled():
+        while True:
             try:
-                once()
+                if not enabled():
+                    return
+                deliver_pending()
             except ERRORS + (store.Stop,):
                 pass
             time.sleep(5)
-    finally:
-        os.close(fd)
 
 
 if __name__ == "__main__":
