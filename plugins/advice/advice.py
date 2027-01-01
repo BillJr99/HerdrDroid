@@ -676,12 +676,31 @@ def _set_why(why, reason):
         why["reason"] = reason
 
 
+def _last_question_mark(text):
+    """The index of the last '?' that asks something. A '?' inside a web address is not one: a '?' followed
+    by a non-space (a query, ?utm_campaign=...) is part of the address, and a '?' followed by a space whose
+    token starts with http is too. A '?' at the end of the text is one, even after a URL."""
+    for i in range(len(text) - 1, -1, -1):
+        if text[i] != "?":
+            continue
+        nxt = text[i + 1] if i + 1 < len(text) else ""
+        if nxt and not nxt.isspace():
+            continue
+        start = max(text.rfind(" ", 0, i), text.rfind("\n", 0, i)) + 1
+        if text[start:i].lower().startswith("http") and nxt and nxt.isspace():
+            continue
+        return i
+    return -1
+
+
 def _last_question_sentence(text):
     if not text or "?" not in text:
         return None
     if text.endswith("?") and len(text) <= 1000:
         return text
-    end = text.rfind("?")
+    end = _last_question_mark(text)
+    if end < 0:
+        return None
     prefix = text[:end + 1]
     cut = max(prefix.rfind(". ", 0, end), prefix.rfind("! ", 0, end), prefix.rfind("? ", 0, end))
     return prefix[cut + 2:].strip() if cut >= 0 else prefix.strip()
