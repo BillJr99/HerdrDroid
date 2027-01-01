@@ -13,10 +13,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal fun CoroutineScope.pollQuestions(
     interval: () -> Long,
     failed: (Exception) -> Unit,
+    wake: () -> Long = { 0L },
     read: suspend () -> Unit,
 ) = launch {
     val changes = Channel<Long>(Channel.CONFLATED)
-    val watcher = launch { snapshotFlow(interval).collect { changes.trySend(it) } }
+    val watcher = launch { snapshotFlow { interval() to wake() }.collect { changes.trySend(it.first) } }
     try {
         var wait = changes.receive()
         while (isActive) {

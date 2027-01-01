@@ -424,8 +424,10 @@ class AppViewModel internal constructor(
         if (to != link) {
             LinkDiag.transition(current?.id, link.name, to.name, reason, now - linkSince)
             linkSince = now
-            if (to == Link.CONNECTED) panesFreshFrom = android.os.SystemClock.elapsedRealtime()
-            else pauseGatewayPrompts()
+            if (to == Link.CONNECTED) {
+                panesFreshFrom = android.os.SystemClock.elapsedRealtime()
+                wakeHermesPolls()
+            } else pauseGatewayPrompts()
             warningRefresh?.cancel()
             warningBatch = null
             carriedAnswer = null
@@ -527,6 +529,7 @@ class AppViewModel internal constructor(
      * list's lights are checked again shortly instead of keeping a stale "Can't reach it".
      */
     internal fun onNetworkChanged(type: String) {
+        wakeHermesPolls()
         if (sessionSmallPackets.isNotEmpty() || ssh?.lastMssChoice?.reason == com.billmongan.herdrdroid.ssh.MssChoice.FALLBACK) {
             sessionSmallPackets.clear()
             ssh?.clearSmallPackets()
@@ -1517,6 +1520,7 @@ class AppViewModel internal constructor(
     /** The app is not locked: what waited for that begins. */
     internal fun opened() {
         locked = false
+        wakeHermesPolls()
         readTyped()
         panesFreshFrom = android.os.SystemClock.elapsedRealtime()
         if (link == Link.CONNECTED) viewModelScope.launch { refreshPanes() }
@@ -1779,6 +1783,7 @@ class AppViewModel internal constructor(
      *  so it is replaced before any poll can stall on it. */
     fun onForeground(handsFreeActive: Boolean = false) {
         foreground = true
+        wakeHermesPolls()
         Vaults.away() // what was known behind counts no more
         quietReturn()
         tuneFleet()
@@ -5042,21 +5047,17 @@ class AppViewModel internal constructor(
         if (hermesPoll?.isActive == true) return
         hermesPoll = viewModelScope.launch {
             val interval = {
-                val pane = hermesPaneId()
-                questionInterval(foreground && !locked && pane != null,
-                    listOnScreen || pane != null && (screen as? Screen.Agent)?.paneId == pane)
+                val active = (screen as? Screen.Agent)?.paneId
+                val telegram = panes.any { !it.isProbe && HermesTelegramScreen.identified(it) }
+                questionInterval(foreground && !locked && link == Link.CONNECTED && (telegram || hermesPaneId() != null),
+                    listOnScreen || active != null && (active == hermesPaneId() || pane(active)?.let(HermesTelegramScreen::identified) == true))
             }
             val failed = { e: Exception ->
                 DiagLog.log("hermes", "prompt round failed (${e.javaClass.simpleName})")
                 Unit
             }
-            pollQuestions({
-                val active = (screen as? Screen.Agent)?.paneId
-                val telegram = panes.any { !it.isProbe && HermesTelegramScreen.identified(it) }
-                questionInterval(foreground && !locked && link == Link.CONNECTED && (telegram || hermesPaneId() != null),
-                    listOnScreen || active != null && (active == hermesPaneId() || pane(active)?.let(HermesTelegramScreen::identified) == true))
-            }, failed) { refreshHermesGatewayPrompts() }
-            pollQuestions(interval, failed) { readHermesPrompts() }
+            pollQuestions(interval, failed, { hermesWake }) { refreshHermesGatewayPrompts() }
+            pollQuestions(interval, failed, { hermesWake }) { readHermesPrompts() }
             pollQuestions({ 15_000L }, failed) { checkTimedDefaults() }
         }
     }
@@ -5207,6 +5208,13 @@ class AppViewModel internal constructor(
     private var openingHermesPrompt: Job? = null
     private var hermesFeedRetryAt = 0L
     private var hermesFeedFailures = 0
+    private var hermesWake by mutableStateOf(0L)
+
+    private fun wakeHermesPolls() {
+        hermesFeedRetryAt = 0L
+        hermesFeedFailures = 0
+        hermesWake++
+    }
     private var hermesPromptLoadingNotice: String? = null
 
     /**
@@ -5228,13 +5236,15 @@ class AppViewModel internal constructor(
             return
         }
         if (System.currentTimeMillis() < hermesFeedRetryAt) return
+        val wake = hermesWake
         val watch = hermesPromptWatch(s)
         val read = watch.readState(setOfNotNull(hermes?.externalPromptSnapshotSession?.id))
-        if (hermesQuestionWatch !== watch || ssh !== s) return
+        if (hermesQuestionWatch !== watch || ssh !== s || wake != hermesWake) return
         if (read == null) {
             hermesLiveStates = emptyList()
             hermesFeedFailures = (hermesFeedFailures + 1).coerceAtMost(10)
-            hermesFeedRetryAt = System.currentTimeMillis() + (if (foreground) 3_000L else 30_000L) * hermesFeedFailures
+            hermesFeedRetryAt = System.currentTimeMillis() +
+                if (foreground) minOf(10_000L, 3_000L * hermesFeedFailures) else 30_000L * hermesFeedFailures
             return
         }
         hermesFeedFailures = 0

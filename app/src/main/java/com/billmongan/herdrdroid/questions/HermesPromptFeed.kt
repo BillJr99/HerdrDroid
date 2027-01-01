@@ -6,7 +6,13 @@ import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
 import com.billmongan.herdrdroid.hermes.hermesClarifyLabelIsUnchanged
 import com.billmongan.herdrdroid.hermes.isHermesMessagingSource
 import com.billmongan.herdrdroid.hermes.visibleHermesCommand
+import com.billmongan.herdrdroid.hermes.gatewayStep
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.TimeoutCancellationException
 import org.json.JSONObject
 
@@ -40,9 +46,9 @@ internal suspend fun listGatewayQuestions(
     active: JSONObject? = null,
 ): List<GatewayPrompt> {
     val connection = gateway.connectionIdentity ?: return emptyList()
-    val rows = (active ?: gateway.request("session.active_list", timeoutMs = 5_000)).optJSONArray("sessions")
+    val rows = (active ?: gateway.request("session.active_list", timeoutMs = 15_000)).optJSONArray("sessions")
         ?: return emptyList()
-    val prompts = mutableListOf<GatewayPrompt>()
+    val sessions = mutableListOf<HermesSession>()
     for (i in 0 until rows.length()) {
         val row = rows.optJSONObject(i) ?: continue
         if (row.optString("status") != "waiting") continue
@@ -51,19 +57,25 @@ internal suspend fun listGatewayQuestions(
         val id = (row.opt("id") as? String)?.takeIf(String::isNotBlank) ?: continue
         if (id in skip) continue
         // Keep the source only. The native title and preview may carry gateway routing metadata.
-        val session = HermesSession(id, "${hermesSessionSourceLabel(source)} conversation", "", 0.0, source, true, null)
-        try {
-            prompts += readGatewayQuestions(gateway, session)
-        } catch (_: TimeoutCancellationException) {
-            // One slow conversation must not discard prompts already read from the others.
-        } catch (c: CancellationException) {
-            throw c
-        } catch (_: Exception) {
-            // The conversation may have closed after active_list.
-        }
-        if (gateway.connectionIdentity !== connection) return emptyList()
+        sessions += HermesSession(id, "${hermesSessionSourceLabel(source)} conversation", "", 0.0, source, true, null)
     }
-    return prompts
+    val prompts = coroutineScope {
+        sessions.distinctBy { it.id }.map { session ->
+            async {
+                try {
+                    gatewayStep("watch resume") { readGatewayQuestions(gateway, session) }
+                } catch (_: TimeoutCancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    emptyList()
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+        }.awaitAll().flatten()
+    }
+    return if (gateway.connectionIdentity === connection) prompts else emptyList()
 }
 
 /** A fresh, transcript-free snapshot. Detach the observer without ending or resetting the session. */
@@ -71,7 +83,10 @@ internal suspend fun readGatewayQuestions(gateway: HermesGatewayPort, session: H
     val connection = gateway.connectionIdentity ?: return emptyList()
     val snapshot = try {
         gateway.request("session.resume", JSONObject().put("session_id", session.id)
-            .put("omit_messages", true), timeoutMs = 5_000)
+            .put("omit_messages", true), timeoutMs = 10_000)
+    } catch (t: TimeoutCancellationException) {
+        // A late reply belongs to this request id. Other sessions still use this socket.
+        throw t
     } catch (c: CancellationException) {
         // If resume reached Hermes, closing frees a viewer whose subscription never arrived.
         if (gateway.connectionIdentity === connection) gateway.close()

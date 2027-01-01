@@ -6,6 +6,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -231,36 +232,37 @@ internal suspend fun readGatewayPrompts(
     val updates = Mutex()
     var skipped = 0
     publish(bySession.values.flatten())
-    val reads = sessions.map { session -> launch {
-        val sid = checkNotNull(session.id)
-        var snap: JSONObject? = null
-        try {
-            val fresh = try {
-                gatewayStep("resume") {
-                    val reply = withTimeout(10_000) {
-                        gw.request("session.resume", JSONObject().put("session_id", sid).put("omit_messages", true), timeoutMs = 10_000)
+    sessions.map { session ->
+        launch {
+            val sid = checkNotNull(session.id)
+            var snap: JSONObject? = null
+            try {
+                val fresh = try {
+                    gatewayStep("resume") {
+                        val reply = withTimeout(10_000) {
+                            gw.request("session.resume", JSONObject().put("session_id", sid).put("omit_messages", true), timeoutMs = 10_000)
+                        }
+                        snap = reply
+                        checkNotNull(gatewayPromptsFromSnapshot(reply, sid, session.source.orEmpty()))
                     }
-                    snap = reply
-                    checkNotNull(gatewayPromptsFromSnapshot(reply, sid, session.source.orEmpty()))
+                } catch (e: Exception) {
+                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                    currentCoroutineContext().ensureActive()
+                    null
                 }
-            } catch (e: Exception) {
-                if (e is CancellationException && e !is TimeoutCancellationException) throw e
-                currentCoroutineContext().ensureActive()
-                null
-            }
-            updates.withLock {
-                if (fresh == null) {
-                    skipped++
-                    DiagLog.log("hermes", "resume skipped=$skipped")
+                updates.withLock {
+                    if (fresh == null) {
+                        skipped++
+                        DiagLog.log("hermes", "resume skipped=$skipped")
+                    }
+                    bySession[sid] = fresh ?: bySession.getValue(sid).map { it.copy(checking = true) }
+                    publish(bySession.values.flatten())
                 }
-                bySession[sid] = fresh ?: bySession.getValue(sid).map { it.copy(checking = true) }
-                publish(bySession.values.flatten())
+            } finally {
+                if (snap != null) withContext(NonCancellable) { detach(gw, sid, snap) }
             }
-        } finally {
-            if (snap != null) withContext(NonCancellable) { detach(gw, sid, snap) }
         }
-    } }
-    reads.forEach { it.join() }
+    }.joinAll()
     bySession.values.flatten()
 }
 

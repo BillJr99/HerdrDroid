@@ -6,7 +6,10 @@ import com.billmongan.herdrdroid.hermes.HermesNativePrompt
 import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
 import com.billmongan.herdrdroid.hermes.HermesSession
 import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
+import com.billmongan.herdrdroid.hermes.gatewayStep
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
@@ -135,7 +138,7 @@ internal class HermesQuestionWatch(private val gateway: HermesGatewayPort) {
     suspend fun read(skip: Set<String>): List<GatewayPrompt>? = readState(skip)?.prompts
 
     suspend fun readState(skip: Set<String>): Snapshot? = observe {
-        val active = gateway.request("session.active_list", timeoutMs = 5_000)
+        val active = gatewayStep("watch list") { gateway.request("session.active_list", timeoutMs = 15_000) }
         Snapshot(HermesLiveState.fromResult(active), listGatewayQuestions(gateway, skip, active))
     }
 
@@ -152,7 +155,7 @@ internal class HermesQuestionWatch(private val gateway: HermesGatewayPort) {
             }
             read()
         } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
-            gateway.close()
+            currentCoroutineContext().ensureActive()
             null
         } catch (c: CancellationException) {
             throw c
