@@ -827,6 +827,8 @@ The open chat, watcher and server list share one SSH connection per saved login.
 
 A plugin is a small program that runs on your server and adds something to the app. Every plugin is optional, and the app never installs or updates one by itself. This repository has nine plugins.
 
+If the connection changes while you open Plugins, the app checks the list once more over the new connection. If the connection changes again, tap **Retry**. The app repeats only the check. It never repeats an install, update or removal.
+
 | Plugin | What it does | What it needs | In the app, and its settings | [By hand](#install-by-hand) |
 |---|---|---|---|---|
 | **Board** ([README](plugins/board/README.md)) | Keeps the server's task board, with its history, and lets the app show and edit it | herdr, Python 3.12 or newer, Git | Its own page links to **Open Board** when a board is available. | `install_plugin board && herdr plugin action invoke initialize --plugin herdrdroid.board` |

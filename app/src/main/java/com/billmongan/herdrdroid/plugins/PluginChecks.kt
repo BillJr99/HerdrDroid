@@ -191,14 +191,19 @@ internal class PluginChecks(private val vm: AppViewModel, private val reuseMs: L
                 System.currentTimeMillis() - (answeredAt[server] ?: 0L) < reuseMs) {
                 return CompletableDeferred(states[server].orEmpty())
             }
-            return check(server, background = true)
+            return check(server, background = true, retryVisit = true)
         }
         // No answer yet, or the server's identity changed: look now, in front.
-        return check(server)
+        return check(server, retryVisit = true)
     }
 
     /** An explicit check always supersedes a visit, including after an install or removal. [background] keeps the last answer on screen while it runs. */
-    fun check(server: String, retainLabels: Boolean = false, background: Boolean = false): Deferred<Map<AppPlugin, PluginState>> {
+    fun check(
+        server: String,
+        retainLabels: Boolean = false,
+        background: Boolean = false,
+        retryVisit: Boolean = false,
+    ): Deferred<Map<AppPlugin, PluginState>> {
         val look = (looks[server] ?: 0) + 1
         looks[server] = look
         fun show(all: Map<AppPlugin, PluginState>) = all.also { if (looks[server] == look) states[server] = it }
@@ -218,6 +223,11 @@ internal class PluginChecks(private val vm: AppViewModel, private val reuseMs: L
             if (looks[server] == look) {
                 pending.remove(server)
                 labels.remove(server)
+                // A replacement connection can stay live throughout, so the screen's live flag never changes.
+                // Repeat only the inventory read, once. Never replay an action or revive a superseded visit.
+                if (!still && retryVisit && vm.serverLive(server) && vm.clientFor(server)?.connectionIdentity != null) {
+                    return@async check(server).await()
+                }
                 if (still) {
                     keep(server, got)
                     answeredAt[server] = System.currentTimeMillis()
