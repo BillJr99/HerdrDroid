@@ -161,7 +161,7 @@ class TypedAnswerLatency2324Test {
                 commands += 1
                 applyFrame()
             }
-            f.afterKeys = { keys -> schedule(baseKeys?.invoke(keys)) ; null }
+            f.afterKeys = { keys -> schedule(baseKeys?.invoke(keys)) }
             f.afterTextFn = { text -> schedule(baseTextFn?.invoke(text) ?: baseText) }
             f.afterText = null
         }
@@ -174,11 +174,12 @@ class TypedAnswerLatency2324Test {
             }
         }
 
-        private fun schedule(next: String?) {
+        private fun schedule(next: String?): String? {
             if (next != null) {
                 pending = next
                 showAt = if (redrawMs == Long.MAX_VALUE) Long.MAX_VALUE else virtualMs + redrawMs
             }
+            return null
         }
     }
 
