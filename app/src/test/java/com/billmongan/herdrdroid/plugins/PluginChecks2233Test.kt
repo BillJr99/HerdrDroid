@@ -178,6 +178,41 @@ class PluginChecks2233Test {
         until("refreshed") { again.isCompleted }
     }
 
+    @Test fun aVisitRechecksOnceWhenTheLiveConnectionChanges() = rig {
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        a.plugins.gate = first
+        val visit = vm.pluginChecks.onOpen(a.server.id)
+        until("first read") { a.plugins.gate == null }
+        a.connection = Any()
+        a.plugins.gate = second
+        first.complete(Unit)
+        until("replacement read") { a.plugins.gate == null || visit.isCompleted }
+        assertFalse(visit.isCompleted)
+        assertEquals(PluginState.Checking, state(AppPlugin.APPROVAL_CODE))
+        second.complete(Unit)
+        until("fresh answer") { visit.isCompleted }
+        assertTrue(state(AppPlugin.APPROVAL_CODE) is PluginState.Absent)
+        assertTrue(a.plugins.ran.isEmpty())
+    }
+
+    @Test fun aSecondConnectionChangeLeavesRetryToTheUser() = rig {
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        a.plugins.gate = first
+        val visit = vm.pluginChecks.onOpen(a.server.id)
+        until("first read") { a.plugins.gate == null }
+        a.connection = Any()
+        a.plugins.gate = second
+        first.complete(Unit)
+        until("replacement read") { a.plugins.gate == null }
+        a.connection = Any()
+        second.complete(Unit)
+        until("stopped") { visit.isCompleted }
+        assertTrue(state(AppPlugin.APPROVAL_CODE) is PluginState.Unknown)
+        assertTrue(a.plugins.ran.isEmpty())
+    }
+
     @Test fun anotherServersAnswerIsNeverShown() = rig {
         val gate = CompletableDeferred<Unit>()
         a.plugins.gate = gate
