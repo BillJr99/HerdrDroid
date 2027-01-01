@@ -593,6 +593,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     val drawnIdentity = drawnCard?.identity
     val drawnGeneration = drawnCard?.generation ?: -1L
+    val lineOpenId = remember(cardLineTick) { vm.cardLine.line(cardKey).openId() }
+    val chatIdentity = questionCard?.let { cardIdentity(paneId, it.question) }
     val cardTapConfirmed = {
         drawnIdentity != null && vm.confirmCardTap(vm.current?.id, paneId, drawnIdentity, drawnGeneration)
     }
@@ -816,7 +818,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             Spacer(Modifier.height(10.dp))
         }
         if (!vm.submittingCard(vm.current?.id, pane, prompt)) prompt?.let { p ->
-          QuestionPlace(reading = p.readingQuestion) {
+          // hd-async-questions-1231 part 7: only the line's open card is drawn. A dialog waiting behind an
+          // open chat question stays in Waiting for you until Next opens it.
+          if (lineOpenId == null || lineOpenId == drawnIdentity) QuestionPlace(reading = p.readingQuestion) {
               QuestionCardBlock(vm, paneId, pane, p, instant, shownTarget,
                   preview = openingPreview != null || (instant != null && p.claudeAsk &&
                       vm.paneTextPane == paneId && liveScreenText.isBlank()), screenText,
@@ -848,6 +852,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // 2.2.19: a question asked in the agent's message, with no dialog on the pane (its own composable, as below).
         if (!live && TextQuestion.allowed(questionCard, promptLike, rawAnswerWanted) && !usageBlocksInput &&
             !backgroundDrawer && openingPreview == null && !waitingForHermes &&
+            // hd-async-questions-1231 part 7: the chat question's card shows only while it is the line's open
+            // card; behind a dialog it waits in Waiting for you.
+            (lineOpenId == null || lineOpenId == chatIdentity) &&
             // 2.2.33: a done pane has no dialog, so one failed screen read says nothing against a question in its log.
             (vm.paneReadProblem == null || structured && (status == Status.DONE || status == Status.IDLE)))
             PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }

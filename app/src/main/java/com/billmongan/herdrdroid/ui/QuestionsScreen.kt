@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.reminderQuestion
 import com.billmongan.herdrdroid.TickDisplay
 import com.billmongan.herdrdroid.tickDisplay
 import com.billmongan.herdrdroid.wholeQuestionFor
+import com.billmongan.herdrdroid.cardLineKey
 import com.billmongan.herdrdroid.scanTallClaudeAskForQuestion
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -356,7 +357,12 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
             val pane = vm.waiting.chat.paneFor(row)
             Box(Modifier.padding(horizontal = 12.dp)) {
                 Column(Modifier.fillMaxWidth()) {
-                    CardLineBar(vm, row.serverId, row.item.pane)
+                    // hd-async-questions-1231 part 7: the bar sits on the one row the line has open, so the
+                    // Waiting page and the pane's chat show the same card and the same Next and Skip.
+                    if (vm.cardLine.line(cardLineKey(row.serverId, row.item.pane)).openId() ==
+                        "ask|${row.item.id}|${row.item.digest}") {
+                        CardLineBar(vm, row.serverId, row.item.pane)
+                    }
                     AskCard(vm, place, row, open = row in open, now = now,
                         onOpen = pane?.let { p -> { vm.openFromWaiting(row.serverId, p.id) } })
                 }

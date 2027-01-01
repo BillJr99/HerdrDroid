@@ -12,11 +12,11 @@ class CardLineTest {
     private var now = 1_000L
     private fun line() = CardLine { now }
 
-    private fun chat(identity: String, since: Long, blocks: Boolean = false, title: String = "chat") =
-        CardItem(identity, CardSource.CHAT, blocks, since, title = title)
+    private fun chat(identity: String, since: Long, blocks: Boolean = false, exact: Boolean = true, title: String = "chat") =
+        CardItem(identity, CardSource.CHAT, blocks, since, exact, title = title)
 
-    private fun dialog(identity: String, since: Long, blocks: Boolean = true, title: String = "dialog") =
-        CardItem(identity, CardSource.DIALOG, blocks, since, title = title)
+    private fun dialog(identity: String, since: Long, blocks: Boolean = true, exact: Boolean = true, title: String = "dialog") =
+        CardItem(identity, CardSource.DIALOG, blocks, since, exact, title = title)
 
     private fun approval(identity: String, since: Long, blocks: Boolean = false, title: String = "ask") =
         CardItem(identity, CardSource.APPROVAL, blocks, since, title = title)
