@@ -157,17 +157,20 @@ class TypedAnswerLatency2324Test {
         var showAt = 0L
         try {
             val rec = mutableListOf<Long>()
-            f.vm.answerWait = { rec.add(it) }
+            fun applyFrame() {
+                if (pending != null && virtualMs >= showAt) {
+                    f.frame = pending!!
+                    pending = null
+                }
+            }
+            f.vm.answerWait = { rec.add(it); virtualMs += it; applyFrame() }
             f.vm.submitReceiptPause = { }
             f.vm.heldAnswerPause = { }
             var commands = 0
             f.roundTrip = {
                 virtualMs += rtt
                 commands += 1
-                if (pending != null && virtualMs >= showAt) {
-                    f.frame = pending!!
-                    pending = null
-                }
+                applyFrame()
             }
             fun later(next: String?): String? {
                 if (next != null) {
