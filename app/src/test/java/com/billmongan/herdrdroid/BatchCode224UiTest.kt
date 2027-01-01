@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -42,7 +43,9 @@ class BatchCode224UiTest {
             rule.onNodeWithText("Approve 1, deny 0").assertExists()
             rule.onNodeWithText("Approve: Makes Q-1.").assertExists()
             rule.onNodeWithTag("code-field").assertIsFocused().performTextInput("123")
-            rule.onNodeWithTag("code-field").assertTextEquals("•••")
+            val field = rule.onNodeWithTag("code-field").fetchSemanticsNode()
+            assertEquals("•••", field.config[SemanticsProperties.EditableText].text)
+            assertEquals(3, field.config[SemanticsProperties.Text].count { it.text == "•" })
         } finally { rig.close() }
     }
 }

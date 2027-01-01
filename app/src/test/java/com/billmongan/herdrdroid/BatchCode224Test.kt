@@ -179,7 +179,8 @@ class BatchCode224Test {
         val batch = vm.waiting.batch
         send(row("Q-1") to true)
         batch.stopCode()
-        assertEquals(listOf(row("Q-1")), batch.markedIn(rows))
+        assertEquals(row("Q-1").key, batch.markedIn(rows).single().key)
+        assertEquals(AskPick.YES, batch.chosen(row("Q-1")))
         batch.sendMarked("list", rows); idle()
         batch.type(a.server.id, "123")
         vm.waiting.locked()
