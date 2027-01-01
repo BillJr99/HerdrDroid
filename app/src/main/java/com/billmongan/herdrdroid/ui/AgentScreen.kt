@@ -296,6 +296,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var pinch by remember { mutableFloatStateOf(1f) }
     val liveSize = (textSize * pinch).coerceIn(8f, 24f)
     val isHermes = pane?.agent?.lowercase() == "hermes"
+    val showGateway = isHermes || pane?.let(com.billmongan.herdrdroid.herdr.HermesTelegramScreen::identified) == true
     // 2.2.7: until the pane is in the server's list its agent is unknown: the title bar says
     // "Loading…" (no "?" tile, no raw pane id), then after a short wait the pane's last known label.
     var identityWaitedOut by remember(vm.current?.id, paneId) { mutableStateOf(false) }
@@ -582,7 +583,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     // A question, or any other card, waits in Chat, also one that could be read only after the way here.
     fun chatHasCard() = commandScreen != null || prompt != null || rawAnswerWanted || promptLike ||
-        isHermes && vm.hermesGatewayPrompts.isNotEmpty() || pane != null && (vm.bangCardsInPane(pane).isNotEmpty() || vm.waiting.chat.rows(vm.current?.id.orEmpty(), pane).isNotEmpty())
+        showGateway && vm.hermesGatewayPrompts.isNotEmpty() || pane != null && (vm.bangCardsInPane(pane).isNotEmpty() || vm.waiting.chat.rows(vm.current?.id.orEmpty(), pane).isNotEmpty())
     // Even a single digit without Enter can select an answer.
     fun mayPaste(text: String) = directTerminalText(text, questionOpen || status == Status.NEEDS_YOU ||
         vm.pane(paneId)?.status == Status.NEEDS_YOU || vm.terminalReadProblem != null || chatHasCard())
@@ -774,7 +775,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val promptCard: @Composable () -> Unit = { CardsInChat(fullTerminal, paneId, cardState) { WithQuestionAdvice(vm, vm.current?.id, paneId) {
         // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
         // pane's screen, so the Hermes pane's chat shows it as its own card.
-        if (isHermes) vm.hermesGatewayPrompts.forEach { g ->
+        if (showGateway) vm.hermesGatewayPrompts.forEach { g ->
             if (g.isApproval && g.commandWhole && sameHermesCommand(g.command, prompt?.hermesApprovalText())) return@forEach
             androidx.compose.runtime.key(g.sessionId, g.promptId) {
                 HermesGatewayCard(g, sending = vm.hermesGatewayAnswering != null, submitted = vm.hermesGatewayAnswering == g.promptId) { choice, answer, confirmed ->

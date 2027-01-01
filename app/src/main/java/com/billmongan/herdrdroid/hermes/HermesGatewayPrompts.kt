@@ -1,5 +1,12 @@
 package com.billmongan.herdrdroid.hermes
 
+import com.billmongan.herdrdroid.diag.DiagLog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -67,6 +74,7 @@ internal data class GatewayPrompt(
     val edit: Boolean = false,
     /** Everything shown, so an answer is bound to exactly the prompt the card showed. */
     val digest: String,
+    val checking: Boolean = false,
 ) {
     val isApproval: Boolean get() = kind == "approval"
     /** The whole command fits the card (a longer one is not shown whole and may only be denied). */
@@ -199,24 +207,61 @@ private suspend fun detach(gw: HermesGatewayPort, sessionId: String, snap: JSONO
     runCatching { gw.request("session.detach", JSONObject().put("session_id", got).put("subscription_id", sub), timeoutMs = 15_000) }
 }
 
-/**
- * Reads the pending prompts of each waiting messaging session in [states]: attach without the
- * transcript, read the snapshot's prompts, detach. A session that can't be read is left out.
- */
-internal suspend fun readGatewayPrompts(gw: HermesGatewayPort, states: List<HermesLiveState>, ownKey: String? = null): List<GatewayPrompt> {
-    val out = mutableListOf<GatewayPrompt>()
-    for (s in waitingMessagingSessions(states, ownKey)) {
-        val sid = s.id ?: continue
-        val snap = runCatching {
-            gw.request("session.resume", JSONObject().put("session_id", sid).put("omit_messages", true), timeoutMs = 60_000)
-        }.getOrElse { if (it is CancellationException) throw it; null } ?: continue
-        try {
-            gatewayPromptsFromSnapshot(snap, sid, s.source.orEmpty())?.let { out += it }
-        } finally {
-            detach(gw, sid, snap)
-        }
+/** Only step names, elapsed time and exception classes belong in diagnostics. */
+internal suspend fun <T> gatewayStep(step: String, action: suspend () -> T): T {
+    val start = System.nanoTime()
+    var failure = ""
+    try {
+        return action()
+    } catch (e: Exception) {
+        failure = " ${e.javaClass.simpleName}"
+        throw e
+    } finally {
+        DiagLog.log("hermes", "$step ${(System.nanoTime() - start) / 1_000_000} ms$failure")
     }
-    return out
+}
+
+/** A successful empty read clears that session. A failed read cannot settle a prompt. */
+internal suspend fun readGatewayPrompts(
+    gw: HermesGatewayPort, states: List<HermesLiveState>, ownKey: String? = null,
+    previous: List<GatewayPrompt> = emptyList(), publish: (List<GatewayPrompt>) -> Unit = {},
+): List<GatewayPrompt> = coroutineScope {
+    val sessions = waitingMessagingSessions(states, ownKey).distinctBy { it.id }
+    val bySession = sessions.associate { it.id to previous.filter { p -> p.sessionId == it.id } }.toMutableMap()
+    val updates = Mutex()
+    var skipped = 0
+    publish(bySession.values.flatten())
+    val reads = sessions.map { session -> launch {
+        val sid = checkNotNull(session.id)
+        var snap: JSONObject? = null
+        try {
+            val fresh = try {
+                gatewayStep("resume") {
+                    val reply = withTimeout(10_000) {
+                        gw.request("session.resume", JSONObject().put("session_id", sid).put("omit_messages", true), timeoutMs = 10_000)
+                    }
+                    snap = reply
+                    checkNotNull(gatewayPromptsFromSnapshot(reply, sid, session.source.orEmpty()))
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                currentCoroutineContext().ensureActive()
+                null
+            }
+            updates.withLock {
+                if (fresh == null) {
+                    skipped++
+                    DiagLog.log("hermes", "resume skipped=$skipped")
+                }
+                bySession[sid] = fresh ?: bySession.getValue(sid).map { it.copy(checking = true) }
+                publish(bySession.values.flatten())
+            }
+        } finally {
+            if (snap != null) withContext(NonCancellable) { detach(gw, sid, snap) }
+        }
+    } }
+    reads.forEach { it.join() }
+    bySession.values.flatten()
 }
 
 /** The poll owns a separate read-only socket and does not subscribe to inbound request frames. */
@@ -225,30 +270,50 @@ internal class HermesGatewayPromptObserver(private val gateway: HermesGatewayPor
 
     private val lane = Mutex()
     @Volatile private var closed = false
+    private var expiry: Job? = null
+    private var epoch = 0L
 
-    suspend fun read(): Snapshot? = lane.withLock {
-        if (closed) return@withLock null
+    fun pause(scope: CoroutineScope) {
+        if (expiry != null || closed) return
+        epoch++
+        expiry = scope.launch {
+            delay(60_000)
+            gateway.close()
+        }
+    }
+
+    fun resume() {
+        expiry?.cancel()
+        expiry = null
+    }
+
+    suspend fun read(previous: List<GatewayPrompt> = emptyList(), publish: (List<GatewayPrompt>) -> Unit = {}): Snapshot? = lane.withLock {
+        if (closed || expiry != null) return@withLock null
+        val started = epoch
+        fun current() = !closed && started == epoch
         try {
             if (!gateway.open) gateway.connect()
-            if (closed) {
-                gateway.close()
-                return@withLock null
+            if (closed || expiry?.isCompleted == true) gateway.close()
+            if (!current()) return@withLock null
+            val states = gatewayStep("list") {
+                val response = gateway.request("session.active_list", timeoutMs = 15_000)
+                checkNotNull(response.optJSONArray("sessions"))
+                HermesLiveState.fromResult(response)
             }
-            val states = HermesLiveState.fromResult(gateway.request("session.active_list", timeoutMs = 15_000))
-            Snapshot(states, readGatewayPrompts(gateway, states))
-        } catch (_: TimeoutCancellationException) {
-            gateway.close()
-            null
-        } catch (c: CancellationException) {
-            throw c
-        } catch (_: Exception) {
-            gateway.close()
+            if (!current()) return@withLock null
+            val prompts = readGatewayPrompts(gateway, states, previous = previous) { if (current()) publish(it) }
+            if (current()) Snapshot(states, prompts) else null
+        } catch (e: Exception) {
+            if (e is CancellationException && e !is TimeoutCancellationException) throw e
+            currentCoroutineContext().ensureActive()
+            if (current()) publish(previous.map { it.copy(checking = true) })
             null
         }
     }
 
     fun close() {
         closed = true
+        expiry?.cancel()
         gateway.close()
     }
 }
@@ -308,7 +373,7 @@ internal suspend fun answerGatewayPrompt(
     token: String = UUID.randomUUID().toString().replace("-", ""),
     stillCurrent: () -> Boolean = { true },
 ): GatewayAnswer {
-    if (!stillCurrent() || shown.generation <= 0) return GatewayAnswer.REFUSED
+    if (shown.checking || !stillCurrent() || shown.generation <= 0) return GatewayAnswer.REFUSED
     if (shown.isApproval) {
         if (choice !in shown.allowedChoices) return GatewayAnswer.REFUSED
         confirmPhraseFor(choice)?.let { phrase -> if (confirmed?.trim()?.lowercase() != phrase) return GatewayAnswer.REFUSED }

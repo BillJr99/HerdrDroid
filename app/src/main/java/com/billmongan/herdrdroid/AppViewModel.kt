@@ -425,6 +425,7 @@ class AppViewModel internal constructor(
             LinkDiag.transition(current?.id, link.name, to.name, reason, now - linkSince)
             linkSince = now
             if (to == Link.CONNECTED) panesFreshFrom = android.os.SystemClock.elapsedRealtime()
+            else pauseGatewayPrompts()
             warningRefresh?.cancel()
             warningBatch = null
             carriedAnswer = null
@@ -1835,7 +1836,7 @@ class AppViewModel internal constructor(
             com.billmongan.herdrdroid.diag.ParserGaps.kept.clear()
             failureReports.forgetScreens()
             issues.draft = null
-            stopHermesGatewayObserver()
+            pauseGatewayPrompts()
             stopHermesPromptWatch()
             updateAgentMessagingSession()
             clearPanePrefetch()
@@ -1863,7 +1864,7 @@ class AppViewModel internal constructor(
         Vaults.away()
         refreshAppLock()
         if (!locked) refreshWaitingSummaryAndTile()
-        stopHermesGatewayObserver()
+        pauseGatewayPrompts()
         tuneFleet()
         clearPanePrefetch()
         backgroundAt = System.currentTimeMillis()
@@ -5049,7 +5050,12 @@ class AppViewModel internal constructor(
                 DiagLog.log("hermes", "prompt round failed (${e.javaClass.simpleName})")
                 Unit
             }
-            pollQuestions(interval, failed) { refreshHermesGatewayPrompts() }
+            pollQuestions({
+                val active = (screen as? Screen.Agent)?.paneId
+                val telegram = panes.any { !it.isProbe && HermesTelegramScreen.identified(it) }
+                questionInterval(foreground && !locked && link == Link.CONNECTED && (telegram || hermesPaneId() != null),
+                    listOnScreen || active != null && (active == hermesPaneId() || pane(active)?.let(HermesTelegramScreen::identified) == true))
+            }, failed) { refreshHermesGatewayPrompts() }
             pollQuestions(interval, failed) { readHermesPrompts() }
             pollQuestions({ 15_000L }, failed) { checkTimedDefaults() }
         }
@@ -5087,31 +5093,35 @@ class AppViewModel internal constructor(
         hermesGatewayPrompts = emptyList()
     }
 
+    private fun pauseGatewayPrompts() {
+        hermesGatewayPrompts = hermesGatewayPrompts.map { it.copy(checking = true) }
+        hermesGatewayObserver?.pause(viewModelScope)
+    }
+
     private suspend fun refreshHermesGatewayPrompts() {
         val socket = ssh
         val connection = socket?.connectionIdentity
-        if (socket == null || connection == null || !foreground || locked || herdr == null ||
-            link != Link.CONNECTED || panes.none { !it.isProbe && it.agent.equals("hermes", true) }) {
-            stopHermesGatewayObserver()
+        if (!foreground || locked || link != Link.CONNECTED || socket == null || connection == null || herdr == null) {
+            pauseGatewayPrompts()
+            return
+        }
+        if (panes.none { !it.isProbe && (it.agent.equals("hermes", true) || HermesTelegramScreen.identified(it)) }) {
+            if (panesComplete) stopHermesGatewayObserver()
             return
         }
         val observer = hermesGatewayObserver?.takeIf { hermesGatewayObserverConnection === connection }
             ?: run {
-                stopHermesGatewayObserver()
+                hermesGatewayObserver?.close()
+                hermesGatewayPrompts = hermesGatewayPrompts.map { it.copy(checking = true) }
                 HermesGatewayPromptObserver(HermesGateway.observer(socket)).also {
                     hermesGatewayObserver = it
                     hermesGatewayObserverConnection = connection
                 }
             }
-        val read = observer.read()
-        if (observer !== hermesGatewayObserver || socket !== ssh || socket.connectionIdentity !== connection ||
-            !foreground || locked || link != Link.CONNECTED) return
-        // The question watcher owns aggregate status so the other socket cannot overwrite it.
-        val next = read?.prompts.orEmpty()
-        if (next != hermesGatewayPrompts) {
-            DiagLog.log("hermes", "messaging prompts: ${next.size} (" +
-                next.joinToString { "${it.kind}" } + ")")
-            hermesGatewayPrompts = next
+        observer.resume()
+        observer.read(hermesGatewayPrompts) { next ->
+            if (observer === hermesGatewayObserver && socket === ssh && socket.connectionIdentity === connection &&
+                foreground && !locked && link == Link.CONNECTED) hermesGatewayPrompts = next
         }
     }
 
@@ -5126,7 +5136,7 @@ class AppViewModel internal constructor(
         val connection = socket?.connectionIdentity
         val server = current?.id
         if (!foreground || locked || link != Link.CONNECTED || socket == null || connection == null || server == null ||
-            p !in hermesGatewayPrompts) {
+            p.checking || p !in hermesGatewayPrompts) {
             flash("Not sent. The Hermes question or its connection is no longer current.")
             return
         }

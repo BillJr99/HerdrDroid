@@ -65,13 +65,14 @@ internal fun HermesGatewayCard(p: GatewayPrompt, sending: Boolean, submitted: Bo
     var kept by rememberSaveable(p.promptId) { mutableStateOf(ArrayList(listOfNotNull(recommendedOf(p.choices.filter(p::clarifyChoiceSendable))))) }
     if (submitted) return
     val picked = kept.toSet()
-    val canAnswer = p.generation > 0 && !sending
+    val canAnswer = !p.checking && p.generation > 0 && !sending
     Surface(Modifier.pressGuarded(p.promptId, held = true), shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.OrangeInk, modifier = Modifier.size(18.dp))
                 Text(gatewayPromptHeading(p), color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
+            if (p.checking) Text("Checking… Waiting for a fresh read before you can answer.", color = Palette.OrangeInk, fontSize = 13.sp)
             Text("A ${p.sourceLabel} conversation of Hermes is waiting for this, not the Hermes pane.", color = Palette.Muted, fontSize = 13.sp)
             if (p.isApproval) {
                 if (p.description.isNotBlank()) Text(p.description, color = Palette.Ink, fontSize = 15.sp)
