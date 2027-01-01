@@ -5,6 +5,9 @@ min_herdr_version = "0.9.5"
 description = "Files a question in a queue the app shows, and takes the user's answer back."
 platforms = ["linux", "macos"]
 
+[[startup]]
+command = ["python3", "-I", "-B", "delivery.py", "startup"]
+
 [[actions]]
 id = "info"
 title = "Question queue plugin info"
