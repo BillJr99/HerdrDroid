@@ -163,7 +163,7 @@ class ChosenAnswer235Test {
         for (now in listOf(screen(message), screen("The hose is mended."), screen("The beds are dug.\n\nWhich one next?"))) for (all in listOf(false, true))
             assertNull(now.take(40), out(w, "Review", now, all, log = listOf(you, TextItem("t", message), UserItem("m", "[FROM:north] paint the shed"), other)).first)
         assertEquals("the log goes back no further than the other question", changed, out(w, "Review", screen("The hose is mended."), log = listOf(you, other)))
-        assertEquals("answered in the log", changed, out(w, "Review", screen("The hose is mended."), log = listOf(you, TextItem("t", message), UserItem("u2", "the first"), TextItem("t3", "Reviewed."))))
+        assertEquals("a plain message in the log leaves it late", "Answer to your question \"Which one next?\": Review" to "", out(w, "Review", screen("The hose is mended."), log = listOf(you, TextItem("t", message), UserItem("u2", "the first"), TextItem("t3", "Reviewed."))))
         assertEquals("the log does not have the question yet", "1. Review" to "", out(w, "Review", screen(message), log = listOf(you, other)))
     }
 
@@ -191,7 +191,7 @@ class ChosenAnswer235Test {
         assertEquals("no log says that it is open", late, out(w, "Yes", shown))
         assertEquals("it works again", late, out(w, "Yes", shown, pane = w.pane.copy(status = Status.WORKING), log = open))
         assertEquals("it has gone on", late, out(w, "Yes", screen("The hose is mended."), log = open + TextItem("t2", "The hose is mended.")))
-        assertEquals("answered", null to ProseQuestions.CHANGED, out(w, "Yes", shown, log = open + UserItem("u2", "yes")))
+        assertEquals("a plain message in the log leaves it late", late, out(w, "Yes", shown, log = open + UserItem("u2", "yes")))
     }
 
     /** Every word for harm, in the answer or anywhere in the paragraph that asks. */

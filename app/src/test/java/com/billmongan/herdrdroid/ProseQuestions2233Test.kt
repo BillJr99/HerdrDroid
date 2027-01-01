@@ -600,8 +600,9 @@ class ProseQuestions2233Test {
         assertNull(check.over(p, different).first)
         assertEquals(1, reads)
         val gone = TypedProseCheck(w, "After lunch", { true }, { same }, { items + UserItem("u", "Done") })
-        assertNull(gone.over(p, same).first)
-        assertNull(gone.over(p.copy(sessionId = "next"), same).first)
+        // 2.3.24: the log no longer has it open, so the card is only late; the answer still goes by name.
+        assertEquals(TextQuestion.named(ask, "After lunch"), gone.over(p, same).first)
+        assertNull("another session", gone.over(p.copy(sessionId = "next"), same).first)
     }
 
     @Test fun aConfirmedReplySurvivesRestartOnlyForThatMessageAndSession() {
@@ -632,9 +633,12 @@ class ProseQuestions2233Test {
             }
             vm.prose.answer(vm.prose.open().single(), "After lunch")
             Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            val current = vm.prose.open().single()
-            assertEquals(next, current.question)
-            assertEquals("After lunch", current.draft)
+            // 2.3.24: the old card stays and keeps the words; the new question waits behind it.
+            val cards = vm.prose.open()
+            assertEquals(2, cards.size)
+            assertEquals(question, cards[0].question.question)
+            assertEquals("After lunch", cards[0].draft)
+            assertEquals(next, cards[1].question)
         }
     }
 
@@ -752,7 +756,11 @@ class ProseQuestions2233Test {
         assertEquals("Waiting on you: Want me to plant the beans now?", vm.sessions().single().asks)
         assertEquals(1, vm.openQuestionCount())
         runBlocking { vm.prose.logged(server.id, busy, log + UserItem("u3", "yes"), emptyMap(), 0) }
-        assertTrue(vm.prose.open().isEmpty())
+        assertEquals("2.3.24: another message leaves the card", 1, vm.prose.open().size)
+        runBlocking {
+            vm.prose.logged(server.id, busy, log + UserItem("u3", TextQuestion.named(w.question, "yes")), emptyMap(), 0)
+        }
+        assertTrue("only the answer that names it ends it", vm.prose.open().isEmpty())
     }
 
     /** 2.3.5: each read measures the clocks anew, a few ms off, and two cards asked at one time changed places in the list. */
@@ -771,14 +779,21 @@ class ProseQuestions2233Test {
         runBlocking { vm.prose.logged(server.id, pane(), log, emptyMap(), 0) }
         vm.prose.said(server.id, pane().id, "[FROM:north] hi", System.currentTimeMillis())
         assertEquals(1, vm.prose.open().size)
+        // 2.3.24: a message that is not the card's own answer leaves it active.
         vm.prose.said(server.id, pane().id, "yes", System.currentTimeMillis())
-        assertTrue(vm.prose.open().isEmpty())
+        assertEquals(1, vm.prose.open().size)
         list(listOf(pane(status = Status.WORKING)))
         runBlocking { vm.prose.logged(server.id, pane(status = Status.WORKING), log + UserItem("u2", "[FROM:north] hi"), emptyMap(), 0) }
-        assertTrue(vm.prose.open().isEmpty())
+        assertEquals(1, vm.prose.open().size)
         // The same words in a later message are a new question.
         runBlocking { vm.prose.logged(server.id, pane(), log + UserItem("u2", "wait") + TextItem("t5", question), emptyMap(), 0) }
         assertEquals(1, vm.prose.open().size)
+        // A message that names the question is its answer: the card goes and an old log does not bring it back.
+        val named = TextQuestion.named(checkNotNull(TextQuestion.of(question)), "yes")
+        vm.prose.said(server.id, pane().id, named, System.currentTimeMillis())
+        assertTrue(vm.prose.open().isEmpty())
+        runBlocking { vm.prose.logged(server.id, pane(), log, emptyMap(), 0) }
+        assertTrue("the old log does not bring it back", vm.prose.open().isEmpty())
     }
 
     @Test fun anotherSessionInThePaneEndsIt() = away(listOf(pane().copy(sessionId = "s1"))) { vm, _, list ->
@@ -800,8 +815,8 @@ class ProseQuestions2233Test {
         assertEquals(named, out(screen("claude", "Mended.", 80), log = listOf(user, ask, UserItem("u2", "[FROM:north] mend"), TextItem("t2", "Mended."))).first)
         val changed = null to ProseQuestions.CHANGED
         assertEquals("another question", changed, out(screen("claude", "The shed is painted. Should I hang the door now?", 80)))
-        assertEquals("answered at the computer", changed, out(screen("claude", "The beans are in.", 80, before = "yes")))
-        assertEquals("answered in its log", changed, out(screen("claude", "The beans are in.", 80), log = listOf(user, ask, UserItem("u2", "yes"), TextItem("t2", "Planted."))))
+        assertEquals("a plain message leaves it late, so the answer names it", named, out(screen("claude", "The beans are in.", 80, before = "yes")))
+        assertEquals("a plain message in the log leaves it late", named, out(screen("claude", "The beans are in.", 80), log = listOf(user, ask, UserItem("u2", "yes"), TextItem("t2", "Planted."))))
         assertEquals("a dialog is open", null to ProseQuestions.DIALOG, out(screen("claude", question, 80), pane(status = Status.NEEDS_YOU)))
     }
 
