@@ -13,7 +13,7 @@ import org.json.JSONObject
  * name is only what the file says.
  */
 
-/** One suggestion, for the request with exactly [digest]. [by] and [reason] are drawn as they are here: plain characters, on one line, and cut. */
+/** One suggestion, for the request with exactly [digest]. [by] is kept short and [reason] is drawn whole: plain characters, on one line. */
 internal data class AskHint(val digest: String, val approve: Boolean, val by: String, val reason: String, /** The name or the reason has characters that don't show or that look like others. */ val odd: Boolean, val coordinator: Boolean = false, val local: AskHint? = null, val writtenMs: Long = 0L)
 
 /** Prints "ID file" for each of [ids] that has a plain file, each on one line. It writes nothing. */
@@ -35,7 +35,7 @@ internal fun parseHints(out: String, expected: Map<String, String>, invalid: (St
         val reason = text("reason") ?: return@runCatching null
         val approve = when (text("answer")) { "yes" -> true; "no" -> false; else -> return@runCatching null }
         if ((o.opt("v") != 1 && !(file != id && o.opt("v") == 2)) || text("id") != id || text("digest") != expected[id]) null
-        else AskHint(text("digest") ?: return@runCatching null, approve, short(by, 40), short(reason, 200), odd = (by + reason).let { BangCommands.hidden(it) || BangCommands.lookAlike(it) }, coordinator = file != id, writtenMs = line.hintTime())
+        else AskHint(text("digest") ?: return@runCatching null, approve, short(by, 40), inertLine(reason), odd = (by + reason).let { BangCommands.hidden(it) || BangCommands.lookAlike(it) }, coordinator = file != id, writtenMs = line.hintTime())
     }.getOrNull().also { if (it == null && file != id && id in expected) invalid(id) }?.let { id to it }
 }.fold(mutableMapOf<String, AskHint>()) { hints, (id, hint) ->
     // The reader prints the local file first. Keep it if the coordinator file cannot be shown.
