@@ -128,8 +128,10 @@ class WrittenQuestion2324Test {
 
             $QUESTION
             ✻ Baked for 46s
-            ────────────────────────
+            ────────────────────────────────────────
             ❯ 
+            ────────────────────────────────────────
+              ⏵⏵ auto mode on
         """.trimIndent()
         val q = TextQuestion.onScreen(screen, "claude")
         assertNotNull(q)

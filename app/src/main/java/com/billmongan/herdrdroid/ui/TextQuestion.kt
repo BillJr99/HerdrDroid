@@ -630,12 +630,12 @@ internal data class TextQuestion(val message: String, val question: String, val 
             if (agent != "claude") return withoutInputBox(screen, agent)
             // 2.2.33: the end of a background command is a notice, not the agent's newest words.
             val text = withoutClaudeStatusNotices(screen).lines().filterNot { BACKGROUND_END.containsMatchIn(stripAnsi(it)) }.joinToString("\n")
-            val box = composerBoxStart(text, agent) ?: return withoutInputBox(text, agent)
+            val box = composerBoxStart(text, agent) ?: return text
             val rows = text.lines()
             val plain = rows.map { stripAnsi(it).trimEnd() }
-            val end = (minOf(box, rows.size) - 1 downTo 0).firstOrNull { TURN_ENDED.matches(plain[it]) } ?: return withoutInputBox(text, agent)
-            if ((end + 1 until box).any { SAID_AFTER.containsMatchIn(plain[it]) }) return withoutInputBox(text, agent)
-            return rows.take(end).joinToString("\n")
+            val end = (minOf(box, rows.size) - 1 downTo 0).firstOrNull { TURN_ENDED.matches(plain[it]) } ?: return text
+            if ((end + 1 until box).any { SAID_AFTER.containsMatchIn(plain[it]) }) return text
+            return (rows.take(end) + rows.drop(box)).joinToString("\n")
         }
 
         /** [text] as the screen and the log both have it: no spaces, link addresses or marks at the edge of a word. What is left has to be the same: "prod_backup" is not "prodbackup". */
