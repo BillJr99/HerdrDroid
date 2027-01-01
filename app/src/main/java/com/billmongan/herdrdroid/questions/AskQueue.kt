@@ -125,7 +125,7 @@ internal suspend fun Herdr.askQueueDecide(connection: Any, item: AskItem, approv
 internal suspend fun Herdr.askQueueAnswer(connection: Any, picks: List<Pair<AskItem, Boolean>>, code: String): ExecResult {
     fun part(word: String, yes: Boolean) = picks.filter { it.second == yes }.map { "${it.first.id}:${it.first.digest}" }.let { if (it.isEmpty()) it else listOf(word) + it }
     val command = askQueueCommand("answer", "-", *(part("yes", true) + part("no", false)).toTypedArray())
-    val typed = "$code\n".toByteArray()
+    val typed = ByteArray(code.length + 1) { i -> code.getOrElse(i) { '\n' }.code.toByte() }
     return try {
         withContext(WriteCommand.MARK) { commands?.input(command, typed, connection) ?: ssh.execInputNow(command, typed, ASK_SECONDS, connection) }
     } finally {
