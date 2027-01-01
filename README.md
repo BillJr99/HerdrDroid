@@ -1546,7 +1546,7 @@ Muse shows five-hour and weekly pace. Agy shows the active model’s quota indep
 - **Delivery history.** Check each pane’s recent deliveries and retries. An acknowledgment means the agent’s log shows the message. Replies, drafts and plugin actions show their destination. If a server is offline, check the queue before retrying.
 - **Coordinator handoffs.** Update Coordinator recommendations to 1.5.0 to skip the previous coordinator when choosing a backup. The plugin checks routing and privacy again before sending.
 - **Automatic answers.** Each server can follow a recommendation after a delay, even while your phone is offline. Simple preferences and one-time command approvals have separate switches. Both start off. Tap **Keep waiting** while connected to stop a countdown.
-- **Plugins.** Manage settings and remove a plugin on one server at a time. Loop 1.1.0 helps recover stalled workers and resume work from a goal card.
+- **Plugins.** Change settings and remove a plugin on one server at a time. Loop 1.1.0 helps recover stalled workers and resume work from a goal card.
 - **Usage and display.** Compare quota used with elapsed time on one bar. The tick marks elapsed time. Choose your display currency and date order in Settings.
 - **Smaller updates.** When a compatible patch is available, the app can download the changes instead of the full APK.
 

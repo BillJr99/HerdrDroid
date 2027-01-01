@@ -476,7 +476,7 @@ private val installing = HashSet<Pair<Any, AppPlugin>>()
  * Installs or updates [plugin]: the bundled [files] go to its one folder on the server, herdr (or Hermes) is told to use
  * them, and the result is read back. It uses no sudo and deletes nothing. A folder of the user's own is never written to.
  * [update] preserves the server's enabled flag even on a phone that has no previous check.
- * [had] is what an update replaces: a changed copy in the app's folder is kept beside the new one first, and a Board
+ * [had] is what an update replaces: the switch keeps replaced files in a private backup folder, and a Board
  * must answer with the same store before and after. Whatever else is in the way is asked about before anything is written;
  * [agreed] has the ids of what the user let it replace. [keepReadme] leaves an edited README there. A step that fails takes
  * the steps before it back.

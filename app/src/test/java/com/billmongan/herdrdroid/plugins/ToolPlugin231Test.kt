@@ -182,8 +182,8 @@ class ToolPlugin231Test {
     }
 
     @Test fun aCopyInAFolderOfTheUsersOwnIsReplacedByInstall() = rig {
-        check()
         a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.1.0", true, "/work/mine")
+        check()
         val q = AppPlugin.APPROVALS
         vm.pluginChecks.run(a.server.id, q, PluginAct.INSTALL); until("done") { vm.pluginChecks.work(a.server.id, q)?.running == false }
         assertFalse(vm.pluginChecks.work(a.server.id, q)!!.failed)

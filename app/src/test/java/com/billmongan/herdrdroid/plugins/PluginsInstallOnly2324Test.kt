@@ -457,23 +457,32 @@ sys.exit(2)
     }
 
     @Test fun interruptionAtEachPhaseRestoresUnchangedAndReplacedFiles() {
-        for (phase in listOf("Phase 1:", "Phase 2:", "Phase 3:", "Phase 4:", "Phase 5:", "Phase 6:")) {
+        for (installed in listOf(false, true)) for (step in 1..6) {
+            val phase = "Phase $step:"
             RealHarness().use { h ->
                 val p = AppPlugin.APPROVALS
-                val dir = File(h.home, p.home).apply { mkdirs() }
+                val dir = File(h.home, p.home)
                 val original = approvalsFiles("1.0.0")
-                for ((name, content) in original) File(dir, name).writeText(content)
-                h.setRegistry(mapOf(p.id to Triple(dir.path, false, "1.0.0")))
+                if (installed) {
+                    dir.mkdirs()
+                    for ((name, content) in original) File(dir, name).writeText(content)
+                    h.setRegistry(mapOf(p.id to Triple(dir.path, false, "1.0.0")))
+                }
                 val (sid, hashes) = h.stage(p, approvalsFiles())
-                val command = PluginSwitch.switchCommand(h.herdr, p, sid, hashes, true, false, "1.2.0", false)
+                val command = PluginSwitch.switchCommand(h.herdr, p, sid, hashes, installed, false, "1.2.0", false)
                 val stopped = command.replace("        # ---- $phase", "        os._exit(77)\n        # ---- $phase")
                 val (exit, output) = h.sh(stopped)
                 assertEquals("$phase $output", 77, exit)
                 repeat(2) {
                     val (rc, msg) = h.sh(PluginSwitch.recoverCommand(h.herdr))
                     assertEquals(msg, 0, rc)
-                    for ((name, content) in original) assertEquals(phase, content, File(dir, name).readText())
-                    assertFalse(h.registry().getJSONObject(p.id).getBoolean("enabled"))
+                    if (installed) {
+                        for ((name, content) in original) assertEquals(phase, content, File(dir, name).readText())
+                        assertFalse(h.registry().getJSONObject(p.id).getBoolean("enabled"))
+                    } else {
+                        assertFalse(phase, dir.exists())
+                        assertFalse(phase, h.registry().has(p.id))
+                    }
                 }
             }
         }

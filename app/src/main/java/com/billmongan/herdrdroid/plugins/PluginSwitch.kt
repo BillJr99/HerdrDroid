@@ -123,6 +123,9 @@ if home and os.path.realpath(stage) == stage and os.path.isdir(stage):
             .put("all_files", org.json.JSONArray(plugin.files))
             .put("files", org.json.JSONArray(fileSpecs))
             .put("links", org.json.JSONArray(linkSpecs))
+            .put("known_commands", JSONObject().apply {
+                for (link in plugin.links) put(link.file, org.json.JSONArray(ShippedPlugins.of(link.file)))
+            })
             .put("known_queue", org.json.JSONArray(ShippedPlugins.of(QUEUE_TOOL)))
             .put("known_code", org.json.JSONArray(ShippedPlugins.of(CODE_TOOL)))
             .put("boards", org.json.JSONArray(ShippedPlugins.of("board.py")))
@@ -764,10 +767,10 @@ def do_switch(cfg):
                     continue
                 if os.path.isdir(src) and not os.path.islink(src):
                     emit({"ok": False, "code": "foreign", "message": f"Something else has the name {lname} in ~/{rel}. The app leaves it as it is."}, 3)
-                ti = tool_info(src)
-                if not (isinstance(ti, dict) and ti.get("plugin_id") == pid):
-                    emit({"ok": False, "code": "foreign", "message": f"Something else has the name {lname} in ~/{rel}. The app leaves it as it is."}, 3)
-                cmd_moves.append((src, f"{tag}-{lname}"))
+                # Only replace a known release. Never probe a foreign executable.
+                if pid in (q_id, c_id) or file_token(src) not in cfg["known_commands"][lfile]:
+                    emit({"ok": False, "code": "foreign", "message": f"The server already has its own {lname} command."}, 3)
+                cmd_moves.append((src, f"{tag}-{lname}", item_identity(src)))
 
         # Decide whether old_root is moved or kept (git / shared).
         kept_reason = ""
@@ -802,9 +805,9 @@ def do_switch(cfg):
 
         items = []
         where_lines = []
-        for src, bname in cmd_moves:
+        for src, bname, identity in cmd_moves:
             dst = os.path.join(backup_dir, bname)
-            items.append({"kind": "command", "src": src, "dst": dst, "identity": item_identity(src), "moved": False})
+            items.append({"kind": "command", "src": src, "dst": dst, "identity": identity, "moved": False})
             where_lines.append(f"Moved from {src}")
         if bridge_link:
             dst = os.path.join(backup_dir, "original")
@@ -880,6 +883,8 @@ def do_switch(cfg):
         moved_external = False
         for item in journal["items"]:
             src, dst, ident = item["src"], item["dst"], item["identity"]
+            if item["kind"] == "file" and os.path.basename(src) in observed and file_token(src) != observed[os.path.basename(src)]:
+                fail("Moving old copy", "A file changed during the install.")
             if check_no_symlink_parents(src) or not same_identity(src, ident):
                 fail("Moving old copy", f"{src} changed during the install.")
             if os.path.lexists(dst):

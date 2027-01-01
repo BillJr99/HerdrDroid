@@ -479,7 +479,7 @@ private fun NeedsByHand(label: String, step: NeedsStep.ByHand, onCheck: () -> Un
 /** What is in the way of an install, and what would take its place. */
 internal fun clashText(asks: List<PluginClash>): String = "Nothing was changed yet.\n\n" +
     asks.joinToString("\n\n") { "${it.what}. Replace puts in its place: ${it.becomes}." } +
-    (if (asks.any { it.file != null }) "\n\nReplace first keeps your files in a folder beside them, named backup and the date, and tells you where." else "") +
+    (if (asks.any { it.file != null }) "\n\nReplace saves your original files under ~/.local/share/herdrdroid/replaced/ and shows you the folder." else "") +
     "\n\nKeep mine leaves all of it as it is."
 
 /** 2.3.5: one dialog at a time: the one that came first stays, and the others wait until it is closed. */
