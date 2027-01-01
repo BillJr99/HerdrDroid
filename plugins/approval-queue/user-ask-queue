@@ -225,6 +225,14 @@ def code_needed():
     return said == "set"
 
 
+def batch_code():
+    """Whether the app should ask for one code for all its answers. In doubt yes: then nothing goes without a code."""
+    try:
+        return code_needed()
+    except Stop:
+        return True
+
+
 def check_code(code):
     """The code tool takes each code once. What it prints is never passed on."""
     if not code_needed():
@@ -388,11 +396,13 @@ def decide(args, clock, env, names, terminal, read_code):
         # First what is true of the request, so that the app offers a terminal for a masked one.
         with queue() as requests:
             check(requests, ident, got["--digest"], yes, terminal, clock())
-        if not code_needed():
-            refuse_agents(env, names())
-        elif terminal:
+        needed = code_needed()
+        if needed and terminal:
             # The code is the proof here, so who started this does not matter.
             check_code(read_code())
+        elif not needed or not yes:
+            # A no lets nothing run, so it takes the login but no code.
+            refuse_agents(env, names())
         else:
             raise Stop(LOGIN, "needs a code: run  user-ask-queue answer - %s %s:%s  and type the code"
                        % ("yes" if yes else "no", ident, got["--digest"]))
@@ -418,7 +428,7 @@ def run(args, read_command, read_code, env, names, tty=False, clock=time.time, s
         got = options(args[1:] if verb == "list" else args, (), ("--json",))
         items = listed(now)
         if got:
-            return 0, json.dumps({"v": 1, "now": int(now), "items": items}), ""
+            return 0, json.dumps({"v": 1, "now": int(now), "batch_code": batch_code(), "items": items}), ""
         waiting = [told(dict(i, now=now)) for i in items if i["status"] == "open"]
         return 0, "\n\n".join(waiting) or "Nothing is waiting.", ""
     if verb == "show" and rest and ID.fullmatch(rest[0]):
