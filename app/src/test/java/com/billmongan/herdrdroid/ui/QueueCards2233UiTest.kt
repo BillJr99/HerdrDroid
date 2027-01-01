@@ -304,18 +304,22 @@ class QueueCards2233UiTest {
     }
 
     // A text field in a wider dialog never comes to rest under Robolectric (robolectric#8460), as in NewTmpPane2217UiTest.
-    @Test @Config(qualifiers = "w320dp-h900dp-xhdpi") fun aHiddenPartIsApprovedInATerminalByTyping() = chat {
+    @Test @Config(qualifiers = "w320dp-h900dp-xhdpi") fun aHiddenPartIsApprovedInTwoSteps() = chat {
         a.ask("Q-1", command = "login --token=[masked]", undo = "no"); a.items.getValue("Q-1").put("masked", true); show()
         gone("ask-approve")
         rule.onNodeWithTag("ask-masked").assertTextEquals(com.billmongan.herdrdroid.questions.ASK_MASKED)
         rule.onNodeWithTag("ask-deny").performScrollTo().assertIsDisplayed()
         pictures("masked")
+        a.terminalAsksCode = true
         tap("ask-terminal")
-        rule.onNodeWithTag("queue-terminal-send").assertIsNotEnabled()
+        gone("queue-terminal-send")
+        gone("queue-terminal-line")
         pictures("terminal", dialog = true)
-        rule.onNodeWithTag("queue-terminal-line").performTextInput("yes")
-        tap("queue-terminal-send")
-        assertEquals(listOf("yes"), a.typedLines)
+        tap("queue-terminal-approve")
+        pictures("terminal-code", dialog = true)
+        rule.onNodeWithTag("queue-terminal-code").performTextInput("123456")
+        tap("queue-terminal-confirm")
+        assertEquals(listOf("yes", "123456"), a.typedLines)
         rule.onNodeWithTag("queue-done").assertTextEquals("Approved. worker runs it now.")
     }
 

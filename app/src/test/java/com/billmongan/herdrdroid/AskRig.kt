@@ -103,7 +103,7 @@ internal open class AskSide(id: String) : Herdr.Commands {
         val line = typed.receive().also { typedLines += it }
         val id = Regex("'([^']*)'").findAll(command.substringAfterLast(" ask-queue ")).first().groupValues[1]
         if (line.lowercase() !in setOf("yes", "no")) return 90
-        if (terminalAsksCode) { onText("\r\nCode: "); typedLines += typed.receive() }
+        if (terminalAsksCode) { onText("\r\nCode from your authenticator: "); typedLines += typed.receive() }
         if (terminalExit == 0) end(id, if (line.lowercase() == "yes") "approved" else "denied", "shell")
         return terminalExit
     }

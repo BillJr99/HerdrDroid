@@ -160,11 +160,10 @@ class Queue(unittest.TestCase):
         self.stopped(q.LOGIN, "answer", "-", "yes", made["id"] + ":" + made["digest"], typed=CODE)
         self.assertEqual("open", self.status(made))
 
-    def test_with_a_code_set_up_every_decision_needs_it(self):
+    def test_with_a_code_set_up_every_yes_needs_it(self):
         self.code_tool()
         made = self.file()
-        for word in ("approve", "deny"):
-            self.assertIn("answer -", self.stopped(q.LOGIN, "decide", made["id"], word, "--digest", made["digest"]))
+        self.assertIn("answer -", self.stopped(q.LOGIN, "decide", made["id"], "approve", "--digest", made["digest"]))
         for typed, code in (("", q.CODE), ("000000", q.CODE), ("12345x", q.CODE)):
             self.stopped(code, "answer", "-", "yes", made["id"] + ":" + made["digest"], typed=typed, env={"HERDR_PANE_ID": "p"})
         self.assertEqual("open", self.status(made))
@@ -181,7 +180,8 @@ class Queue(unittest.TestCase):
         made = self.file("run --token=abcdefgh")
         agent = {"env": {"HERDR_PANE_ID": "p"}, "names": ["sh", "herdr"]}
         # Without a terminal it never reads a code.
-        self.assertIn("answer -", self.stopped(q.LOGIN, "decide", made["id"], "deny", "--digest", made["digest"], typed=CODE))
+        plain = self.file("make plain")
+        self.assertIn("answer -", self.stopped(q.LOGIN, "decide", plain["id"], "approve", "--digest", plain["digest"], typed=CODE))
         for typed in ("", "000000"):
             self.stopped(q.CODE, "decide", made["id"], "approve", "--digest", made["digest"], typed=typed, tty=True)
         self.assertEqual("open", self.status(made))

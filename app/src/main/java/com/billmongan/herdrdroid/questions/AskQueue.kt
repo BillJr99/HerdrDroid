@@ -181,6 +181,28 @@ internal fun askTerminalPromptReady(text: String): Boolean {
     return text.substring(0, nl).isNotBlank()
 }
 
+internal const val AUTH_PROMPT = "Code from your authenticator:"
+
+// Match a single ordered footer. The three instructions must name the same tool and decision pair.
+// The two-space indents are literal. Command lines have at least four leading spaces.
+private val TERMINAL_FOOTER = Regex(
+    """\n  yes: ((?:[\w.-]+-)?${QUEUE_TOOL.removePrefix("user-")}) decide (${ASK_ID.pattern}) approve --digest (${ASK_DIGEST.pattern})""" +
+        """\n  no:  \1 decide \2 deny --digest \3""" +
+        """\n  A secret is masked in it: yes only in a terminal \(an ssh login outside herdr and tmux\), no from anywhere\.""" +
+        """(?:\n\nTo answer, with the code from your authenticator:""" +
+        """\n  \1 answer CODE yes 1""" +
+        """\nIn a chat put ! in front, and send it when the agent is idle, because a code is good for about a minute\.)?\z"""
+)
+
+internal fun terminalRequest(text: String): String {
+    val split = text.lastIndexOf("\n$ASK_TERMINAL_PROMPT")
+    if (split < 0) return text
+    val request = text.substring(0, split).trimEnd('\n').replace(TERMINAL_FOOTER, "")
+    val rest = text.substring(split + 1 + ASK_TERMINAL_PROMPT.length).trim()
+    return if (rest.isEmpty() || rest == "yes" || rest == "no" || rest.endsWith(AUTH_PROMPT)) request
+    else "$request\n$rest"
+}
+
 /**
  * For a request the tool takes only in a terminal: it prints the request there and waits for a typed yes or no. The app
  * never types the answer by itself. A request that changed since [item] was drawn is not shown and not decided.

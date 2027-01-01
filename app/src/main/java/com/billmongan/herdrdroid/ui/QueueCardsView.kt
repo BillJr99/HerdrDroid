@@ -46,7 +46,8 @@ import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.liveItems
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.AskTerminal
-import com.billmongan.herdrdroid.questions.askTerminalPromptReady
+import com.billmongan.herdrdroid.questions.TerminalStep
+import com.billmongan.herdrdroid.questions.terminalRequest
 import com.billmongan.herdrdroid.questions.inert
 import com.billmongan.herdrdroid.questions.inertLine
 import com.billmongan.herdrdroid.questions.namesQueueList
@@ -61,17 +62,18 @@ import com.billmongan.herdrdroid.transcript.UserItem
 /** The terminal for a request that the computer lets you approve only there. Approve/Deny appear once the prompt line stands. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) -> Unit, onClose: () -> Unit, linkLive: Boolean = true) {
-    val showButtons = linkLive && t.running && !t.answered && askTerminalPromptReady(t.text)
-    fun pick(word: String) {
-        if (!linkLive || !t.running || t.answered || !askTerminalPromptReady(t.text)) return
-        t.answered = true
-        onType(word)
+internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) -> Unit, onClose: () -> Unit,
+                               linkLive: Boolean = true, onRetry: () -> Unit = {}) {
+    val failed = !linkLive || !t.running
+    val step = if (failed) TerminalStep.WAIT else t.step
+    val action = if (t.last == "no") "Deny" else "Approve"
+    fun send(word: String) {
+        if (linkLive && t.running && step == t.step) onType(word)
     }
     AlertDialog(
         // 2.3.2: Back is Close. A touch beside the dialog is not.
         onDismissRequest = onClose,
-        properties = DialogProperties(dismissOnClickOutside = false),
+        properties = DialogProperties(dismissOnClickOutside = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
         modifier = Modifier.testTag("queue-terminal-dialog"),
         title = { Text("Terminal on $server") },
         text = {
@@ -86,40 +88,47 @@ internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) 
                     if (follow) scroll.scrollTo(scroll.maxValue)
                 }
                 Surface(shape = RoundedCornerShape(8.dp), color = Palette.Code, modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                    Text(inert(t.text).ifBlank { "Opening…" }, color = Palette.Ink, fontSize = 12.5.sp, fontFamily = Fonts.Mono,
+                    Text(inert(terminalRequest(t.text)).ifBlank { "Opening…" }, color = Palette.Ink, fontSize = 12.5.sp, fontFamily = Fonts.Mono,
                         modifier = Modifier.verticalScroll(scroll).padding(8.dp).testTag("queue-terminal-text"))
                 }
-                if (showButtons) {
+                if (step == TerminalStep.CHOOSE) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        AskTerminalChoice("Approve", "Approve. Types yes and sends it to the terminal. It may run this once", "queue-terminal-approve") { pick("yes") }
-                        AskTerminalChoice("Deny", "Deny. Types no and sends it to the terminal. It is not run", "queue-terminal-deny") { pick("no") }
+                        AskTerminalChoice("Approve", "Approve. Types yes and sends it to the terminal. It may run this once", "queue-terminal-approve") { send("yes") }
+                        AskTerminalChoice("Deny", "Deny. Types no and sends it to the terminal. It is not run", "queue-terminal-deny") { send("no") }
                     }
                 }
-                val (value, change) = atEnd(t.line) { t.line = it }
-                if (t.running) OutlinedTextField(value, change, singleLine = true, label = { Text("Type what it asks for") },
-                    modifier = Modifier.fillMaxWidth().testTag("queue-terminal-line"))
-                else Text("The terminal has ended. Close it and look at the card.", color = Palette.Muted, fontSize = 13.sp)
+                when {
+                    failed -> Text(t.failure ?: t.linkFailure(), color = Palette.OrangeInk,
+                        modifier = Modifier.polite().verticalScroll(rememberScrollState()).testTag("queue-terminal-error"))
+                    step == TerminalStep.CODE -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text("One code for this request only. Enter the six digits from your authenticator, then tap $action.",
+                            color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.polite())
+                        ApprovalDigits(server, t.line, { t.line = it.filter { c -> c in '0'..'9' }.take(6) },
+                            busy = false, others = false, tag = "queue-terminal-code")
+                    }
+                    step == TerminalStep.OTHER -> {
+                        val (value, change) = atEnd(t.line) { t.line = it }
+                        OutlinedTextField(value, change, singleLine = true, label = { Text("Type what it asks for") },
+                            modifier = Modifier.fillMaxWidth().testTag("queue-terminal-line"))
+                    }
+                    t.codeSent -> Text("Sending…", modifier = Modifier.polite())
+                }
             }
         },
         confirmButton = {
-            if (t.running) TextButton(
-                onClick = {
-                    val word = t.line
-                    t.line = ""
-                    if (word.isNotBlank()) {
-                        t.answered = true
-                        onType(word)
-                    }
-                },
-                enabled = linkLive && t.line.isNotBlank(),
-                modifier = Modifier.testTag("queue-terminal-send"),
-            ) { Text("Send") }
+            when {
+                failed -> Button(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-terminal-retry")) { Text("Try again") }
+                step == TerminalStep.CODE -> Button(onClick = { send(t.line) }, enabled = t.line.length == 6,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("queue-terminal-confirm")) { Text(action) }
+                step == TerminalStep.OTHER -> TextButton(onClick = { send(t.line) }, enabled = t.line.isNotBlank(),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("queue-terminal-send")) { Text("Send") }
+            }
         },
-        dismissButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("queue-terminal-close")) { Text("Close") } },
+        dismissButton = { TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-terminal-close")) { Text("Close") } },
     )
 }
 
@@ -136,7 +145,10 @@ private fun AskTerminalChoice(label: String, spoken: String, tag: String, onClic
 internal fun AskTerminalHost(vm: AppViewModel) {
     val chat = vm.waiting.chat
     chat.terminal?.takeIf { !vm.locked }?.let { t ->
-        AskTerminalDialog(t, t.row.serverLabel, onType = { chat.type(t, it) }, onClose = chat::closeTerminal, linkLive = chat.terminalLive(t))
+        key(t) {
+            AskTerminalDialog(t, t.row.serverLabel, onType = { chat.type(t, it) }, onClose = chat::closeTerminal,
+                linkLive = chat.terminalLive(t), onRetry = { if (chat.terminal === t) chat.openTerminal(t.row) })
+        }
     }
 }
 
