@@ -15,7 +15,7 @@ import org.junit.Test
 /**
  * 2.2.18 (the user, 2026-12-15: "Hermes telegram reports a question but there isn't one please fix in 2.2.18"):
  * the Hermes Telegram pane must report a question or waiting state only for a live pending block,
- * never when the block was settled, answered elsewhere, or followed by a new user/hermes turn.
+ * never when the block was settled, answered elsewhere, or explicitly cleared by a fresh list.
  */
 class HermesTelegramFalseQuestion2218Test {
     private fun baseScreen(): String = checkNotNull(
@@ -24,23 +24,12 @@ class HermesTelegramFalseQuestion2218Test {
 
     private val pane = Pane("p1", "w1:t1", "w1", null, Status.UNKNOWN, "Hermes Telegram", "/fixture")
 
-    /**
-     * Cheap review of 7ccbfcfdc82c, round 4: the moved-on headers are exactly the plugin's own "user>" and
-     * "hermes>" (a trailing blank allowed). A "word>" shape rule was tried and dropped live cards, because the
-     * pane's own input row is a session title and ">", so any other "name>" row stays the empty input row.
-     */
-    @Test fun onlyThePluginTurnHeadersAreMovedOnTails() {
-        assertNull(HermesTelegramPrompt.detect(baseScreen() + "\nhermes> \n"))
-        assertNotNull(HermesTelegramPrompt.detect(baseScreen() + "\nabout>\n"))
-    }
-
-    /**
-     * Cheap review of 7ccbfcfdc82c, round 4: the live-note list is the plugin's current strings, so a note it
-     * does not know ends the card (fail closed) rather than being shown as live.
-     */
-    @Test fun anUnrecognisedNoteUnderTheBlockEndsTheCard() {
-        assertNull(HermesTelegramPrompt.detect(baseScreen() + "\n(some future plugin note)\n"))
-        assertNull(HermesTelegramPrompt.detect(baseScreen() + "\nsome future bare note\n"))
+    @Test fun ordinaryOutputIsNotAReceipt() {
+        for (line in listOf("about>", "hermes>", "user> next request", "hermes> continuing", "Sent (queued)", "  [tool] running", "status update")) {
+            val screen = baseScreen() + "\n" + line
+            assertNotNull(line, HermesTelegramPrompt.detect(screen))
+            assertEquals(Status.NEEDS_YOU, markScreenNeedsYou(listOf(pane), mapOf("p1" to screen)).single().status)
+        }
     }
 
     @Test fun liveQuestionBlockWithNothingAfterIsDetected() {
@@ -72,13 +61,8 @@ class HermesTelegramFalseQuestion2218Test {
         }
     }
 
-    @Test fun userOrHermesLineAfterBlockIsNoQuestion() {
+    @Test fun anEmptyPendingListEndsAllCards() {
         val movedOnVariants = listOf(
-            "user> next request",
-            "hermes> continuing with the task",
-            "user> ",
-            "hermes> ",
-            "Sent (queued)",
             "No pending approvals or questions.",
             "No pending approvals or questions.\nList status of each >",
         )

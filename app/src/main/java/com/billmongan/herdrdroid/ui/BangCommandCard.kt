@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -134,6 +135,32 @@ internal fun BangCommandCard(
     onCopyText: (String) -> Unit = {},
     onEdit: () -> Unit = {},
 ) {
+    if (run.pending && shell == null) {
+        val index = (run.sent + run.unsure).coerceIn(0, card.request.steps.lastIndex.coerceAtLeast(0))
+        val command = card.preview.lineSequence().elementAtOrNull(index).orEmpty()
+        val detail = run.note.takeIf { run.state == BangState.QUEUED && run.wait == null }
+        val why = when {
+            run.state == BangState.SENDING -> "Sending…"
+            detail != null -> null
+            else -> run.wait?.label ?: "Waiting for ${card.agentName}"
+        }
+        val progress = if (card.several) "${index + 1} of ${card.request.steps.size}" else null
+        Column(modifier.fillMaxWidth().testTag("bang-pending")) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(command, Modifier.weight(1f), fontFamily = Fonts.Mono, fontSize = 12.sp, color = Palette.Ink,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                if (progress != null || why != null) {
+                    Text(listOfNotNull(progress, why).joinToString(" · "), Modifier.weight(1.3f).testTag("bang-state"),
+                        fontSize = 12.sp, color = Palette.Muted)
+                }
+                TextButton(onClick = onStop, enabled = run.state == BangState.QUEUED || card.several,
+                    modifier = Modifier.testTag("bang-stop")) { Text("Cancel") }
+            }
+            if (detail != null) Text(detail, Modifier.fillMaxWidth().testTag("bang-detail"), fontSize = 12.sp, color = Palette.Muted)
+        }
+        return
+    }
     if (run.receipt != null) {
         if (run.receipt == BangReceipt.DONE) return
         Surface(shape = RoundedCornerShape(14.dp), color = Palette.Card, modifier = modifier.fillMaxWidth().testTag("bang-card")) {
@@ -216,10 +243,6 @@ internal fun BangCommandCard(
                 OutlinedButton(onClick = onCopy, modifier = Modifier.testTag("bang-copy")) { Text("Copy") }
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("bang-dismiss")) { Text("Dismiss") }
                 // The agent's own shell may be passed over for a new tab.
-                // A waiting command can be taken back and keep its card.
-                if (run.state == BangState.QUEUED || card.several && run.state == BangState.SENDING) {
-                    OutlinedButton(onClick = onStop, modifier = Modifier.testTag("bang-stop")) { Text(if (card.several) "Stop" else "Cancel") }
-                }
                 if (copyOnly == null && card.composer && !card.several) TextButton(onClick = { if (mayHaveRun) again = onNewTab else onNewTab() }, enabled = offersRun || run.state == BangState.QUEUED,
                     modifier = Modifier.testTag("bang-new-tab")) { Text("Run now in a new tab") }
             }
@@ -300,7 +323,10 @@ internal fun PaneBangCards(vm: AppViewModel, paneId: String, pane: Pane?, questi
         HeldCommands(pane.agentName, held)
     }
     val cards = vm.bangCardsInPane(pane, includeReceipts = true)
-    val shown = cards.filter { !questionOpen || it.key in places.below }
+    val shown = cards.filter {
+        val run = vm.bangRun(it)
+        if (run.pending) run.rowId == null else !questionOpen || it.key in places.below
+    }
         .filter { places.below.getOrPut(it.key) { places.scrolledUp() } == below }
     if (!below) LaunchedEffect(cards) { places.below.keys.retainAll(cards.map { it.key }.toSet()) }
     if (shown.isEmpty()) return

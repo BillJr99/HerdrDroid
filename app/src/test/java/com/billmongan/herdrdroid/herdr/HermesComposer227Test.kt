@@ -35,6 +35,15 @@ class HermesComposer227Test {
         assertNull(detectPrompt(finished, blocked = false, agent = "hermes"))
     }
 
+    @Test fun busyComposerWinsOverEarlierBoxedTranscript() {
+        val frame = res("sim/sim-working.ansi")
+        val hint = "type to redirect this turn · Tab queues it for after"
+        assertNull(composerDraftOf(frame, "hermes"))
+        assertEquals("draft", composerDraftOf(frame.replace(hint, "draft"), "hermes")?.text)
+        assertNotNull(composerDraftOf(frame.replace(hint, "\u001B[0m$hint"), "hermes"))
+        assertNotNull(composerDraftOf(frame.replace(hint, "$hint\nmore"), "hermes"))
+    }
+
     @Test fun aRunningTurnIsBusyByItsSpinnerIconAndFooter() {
         for (screen in listOf(working, res("derived-2.2.7/working-modern.txt"))) {
             val c = requireNotNull(hermesComposer(screen))

@@ -95,7 +95,7 @@ import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.StuckMessage
 import com.billmongan.herdrdroid.questions.Waiting
 import com.billmongan.herdrdroid.questions.WaitingPlace
-import com.billmongan.herdrdroid.questions.bangCardsShown
+import com.billmongan.herdrdroid.questions.bangCardsForWaiting
 import com.billmongan.herdrdroid.questions.PolicyProposer
 import com.billmongan.herdrdroid.questions.namesPane
 import com.billmongan.herdrdroid.questions.policyPaneLabel
@@ -342,7 +342,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
                 onOpen = { vm.waitingSheet = false; vm.openHermesConversation(card.session) },
             ) { value, confirmed -> card.native?.let { p -> chat?.nativePromptAnswer(p.target, value, confirmed) } } }
         },
-        bang = vm.bangCardsShown(includeReceipts = true).filterNot { mine(it.serverId, it.paneId) },
+        bang = vm.bangCardsForWaiting().filterNot { mine(it.serverId, it.paneId) },
         entryScope = { server, pane, card -> ReportScope(vm, server, pane) { WithQuestionAdvice(vm, server, pane, card) } },
         bangCard = { card -> ReportScope(vm, card.serverId, card.paneId) {
             Column(Modifier.padding(horizontal = 12.dp)) {

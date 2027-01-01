@@ -110,10 +110,10 @@ class HermesGateway private constructor(
     override suspend fun connect() {
         close()
         closedReason = null
-        val r = ssh.exec(
+        val r = gatewayStep("attach") { ssh.exec(
             "H=\$(command -v hermes 2>/dev/null || echo \"\$HOME/.local/bin/hermes\"); \"\$H\" gateway attach --json",
             timeoutSeconds = 45,
-        )
+        ) }
         val attach = runCatching { JSONObject(r.out.trim()) }.getOrElse {
             throw HermesError("Couldn't reach Hermes on this computer (${r.err.trim().lines().lastOrNull() ?: "no answer"}).")
         }
@@ -123,6 +123,10 @@ class HermesGateway private constructor(
         val url = attach.getString("url")
         val (host, port, path) = parseGatewayUrl(url)
         val protos: JSONArray = attach.getJSONArray("protocols")
+        gatewayStep("socket") { openForward(host, port, path, protos) }
+    }
+
+    private suspend fun openForward(host: String, port: Int, path: String, protos: JSONArray) {
         val f = ssh.forward(host, port)
         val req = try {
             Request.Builder()

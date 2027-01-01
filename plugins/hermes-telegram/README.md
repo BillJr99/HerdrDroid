@@ -64,6 +64,7 @@ prompt of that kind.
   it to tell a command row the pane hard-wrapped from a reason row, whatever the pane's width.
 - **Typed confirmations.** `session` and `always` each need a typed phrase, and the pane first says
   what the choice does.
+- **Prompt receipts.** A settlement, answer or skip names its prompt number. The phone keeps other open requests visible when messages or tool output arrive. Older unnumbered receipts clear all earlier cards.
 - **Answered elsewhere.** `already_resolved` and `stale_generation` mean someone already answered,
   in Telegram or another client. The pane says so and removes the prompt.
 - **Exact targets.** Each prompt gets a number when it is shown. The number is bound to the prompt's

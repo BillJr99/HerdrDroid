@@ -1,3 +1,7 @@
+# Fresh post-write viewports confirm the selected answer and update the card on the phone.
+# Kept rows are rejected. Each subsequent write still checks the live pane.
+AnswerReceipt.kt: internal fun PaneScreen.answerViewport(p: Pane, written: Long): String? {
+AnswerReceipt.kt: val reader = paneReader
 AppViewModel.kt: if (!ensurePaneReader(prefetchConnection)) schedulePanePrefetch(prefetchConnection)
 AppViewModel.kt: if (openingPanePreview === preview) openingPanePreview = null
 AppViewModel.kt: if (openingPanePreview?.matches(now) == false) openingPanePreview = null

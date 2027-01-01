@@ -1,7 +1,12 @@
 package com.billmongan.herdrdroid.hermes
 
+import com.billmongan.herdrdroid.pollQuestions
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -41,14 +46,14 @@ class HermesGatewayPrompts2212Test {
 
     private val bridgeOk = JSONObject().put("plugin", "herdr-bridge").put("interface", 2).put("outside_answers", true).put("mark_tokens", true)
 
-    private class Fake(val onRequest: (String, JSONObject) -> JSONObject) : HermesGatewayPort {
+    private class Fake(val onRequest: suspend (String, JSONObject) -> JSONObject) : HermesGatewayPort {
         override var open = true
         override val frames = MutableSharedFlow<JSONObject>(extraBufferCapacity = 8)
         val requests = mutableListOf<Pair<String, JSONObject>>()
         val methods get() = requests.map { it.first }
         var connections = 0
         var closes = 0
-        var onConnect: () -> Unit = {}
+        var onConnect: suspend () -> Unit = {}
         override suspend fun connect() {
             connections++
             open = true
@@ -67,6 +72,7 @@ class HermesGatewayPrompts2212Test {
     private fun gateway(snap: JSONObject = snapshot(approval()), status: JSONObject? = bridgeOk,
         markToken: ((JSONObject) -> String?)? = null, respondStatus: String = "resolved") = Fake { method, params ->
         when (method) {
+            "session.active_list" -> activeList
             "session.resume" -> snap
             "session.detach" -> JSONObject()
             BRIDGE_STATUS -> status ?: throw HermesError("unknown method", errorKind = "unknown_method")
@@ -89,6 +95,228 @@ class HermesGatewayPrompts2212Test {
         }
         answerGatewayPrompt(gw, shownApproval(), "deny")
         Unit
+    }
+
+    @Test fun lateReplyIsDetachedOnceAndNeverPolledTwice() = runTest {
+        var resumes = 0
+        val gw = Fake { method, _ ->
+            when (method) {
+                "session.active_list" -> activeList
+                "session.resume" -> {
+                    if (++resumes == 1) delay(25_000)
+                    snapshot(approval())
+                }
+                else -> JSONObject()
+            }
+        }
+        val observer = HermesGatewayPromptObserver(gw)
+        observer.read()
+        observer.read()
+        assertEquals(1, resumes)
+        advanceTimeBy(25_001 - testScheduler.currentTime)
+        assertEquals(1, gw.methods.count { it == "session.detach" })
+        assertEquals(sid, observer.read()!!.prompts.single().sessionId)
+        assertEquals(2, resumes)
+        observer.close()
+    }
+
+    @Test fun failedDetachDoesNotLoseTheSnapshot() = checkDetach(false)
+
+    @Test fun stalledDetachDoesNotDelayTheSnapshot() = checkDetach(true)
+
+    private fun checkDetach(stalled: Boolean) = runTest {
+        val gw = Fake { method, _ ->
+            when (method) {
+                "session.active_list" -> activeList
+                "session.resume" -> { delay(55); snapshot(approval()) }
+                else -> if (stalled) kotlinx.coroutines.awaitCancellation() else error("detach failed")
+            }
+        }
+        val observer = HermesGatewayPromptObserver(gw)
+        val cards = observer.read()!!.prompts
+        assertEquals(55L, testScheduler.currentTime)
+        assertEquals(sid, cards.single().sessionId)
+        if (stalled) {
+            observer.read(cards)
+            assertEquals(1, gw.methods.count { it == "session.resume" })
+            advanceTimeBy(3_001)
+        }
+        assertFalse(gw.open)
+        observer.close()
+    }
+
+    @Test fun repeatedFailuresAndPendingReadsLogOnlyTransitions() = runTest {
+        var attempt = 0
+        val gw = Fake { method, _ ->
+            when (method) {
+                "session.active_list" -> activeList
+                "session.resume" -> {
+                    if (++attempt <= 2) error("invented")
+                    if (attempt == 3) delay(25_000)
+                    snapshot(approval())
+                }
+                else -> JSONObject()
+            }
+        }
+        val observer = HermesGatewayPromptObserver(gw)
+        val log = com.billmongan.herdrdroid.diag.DiagLog
+        log.clear()
+        observer.read()
+        val failure = log.text()
+        assertTrue(failure.contains("resume skipped=1"))
+        repeat(5) { observer.read() }
+        assertEquals(failure, log.text())
+        advanceTimeBy(15_001)
+        observer.read()
+        assertTrue(log.text().contains("resume recovered"))
+        observer.close()
+    }
+
+    @Test fun aViewerWithoutAReplyExpiresWithItsSocket() = runTest {
+        val gw = Fake { method, _ ->
+            if (method == "session.active_list") activeList else kotlinx.coroutines.awaitCancellation()
+        }
+        val observer = HermesGatewayPromptObserver(gw)
+        assertTrue(observer.read()!!.prompts.isEmpty())
+        assertEquals(10_000L, testScheduler.currentTime)
+        assertTrue(gw.open)
+        advanceTimeBy(50_001)
+        assertFalse(gw.open)
+        assertEquals(1, gw.closes)
+        observer.close()
+    }
+
+    @Test fun unchangedFastPollsAreSilent() = runTest {
+        val observer = HermesGatewayPromptObserver(gateway())
+        val log = com.billmongan.herdrdroid.diag.DiagLog
+        val initial = checkNotNull(observer.read()).prompts
+        log.clear()
+        val before = log.text()
+        repeat(100) { observer.read(initial) }
+        assertEquals(before, log.text())
+        observer.close()
+    }
+
+    @Test fun returningInterruptsAnUnfinishedAttach() = runTest {
+        val gw = gateway()
+        gw.open = false
+        gw.onConnect = { if (gw.connections == 1) delay(45_000) }
+        val observer = HermesGatewayPromptObserver(gw)
+        val wake = androidx.compose.runtime.mutableStateOf(0L)
+        var cards = emptyList<GatewayPrompt>()
+        val poll = pollQuestions({ 15_000L }, { throw it }, { wake.value }) {
+            observer.read { cards = it }
+        }
+        try {
+            runCurrent()
+            observer.pause(this)
+            observer.resume()
+            wake.value++
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            advanceTimeBy(2_000)
+            assertEquals(2, gw.connections)
+            assertEquals(sid, cards.single().sessionId)
+        } finally {
+            poll.cancel()
+            observer.close()
+        }
+    }
+
+    @Test fun threeWaitingSessionsShareOneTimeoutWindow() = runTest {
+        val states = (1..3).map { HermesLiveState("demo-$it", "waiting", "demo-$it", "telegram") }
+        val gw = Fake { method, params ->
+            if (method == "session.detach") JSONObject() else {
+                val id = params.getString("session_id")
+                delay(if (id == "demo-1") 30_000 else 100)
+                snapshot(approval(), session = id)
+            }
+        }
+        val arrivals = mutableMapOf<String, Long>()
+        val got = readGatewayPrompts(gw, states) { cards ->
+            cards.forEach { arrivals.putIfAbsent(it.sessionId, testScheduler.currentTime) }
+        }
+        assertEquals(mapOf("demo-2" to 100L, "demo-3" to 100L), arrivals)
+        assertEquals(10_000L, testScheduler.currentTime)
+        assertEquals(listOf("demo-2", "demo-3"), got.map { it.sessionId })
+        assertEquals(2, gw.methods.count { it == "session.detach" })
+    }
+
+    @Test fun aTransientListFailureKeepsTheSocketAndLogsOnlyTheClass() = runTest {
+        var fail = true
+        val gw = Fake { method, _ ->
+            when (method) {
+                "session.active_list" -> if (fail) error("invented payload") else activeList
+                "session.resume" -> snapshot(approval())
+                else -> JSONObject()
+            }
+        }
+        val observer = HermesGatewayPromptObserver(gw)
+        val log = com.billmongan.herdrdroid.diag.DiagLog
+        log.clear()
+        var cards = listOf(shownApproval())
+        observer.read(cards) { cards = it }
+        assertTrue(cards.single().checking)
+        assertEquals(GatewayAnswer.REFUSED, answerGatewayPrompt(gw, cards.single(), "once"))
+        assertEquals(listOf("session.active_list"), gw.methods)
+        assertTrue(gw.open)
+        assertTrue(log.text().contains("IllegalStateException"))
+        assertFalse(log.text().contains("invented payload"))
+        fail = false
+        observer.read(cards) { cards = it }
+        assertEquals(sid, cards.single().sessionId)
+        assertFalse(cards.single().checking)
+    }
+
+    @Test fun backgroundAndLockReuseOneSlowAttachAndExpireAfterOneMinute() = runTest {
+        var pending = true
+        val gw = Fake { method, _ ->
+            when (method) {
+                "session.active_list" -> activeList
+                "session.resume" -> if (pending) snapshot(approval()) else snapshot()
+                else -> JSONObject()
+            }
+        }
+        gw.open = false
+        gw.onConnect = { delay(4_000) }
+        val observer = HermesGatewayPromptObserver(gw)
+        var cards = observer.read()!!.prompts
+        assertEquals(4_000L, testScheduler.currentTime)
+        observer.pause(this)
+        cards = cards.map { it.copy(checking = true) }
+        advanceTimeBy(5_000)
+        observer.pause(this)
+        pending = false
+        assertNull(observer.read())
+        assertTrue(cards.single().checking)
+        observer.resume()
+        observer.read(cards) { cards = it }
+        assertTrue(cards.isEmpty())
+        assertEquals(9_000L, testScheduler.currentTime)
+        assertEquals(1, gw.connections)
+        observer.pause(this)
+        advanceTimeBy(59_999)
+        assertTrue(gw.open)
+        advanceTimeBy(1)
+        runCurrent()
+        assertFalse(gw.open)
+        observer.resume()
+        observer.read()
+        assertEquals(2, gw.connections)
+        assertEquals(73_000L, testScheduler.currentTime)
+        observer.close()
+    }
+
+    @Test fun onlyTheFailedSessionKeepsItsPreviousCard() = runTest {
+        val previous = shownApproval()
+        val states = listOf(HermesLiveState(sid, "waiting", sid, "telegram"), HermesLiveState("other", "waiting", "other", "telegram"))
+        val gw = Fake { method, params ->
+            if (method == "session.detach") JSONObject()
+            else if (params.getString("session_id") == sid) error("invented payload")
+            else snapshot(approval(), session = "other")
+        }
+        val cards = readGatewayPrompts(gw, states, previous = listOf(previous))
+        assertEquals(listOf(previous.copy(checking = true), previous.copy(sessionId = "other")), cards)
+        assertTrue(com.billmongan.herdrdroid.diag.DiagLog.text().contains("resume skipped=1"))
     }
 
     @Test fun theLiveListSaysWhichMessagingConversationWaits() {

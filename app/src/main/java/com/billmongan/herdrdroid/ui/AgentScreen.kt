@@ -185,6 +185,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.canonicalAgent
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.questions.bangCardsInPane
+import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.recommendedChoice
 import com.billmongan.herdrdroid.cardIdentity
 import com.billmongan.herdrdroid.cardLineKey
@@ -305,6 +306,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var pinch by remember { mutableFloatStateOf(1f) }
     val liveSize = (textSize * pinch).coerceIn(8f, 24f)
     val isHermes = pane?.agent?.lowercase() == "hermes"
+    val showGateway = isHermes || pane?.let(com.billmongan.herdrdroid.herdr.HermesTelegramScreen::identified) == true
     // 2.2.7: until the pane is in the server's list its agent is unknown: the title bar says
     // "Loading…" (no "?" tile, no raw pane id), then after a short wait the pane's last known label.
     var identityWaitedOut by remember(vm.current?.id, paneId) { mutableStateOf(false) }
@@ -615,7 +617,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     }
     // A question, or any other card, waits in Chat, also one that could be read only after the way here.
     fun chatHasCard() = commandScreen != null || prompt != null || rawAnswerWanted || promptLike ||
-        isHermes && vm.hermesGatewayPrompts.isNotEmpty() || pane != null && (vm.bangCardsInPane(pane).isNotEmpty() || vm.waiting.chat.rows(vm.current?.id.orEmpty(), pane).isNotEmpty())
+        showGateway && vm.hermesGatewayPrompts.isNotEmpty() || pane != null && (vm.bangCardsInPane(pane).isNotEmpty() || vm.waiting.chat.rows(vm.current?.id.orEmpty(), pane).isNotEmpty())
     // Even a single digit without Enter can select an answer.
     fun mayPaste(text: String) = directTerminalText(text, questionOpen || status == Status.NEEDS_YOU ||
         vm.pane(paneId)?.status == Status.NEEDS_YOU || vm.terminalReadProblem != null || chatHasCard())
@@ -808,7 +810,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         CardLineBar(vm, vm.current?.id, paneId)
         // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
         // pane's screen, so the Hermes pane's chat shows it as its own card.
-        if (isHermes) vm.hermesGatewayPrompts.forEach { g ->
+        if (showGateway) vm.hermesGatewayPrompts.forEach { g ->
             if (g.isApproval && g.commandWhole && sameHermesCommand(g.command, prompt?.hermesApprovalText())) return@forEach
             androidx.compose.runtime.key(g.sessionId, g.promptId) {
                 HermesGatewayCard(g, sending = vm.hermesGatewayAnswering != null, submitted = vm.hermesGatewayAnswering == g.promptId) { choice, answer, confirmed ->
@@ -1394,6 +1396,17 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
         val queuedMessages: @Composable () -> Unit = {
             idleQueue.forEachIndexed { i, q ->
+                val card = if (q.command) vm.bangCards.ofRow(q.id) else null
+                if (card != null && pane != null && card.sameOccupant(pane)) {
+                    val run = vm.bangRun(card)
+                    if (run.hidesQueueRow(inChat &&
+                        (prompt == null || card.key in bangPlaces.below) &&
+                        vm.bangCardsInPane(pane, includeReceipts = true).any { it.key == card.key })) return@forEachIndexed
+                    if (run.pending) {
+                        if (run.rowId == q.id) androidx.compose.runtime.key(card.key) { BangCommandCardFor(vm, card) }
+                        return@forEachIndexed
+                    }
+                }
                 androidx.compose.runtime.key(q.id) {
                     // Chat and Terminal view use the same guards and explain a blocked send on the row.
                     val blockedWhy = when {
