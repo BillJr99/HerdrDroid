@@ -89,7 +89,7 @@ internal fun resolvePaceWindows(
             val providerNamed = item.resets != null
             val refillSeen = list.any { it.inferred }
             if (providerNamed || refillSeen) months.remove(key)
-            else if (monthRefuted(item, previous, nowMs, zone)) months += key
+            else if (monthRefuted(item, previous, r.at, zone)) months += key
         }
         if (win == item.pace) item else item.copy(pace = win)
     }
@@ -99,9 +99,11 @@ internal fun resolvePaceWindows(
         if (!key.startsWith(prefix)) continue
         if (key in months && list.any { it.inferred }) months.remove(key)
     }
-    for (key in monthRoot.keys().toList()) {
-        if (key.startsWith(prefix) && key !in months) monthRoot.remove(key)
+    val cleared = mutableListOf<String>()
+    for (key in monthRoot.keys()) {
+        if (key.startsWith(prefix) && key !in months) cleared += key
     }
+    for (key in cleared) monthRoot.remove(key)
     for (key in months) monthRoot.put(key, true)
     prefs.quotaMonths = monthRoot.toString()
     for ((key, list) in seen) {

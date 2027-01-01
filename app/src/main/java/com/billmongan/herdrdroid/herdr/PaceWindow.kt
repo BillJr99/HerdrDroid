@@ -96,7 +96,7 @@ internal fun paceWindowFor(
         if (fresh && dropped(item, previous, observedAt)) {
             return PaceWindow(observedAt, plusCalendarMonth(observedAt, zone), true)
         }
-        if (fresh && !monthDefaultBlocked) return defaultMonthWindow(item, previous, nowMs, zone)
+        if (fresh && !monthDefaultBlocked) return defaultMonthWindow(item, previous, nowMs, observedAt, zone)
         return null
     }
 
@@ -111,7 +111,7 @@ internal fun paceWindowFor(
     }
     if (latestSeen != null) return PaceWindow(monthStartBefore(latestSeen, zone), latestSeen, true)
     if (monthDefaultBlocked) return null
-    return defaultMonthWindow(item, previous, nowMs, zone)
+    return defaultMonthWindow(item, previous, nowMs, observedAt, zone)
 }
 
 /** The same absolute reset text read again, even in another time zone, is one reset, not a cadence. */
@@ -166,8 +166,10 @@ private fun cadenceOf(seen: List<SeenReset>): Cadence? {
 }
 
 /** A calendar month from its first day, when the reading fits it: no rise across the boundary and no early high figure. */
-private fun defaultMonthWindow(item: QuotaItem, previous: QuotaReading?, nowMs: Long, zone: ZoneId): PaceWindow? {
-    if (monthRefuted(item, previous, nowMs, zone)) return null
+private fun defaultMonthWindow(item: QuotaItem, previous: QuotaReading?, nowMs: Long, observedAt: Long, zone: ZoneId): PaceWindow? {
+    // A reading from an earlier month cannot pace this one.
+    if (calendarMonthStart(nowMs, zone) != calendarMonthStart(observedAt, zone)) return null
+    if (monthRefuted(item, previous, observedAt, zone)) return null
     val start = calendarMonthStart(nowMs, zone)
     return PaceWindow(start, calendarMonthEnd(nowMs, zone), true)
 }
@@ -185,12 +187,12 @@ private fun dropped(item: QuotaItem, previous: QuotaReading?, observedAt: Long):
     return oldReset != null && newReset != null && !sameResetTime(oldReset, before.at, newReset, observedAt)
 }
 
-/** True when the reading itself shows the calendar month did not start at its first day. */
-internal fun monthRefuted(item: QuotaItem, previous: QuotaReading?, nowMs: Long, zone: ZoneId): Boolean {
-    val start = calendarMonthStart(nowMs, zone)
+/** True when the reading itself, at the time it was taken, shows the calendar month did not start at its first day. */
+internal fun monthRefuted(item: QuotaItem, previous: QuotaReading?, observedAt: Long, zone: ZoneId): Boolean {
+    val start = calendarMonthStart(observedAt, zone)
     val before = previous?.takeIf { it.at < start && !it.estimated }?.items?.firstOrNull {
         it.label == item.label && it.group == item.group && !it.estimated && !it.manual
     }
     if (before != null && item.usedPercent >= before.usedPercent) return true
-    return nowMs - start < 3 * 86_400_000L && item.usedPercent > 50.0
+    return observedAt - start < 3 * 86_400_000L && item.usedPercent > 50.0
 }

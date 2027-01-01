@@ -17,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -363,6 +364,25 @@ class QuotaPaceAll2324Test {
             listOf(SeenReset(jan31, jan31), SeenReset(feb28, feb28), SeenReset(mar31, mar31)))!!
         assertEquals(mar31, mar.end)
         assertEquals("February 28 is one month before March 31", feb28, mar.start)
+    }
+
+    @Test fun aReadingFromTheLastDayOfTheMonthIsNotJudgedAgainstTheNextOne() {
+        val prefs = AppPrefs(app)
+        prefs.quotaResets = "{}"
+        prefs.quotaMonths = "{}"
+        prefs.forgetQuotas("srv")
+        val jan31 = at(2026, 1, 31, 23, 50)
+        val feb1 = at(2026, 2, 1, 0, 5)
+        val old = resolvePaceWindows(prefs, "srv", "vibe",
+            QuotaReading(jan31, listOf(QuotaItem("Vibe usage", 80.0, null))), null, zone, feb1)
+        assertNull("an old-month reading shows no month pace", old.items.single().pace)
+        assertTrue("and sets no refutation", JSONObject(prefs.quotaMonths).length() == 0)
+        val feb2 = at(2026, 2, 2, 12)
+        val fresh = resolvePaceWindows(prefs, "srv", "vibe",
+            QuotaReading(feb2, listOf(QuotaItem("Vibe usage", 2.0, null))), old, zone, feb2)
+        val win = fresh.items.single().pace!!
+        assertEquals(at(2026, 2, 1), win.start)
+        assertEquals(at(2026, 3, 1), win.end)
     }
 
     @Test fun leapFebruaryHasTwentyNineDays() {
