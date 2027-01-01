@@ -180,7 +180,7 @@ internal fun questionQueueCommand(vararg args: String): String = questionQueueSc
 
 private const val QUESTION_SECONDS = 15L
 
-private suspend fun Herdr.questionQueue(connection: Any, cards: Boolean = false, vararg args: String): ExecResult {
+private suspend fun Herdr.questionQueue(connection: Any, vararg args: String, cards: Boolean = false): ExecResult {
     val command = (if (cards) "HERDRDROID_QUESTION_CARDS=1 " else "") + questionQueueCommand(*args)
     return commands?.immediate(command, QUESTION_SECONDS, connection) ?: ssh.execNow(command, QUESTION_SECONDS, connection)
 }
@@ -209,9 +209,9 @@ internal fun questionAnswersJson(answers: List<QuestionAnswer>): String = JSONAr
  */
 internal suspend fun Herdr.questionAnswer(connection: Any, item: QuestionItem, answers: List<QuestionAnswer>): ExecResult {
     val body = questionAnswersJson(answers)
-    val script = "umask 077; f=$(mktemp "${'$'}HOME/.local/state/herdrdroid-question-answer.XXXXXX"); cat > "${'$'}f"; " +
+    val script = "umask 077; f=$(mktemp \"${'$'}HOME/.local/state/herdrdroid-question-answer.XXXXXX\"); cat > \"${'$'}f\"; " +
         questionQueueCommand("answer", item.id, "--digest", item.digest, "--file", "\"${'$'}f\"", "--via", "app") +
-        "; rc=${'$'}?; rm -f "${'$'}f"; exit ${'$'}rc"
+        "; rc=${'$'}?; rm -f \"${'$'}f\"; exit ${'$'}rc"
     val typed = body.toByteArray()
     return withContext(WriteCommand.MARK) { commands?.input(script, typed, connection) ?: ssh.execInputNow(script, typed, QUESTION_SECONDS, connection) }
 }
