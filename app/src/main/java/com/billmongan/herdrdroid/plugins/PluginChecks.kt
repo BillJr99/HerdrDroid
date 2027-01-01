@@ -41,7 +41,7 @@ internal data class PluginWork(val text: String, val running: Boolean = false, v
     /** What an install found in its way, until you choose. */
     val asks: List<PluginClash> = emptyList(),
     /** What was asked for when [asks] came up. The answer goes on with it: an update stays an update. */
-    val act: PluginAct = PluginAct.INSTALL)
+    val act: PluginAct = PluginAct.INSTALL, val retrySetup: Boolean = false)
 
 /** 2.2.33: which of the app's plugins each server has, from a look at that server, and the changes a person confirmed. */
 internal class PluginChecks(private val vm: AppViewModel, private val reuseMs: Long = REUSE_MS) {
@@ -372,18 +372,22 @@ internal class PluginChecks(private val vm: AppViewModel, private val reuseMs: L
         work[key] = PluginWork("Starting...", running = true)
         return vm.viewModelScope.launch {
             var kept: String? = null
+            var note: String? = null
+            var retrySetup = false
             val error = try {
                 if (act == PluginAct.INSTALL || act == PluginAct.UPDATE) {
                     val files = withContext(Dispatchers.IO) { plugin.files.associateWith { asset(plugin, it) } }
                     val r = installPlugin(plugin, client, connection, files, copies()[plugin]?.version,
                         stillCurrent = current,
-                        onProgress = { work[key] = PluginWork(it, running = true) }, had = had.takeIf { act == PluginAct.UPDATE },
+                        onProgress = { work[key] = PluginWork(it, running = true) }, had = had,
                         agreed = agreed, keepReadme = keepReadme, update = act == PluginAct.UPDATE)
                     if (r is PluginInstallResult.Asks) {
                         work[key] = PluginWork("Nothing was changed yet. Something of your own is in the way. Choose on the Plugins screen what stays.", asks = r.clashes, act = act)
                         return@launch
                     }
+                    retrySetup = r is PluginInstallResult.Failure && r.step == "Initializing plugin"
                     kept = (r as? PluginInstallResult.Success)?.kept
+                    note = (r as? PluginInstallResult.Success)?.note
                     (r as? PluginInstallResult.Failure)?.let { "${it.step}: ${it.message}" }
                 } else switchPlugin(plugin, act, client, connection, if (plugin == AppPlugin.LOOP) current else ({ true }))
             } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "The server did not answer." }
@@ -394,7 +398,7 @@ internal class PluginChecks(private val vm: AppViewModel, private val reuseMs: L
             if (plugin == AppPlugin.APPROVAL_CODE) vm.waiting.code.refresh(server)
             // A server without a queue is asked once on each connection, so it is asked anew.
             if (plugin == AppPlugin.APPROVAL_QUEUE) vm.waiting.forget(server)
-            val there = now is PluginState.Installed && now.enabled && !now.theirs
+            val there = now is PluginState.Installed && now.enabled && !now.theirs && now.own == null
             if (plugin == AppPlugin.LOOP && there && error == null) vm.loopClient.refresh(server, force = true)
             if (plugin == AppPlugin.ADVICE) recommendations.refresh(server, true, if (there && error == null && act != PluginAct.REMOVE) "start" else "info")
             val gone = now is PluginState.Absent || now is PluginState.Installed && now.theirs || now is PluginState.Installed && plugin.host == PluginHost.HERMES && !now.enabled
@@ -405,16 +409,12 @@ internal class PluginChecks(private val vm: AppViewModel, private val reuseMs: L
                 else -> there
             }
             work[key] = when {
-                error != null -> PluginWork(error, failed = true)
+                error != null -> PluginWork(error, failed = true, retrySetup = retrySetup)
                 !verified -> PluginWork("The server took the command, but the check after it doesn't show the change.", failed = true)
                 // A remove hides the settings but keeps their values, so installing again restores them.
                 else -> PluginWork(when (act) {
-                    PluginAct.INSTALL -> "Installed and checked."
-                    PluginAct.UPDATE -> when {
-                        had?.theirs != true -> "Updated and checked."
-                        had.newer != null -> "Installed beside the older tool, which stays and is used until the new one has a key."
-                        else -> "Managed copy checked. The original stays in place."
-                    }
+                    PluginAct.INSTALL -> listOfNotNull("Installed and checked.", note).joinToString(" ")
+                    PluginAct.UPDATE -> listOfNotNull("Updated and checked.", note).joinToString(" ")
                     PluginAct.ENABLE -> "Turned on."
                     PluginAct.DISABLE -> "Turned off."
                     PluginAct.REMOVE -> "Removed." + if (plugin.keeps.isEmpty()) "" else " ${plugin.keeps} is still on the server."
@@ -426,6 +426,24 @@ internal class PluginChecks(private val vm: AppViewModel, private val reuseMs: L
             // Only your own Install opens the setup, and only on a server that has no code yet.
             if (plugin == AppPlugin.APPROVAL_CODE && (act == PluginAct.INSTALL || had?.theirs == true) && error == null && there)
                 vm.servers.firstOrNull { it.id == server }?.let { vm.waiting.code.offer(it) }
+        }
+    }
+
+    fun recover(server: String, plugin: AppPlugin, token: String) {
+        val key = server to plugin
+        if (vm.locked || work[key]?.running == true || (state(server, plugin) as? PluginState.Unknown)?.recoveryToken != token) return
+        val client = vm.clientFor(server) ?: return
+        val connection = client.connectionIdentity ?: return
+        work[key] = PluginWork("Restoring the previous installation...", running = true)
+        vm.viewModelScope.launch {
+            try {
+                val result = client.now(PluginSwitch.recoverCommand(client, plugin, token), connection, 60)
+                val now = check(server).await()[plugin]
+                work[key] = if (result.exit == 0 && now !is PluginState.Unknown && now != null)
+                    PluginWork("Restored the previous installation.")
+                else PluginWork("Could not restore the previous installation. Check the files listed here.", failed = true)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { work[key] = PluginWork(OFFLINE, failed = true) }
         }
     }
 

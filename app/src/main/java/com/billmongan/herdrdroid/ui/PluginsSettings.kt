@@ -75,11 +75,7 @@ import com.billmongan.herdrdroid.store.Server
 internal data class PluginButton(val label: String, val enabled: Boolean, val act: PluginAct? = null)
 
 /** The app may put its own copy in place of this one: never into a Hermes folder that is a link. */
-private fun replaceable(s: PluginState.Installed) = s.newer != null && s.own == null
-
-private fun canManage(plugin: AppPlugin, s: PluginState.Installed) =
-    s.theirs || s.own != null && s.own != "another folder" &&
-        (if (plugin.host == PluginHost.HERMES) s.own == plugin.folder else s.enabled)
+private fun replaceable(s: PluginState.Installed) = s.newer != null && s.own == null && !s.theirs
 
 /** The Update button, with the versions: "Update from 1.0.0 to 1.2.1", or "Update" when one is not known. */
 internal fun updateButton(state: PluginState.Installed): String =
@@ -89,7 +85,8 @@ internal fun pluginButton(plugin: AppPlugin, state: PluginState, work: PluginWor
     work?.running == true -> PluginButton("Working…", false)
     state is PluginState.Unknown -> PluginButton("Retry", true)
     state is PluginState.Absent -> PluginButton("Install", state.missing == null || state.lacks.isNotEmpty(), PluginAct.INSTALL)
-    state is PluginState.Installed && canManage(plugin, state) -> PluginButton("Manage", true, PluginAct.UPDATE)
+    state is PluginState.Installed && state.serverOwn -> PluginButton("Installed", false)
+    state is PluginState.Installed && (work?.retrySetup == true || state.theirs || state.own != null) -> PluginButton("Install", true, PluginAct.INSTALL)
     state is PluginState.Installed && !state.changed && replaceable(state) -> PluginButton(updateButton(state), true, PluginAct.UPDATE)
     state is PluginState.Installed && !state.enabled -> PluginButton("Turn on", true, PluginAct.ENABLE)
     state is PluginState.Installed -> PluginButton("Installed", false)
@@ -101,11 +98,14 @@ internal fun pluginStateText(plugin: AppPlugin, state: PluginState, known: Boole
     PluginState.Checking -> if (known == true) "It was there at the last look." else "Looking on the server."
     is PluginState.Unknown -> listOfNotNull("Could not check. ${state.why}", when (known) { true -> "It was there at the last look."; false -> "It was not there at the last look."; null -> null }).joinToString(" ")
     is PluginState.Absent -> state.missing?.let { if (state.lacks.isEmpty()) it else "$it Tap Install to add it." } ?: listOfNotNull("Not installed.", state.less).joinToString(" ")
-    is PluginState.Installed -> if (state.theirs && state.newer != null) "Update available: this server has an older code tool." else if (state.theirs) "Installed. Manage keeps the server’s original as a backup." else listOfNotNull(
+    is PluginState.Installed -> if (state.serverOwn) when (plugin) {
+        AppPlugin.APPROVAL_CODE -> "Used by this server's own approval tool."
+        else -> "This server uses its own approval tool."
+    } else if (state.theirs) "Installed outside the app. Tap Install to use the app's copy." else listOfNotNull(
         "Installed, changed on this server.".takeIf { state.changed },
         (state.version?.let { "Version $it" } ?: "Installed") + (if (state.enabled) "." else ", turned off."),
         state.newer?.let { if (it == state.version && !state.changed) "This app has a newer copy of it." else "This app has version $it." },
-        state.own?.let { "It is your own copy, in $it." + if (!state.enabled && plugin.host == PluginHost.HERDR) " Turn it on before choosing Manage." else "" },
+        state.own?.let { "It is your own copy, in $it. Tap Install to use the app's copy." },
         state.less,
     ).joinToString(" ")
 }
@@ -123,7 +123,7 @@ internal fun PluginsSettings(vm: AppViewModel) {
     val checks = vm.pluginChecks
     if (vm.servers.isEmpty()) { Text("Add a server first.", color = Palette.Muted, fontSize = 13.sp); return }
     vm.servers.forEach { s -> key(s.id) { LaunchedEffect(vm.serverLive(s.id)) { checks.onOpen(s.id); vm.discoverBoard(s.id) } } }
-    Text("Small programs that run on a server and add to the app. The app brings them along; nothing is installed until you say so. Choose Settings to manage a plugin.", color = Palette.Muted, fontSize = 13.sp)
+    Text("Small programs that run on a server and add to the app. The app brings them along; nothing is installed until you say so. Choose Settings to configure or remove a plugin.", color = Palette.Muted, fontSize = 13.sp)
     AppPlugin.entries.forEach { p -> key(p) { PluginRow(vm, p) } }
 }
 
@@ -313,7 +313,7 @@ internal fun PluginDetails(vm: AppViewModel, plugin: AppPlugin, servers: List<Se
 internal fun removalReason(plugin: AppPlugin, state: PluginState, connected: Boolean, busy: Boolean): String? = when {
     !connected -> "Connect to check whether the app can remove this plugin."
     state !is PluginState.Installed -> "Removal needs a current installation check."
-    state.theirs || state.own != null -> "The app can only remove its managed copy."
+    state.serverOwn || state.theirs || state.own != null -> "The app can only remove copies it installed."
     plugin == AppPlugin.BOARD -> "The app does not remove Board."
     busy -> "Wait for the current operation to finish."
     plugin.host == PluginHost.HERMES && !state.enabled -> "Turn on the Hermes plugin before removing it."
@@ -354,6 +354,7 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin, c
     val button = if (signIn) PluginButton("Sign in", true) else if (away) PluginButton("Retry", true) else pluginButton(plugin, state, work)
     val setup = if (plugin == AppPlugin.BOARD && button.enabled && (button.act == PluginAct.INSTALL || button.act == PluginAct.ENABLE)) vm.boardSetupRow(server) else null
     var asking by remember(server, plugin, state, away) { mutableStateOf<PluginAct?>(null) }
+    var restore by remember(server, plugin, state, away) { mutableStateOf(false) }
     var askingLeftovers by remember { mutableStateOf(false) }
     var wasRunning by remember { mutableStateOf(false) }
     LaunchedEffect(status?.running) { if (status?.running == true) wasRunning = true else if (wasRunning) { wasRunning = false; checks.check(server.id) } }
@@ -417,6 +418,12 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin, c
                     .semantics { contentDescription = "Remove leftovers: ${plugin.label} on ${server.label}" }) { Text("Remove leftovers…") }
         }
     }
+    if (!away && state is PluginState.Unknown && work?.running != true) state.recoveryToken?.let { token ->
+        TextButton(onClick = { restore = true }, modifier = Modifier.testTag("plugin-restore-$row")) { Text("Restore previous copy") }
+        if (restore) PluginConfirm(checks.turns, "Restore ${plugin.label} on ${server.label}?", "Back up and restore",
+            "The app will move these items into the same backup folder under ~/.local/share/herdrdroid/replaced/ and restore the previous installation.\n\n${state.why}",
+            onConfirm = { restore = false; checks.recover(server.id, plugin, token) }, onDismiss = { restore = false })
+    }
     if (askingLeftovers) PluginConfirm(checks.turns, "Remove leftovers: ${plugin.label} on ${server.label}", "Remove leftovers",
         "This deletes only these files and folders on ${server.label}:\n" +
             plugin.leaves.joinToString("\n") { "~/${it}" } +
@@ -445,7 +452,7 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin, c
         if (plugin == AppPlugin.BOARD && act != PluginAct.UPDATE) { if (setup != null) PluginConfirm(checks.turns, setup.kind.action ?: act.label, act.label, boardSetupConfirmation(setup.kind, server.label, server.user),
             onConfirm = { asking = null; vm.confirmBoardSetup(setup) }, onDismiss = { asking = null }) }
         else {
-            val label = if (act == PluginAct.UPDATE && state is PluginState.Installed && canManage(plugin, state)) "Manage" else act.label
+            val label = act.label
             PluginConfirm(checks.turns, "$label: ${plugin.label}", label, pluginConfirmation(plugin, act, state, server.label, server.user, checks.bundled(plugin)),
                 onConfirm = { asking = null; checks.run(server.id, plugin, act) }, onDismiss = { asking = null })
         }
@@ -479,7 +486,7 @@ private fun NeedsByHand(label: String, step: NeedsStep.ByHand, onCheck: () -> Un
 /** What is in the way of an install, and what would take its place. */
 internal fun clashText(asks: List<PluginClash>): String = "Nothing was changed yet.\n\n" +
     asks.joinToString("\n\n") { "${it.what}. Replace puts in its place: ${it.becomes}." } +
-    (if (asks.any { it.file != null }) "\n\nReplace first keeps your files in a folder beside them, named backup and the date, and tells you where." else "") +
+    (if (asks.any { it.file != null }) "\n\nReplace saves your original files under ~/.local/share/herdrdroid/replaced/ and shows you the folder." else "") +
     "\n\nKeep mine leaves all of it as it is."
 
 /** 2.3.5: one dialog at a time: the one that came first stays, and the others wait until it is closed. */

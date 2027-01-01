@@ -124,7 +124,7 @@ class PluginPages236UiTest {
             for ((owner, tag) in settings) {
                 if (p == owner) rule.onNodeWithTag(tag).assertExists() else rule.onNodeWithTag(tag).assertDoesNotExist()
             }
-            if (p !in settings) rule.onNodeWithText("Manage this plugin using the server controls above.").assertExists()
+            if (p !in settings) rule.onNodeWithText("Use the server controls above to change this plugin.").assertExists()
             rule.onNodeWithContentDescription("Back").performClick()
             rule.waitForIdle()
             assertEquals(Screen.Plugins(Screen.Tabs), rule.runOnIdle { vm.screen })
@@ -145,7 +145,7 @@ class PluginPages236UiTest {
     /** Plugins with only server controls point to those controls. */
     @Test fun aPluginWithOnlyServerControlsPointsToThem() = rig {
         rule.showPluginPages(this, plugin = AppPlugin.HERMES_TELEGRAM); settled()
-        rule.onNodeWithText("Manage this plugin using the server controls above.").performScrollTo().assertExists()
+        rule.onNodeWithText("Use the server controls above to change this plugin.").performScrollTo().assertExists()
     }
 
     /** The Plugins screen is the short list: name, one line, state. It holds no settings. */
