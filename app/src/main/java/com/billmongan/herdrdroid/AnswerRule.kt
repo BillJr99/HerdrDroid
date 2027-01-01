@@ -48,7 +48,7 @@ internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String
         if (found.isNotEmpty() || drawn.wholeList) return null to ProseQuestions.CHANGED
     }
     if (all) return null to ProseQuestions.HIDDEN
-    if (!here && (TextQuestion.answeredOnScreen(shown, agent, q) || known && TextQuestion.answeredInLog(items!!, q))) return null to ProseQuestions.CHANGED
+    if (!here && (TextQuestion.ownAnswerOnScreen(shown, agent, q) || known && TextQuestion.ownAnswerInLog(items!!, q))) return null to ProseQuestions.CHANGED
     if (pick == null) return TextQuestion.named(q, text) to ""
     val words = TextQuestion.paragraphOf(q) + " " + pick.full
     // An open one in the log is this one: any other was refused above, unless the log does not have it yet.
@@ -122,15 +122,17 @@ internal class TypedProseCheck(private val w: ProseWait, private val text: Strin
             return null to ProseQuestions.DIALOG
         val drawn = TextQuestion.onScreen(shown, agent)
         val here = drawn != null && w.question.sameAsk(drawn)
-        if (!here && (drawn?.waits == true || TextQuestion.answeredOnScreen(shown, agent, w.question)))
+        if (!here && (drawn?.waits == true || TextQuestion.ownAnswerOnScreen(shown, agent, w.question)))
             return null to ProseQuestions.CHANGED
         if (w.mustShow && !here) return null to ProseQuestions.HIDDEN
         val pinned = w.mark.substringAfter('/').isNotEmpty()
         if (!here || pinned) {
             val items = log() ?: return null to ProseQuestions.CHANGED
             val open = TextQuestion.openInLog(items, pane.atPrompt, agent)
-            if (!present() || open == null || !w.question.sameAsk(open.question) ||
-                pinned && w.mark != ProseQuestions.markOf(w.question, open.item) ||
+            // 2.3.24: nothing waits in the log any more, so this card is only late, and its answer still goes by name.
+            if (!present() ||
+                open != null && (!w.question.sameAsk(open.question) ||
+                    pinned && w.mark != ProseQuestions.markOf(w.question, open.item)) ||
                 TextQuestion.inLog(items, agent)?.let { it.waits && !w.question.sameAsk(it) } == true)
                 return null to ProseQuestions.CHANGED
         }

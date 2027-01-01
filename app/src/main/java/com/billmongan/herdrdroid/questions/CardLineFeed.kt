@@ -42,7 +42,7 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
 
     private val lines = LinkedHashMap<String, CardLine>()
     private val dialogIds = HashMap<String, String>()
-    private val chatIds = HashMap<String, String>()
+    private val chatIds = HashMap<String, MutableSet<String>>()
     private val approvals = HashMap<String, MutableSet<String>>()
 
     /** The pane's line, made on first use. */
@@ -76,19 +76,25 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
      * Files the question in the agent's own message. It stays in the line until it is answered, you write
      * something newer in that chat, or the agent settles it; a null question withdraws it. Words already
      * typed into the card ([draft], [pick]) come with it, so they are not lost to another arrival.
+     * 2.3.24: one pane may hold several cards, so every chat question is filed and only the ones no longer
+     * asked are withdrawn.
      */
     fun fileChat(lineKey: String, paneId: String, question: String?, since: Long,
         draft: String = "", pick: String? = null): Boolean = changed {
         val id = question?.let { "$paneId|${cardQuestionKey(it)}" }
-        val was = chatIds[lineKey]
+        val had = chatIds.getOrPut(lineKey) { HashSet() }
         var done = false
-        // A newer question leaves the old card on screen, marked gone, so its typed words survive; a chat
-        // with nothing asked any more drops the card outright.
-        if (was != null && was != id) done = withdraw(lineKey, was, visible = id != null) || done
+        // A question the pane no longer asks leaves the old card on screen, marked gone, so its typed words
+        // survive; a chat with nothing asked any more drops its cards outright.
+        for (old in had.toList()) {
+            if (old == id) continue
+            done = withdraw(lineKey, old, visible = id != null) || done
+            had -= old
+        }
         if (id == null) {
             chatIds.remove(lineKey)
         } else {
-            chatIds[lineKey] = id
+            had += id
             done = line(lineKey).arrive(CardItem(id, CardSource.CHAT, blocks = false, since = since,
                 title = question.orEmpty(), draft = draft, pick = pick)) || done
         }

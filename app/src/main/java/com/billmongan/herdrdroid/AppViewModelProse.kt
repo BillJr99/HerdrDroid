@@ -35,7 +35,10 @@ internal val Pane.atPrompt: Boolean get() = status.over || backgroundBusy
  *  [pick]: the answer that was tapped, which goes with the number it has now; null for words that you typed. */
 internal data class ProseWait(val serverId: String, val serverLabel: String, val pane: Pane, val question: TextQuestion, val mark: String, val since: Long,
     val moved: Boolean = false, val working: Boolean = false, val mustShow: Boolean = false, val pick: TextQuestion.Choice? = null, val draft: String = "") {
-    val key: String get() = "$serverId|${pane.id}"
+    /** One pane's key: what the per-pane maps ([ProseQuestions.sending], [ProseQuestions.newest]) hang off. */
+    val paneKey: String get() = "$serverId|${pane.id}"
+    /** 2.3.24: the card's key, one per question, so two questions asked on one pane keep two cards. */
+    val key: String get() = "$paneKey|" + mark.substringBefore('/')
     /** 2.3.0: on its card, once the agent has moved on: "Asked 12 min ago; working again". */
     fun movedOn(now: Long): String? = if (!moved) null else
         "Asked ${com.billmongan.herdrdroid.herdr.ago(since, now)}; " + if (working) "working again" else "it has gone on since"
@@ -93,26 +96,29 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         try { check() } finally { sending.remove(key) }
     }
 
-    /** The chat or the list answered what [paneId] asked. */
-    fun answered(serverId: String, paneId: String) {
-        val key = key(serverId, paneId)
-        val w = held.remove(key) ?: return
-        answeredMarks[key] = Answered(w.mark, System.currentTimeMillis())
-        failures.remove(key)
+    /** The chat or the list answered [w]: its card goes. */
+    fun answered(w: ProseWait) {
+        if (held.remove(w.key) == null) return
+        answeredMarks[w.key] = Answered(w.mark, System.currentTimeMillis())
+        failures.remove(w.key)
         vm.refreshWaitingSummaryAndTile()
     }
 
+    /** 2.3.24: the chat answered the question [q] asked on that pane. */
+    fun answered(serverId: String, paneId: String, q: TextQuestion, item: String?) =
+        held[cardKey(serverId, paneId, markOf(q, item))]?.let(::answered)
+
     /** 2.3.5: that answer did not go after all: what the pane asks is found again. */
-    fun unanswered(serverId: String, paneId: String) {
-        answeredMarks.remove(key(serverId, paneId))
+    fun unanswered(serverId: String, paneId: String, q: TextQuestion, item: String?) {
+        answeredMarks.remove(cardKey(serverId, paneId, markOf(q, item)))
         looked.keys.removeAll { it.startsWith("$serverId|$paneId|") }
     }
 
-    /** You sent [text] to that pane yourself, at [at]: it answers what was asked before. */
+    /** You sent [text] to that pane yourself, at [at]: it ends only the card whose question it names (2.3.24). */
     fun said(serverId: String, paneId: String, text: String, at: Long) {
         if (text.startsWith("/") || com.billmongan.herdrdroid.herdr.BangCommands.cameByItself(text)) return
-        val key = key(serverId, paneId)
-        if (key !in sending && held[key]?.let { it.since <= at } == true) answered(serverId, paneId)
+        held.values.filter { it.serverId == serverId && it.pane.id == paneId && it.since <= at && TextQuestion.namesIt(it.question, text) }
+            .forEach(::answered)
     }
 
     private fun end(key: String) {
@@ -130,8 +136,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
      * [pick], for a tap on one of its answers: when the question or that answer is gone, nothing goes, and the card is the new one.
      */
     fun answer(w: ProseWait, text: String, pick: TextQuestion.Choice? = null, mustShow: Boolean = false, ended: (Boolean) -> Unit = {}) {
-        if (vm.locked || text.isBlank() || w.key in sending || held[w.key]?.mark != w.mark) return ended(false)
-        sending[w.key] = true
+        if (vm.locked || text.isBlank() || w.paneKey in sending || held[w.key]?.mark != w.mark) return ended(false)
+        sending[w.paneKey] = true
         failures.remove(w.key)
         fun back(why: String) {
             record(w, if (why == UNSURE) typed[w.key] ?: text else text, if (why == UNSURE) com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED else com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT)
@@ -143,7 +149,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
                         failures[w.key] = "The question changed. Check your answer."
                     } else vm.putBackInDraft(w.serverId, w.pane.id, text)
                 }
-                // [renew] has put what is asked now in its place.
+                // [renew] leaves this card and files what is asked now behind it.
                 looked.remove(Follows.key(w.serverId, w.pane))
                 vm.flashNote(if (held[w.key] != null) com.billmongan.herdrdroid.ui.TEXT_QUESTION_NEW else GONE)
                 vm.refreshWaitingSummaryAndTile()
@@ -158,9 +164,9 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         vm.viewModelScope.launch {
             val why = try { deliver(w.copy(mustShow = mustShow, pick = pick), text, ::back) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { "the computer couldn't be reached" }
-            sending.remove(w.key)
+            sending.remove(w.paneKey)
             if (why != null) back(why)
-            else if (held[w.key]?.mark == w.mark) answered(w.serverId, w.pane.id)
+            else if (held[w.key]?.mark == w.mark) answered(w)
             ended(why == null)
         }
         vm.refreshWaitingSummaryAndTile()
@@ -172,15 +178,14 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     /** What went, or was about to, as the answer to each question. */
     private val typed = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    /** The question of [w], or the answer tapped, is gone: what [screen] or its log asks now takes its card's place. */
+    /**
+     * The question of [w], or the answer tapped, is gone. 2.3.24: the card stays, so what [screen] or its log asks
+     * now takes a second card behind it instead of taking its place.
+     */
     private suspend fun renew(w: ProseWait, pane: Pane, screen: String) {
-        held.remove(w.key)
-        answeredMarks.remove(w.key)
         val now = TextQuestion.onScreen(sanitizeLivePaneText(screen), canonicalAgent(pane.agent.orEmpty()))
         val log = logs[Follows.key(w.serverId, pane)]
-        if (w.pick == null && log != null && TextQuestion.has(log.items, w.question) && (now == null || w.question.sameAsk(now)))
-            logged(w.serverId, pane, log.items, log.times, log.offset)
-        else if (now?.waits == true) note(w.serverId, pane, now, null)
+        if (now?.waits == true) note(w.serverId, pane, now, null)
         else if (log != null) logged(w.serverId, pane, log.items, log.times, log.offset)
     }
 
@@ -200,7 +205,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             vm.paneOn(w.serverId, w.pane.id)?.sameCardOccupant(w.pane) == true
         var refused: String? = null
         var last = ""
-        newest.remove(w.key)
+        newest.remove(w.paneKey)
         typed.remove(w.key)
         var read: suspend () -> List<Item>? = { null }
         // A tap reads the log before the screen, so what is on the screen is the newer of the two.
@@ -211,7 +216,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         suspend fun checked(pane: Pane, screen: String): Pair<String?, String> =
             if (w.pick == null) written.over(pane, screen) else check.over(pane, screen)
         suspend fun at(screen: String, pane: Pane): String? {
-            newest[w.key] = ""
+            newest[w.paneKey] = ""
             last = screen
             val (out, no) = checked(pane, screen)
             if (out == null) refused = no else typed[w.key] = out
@@ -219,7 +224,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         }
         /** A screen that the app has read since the send's own says otherwise. */
         fun overtaken(): Boolean {
-            val screen = newest[w.key]?.takeIf(String::isNotEmpty) ?: return false
+            val screen = newest[w.paneKey]?.takeIf(String::isNotEmpty) ?: return false
             if (w.pick == null) return !written.still(screen)
             return check.still(vm.paneOn(w.serverId, w.pane.id) ?: w.pane, screen).first != typed[w.key]
         }
@@ -238,7 +243,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
                 if (no == null && !overtaken()) return false
                 vm.viewModelScope.launch {
                     if (w.pick != null && no == null && again) return@launch send(w, text, later, again = false)?.let(later) ?: Unit
-                    if (present() && (no ?: CHANGED) == CHANGED) renew(w, pane, newest[w.key].orEmpty().ifEmpty { last })
+                    if (present() && (no ?: CHANGED) == CHANGED) renew(w, pane, newest[w.paneKey].orEmpty().ifEmpty { last })
                     later(no ?: CHANGED)
                 }
                 return true
@@ -263,7 +268,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             com.billmongan.herdrdroid.herdr.RelayResult.SENT -> null.also { record(w, typed[w.key] ?: out, com.billmongan.herdrdroid.herdr.Arrival.ARRIVED) }
             com.billmongan.herdrdroid.herdr.RelayResult.UNCERTAIN -> UNSURE
             else -> when {
-                refused == null && overtaken() -> if (w.pick != null && again) send(w, text, later, again = false) else CHANGED.also { renew(w, route.pane, newest[w.key].orEmpty()) }
+                refused == null && overtaken() -> if (w.pick != null && again) send(w, text, later, again = false) else CHANGED.also { renew(w, route.pane, newest[w.paneKey].orEmpty()) }
                 else -> refused?.also { if (present() && it == CHANGED) renew(w, route.pane, last) } ?: why ?: "it was refused"
             }
         }
@@ -278,29 +283,42 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     }
 
     private fun key(serverId: String, paneId: String) = "$serverId|$paneId"
+    /** 2.3.24: the card for the question [mark] names on that pane. Two questions on one pane keep two cards. */
+    private fun cardKey(serverId: String, paneId: String, mark: String) = "$serverId|$paneId|" + mark.substringBefore('/')
     private fun clock() = android.os.SystemClock.elapsedRealtime()
 
-    /** The question [p] waits with, or null once it was answered or dismissed. */
-    fun of(serverId: String, p: Pane): ProseWait? {
-        val w = held[key(serverId, p.id)] ?: return null
-        if (vm.locked || w.key in sending || p.isProbe || !same(serverId, p, w.pane) || dismissed(w.key, w.mark) || receivedBefore(w.key, p, w.question, w.mark)) return null
+    /** [w] still waits on [p], as the screen and the lists see it. */
+    private fun visible(serverId: String, p: Pane, w: ProseWait): ProseWait? {
+        if (vm.locked || w.paneKey in sending || p.isProbe || !same(serverId, p, w.pane) || dismissed(w.key, w.mark) || receivedBefore(w.key, p, w.question, w.mark)) return null
         if (vm.cardCache.get(serverId, p.id, p)?.prompt?.openCodePermission == true) return null
         val working = p.status == Status.WORKING && !p.backgroundBusy
         return w.copy(moved = w.moved || working, working = working).takeUnless { vm.pendingSends.any { it.isFor(serverId, p.id) && !it.removable && it.at >= w.since } }
     }
 
-    /** Every pane that waits so, on the servers the app is connected to. */
-    fun open(): List<ProseWait> = if (vm.locked || held.isEmpty()) emptyList() else vm.sessions().mapNotNull { s ->
-        of(s.server.id, s.pane.copy(status = s.status))?.takeIf { !s.blocked && (it.moved || !s.paneDraft && !s.commandPending) }
+    /** The cards [p] waits with, oldest first. */
+    private fun cardsOf(serverId: String, p: Pane): List<ProseWait> =
+        held.values.filter { it.serverId == serverId && it.pane.id == p.id }.sortedBy { it.since }.mapNotNull { visible(serverId, p, it) }
+
+    /** Every card held for that pane, shown or not: what the log and the screen read each one against. */
+    private fun paneCards(serverId: String, paneId: String): List<ProseWait> = held.values.filter { it.serverId == serverId && it.pane.id == paneId }.toList()
+
+    /** The oldest question [p] waits with, or null once it was answered or dismissed. */
+    fun of(serverId: String, p: Pane): ProseWait? = cardsOf(serverId, p).firstOrNull()
+
+    /** Every card that waits so, on the servers the app is connected to, oldest first. */
+    fun open(): List<ProseWait> = if (vm.locked || held.isEmpty()) emptyList() else vm.sessions().flatMap { s ->
+        cardsOf(s.server.id, s.pane.copy(status = s.status)).filter { !s.blocked && (it.moved || !s.paneDraft && !s.commandPending) }
     }
 
-    /** How many of [serverId]'s panes wait so; without [AppViewModel.sessions], which asks for the server's state itself. */
-    fun waitingOn(serverId: String): Int = held.values.count { w -> w.serverId == serverId && vm.paneOn(serverId, w.pane.id)?.let { of(serverId, it.copy(status = vm.shownStatus(it, serverId))) } != null }
+    /** How many of [serverId]'s cards wait so; without [AppViewModel.sessions], which asks for the server's state itself. */
+    fun waitingOn(serverId: String): Int = held.values.count { w ->
+        w.serverId == serverId && vm.paneOn(serverId, w.pane.id)?.let { visible(serverId, it.copy(status = vm.shownStatus(it, serverId)), w) } != null
+    }
 
     // Only confirmed deliveries with a log item can be distinguished from the same words asked later.
     fun received(serverId: String, pane: Pane, q: TextQuestion, item: String?) {
         if (item.isNullOrBlank() || pane.sessionId.isNullOrBlank()) return
-        dismiss("sent|" + key(serverId, pane.id), receipt(pane, q, markOf(q, item)))
+        dismiss("sent|" + cardKey(serverId, pane.id, markOf(q, item)), receipt(pane, q, markOf(q, item)))
     }
 
     private fun receipt(pane: Pane, q: TextQuestion, mark: String): String {
@@ -312,8 +330,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         dismissedMarks.any { it.startsWith("sent|$key|") } && "sent|$key|${receipt(pane, q, mark)}" in dismissedMarks
 
     fun dismissed(serverId: String, paneId: String, q: TextQuestion, item: String?): Boolean {
-        val key = key(serverId, paneId)
         val mark = markOf(q, item)
+        val key = cardKey(serverId, paneId, mark)
         return dismissed(key, mark) || vm.paneOn(serverId, paneId)?.let { receivedBefore(key, it, q, mark) } == true
     }
 
@@ -324,8 +342,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         return words == nowWords && (item.isEmpty() || nowItem.isEmpty() || item == nowItem)
     }
 
-    /** For this message only, and still after the app starts again. One mark a pane: a hash of the words, never the words. */
-    fun dismiss(serverId: String, paneId: String, q: TextQuestion, item: String?) = dismiss(key(serverId, paneId), markOf(q, item))
+    /** For this message only, and still after the app starts again. One mark a card: a hash of the words, never the words. */
+    fun dismiss(serverId: String, paneId: String, q: TextQuestion, item: String?) = dismiss(cardKey(serverId, paneId, markOf(q, item)), markOf(q, item))
     fun dismiss(w: ProseWait) = dismiss(w.key, w.mark)
 
     private fun dismiss(key: String, mark: String) {
@@ -341,7 +359,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
      */
     fun note(serverId: String, p: Pane, q: TextQuestion, item: String?, moved: Boolean = false, askedAt: Long? = null) {
         if (!q.waits || p.agent == null) return
-        val key = key(serverId, p.id)
+        val key = cardKey(serverId, p.id, markOf(q, item))
         val was = held[key]
         val read = markOf(q, item)
         val same = was?.takeIf { it.mark.substringBefore('/') == read.substringBefore('/') && same(serverId, it.pane, p) }
@@ -386,17 +404,12 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         // hd236 B4: while herdr still names the session the pane was in before a restart, the log is
         // not the one the running process writes, so its last sentence is never a question.
         if (vm.liveSession(p.id)?.herdrStale == true) return
+        // 2.3.24: a card ends only on the answer that names its own question, so a question the agent has
+        // gone past stays until it is answered, dismissed, or the pane is gone. A newer question adds a card.
+        paneCards(serverId, p.id).filter { same(serverId, it.pane, p) && TextQuestion.ownAnswerInLog(items, it.question) }.forEach { end(it.key) }
         val open = withContext(Dispatchers.Default) { runCatching { TextQuestion.openInLog(items, p.atPrompt, p.agent) }.getOrNull() }
-        val key = key(serverId, p.id)
-        val was = held[key]?.takeIf { same(serverId, it.pane, p) }
-        val at = open?.let { times[it.item] }?.plus(offset)
-        if (was != null && !TextQuestion.has(items, was.question)) {
-            // The screen was ahead of the log, or the question is older than the part of the log that was read.
-            val wrote = items.any { TextQuestion.saidByYou(it) && (times[it.key]?.plus(offset) ?: 0L) >= was.since }
-            val newer = open != null && (was.mark.substringAfter('/').isNotEmpty() || at != null && at >= was.since)
-            if (!wrote && !newer) return
-        }
-        if (open == null) end(key) else note(serverId, p, open.question, open.item, open.moved, at)
+        if (open == null) return
+        note(serverId, p, open.question, open.item, open.moved, times[open.item]?.plus(offset))
     }
 
     /** A screen of a pane that is over. Its log decides instead when the app has read as far as this message. */
@@ -409,19 +422,20 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         readCommands(serverId, p, screen)
         val items = vm.cardItems(serverId, p.id)
         val (q, item) = withContext(Dispatchers.Default) { runCatching { questionOf(items, screen, p) }.getOrDefault(null to null) }
+        val text = sanitizeLivePaneText(screen)
+        val agent = canonicalAgent(p.agent.orEmpty())
+        val mine = paneCards(serverId, p.id).filter { same(serverId, it.pane, p) }
+        // A dialog over it says nothing about it.
+        if (mine.isNotEmpty() && detectPrompt(text, blocked = false, agent = p.agent) != null) return
+        // 2.3.24: only the card whose own question this answer names ends; any other message leaves every card.
+        mine.filter { TextQuestion.ownAnswerOnScreen(text, agent, it.question) }.forEach { end(it.key) }
         if (q?.waits == true) return note(serverId, p, q, item)
-        val key = key(serverId, p.id)
-        held[key]?.let { was ->
-            val text = sanitizeLivePaneText(screen)
-            // A dialog over it says nothing about it.
-            if (detectPrompt(text, blocked = false, agent = p.agent) != null) return
-            if (TextQuestion.answeredOnScreen(text, canonicalAgent(p.agent.orEmpty()), was.question)) return end(key)
+        for (w in mine.filter { held[it.key] == it }) {
             // 2.3.5: a panel or a redrawn screen can hide a question that still waits, so the log decides where it can be read.
-            if (!inReadLog(serverId, p, was)) held[key]?.takeIf { it.mark == was.mark }?.let { held[key] = it.copy(moved = true) }
-            return
+            if (!inReadLog(serverId, p, w)) held[w.key]?.takeIf { it.mark == w.mark }?.let { held[w.key] = it.copy(moved = true) }
         }
         // The open server's logs are read after each change of status as it is ([AppViewModel.catchUp]), but for the chat left last.
-        if (left(serverId, p)) readLog(serverId, p)
+        if (mine.isEmpty() && left(serverId, p)) readLog(serverId, p)
     }
 
     /** How often each agent was seen to start work, and the turn whose log was last read for a command. */
@@ -499,7 +513,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             val who = Follows.key(serverId, p)
             if (p.atPrompt) { atWork.remove(who); continue }
             looked.remove(who)
-            answeredMarks[key(serverId, p.id)]?.worked = true
+            answeredMarks.filterKeys { it.startsWith("${key(serverId, p.id)}|") }.values.forEach { it.worked = true }
             if (!atWork.add(who)) continue
             logRead.remove(who)
             failedLooks.remove(who)
@@ -544,7 +558,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         val who = Follows.key(serverId, p)
         if (failedLooks[who]?.let { it.next > clock() && it.connection === vm.clientFor(serverId)?.connectionIdentity } == true) return false
         val at = looked[who] ?: return true
-        return key(serverId, p.id) in held && clock() - at >= AGAIN_MS
+        return held.keys.any { it.startsWith("${key(serverId, p.id)}|") } && clock() - at >= AGAIN_MS
     }
 
     fun forget(serverId: String) {

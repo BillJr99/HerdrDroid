@@ -600,15 +600,19 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val proseWait = pane?.let { vm.prose.of(vm.current?.id.orEmpty(), it) }
     // The chat question's own card identity, from the same words the feed files.
     val chatIdentity = proseWait?.question?.words?.let { cardIdentity(paneId, it) }
+    // 2.3.24: every card this pane waits with files into its line; a different question adds one behind the open card.
+    val proseWaits = pane?.let { p -> vm.prose.open().filter { it.serverId == vm.current?.id && it.pane.id == p.id } }
     val cardTapConfirmed = {
         drawnIdentity != null && vm.confirmCardTap(vm.current?.id, paneId, drawnIdentity, drawnGeneration)
     }
     LaunchedEffect(paneId, vm.current?.id, questionCard?.question) {
         vm.fileCardDialog(paneId, questionCard?.question, System.currentTimeMillis())
     }
-    LaunchedEffect(paneId, vm.current?.id, proseWait?.question?.words) {
-        vm.fileCardChat(paneId, proseWait?.question?.words, proseWait?.since ?: System.currentTimeMillis(),
-            proseWait?.draft.orEmpty(), proseWait?.pick?.send)
+    LaunchedEffect(paneId, vm.current?.id, proseWaits?.map { Triple(it.question.words, it.draft, it.pick?.send) }) {
+        vm.fileCardChat(paneId, null, System.currentTimeMillis())
+        proseWaits.orEmpty().forEach {
+            vm.fileCardChat(paneId, it.question.words, it.since, it.draft, it.pick?.send)
+        }
     }
     androidx.compose.runtime.SideEffect {
         rawAnswerOn = rawAnswerWanted

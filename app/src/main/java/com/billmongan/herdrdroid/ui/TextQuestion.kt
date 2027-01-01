@@ -700,6 +700,22 @@ internal data class TextQuestion(val message: String, val question: String, val 
         internal fun answeredInLog(items: List<Item>, q: TextQuestion): Boolean =
             items.drop(items.indexOfLast { it is TextItem && asksIn(it.text, q) } + 1).any(::saidByYou)
 
+        /** 2.3.24: [text] is the answer that names [q] in front ([named]), which is what the app sends for a card. */
+        internal fun namesIt(q: TextQuestion, text: String): Boolean = text.startsWith(named(q, ""))
+
+        /** 2.3.24: [screen] shows the answer that names [q], wherever it is. A card ends only on that, not on any other message. */
+        internal fun ownAnswerOnScreen(screen: String, agent: String?, q: TextQuestion): Boolean {
+            val said = StringBuilder()
+            stripAnsi(withoutInputBox(screen, agent)).lines().forEach { said.append(key(it)) }
+            return said.indexOf(key(named(q, ""))) >= 0
+        }
+
+        /** 2.3.24: you answered [q] in the log with the answer that names it. A card ends only on that. */
+        internal fun ownAnswerInLog(items: List<Item>, q: TextQuestion): Boolean {
+            val named = key(named(q, ""))
+            return items.any { it is UserItem && saidByYou(it) && named in key(it.text) }
+        }
+
         /** 2.3.5: [now] has the paragraph of [q], or only the end of it. */
         internal fun showsPartOf(q: TextQuestion, now: TextQuestion): Boolean = evened(paragraphOf(q)).endsWith(evened(paragraphOf(now)))
 
@@ -821,7 +837,7 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
                 if (it) repliedTo = q.message
                 else if (repliedTo == q.message) repliedTo = null
                 // The list's row and the waiting mark go with the card, and come back with it.
-                if (it) vm.prose.answered(server, paneId) else if (pick != null) vm.prose.unanswered(server, paneId)
+                if (it) vm.prose.answered(server, paneId, q, item) else if (pick != null) vm.prose.unanswered(server, paneId, q, item)
             }
         }
     }
