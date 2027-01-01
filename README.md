@@ -1449,6 +1449,10 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 When an agent asks several questions on one card, the recommendations plugin requests advice for each unanswered question it can read. It groups those requests into one notice for the adviser. If the plugin can only read the screen, it saves each question as you reach it. If it skips a question, you can see why in **Waiting on you**.
 
+Tap **Run** to close the command card in Chat and **Waiting on you**. If the command has to wait, Chat shows why and offers **Cancel**. For a list of commands, **Cancel** stops the remaining commands. A command already on its way may still run.
+
+When you return to the app, pending Hermes cards show **Checking…** until Hermes confirms they still need an answer. You can answer a confirmed request while another conversation loads. In Hermes Telegram, later messages and tool output no longer hide the latest open request.
+
 Terminal waits for the live screen before sending a key or paste. If the question changes, review your input and tap **Send**. Hermes can accept a message while it works, even when an earlier message looks like a draft.
 
 ### 2.3.22
