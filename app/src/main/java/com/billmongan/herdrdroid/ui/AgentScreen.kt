@@ -585,14 +585,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // hd-async-questions-1231 part 7: this pane's one question line. The dialog and the question in the chat
     // file into it; a newer question waits behind the open card instead of covering it, and the bar above the
     // card says where the open card is and offers Next and Skip.
-    val cardLineTick = vm.cardLine.tick
+    val cardLineTick = vm.waiting.cardLine.tick
     val cardKey = cardLineKey(vm.current?.id, paneId)
     val drawnCard: CardItem? = remember(cardLineTick, questionCard?.question) {
-        questionCard?.let { vm.cardLine.line(cardKey).item(cardIdentity(paneId, it.question)) }
+        questionCard?.let { vm.waiting.cardLine.line(cardKey).item(cardIdentity(paneId, it.question)) }
     }
     val drawnIdentity = drawnCard?.identity
     val drawnGeneration = drawnCard?.generation ?: -1L
-    val lineOpenId = remember(cardLineTick) { vm.cardLine.line(cardKey).openId() }
+    val lineOpenId = remember(cardLineTick) { vm.waiting.cardLine.line(cardKey).openId() }
     val proseWait = pane?.let { vm.prose.of(vm.current?.id.orEmpty(), it) }
     // The chat question's own card identity, from the same words the feed files.
     val chatIdentity = proseWait?.question?.words?.let { cardIdentity(paneId, it) }
@@ -2745,8 +2745,8 @@ internal fun CardsInChat(showingTerminal: Boolean, paneId: String, state: androi
  */
 @Composable
 internal fun CardLineBar(vm: AppViewModel, serverId: String?, paneId: String) {
-    vm.cardLine.tick
-    val line = vm.cardLine.line(cardLineKey(serverId, paneId))
+    vm.waiting.cardLine.tick
+    val line = vm.waiting.cardLine.line(cardLineKey(serverId, paneId))
     val open = line.open()
     val count = line.openableCount()
     if (open == null && count == 0) return
@@ -2757,11 +2757,11 @@ internal fun CardLineBar(vm: AppViewModel, serverId: String?, paneId: String) {
             color = if (gone) Palette.Muted else Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.testTag("card-line-place"))
         Spacer(Modifier.weight(1f))
-        TextButton(onClick = { vm.cardLineNext(serverId, paneId) }, enabled = count > 1,
+        TextButton(onClick = { vm.waiting.cardLineNext(serverId, paneId) }, enabled = count > 1,
             modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-next")) { Text("Next") }
-        TextButton(onClick = { vm.cardLineSkip(serverId, paneId) }, enabled = count > 0,
+        TextButton(onClick = { vm.waiting.cardLineSkip(serverId, paneId) }, enabled = count > 0,
             modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-skip")) { Text("Skip") }
-        if (gone) TextButton(onClick = { vm.cardLineDismiss(serverId, paneId, open.identity) },
+        if (gone) TextButton(onClick = { vm.waiting.cardLineDismiss(serverId, paneId, open.identity) },
             modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-dismiss")) { Text("Dismiss") }
     }
 }

@@ -932,12 +932,6 @@ class AppViewModel internal constructor(
     internal val waiting by lazy { com.billmongan.herdrdroid.questions.WaitingOnYou(this) }
     /** 2.2.33: finished agents whose message ends with a question ([ProseQuestions]). */
     internal val prose by lazy { ProseQuestions(this) }
-    /**
-     * hd-async-questions-1231 part 7: one ordered question line per pane, owned here so a card opened on a
-     * pane's chat is the same open card the Waiting-for-you list shows. The server question queue (part 1)
-     * files into it later through [com.billmongan.herdrdroid.questions.CardSource.QUEUE].
-     */
-    internal val cardLine by lazy { com.billmongan.herdrdroid.questions.CardLineFeed() }
     /** The app is in front (the screens' own loops read nothing while it isn't, 1.4.0). */
     val inFront: Boolean get() = foreground
 

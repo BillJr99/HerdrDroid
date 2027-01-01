@@ -355,12 +355,12 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         asks = asks,
         askCard = { row ->
             val pane = vm.waiting.chat.paneFor(row)
-            vm.cardLine.tick
+            vm.waiting.cardLine.tick
             Box(Modifier.padding(horizontal = 12.dp)) {
                 Column(Modifier.fillMaxWidth()) {
                     // hd-async-questions-1231 part 7: the bar sits on the one row the line has open, so the
                     // Waiting page and the pane's chat show the same card and the same Next and Skip.
-                    if (vm.cardLine.line(cardLineKey(row.serverId, row.item.pane)).openId() ==
+                    if (vm.waiting.cardLine.line(cardLineKey(row.serverId, row.item.pane)).openId() ==
                         "ask|${row.item.id}|${row.item.digest}") {
                         CardLineBar(vm, row.serverId, row.item.pane)
                     }

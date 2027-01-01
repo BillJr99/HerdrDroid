@@ -143,7 +143,7 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
             arrival[item.identity] = ++seq
             insert(item.identity)
             // The first card in an empty line opens; a later arrival never opens itself.
-            if (openId == null && item.openable) openId = item.identity
+            if (openId == null && item.openable) open(item.identity)
             return true
         }
         val merged = merge(was, item, now)

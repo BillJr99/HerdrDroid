@@ -81,6 +81,7 @@ class CardLineTest {
         val line = line()
         line.arrive(chat("q1", 1))
         line.arrive(chat("q2", 2))
+        line.arrive(chat("q3", 3))
         line.skip()
         line.skip()
         assertEquals(3, line.openableCount())
@@ -100,8 +101,9 @@ class CardLineTest {
         line.arrive(chat("old", 1))
         line.arrive(chat("new", 5))
         line.arrive(dialog("blocks", 9))
-        assertEquals(listOf("blocks", "old", "new"), identities(line))
-        assertEquals("blocks", line.openId())
+        // The first card opened and stays open; the blocker sorts ahead of the other waiting card.
+        assertEquals(listOf("old", "blocks", "new"), identities(line))
+        assertEquals("old", line.openId())
     }
 
     @Test fun theOpenCardKeepsItsPlaceWhenABlockingCardArrives() {
@@ -110,10 +112,10 @@ class CardLineTest {
         line.arrive(chat("new", 5))
         assertEquals("old", line.openId())
         line.arrive(dialog("blocks", 9))
-        // The blocking card sorts ahead of the others, but the open card keeps its index.
-        assertEquals(listOf("blocks", "old", "new"), identities(line))
+        // The blocking card sorts ahead of the other waiting card, but the open card keeps its index.
+        assertEquals(listOf("old", "blocks", "new"), identities(line))
         assertEquals("old", line.openId())
-        assertEquals(2, line.place("old"))
+        assertEquals(1, line.place("old"))
     }
 
     @Test fun aRepeatOfTheOpenQuestionNeverClosesOrMovesIt() {

@@ -200,6 +200,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     val preview = com.billmongan.herdrdroid.WaitingPreview(vm)
     private var visit = 0L
 
+    /** hd-async-questions-1231 part 7: the one question line per pane, shared with every screen. */
+    internal val cardLine by lazy { CardLineFeed() }
+
     /** Keep just the count for the public notification that replaces the private one. */
     fun locked(): Int {
         val count = vm.openQuestionCount()

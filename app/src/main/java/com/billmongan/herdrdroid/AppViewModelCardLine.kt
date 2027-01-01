@@ -3,7 +3,7 @@ package com.billmongan.herdrdroid
 import com.billmongan.herdrdroid.questions.CardApproval
 
 /*
- * hd-async-questions-1231 part 7: the one question line's app-side door. [AppViewModel.cardLine] owns the
+ * hd-async-questions-1231 part 7: the one question line's app-side door. [WaitingOnYou.cardLine] owns the
  * lines; every screen reads and writes the same one, so a card opened in a pane's chat is the same open card
  * the Waiting-for-you list shows, and a new question waits behind it instead of covering it.
  *
@@ -22,7 +22,7 @@ internal fun cardIdentity(paneId: String, question: String): String =
 /** Files the live dialog [question] of [paneId]; a null question withdraws it. */
 internal fun AppViewModel.fileCardDialog(paneId: String, question: String?, since: Long,
     exact: Boolean = true, title: String = ""): Boolean =
-    cardLine.fileDialog(cardLineKey(current?.id, paneId), paneId, question, since, exact, title)
+    waiting.cardLine.fileDialog(cardLineKey(current?.id, paneId), paneId, question, since, exact, title)
 
 /**
  * Files the question in the agent's own message. It waits until it is answered, you write something newer in
@@ -30,11 +30,11 @@ internal fun AppViewModel.fileCardDialog(paneId: String, question: String?, sinc
  */
 internal fun AppViewModel.fileCardChat(paneId: String, question: String?, since: Long,
     draft: String = "", pick: String? = null): Boolean =
-    cardLine.fileChat(cardLineKey(current?.id, paneId), paneId, question, since, draft, pick)
+    waiting.cardLine.fileChat(cardLineKey(current?.id, paneId), paneId, question, since, draft, pick)
 
 /** Files one pane's server-queue requests, so approvals stand in the same line as its chat and dialog questions. */
 internal fun AppViewModel.fileCardApprovals(serverId: String, paneId: String, rows: List<CardApproval>): Boolean =
-    cardLine.fileApprovals(cardLineKey(serverId, paneId), rows)
+    waiting.cardLine.fileApprovals(cardLineKey(serverId, paneId), rows)
 
 /**
  * The card a tap was drawn for, only while it is still that card. A tap carries the identity and the
@@ -42,16 +42,16 @@ internal fun AppViewModel.fileCardApprovals(serverId: String, paneId: String, ro
  * nothing is answered, so no tap lands on the wrong card.
  */
 internal fun AppViewModel.confirmCardTap(serverId: String?, paneId: String, identity: String, generation: Long): Boolean =
-    cardLine.line(cardLineKey(serverId, paneId)).confirm(identity, generation) != null
+    waiting.cardLine.line(cardLineKey(serverId, paneId)).confirm(identity, generation) != null
 
 /** Opens the next card in the pane's line, without answering the open one. */
 internal fun AppViewModel.cardLineNext(serverId: String?, paneId: String): Boolean =
-    cardLine.nextCard(cardLineKey(serverId, paneId))
+    waiting.cardLine.nextCard(cardLineKey(serverId, paneId))
 
 /** Skips the open card to the end of the line and opens what follows it. */
 internal fun AppViewModel.cardLineSkip(serverId: String?, paneId: String): Boolean =
-    cardLine.skipCard(cardLineKey(serverId, paneId))
+    waiting.cardLine.skipCard(cardLineKey(serverId, paneId))
 
 /** Takes a gone card off the screen and opens whatever follows it. */
 internal fun AppViewModel.cardLineDismiss(serverId: String?, paneId: String, identity: String): Boolean =
-    cardLine.dismiss(cardLineKey(serverId, paneId), identity)
+    waiting.cardLine.dismiss(cardLineKey(serverId, paneId), identity)
