@@ -177,13 +177,20 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
         val exact = was.exact || item.exact
         // The source that can answer exactly wins, whichever came second.
         val source = if (item.exact && !was.exact) item.source else was.source
-        val title = if (item.exact && !was.exact) item.title else was.title.ifEmpty { item.title }
+        // The exact source's words win; two sources of equal authority leave the newest statement of the
+        // question, so a question restated differently is a change and not the same card again.
+        val title = when {
+            item.exact && !was.exact -> item.title
+            was.exact && !item.exact -> was.title.ifEmpty { item.title }
+            else -> item.title.ifEmpty { was.title }
+        }
         val since = minOf(was.since, item.since)
         val blocks = was.blocks || item.blocks
-        // Nothing a reader can see changed, so the generation stands: the same ask filed again by a second
-        // source is not a new card, and a tap aimed at the old one still lands.
         val folded = CardItem(item.identity, source, blocks, since, exact, title, state, draft, pick,
             generation = was.generation, gone = false)
+        // Nothing a reader can see changed, so the generation stands: the same ask filed again by a second
+        // source is not a new card, and a tap aimed at the old one still lands. A change to the question's
+        // own words is a new card, so the generation bumps.
         if (folded == was) return was
         return folded.copy(generation = was.generation + 1)
     }

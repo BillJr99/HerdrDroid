@@ -2762,13 +2762,15 @@ internal fun CardsInChat(showingTerminal: Boolean, paneId: String, state: androi
 internal fun CardLineBar(vm: AppViewModel, serverId: String?, paneId: String) {
     vm.waiting.cardLine.tick
     val line = vm.waiting.cardLine.line(cardLineKey(serverId, paneId))
+    val shown = line.shown()
     val open = line.open()
     val count = line.openableCount()
-    if (open == null && count == 0) return
-    val gone = open?.gone == true
+    if (shown == null && open == null) return
+    // A gone open card with nothing left to answer is the bar's own trace: it says so and offers Dismiss.
+    val gone = shown == null && open?.gone == true
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (gone) "No longer asked" else "${open?.let { line.place(it.identity) } ?: 0} of $count",
+        Text(if (gone) "No longer asked" else "${shown?.let { line.place(it.identity) } ?: 0} of $count",
             color = if (gone) Palette.Muted else Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.testTag("card-line-place"))
         Spacer(Modifier.weight(1f))
@@ -2776,7 +2778,7 @@ internal fun CardLineBar(vm: AppViewModel, serverId: String?, paneId: String) {
             modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-next")) { Text("Next") }
         TextButton(onClick = { vm.cardLineSkip(serverId, paneId) }, enabled = count > 0,
             modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-skip")) { Text("Skip") }
-        if (gone) TextButton(onClick = { vm.cardLineDismiss(serverId, paneId, open.identity) },
+        if (gone) TextButton(onClick = { vm.cardLineDismiss(serverId, paneId, open!!.identity) },
             modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-dismiss")) { Text("Dismiss") }
     }
 }

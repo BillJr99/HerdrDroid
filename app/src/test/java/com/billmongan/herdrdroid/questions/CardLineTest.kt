@@ -182,6 +182,7 @@ class CardLineTest {
         assertTrue(line.isCurrent("q1", drawn))
         line.arrive(chat("q1", 1, title = "second"))
         assertFalse("the card changed under the tap", line.isCurrent("q1", drawn))
+        assertEquals("second", line.item("q1")?.title)
         assertTrue(line.isCurrent("q1", line.item("q1")!!.generation))
     }
 
