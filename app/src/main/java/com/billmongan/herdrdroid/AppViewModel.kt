@@ -12595,7 +12595,8 @@ class AppViewModel internal constructor(
         internal val blockedAt: Long = 0L,
         internal val recovering: Boolean = false,
         internal val report: String? = null,
-        internal val splitLabel: String? = null) {
+        internal val splitLabel: String? = null,
+        internal val bangWait: com.billmongan.herdrdroid.questions.BangWait? = null) {
         /** 2.2.20: nothing sends it without a tap, so it holds the later rows of its pane too. */
         internal val stuck: Boolean get() = (needsTap || mayHaveSent) && !inFlight()
 
@@ -13156,7 +13157,8 @@ class AppViewModel internal constructor(
         runGuardedPaneWrite(origin, { result ->
             if (queuedById(q.id)?.sending != true) return@runGuardedPaneWrite
             fun back(note: String?, tap: Boolean, maybe: Boolean = false) = updateQueued(q.id) {
-                it.copy(sending = false, leaving = false, needsTap = tap, mayHaveSent = maybe, note = note)
+                it.copy(sending = false, leaving = false, needsTap = tap, mayHaveSent = maybe, note = note,
+                    bangWait = note?.let { com.billmongan.herdrdroid.questions.bangAutomaticWait(why) })
             }
             val unknown = result == LoginResult.MAYBE_SENT || started && why == null
             // Nothing of it was typed this time, and an earlier try did not leave that open either.

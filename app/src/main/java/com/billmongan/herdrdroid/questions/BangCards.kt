@@ -99,9 +99,10 @@ internal enum class BangState { READY, QUEUED, SENDING, RAN, MAYBE, FAILED }
  */
 internal data class BangRun(val state: BangState, val rowId: Long? = null, val note: String? = null, val tab: CommandTab? = null,
     val askedAt: Long = 0, val tries: Int = 0, val rows: List<Long> = emptyList(), val sent: Int = 0, val unsure: Int = 0,
-    val receipt: BangReceipt? = null, val inputKey: String? = null) {
+    val receipt: BangReceipt? = null, val inputKey: String? = null, val wait: BangWait? = null) {
     /** You tapped Run and the app has the rest to do: nothing waits for you. */
     val pending: Boolean get() = state == BangState.QUEUED || state == BangState.SENDING
+    fun hidesQueueRow(cardVisible: Boolean) = cardVisible && (state == BangState.FAILED || state == BangState.MAYBE)
     val tapped: Boolean get() = pending || state == BangState.RAN
 }
 
@@ -453,7 +454,7 @@ internal fun AppViewModel.bangRun(card: BangCard): BangRun {
     val rowId = if (run.rows.isEmpty()) run.rowId else run.rows.firstOrNull { id -> queued.any { it.id == id } } ?: return ready
     val now = if (rowId == null) run else {
         val row = queued.firstOrNull { it.id == rowId } ?: return ready
-        run.copy(rowId = rowId, note = row.note, state = when {
+        run.copy(rowId = rowId, note = row.note, wait = row.bangWait, state = when {
             row.inFlight() -> BangState.SENDING
             row.mayHaveSent -> BangState.MAYBE
             row.needsTap -> BangState.FAILED
@@ -468,15 +469,15 @@ internal fun AppViewModel.bangRun(card: BangCard): BangRun {
     if (before != null) return now.copy(note = "Waits for your answer on the ${if (before.command) "command" else "message"} before it.")
     // hd235: a queued command never sits silent. Each thing that can hold it has its own line; what none of them names
     // goes at once, and a card that has said nothing for two seconds says so.
-    if (linkDown) return now.copy(note = "It runs by itself once the app is connected again. If the app closes first, the card asks again.")
-    if (locked) return now.copy(note = "Runs by itself once the app is unlocked.")
+    if (linkDown) return now.copy(wait = BangWait.OFFLINE, note = "It runs by itself once the app is connected again. If the app closes first, the card asks again.")
+    if (locked) return now.copy(wait = BangWait.LOCKED, note = "Runs by itself once the app is unlocked.")
     if (row != null) {
         pane(card.paneId)?.let { live ->
-            if (!live.status.over) return now.copy(note = "Waits until ${live.agentName} is done with this turn, then runs by itself.")
+            if (!live.status.over) return now.copy(wait = BangWait.WORKING, note = "Waits until ${live.agentName} is done with this turn, then runs by itself.")
             if (waiting.open().any { it.serverId == card.serverId && it.item.pane == live.id }) return now.copy(note = "Waits while ${live.agentName} asks you something, then runs by itself.")
         }
         val held = android.os.SystemClock.elapsedRealtime() - maxOf(row.askedAt, row.triedAt)
-        if (held >= 2_000L) return now.copy(note = "Runs in a moment: the app could not read ${card.pane.agentName}'s input box just now.")
+        if (held >= 2_000L) return now.copy(wait = BangWait.UNREADABLE, note = "Runs in a moment: the app could not read ${card.pane.agentName}'s input box just now.")
     }
     return now
 }
@@ -561,6 +562,16 @@ internal suspend fun AppViewModel.checkBangLog(
     settleTakenBangs(q.serverId, target.pane, items, Transcript.labelTimesOf(read.items), emptyList())
     flashNote("Already in ${target.pane.agentName}'s chat, so nothing was sent again.")
     return false
+}
+
+internal enum class BangWait(val label: String) {
+    OFFLINE("Offline"), LOCKED("App locked"), WORKING("Agent busy"), UNREADABLE("Retrying read")
+}
+
+internal fun bangAutomaticWait(why: Herdr.BangSend?): BangWait? = when (why) {
+    Herdr.BangSend.NOT_IDLE -> BangWait.WORKING
+    Herdr.BangSend.NOT_CHECKED, null -> BangWait.UNREADABLE
+    else -> null
 }
 
 internal fun bangWaitNote(why: Herdr.BangSend?, agent: String, force: Boolean): String? = when (why) {

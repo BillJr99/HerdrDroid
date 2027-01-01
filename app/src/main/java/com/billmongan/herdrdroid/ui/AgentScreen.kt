@@ -1357,6 +1357,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 val card = if (q.command) vm.bangCards.ofRow(q.id) else null
                 if (card != null && pane != null && card.sameOccupant(pane)) {
                     val run = vm.bangRun(card)
+                    if (run.hidesQueueRow(inChat &&
+                        (prompt == null || card.key in bangPlaces.below) &&
+                        vm.bangCardsInPane(pane, includeReceipts = true).any { it.key == card.key })) return@forEachIndexed
                     if (run.pending) {
                         if (run.rowId == q.id) androidx.compose.runtime.key(card.key) { BangCommandCardFor(vm, card) }
                         return@forEachIndexed

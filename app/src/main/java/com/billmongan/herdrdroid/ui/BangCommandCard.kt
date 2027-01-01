@@ -136,27 +136,28 @@ internal fun BangCommandCard(
     onEdit: () -> Unit = {},
 ) {
     if (run.pending && shell == null) {
-        val index = run.sent + run.unsure
+        val index = (run.sent + run.unsure).coerceIn(0, card.request.steps.lastIndex.coerceAtLeast(0))
         val command = card.preview.lineSequence().elementAtOrNull(index).orEmpty()
+        val detail = run.note.takeIf { run.state == BangState.QUEUED && run.wait == null }
         val why = when {
             run.state == BangState.SENDING -> "Sending…"
-            run.note == null -> "Waiting for ${card.agentName}"
-            run.note.contains("connected again") -> "Offline"
-            run.note.contains("unlocked") -> "App locked"
-            run.note.contains("this turn") -> "Agent busy"
-            run.note.contains("input box") -> "Input busy"
-            run.note.contains("asks you") -> "Question open"
-            else -> run.note
+            detail != null -> null
+            else -> run.wait?.label ?: "Waiting for ${card.agentName}"
         }
-        val status = if (card.several) "${index + 1} of ${card.request.steps.size} · $why" else why
-        Row(modifier.fillMaxWidth().testTag("bang-pending"), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(command, Modifier.weight(1f), fontFamily = Fonts.Mono, fontSize = 12.sp, color = Palette.Ink,
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Text(status, Modifier.weight(1.3f).testTag("bang-state"), fontSize = 12.sp, color = Palette.Muted,
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            TextButton(onClick = onStop, enabled = run.state == BangState.QUEUED || card.several,
-                modifier = Modifier.testTag("bang-stop")) { Text("Cancel") }
+        val progress = if (card.several) "${index + 1} of ${card.request.steps.size}" else null
+        Column(modifier.fillMaxWidth().testTag("bang-pending")) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(command, Modifier.weight(1f), fontFamily = Fonts.Mono, fontSize = 12.sp, color = Palette.Ink,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                if (progress != null || why != null) {
+                    Text(listOfNotNull(progress, why).joinToString(" · "), Modifier.weight(1.3f).testTag("bang-state"),
+                        fontSize = 12.sp, color = Palette.Muted)
+                }
+                TextButton(onClick = onStop, enabled = run.state == BangState.QUEUED || card.several,
+                    modifier = Modifier.testTag("bang-stop")) { Text("Cancel") }
+            }
+            if (detail != null) Text(detail, Modifier.fillMaxWidth().testTag("bang-detail"), fontSize = 12.sp, color = Palette.Muted)
         }
         return
     }

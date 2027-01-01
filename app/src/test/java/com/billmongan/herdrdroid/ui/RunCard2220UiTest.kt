@@ -1,6 +1,15 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.questions.BangWait
+import com.billmongan.herdrdroid.questions.bangAutomaticWait
+import com.billmongan.herdrdroid.questions.bangWaitNote
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,13 +76,54 @@ class RunCard2220UiTest {
         rule.onNodeWithTag("bang-run").assertIsEnabled()
     }
 
+    @Test fun instructionsWrapAtBothFontSizesAndOnlyAutomaticWaitsUseShortLabels() {
+        var scale by mutableStateOf(1f)
+        var run by mutableStateOf(BangRun(BangState.QUEUED))
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                BangCommandCard(card("pwd"), run, {}, {}, {}, Modifier.width(260.dp))
+            }
+        }
+        val reasons = listOf(Herdr.BangSend.DRAFT, Herdr.BangSend.ASKING, Herdr.BangSend.HELPER_VIEW,
+            Herdr.BangSend.NO_SHELL_MODE).map {
+            assertEquals(null, bangAutomaticWait(it))
+            checkNotNull(bangWaitNote(it, "Agent", true))
+        } + listOf("Waits for your answer on the command before it.", "Waits while Agent asks you something, then runs by itself.")
+        for (size in listOf(1f, 2f)) {
+            for (note in reasons) {
+                rule.runOnIdle { scale = size; run = BangRun(BangState.QUEUED, note = note) }
+                val node = rule.onNodeWithTag("bang-detail").assertTextEquals(note).fetchSemanticsNode()
+                val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layout)
+                assertTrue(layout.single().let { !it.hasVisualOverflow && !it.isLineEllipsized(it.lineCount - 1) })
+            }
+            for (reason in BangWait.values()) {
+                rule.runOnIdle { run = BangRun(BangState.QUEUED, note = "Different wording", wait = reason) }
+                rule.onNodeWithText(reason.label).assertExists()
+            }
+        }
+        assertEquals(BangWait.WORKING, bangAutomaticWait(Herdr.BangSend.NOT_IDLE))
+        assertEquals(BangWait.UNREADABLE, bangAutomaticWait(Herdr.BangSend.NOT_CHECKED))
+    }
+
+    @Test fun onlyVisibleFailureCardsReplaceTheirQueueRows() {
+        for (state in listOf(BangState.FAILED, BangState.MAYBE)) {
+            assertTrue(BangRun(state).hidesQueueRow(true))
+            assertTrue(!BangRun(state).hidesQueueRow(false))
+        }
+    }
+
     @Test fun aGroupShowsOnlyTheCurrentCommandAndPosition() {
         val request = BangCommands.find("Please run these yourself:\n\n```\n! echo one\necho two\necho three\necho four\necho five\n```").single()
+        var sent by mutableStateOf(1)
         rule.setContent {
-            BangCommandCard(card("pwd").copy(request = request), BangRun(BangState.QUEUED, rowId = 2, sent = 1), {}, {}, {})
+            BangCommandCard(card("pwd").copy(request = request), BangRun(BangState.QUEUED, rowId = 2, sent = sent), {}, {}, {})
         }
         rule.onNodeWithText("2 of 5", substring = true).assertExists()
         rule.onNodeWithText("! echo two").assertExists()
+        rule.runOnIdle { sent = 5 }
+        rule.onNodeWithText("5 of 5", substring = true).assertExists()
+        rule.onNodeWithText("! echo five").assertExists()
         rule.onNodeWithText("Cancel").assertExists()
     }
 
