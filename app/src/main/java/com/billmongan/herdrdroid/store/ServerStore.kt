@@ -634,6 +634,14 @@ class AppPrefs(context: Context) {
         set(v) = prefs.edit().putString("quotaHistory", v).apply()
 
     /**
+     * 2.3.24: every reset the app has seen for each server, agent and usage window, as JSON. Pace uses the
+     * distance between two of them when neither the provider nor the label names the window length.
+     */
+    var quotaResets: String
+        get() = prefs.getString("quotaResets", "{}") ?: "{}"
+        set(v) = prefs.edit().putString("quotaResets", v).apply()
+
+    /**
      * Usage dialogs the app opened and hasn't yet confirmed closed (2.1.4), as a JSON array of
      * {server, pane, agent, at, failures}: kept so that after the app is closed or killed the next
      * check or send closes it first.
@@ -688,8 +696,13 @@ class AppPrefs(context: Context) {
                             durationSeconds = it.optLong("duration").takeIf { seconds -> seconds > 0 },
                             observedReset = if (it.has("observedReset")) {
                                 it.optLong("observedReset").takeIf { time -> time in 1L..r.getLong("at") }
-                            } else lastRefill(history?.optJSONArray("$serverId|$agent"), it.getString("label"), r.getLong("at")))
-                    },
+                            } else lastRefill(history?.optJSONArray("$serverId|$agent"), it.getString("label"), r.getLong("at")),
+                            pace = it.optJSONObject("pace")?.let { p ->
+                                com.billmongan.herdrdroid.herdr.PaceWindow(
+                                    p.optLong("start"), p.optLong("end"), p.optBoolean("estimated"),
+                                )
+                            },
+                        )
                 )
             }
         }.getOrDefault(emptyMap())
@@ -702,7 +715,8 @@ class AppPrefs(context: Context) {
             r.items.forEach {
                 items.put(JSONObject().put("label", it.label).put("used", it.usedPercent).put("reset", it.resets ?: "").put("group", it.group ?: "")
                     .put("estimated", it.estimated).put("real", it.realPercent).put("manual", it.manual)
-                    .put("duration", it.durationSeconds).put("observedReset", it.observedReset ?: 0L))
+                    .put("duration", it.durationSeconds).put("observedReset", it.observedReset ?: 0L)
+                    .put("pace", it.pace?.let { p -> JSONObject().put("start", p.start).put("end", p.end).put("estimated", p.estimated) }))
             }
             o.put(agent, JSONObject().put("at", r.at).put("estimated", r.estimated).put("items", items))
         }

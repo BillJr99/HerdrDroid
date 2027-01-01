@@ -35,11 +35,12 @@ internal fun windowLengthMs(label: String, reset: Long, zone: ZoneId): Long? {
 }
 
 /**
- * When a quota [item]'s window began: its explicit duration when it has one, else its label's rule.
- * Older saved readings may have only the label.
+ * When a quota [item]'s window began: its explicit duration when it has one, else its label's rule, and for an
+ * agent whose plan has no known length (Vibe, Kiro) the calendar month ending at [reset]. Older saved readings may
+ * have only the label.
  */
-internal fun usageWindowStart(item: QuotaItem, reset: Long, zone: ZoneId): Long? {
-    val nominal = nominalStart(item, reset, zone) ?: return null
+internal fun usageWindowStart(item: QuotaItem, reset: Long, zone: ZoneId, agent: String? = null): Long? {
+    val nominal = nominalStart(item, reset, zone, agent) ?: return null
     return item.observedReset?.takeIf { it in nominal until reset } ?: nominal
 }
 
@@ -76,11 +77,18 @@ internal fun QuotaReading.afterResets(previous: QuotaReading?): QuotaReading {
 internal fun refill(before: Double, after: Double): Boolean =
     (before > 0 && after == 0.0) || usageChange(before, after) == UsageChange.Reset
 
-private fun nominalStart(item: QuotaItem, reset: Long, zone: ZoneId): Long? {
+private fun nominalStart(item: QuotaItem, reset: Long, zone: ZoneId, agent: String? = null): Long? {
     val seconds = item.durationSeconds
     if (seconds != null) return seconds.takeIf { it > 0 && it <= reset / 1000 }?.let { reset - it * 1000 }
-    return windowStart(item.label, reset, zone)
-        ?: parsedDurationSeconds(item.label)?.takeIf { it > 0 && it <= reset / 1000 }?.let { reset - it * 1000 }
+    windowStart(item.label, reset, zone)?.let { return it }
+    parsedDurationSeconds(item.label)?.let { parsed ->
+        return parsed.takeIf { it > 0 && it <= reset / 1000 }?.let { reset - it * 1000 }
+    }
+    // Vibe's gauge and Kiro's report can name a reset without a length; their pace is the calendar month.
+    if (isMonthDefaultAgent(agent)) {
+        return windowStart("Kiro monthly", reset, zone)
+    }
+    return null
 }
 
 /**
