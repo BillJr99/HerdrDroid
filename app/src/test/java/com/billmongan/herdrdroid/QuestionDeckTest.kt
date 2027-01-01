@@ -269,17 +269,24 @@ class QuestionDeckTest {
             deck.drafts[key] = QuestionDraft(texts = mapOf(0 to text))
         }
         val registry = androidx.compose.runtime.saveable.SaveableStateRegistry(null) { true }
-        val state = androidx.compose.runtime.mutableStateOf(registry)
+        // Recreate the same composition path. Keying it by registry would change the saved-state key.
+        val state = androidx.compose.runtime.mutableStateOf<androidx.compose.runtime.saveable.SaveableStateRegistry?>(registry)
         rule.setContent {
-            androidx.compose.runtime.key(state.value) {
+            if (state.value != null) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.runtime.saveable.LocalSaveableStateRegistry provides state.value
                 ) { QuestionDeck(vm) }
             }
         }
+        val saved = rule.runOnIdle {
+            registry.performSave().also {
+                assertTrue(it.toString().contains("keep"))
+                assertFalse(it.toString().contains("private reply"))
+                state.value = null
+            }
+        }
+        rule.onNodeWithTag("question-deck").assertDoesNotExist()
         rule.runOnIdle {
-            val saved = registry.performSave()
-            assertFalse(saved.toString().contains("private reply"))
             deck.drafts.clear()
             tool.page = tool.list(tool.item(), publicItem(2), publicItem(3, "b"))
             load(tool)
