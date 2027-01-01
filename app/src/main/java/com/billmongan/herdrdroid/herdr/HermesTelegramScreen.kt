@@ -29,7 +29,7 @@ internal object HermesTelegramScreen {
     private val STATUS = listOf(
         Regex("""^--- .* ---$"""), Regex("""^\(.*\)$"""), Regex("""^! .*"""), Regex("""^Sent \(.*\)$"""),
         Regex("""^connected( \(.*\))?$"""), Regex("""^No (pending|messaging|such) .*"""), Regex("""^Not attached.*"""),
-        Regex("""^Hermes Telegram\. /help for commands\.$"""), Regex("""^(approval|clarify) answered: .*"""),
+        Regex("""^Hermes Telegram\. /help for commands\.$"""), Regex("""^(approval|clarify)( #\d+)? (answered: .*|skipped)$"""),
         Regex("""^Unknown command; /help$"""), Regex("""^Usage: /.*"""),
     )
 
