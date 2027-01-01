@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.questions.CardApproval
-import com.billmongan.herdrdroid.questions.CardItem
 
 /*
  * hd-async-questions-1231 part 7: the one question line's app-side door. [AppViewModel.cardLine] owns the
@@ -37,16 +36,13 @@ internal fun AppViewModel.fileCardChat(paneId: String, question: String?, since:
 internal fun AppViewModel.fileCardApprovals(serverId: String, paneId: String, rows: List<CardApproval>): Boolean =
     cardLine.fileApprovals(cardLineKey(serverId, paneId), rows)
 
-/** The pane's open card, the one both views show. */
-internal fun AppViewModel.cardLineOpenCard(serverId: String?, paneId: String): CardItem? =
-    cardLine.line(cardLineKey(serverId, paneId)).open()
-
-/** 1-based place of the open card among the pane's openable cards, and how many there are. */
-internal fun AppViewModel.cardLinePlace(serverId: String?, paneId: String): Pair<Int, Int> {
-    val line = cardLine.line(cardLineKey(serverId, paneId))
-    val open = line.open()
-    return (open?.let { line.place(it.identity) } ?: 0) to line.openableCount()
-}
+/**
+ * The card a tap was drawn for, only while it is still that card. A tap carries the identity and the
+ * generation of the card it was drawn for; if the line changed between finger down and up, this is false and
+ * nothing is answered, so no tap lands on the wrong card.
+ */
+internal fun AppViewModel.confirmCardTap(serverId: String?, paneId: String, identity: String, generation: Long): Boolean =
+    cardLine.line(cardLineKey(serverId, paneId)).confirm(identity, generation) != null
 
 /** Opens the next card in the pane's line, without answering the open one. */
 internal fun AppViewModel.cardLineNext(serverId: String?, paneId: String): Boolean =
@@ -56,23 +52,6 @@ internal fun AppViewModel.cardLineNext(serverId: String?, paneId: String): Boole
 internal fun AppViewModel.cardLineSkip(serverId: String?, paneId: String): Boolean =
     cardLine.skipCard(cardLineKey(serverId, paneId))
 
-/** Opens a named card of the pane's line (the Waiting-for-you list's own row). */
-internal fun AppViewModel.cardLineOpen(serverId: String?, paneId: String, identity: String): Boolean =
-    cardLine.openCard(cardLineKey(serverId, paneId), identity)
-
-/** Takes a card whose source went away off the screen and opens what follows it. */
+/** Takes a gone card off the screen and opens whatever follows it. */
 internal fun AppViewModel.cardLineDismiss(serverId: String?, paneId: String, identity: String): Boolean =
     cardLine.dismiss(cardLineKey(serverId, paneId), identity)
-
-/**
- * The card a tap was drawn for, only while it is still that card. A tap carries the identity and the
- * generation of the card it was drawn for; if the line changed between finger down and up, this is false and
- * nothing is answered, so no tap lands on the wrong card.
- */
-internal fun AppViewModel.confirmCardTap(serverId: String?, paneId: String, identity: String, generation: Long): Boolean =
-    cardLine.line(cardLineKey(serverId, paneId)).confirm(identity, generation) != null
-
-/** Answers the card a tap was drawn for, with the words and the pick it carries. */
-internal fun AppViewModel.answerCard(serverId: String?, paneId: String, identity: String, generation: Long,
-    draft: String = "", pick: String? = null): Boolean =
-    cardLine.answer(cardLineKey(serverId, paneId), identity, generation, draft, pick)

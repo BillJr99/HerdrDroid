@@ -191,7 +191,6 @@ import com.billmongan.herdrdroid.cardLineKey
 import com.billmongan.herdrdroid.confirmCardTap
 import com.billmongan.herdrdroid.fileCardChat
 import com.billmongan.herdrdroid.fileCardDialog
-import com.billmongan.herdrdroid.answerCard
 import com.billmongan.herdrdroid.cardLineNext
 import com.billmongan.herdrdroid.cardLineSkip
 import com.billmongan.herdrdroid.cardLineDismiss
@@ -594,14 +593,15 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val drawnIdentity = drawnCard?.identity
     val drawnGeneration = drawnCard?.generation ?: -1L
     val lineOpenId = remember(cardLineTick) { vm.cardLine.line(cardKey).openId() }
-    val chatIdentity = questionCard?.let { cardIdentity(paneId, it.question) }
+    val proseWait = pane?.let { vm.prose.of(vm.current?.id.orEmpty(), it) }
+    // The chat question's own card identity, from the same words the feed files.
+    val chatIdentity = proseWait?.question?.words?.let { cardIdentity(paneId, it) }
     val cardTapConfirmed = {
         drawnIdentity != null && vm.confirmCardTap(vm.current?.id, paneId, drawnIdentity, drawnGeneration)
     }
     LaunchedEffect(paneId, vm.current?.id, questionCard?.question) {
         vm.fileCardDialog(paneId, questionCard?.question, System.currentTimeMillis())
     }
-    val proseWait = pane?.let { vm.prose.of(vm.current?.id.orEmpty(), it) }
     LaunchedEffect(paneId, vm.current?.id, proseWait?.question?.words) {
         vm.fileCardChat(paneId, proseWait?.question?.words, proseWait?.since ?: System.currentTimeMillis(),
             proseWait?.draft.orEmpty(), proseWait?.pick?.send)
@@ -826,7 +826,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                       vm.paneTextPane == paneId && liveScreenText.isBlank()), screenText,
                   answerDraft?.text, { setAnswerDraft(it) },
                   onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
-                  cardIdentity = drawnIdentity, cardGeneration = drawnGeneration, confirmTap = cardTapConfirmed)
+                  confirmTap = cardTapConfirmed)
           }
         } ?: vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) } ?: if (backgroundDrawer) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -2458,10 +2458,10 @@ private fun QuestionCardBlock(
     typed: String?, setAnswerDraft: (AppViewModel.ChatAnswerDraft?) -> Unit,
     onShowTerminal: () -> Unit,
     /**
-     * hd-async-questions-1231 part 7: the identity and generation of the card this one was drawn for, and
-     * [confirmTap], false once the line changed under the finger, so the tap lands on nothing.
+     * hd-async-questions-1231 part 7: the identity and generation of the card this one was drawn for, carried
+     * by [confirmTap]. It is false once the line changed under the finger, so the tap lands on nothing.
      */
-    cardIdentity: String? = null, cardGeneration: Long = -1L, confirmTap: () -> Boolean = { true },
+    confirmTap: () -> Boolean = { true },
 ) {
     val questionScope = androidx.compose.runtime.rememberCoroutineScope()
     // The transcript already shows prose and attachments. The parsed question has no
