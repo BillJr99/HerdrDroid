@@ -26,6 +26,8 @@ class QuestionDeckTest {
         val calls = mutableListOf<String>()
         var replyBody = ""
         var modern = true
+        var readExit = 0
+        var rejectPrivate = false
         var waitList: CompletableDeferred<Unit>? = null
         var onWrite: suspend () -> Unit = {}
         fun item(n: Int = 1, digit: String = "a", state: String = "open") = """{"id":"QN-0000000$n",
@@ -37,7 +39,12 @@ class QuestionDeckTest {
             if (" question-queue " !in command) return super.immediate(command, timeoutSeconds, expectedConnection)
             calls += command
             if ("'info'" in command) return ExecResult(0, """{"v":1,"ok":true,"plugin_id":"herdrdroid.questions","answer_stdin":$modern}""", "")
-            if ("'list'" in command) { waitList?.await(); return ExecResult(0, page, "") }
+            if ("'list'" in command) {
+                waitList?.await()
+                if (readExit < 0) throw java.io.IOException("disconnected")
+                if (rejectPrivate && "'--private'" in command) return ExecResult(5, "", "")
+                return ExecResult(readExit, page, "")
+            }
             onWrite()
             return ExecResult(2, "", "usage")
         }
@@ -160,14 +167,107 @@ class QuestionDeckTest {
         rule.onNodeWithText("1 more waiting").assertExists()
     }
 
-    @Test fun endedOrMalformedRowsLeaveTheLastPane() = rig { tool, _ ->
+    @Test fun endedRowsLeaveTheLastPane() = rig { tool, _ ->
         val line = vm.waiting.cardLine.line(cardLineKey(tool.server.id, "p1"))
         for (page in listOf(tool.list(), tool.list(tool.item(state = "withdrawn")), tool.list(tool.item(state = "answered")),
-            tool.list(tool.item().replace("200", "100")), tool.list(tool.item().replace("{", "{\"status\":\"expired\",")), "bad")) {
+            tool.list(tool.item().replace("200", "100")), tool.list(tool.item().replace("{", "{\"status\":\"expired\",")))) {
             tool.page = tool.list(tool.item()); load(tool)
             assertEquals(1, line.identities().size)
             tool.page = page; load(tool)
             assertTrue(deck.visible().isEmpty() && line.identities().isEmpty())
+        }
+    }
+
+    @Test fun failedReadsKeepPicksButBlockUntilFresh() = rig { tool, _ ->
+        load(tool)
+        val row = deck.visible().single()
+        val draft = QuestionDraft(texts = mapOf(0 to "unfinished"))
+        deck.drafts[row.identity] = draft
+        for (exit in listOf(1, -1, 0)) {
+            tool.readExit = exit
+            tool.page = "bad"
+            load(tool)
+            assertEquals(row.identity, deck.visible().single().identity)
+            assertEquals(draft, deck.drafts[row.identity])
+            assertFalse(deck.start(row.serverId, row.item))
+        }
+        rule.setContent { QuestionDeck(vm) }
+        rule.onNodeWithText("Not updated since", substring = true).assertExists()
+        rule.onNodeWithTag("question-answer-QN-00000001").assertIsNotEnabled()
+        tool.page = tool.list(tool.item())
+        rule.runOnIdle { load(tool) }
+        rule.onNodeWithTag("question-answer-QN-00000001").assertIsEnabled()
+        rule.onNodeWithText("unfinished").assertExists()
+        tool.readExit = 127
+        rule.runOnIdle { load(tool) }
+        assertTrue(deck.visible().isEmpty() && deck.drafts.isEmpty())
+    }
+
+    @Test fun unconfirmedSurvivesFailedRecheckAndNavigation() = rig { tool, _ ->
+        load(tool)
+        val row = deck.visible().single()
+        tool.onWrite = { tool.readExit = -1; throw java.io.IOException() }
+        runBlocking { vm.sendQuestionAnswer(row.serverId, row.item, answer) }
+        val showing = androidx.compose.runtime.mutableStateOf(true)
+        rule.setContent { if (showing.value) QuestionDeck(vm) }
+        rule.onNodeWithText("Answer unconfirmed", substring = true).assertExists()
+        rule.runOnIdle { showing.value = false }
+        rule.waitForIdle()
+        rule.runOnIdle { showing.value = true }
+        rule.onNodeWithText("Answer unconfirmed", substring = true).assertExists()
+        assertEquals(1, tool.calls.count { "'answer'" in it })
+    }
+
+    @Test fun oneListPerPollAndCapabilitiesFollowConnection() = rig { tool, _ ->
+        tool.rejectPrivate = true
+        repeat(3) { load(tool) }
+        assertEquals(3, tool.calls.count { "'list'" in it })
+        assertEquals(1, tool.calls.count { "'--private'" in it })
+        assertEquals(1, tool.calls.count { "'info'" in it })
+        tool.connection = Any()
+        tool.rejectPrivate = false
+        load(tool)
+        assertEquals(2, tool.calls.count { "'--private'" in it })
+        assertEquals(2, tool.calls.count { "'info'" in it })
+    }
+
+    @Test fun approvalsFinishWhileQuestionIsStillReading() = rig { tool, _ ->
+        tool.waitList = CompletableDeferred()
+        try {
+            runBlocking { withTimeout(3000) { vm.waiting.round() } }
+            assertTrue(tool.calls.any { "'list'" in it })
+            assertFalse(tool.waitList!!.isCompleted)
+        } finally { tool.waitList!!.complete(Unit) }
+    }
+
+    @Test fun restoredStateExcludesPrivateAndChangedDrafts() = rig { tool, _ ->
+        fun publicItem(n: Int, digit: String = "a") = tool.item(n, digit).replace("\"private\":true", "\"private\":false")
+        tool.page = tool.list(tool.item(), publicItem(2), publicItem(3))
+        load(tool)
+        val keys = deck.visible().map { it.identity }
+        keys.zip(listOf("private reply", "keep", "changed")).forEach { (key, text) ->
+            deck.drafts[key] = QuestionDraft(texts = mapOf(0 to text))
+        }
+        val registry = androidx.compose.runtime.saveable.SaveableStateRegistry(null) { true }
+        val state = androidx.compose.runtime.mutableStateOf(registry)
+        rule.setContent {
+            androidx.compose.runtime.key(state.value) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.runtime.saveable.LocalSaveableStateRegistry provides state.value
+                ) { QuestionDeck(vm) }
+            }
+        }
+        rule.runOnIdle {
+            val saved = registry.performSave()
+            assertFalse(saved.toString().contains("private reply"))
+            deck.drafts.clear()
+            tool.page = tool.list(tool.item(), publicItem(2), publicItem(3, "b"))
+            load(tool)
+            state.value = androidx.compose.runtime.saveable.SaveableStateRegistry(saved) { true }
+        }
+        rule.runOnIdle {
+            assertEquals(setOf(keys[1]), deck.drafts.keys.toSet())
+            assertEquals("keep", deck.drafts[keys[1]]?.texts?.get(0))
         }
     }
 
