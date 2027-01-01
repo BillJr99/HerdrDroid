@@ -386,14 +386,21 @@ private fun WhereText(row: AskRow, tag: String) = Text(
 @Composable
 private fun CodePage(server: String, answers: Int, more: List<String>, others: Boolean, busy: Boolean, note: String?,
                      digits: String, onDigits: (String) -> Unit, onBack: () -> Unit) {
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(busy, others) { if (!busy && !others) focus.requestFocus() }
-    KeepOffScreenshots()
     Title("Code for $server")
     Text("Type the 6 digits from your authenticator app. They send your ${if (answers == 1) "answer" else "$answers answers"} to $server." +
         (if (more.isEmpty()) "" else " Then comes ${more.joinToString(" and ")}, with a code of its own.") +
         if (others) " You can answer the others for $server first: one code sends them all." else "", color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("code-for"))
     note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.polite().testTag("code-note")) }
+    ApprovalDigits(server, digits, onDigits, busy, others, "code-field")
+    if (busy) Text("Sending…", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.polite())
+    TextButton(onClick = onBack, enabled = !busy, modifier = Modifier.testTag("code-back")) { Text("Do not send") }
+}
+
+@Composable
+internal fun ApprovalDigits(server: String, digits: String, onDigits: (String) -> Unit, busy: Boolean, others: Boolean, tag: String) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(busy, others) { if (!busy && !others) focus.requestFocus() }
+    KeepOffScreenshots()
     // 2.3.2: the cursor after the last digit, also when the field comes back with some.
     val (value, change) = atEnd(digits, onDigits)
     BasicTextField(
@@ -401,7 +408,7 @@ private fun CodePage(server: String, answers: Int, more: List<String>, others: B
         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
         enabled = !busy, singleLine = true, cursorBrush = SolidColor(Color.Transparent),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-        modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { password(); contentDescription = "6-digit code for $server, ${digits.length} of 6 typed" }.testTag("code-field"),
+        modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { password(); contentDescription = "6-digit code for $server, ${digits.length} of 6 typed" }.testTag(tag),
         decorationBox = { _ ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(CODE_DIGITS) { i ->
@@ -414,8 +421,6 @@ private fun CodePage(server: String, answers: Int, more: List<String>, others: B
             }
         },
     )
-    if (busy) Text("Sending…", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.polite())
-    TextButton(onClick = onBack, enabled = !busy, modifier = Modifier.testTag("code-back")) { Text("Do not send") }
 }
 
 @Composable

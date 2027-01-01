@@ -200,9 +200,9 @@ class KeptInput232UiTest {
     }
 
     @Test fun aTurnKeepsTheUnsentLineAndSendClearsIt() = rig {
-        val t = AskTerminal(request())
+        val t = AskTerminal(request()).apply { text = "Custom prompt: " }
         val sent = mutableListOf<String>()
-        val page = page { AskTerminalDialog(t, "Demo", { sent += it }, {}) }
+        val page = page { AskTerminalDialog(t, "Demo", { word -> t.send(word) { sent += it } }, {}) }
         rule.onNodeWithTag("queue-terminal-line").performTextInput("yes")
         turn(page)
         rule.onNodeWithTag("queue-terminal-line").assertTextContains("yes")
@@ -214,6 +214,22 @@ class KeptInput232UiTest {
     private fun AskRig.request(): com.billmongan.herdrdroid.questions.AskRow {
         ui { a.ask("Q-1"); read() }
         return row("Q-1")
+    }
+
+    @Test fun turningKeepsTheCodeStepButLeavingClearsTheDigits() = rig {
+        a.terminalAsksCode = true
+        val t = terminal()
+        val page = page { AskTerminalHost(vm) }
+        rule.onNodeWithTag("queue-terminal-approve").performClick()
+        ui { idle() }
+        rule.onNodeWithTag("queue-terminal-code").performTextInput("12")
+        turn(page)
+        rule.onNodeWithTag("queue-terminal-confirm").assertIsNotEnabled()
+        assertEquals("12", t.line)
+        ui { vm.onBackground() }
+        assertEquals("", t.line)
+        ui { vm.waiting.chat.closeTerminal(); idle() }
+        assertEquals(listOf("yes"), a.typedLines)
     }
 
     @Test fun theUnsentLineGoesOnCloseOnAppLockAndWithTheServer() = rig {
