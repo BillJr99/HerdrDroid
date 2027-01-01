@@ -179,7 +179,7 @@ internal fun rememberAdviceTick(): Long {
 
 /** True for a line whose words depend on the clock, so only those start the tick. */
 internal fun String.adviceClockRuns(): Boolean =
-    this == ADVICE_BUSY || this == ADVICE_WAITING || this == ADVICE_SOON || startsWith(ADVICE_PROGRESS)
+    this == ADVICE_BUSY || this == ADVICE_WAITING || this == ADVICE_SOON || startsWith(ADVICE_PROGRESS) || endsWith(" s).")
 
 
 /**
@@ -208,7 +208,19 @@ internal fun AdviceNote(note: @Composable () -> String?, tag: String, again: (()
 internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>, agentPick: String? = null, note: (@Composable () -> String?)? = null, onSend: (() -> Unit)? = null, sending: Boolean = false, card: Any? = null) {
     if (advice == null) {
         val source = LocalQuestionAdvice.current
-        note?.let { AdviceNote(it, "question-advice", card?.let { c -> { source?.again?.invoke(c); Unit } }) { source?.onSettings?.invoke() } }
+        val showNote: @Composable () -> Unit = {
+            note?.let { AdviceNote(it, "question-advice", card?.let { c -> { source?.again?.invoke(c); Unit } }) { source?.onSettings?.invoke() } }
+        }
+        // hd-waiting-speed-1231: the agent's own "(Recommended)" mark is a recommendation now, with no round trip.
+        val other = agentPick ?: recommendedOf(choices)
+        if (other == null) {
+            showNote()
+            return
+        }
+        Column(Modifier.fillMaxWidth().polite()) {
+            showNote()
+            Text("Agent recommends: ${inertLine(other.withoutRecommendation())}", color = Palette.Muted, fontSize = 13.sp)
+        }
         return
     }
     Column(Modifier.fillMaxWidth().polite()) {

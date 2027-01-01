@@ -72,6 +72,8 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
     private val held = LinkedHashMap<String, PaneScreen>()
     private fun key(server: String, pane: String) = "$server|$pane"
 
+    internal val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
+
     /** A pane was dropped here that the running stream believes the phone holds: only a new stream sends it again. */
     var lost = false
 
@@ -117,6 +119,7 @@ internal class PaneScreens(private val maxRows: Int = 2_000, private val maxChar
         if (next == null) { lost = true; return null }
         held[k] = next
         fit()
+        changes.value++
         return held[k]
     }
 

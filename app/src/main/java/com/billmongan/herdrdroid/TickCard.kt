@@ -226,7 +226,8 @@ internal class TickCard(
         var last: TickState? = null
         repeat(4) {
             if (!current()) { reason = CURRENT_CARD_NOTE; return null }
-            val after = read()
+            // Use the acknowledged tick only for the display. The next write still checks the live pane.
+            val after = a.streamedStep?.takeIf { step -> it == 0 && matches(step) } ?: read()
             if (after != null) {
                 if (!matches(after)) { reason = CURRENT_CARD_NOTE; return null }
                 last = after.tickState().let { state -> state.copy(ticks = state.ticks.mapKeys { originalKey(after, it.key) }) }

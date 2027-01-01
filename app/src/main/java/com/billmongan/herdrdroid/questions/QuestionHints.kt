@@ -158,12 +158,19 @@ internal fun readQuestionHints(
                 is JSONArray -> List(a.length()) { a.opt(it) as? String ?: "" }
                 else -> emptyList()
             }
-            if (reason == null || reason.length > 200 || answers.isEmpty() || answers.size != answers.distinct().size ||
+            if (reason == null || reason.length > 400 || answers.isEmpty() || answers.size != answers.distinct().size ||
                 answers.any { it.length > 500 } || (answers + reason).any { it.isBlank() || it.any(Char::isISOControl) || BangCommands.hidden(it) }) {
                 reject("The recommendation file is incomplete or contains hidden text.")
                 continue
             }
+            val displayReason = if (reason.length > 200) reason.take(197).trimEnd() + "..." else reason
             val choices = when {
+                q.isProse && direct == null && answers.size == 1 -> {
+                    val a = answers.single()
+                    val matched = q.options.singleOrNull { it == a }
+                        ?: q.options.singleOrNull { a.equals(it, ignoreCase = true) }
+                    if (matched != null) listOf(matched) else answers
+                }
                 q.permission || direct == null && q.options.isNotEmpty() || answers.size > 1 ||
                     answers.any { it in q.options } ->
                     answers.mapNotNull { answer -> q.options.singleOrNull { it == answer } }
@@ -173,7 +180,7 @@ internal fun readQuestionHints(
                 reject("The recommendation does not match a unique choice.")
                 continue
             }
-            put(q, QuestionAdvice(choices, reason))
+            put(q, QuestionAdvice(choices, displayReason))
         }
     }
 }
@@ -272,6 +279,8 @@ internal class QuestionHints(private val vm: AppViewModel) {
             awaited[server].orEmpty().none(matches) && backup(server, lead, probes[server]) == null) return ADVICE_OWN
         known[server].orEmpty().firstOrNull(matches)?.let { q ->
             rejected[server]?.get(q.key)?.let { return it }
+            vm.pluginChecks.recommendations.reason(server, q.sourceKey, paneId)?.let { return it }
+            vm.pluginChecks.recommendations.stalled(server, q.sourceKey)?.let { return it }
             if (q.permission && !vm.pluginChecks.recommendations.permissions(server))
                 return if (vm.pluginChecks.recommendations.outdated(server)) ADVICE_PLUGIN else ADVICE_CHECKING
             if (!q.phoneOnly() && !q.missed() && vm.pluginChecks.recommendations.active(server)) {
@@ -301,6 +310,9 @@ internal class QuestionHints(private val vm: AppViewModel) {
             if (ask.none { it.boundPermission }) return ADVICE_LEFT_OUT
             if (!vm.pluginChecks.recommendations.permissions(server))
                 return if (vm.pluginChecks.recommendations.outdated(server)) ADVICE_PLUGIN else ADVICE_CHECKING
+        }
+        if (!private && ask.isEmpty()) {
+            vm.pluginChecks.recommendations.reason(server, "", paneId)?.let { return it }
         }
         return if (pane.canShareAdvice(lead, private, includeOwn = true) && ask.isNotEmpty()) ADVICE_SOON
         else leftOutLine(private)
@@ -507,7 +519,11 @@ internal class QuestionHints(private val vm: AppViewModel) {
                     probes[server] = probe
                     val overdue = lateClocks.getOrPut(server) { AdviceClock() }.late(questions.filter { it !in found }, sent, SystemClock.elapsedRealtime()) { it.key }
                     late[server] = overdue
-                    fun localRequest(q: AdviceQuestion) = if (q.permission) service.permissions(server)
+                    val queueRef = Regex("""\bQ-[0-9a-fA-F]{6,16}\b""")
+                    fun localRequest(q: AdviceQuestion) =
+                        if (q.isProse && queueRef.containsMatchIn(q.question)) false
+                        else if (service.active(server) && service.hasKey(server, q.sourceKey)) false
+                        else if (q.permission) service.permissions(server) && !(service.active(server) && service.workerPermissions(server))
                         else q.phoneOnly() || !service.handles(server) || q.missed()
                     val local = ready.filter(::localRequest)
                     val skip = (sent - sent.toAskAgain(overdue)).filterNotTo(mutableSetOf()) { turns.requested(server, it) } + found.keys.map { it.key }

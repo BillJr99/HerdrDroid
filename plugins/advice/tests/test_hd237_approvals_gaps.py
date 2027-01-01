@@ -93,8 +93,9 @@ class Gaps(unittest.TestCase):
             for alias in ("Hermes Telegram", "hermes_telegram", "hermes-telegram-2"):
                 with self.subTest(alias=alias):
                     self.assertFalse(a.allowed(dict(p, tab=alias), {}, None))
-        self.assertIsNone(a.question(p, hermes_text(), worker=True))
+        self.assertEqual(a.question(p, hermes_text(), worker=False), a.question(p, hermes_text(), worker=True))
         item = a.question(p, hermes_text().replace("touch demo-marker.txt", "demo --password SAMPLE"))
+        self.assertIsNone(a.question(p, hermes_text().replace("touch demo-marker.txt", "demo --password SAMPLE"), worker=True))
         with patch.object(a, "read", return_value=dict(item, v=2, answer="Allow once")):
             self.assertFalse(a.answered(item))
 

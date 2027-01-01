@@ -3526,6 +3526,10 @@ private fun withoutGhost(raw: String, text: String, from: Int, agent: String?, m
 }
 
 internal fun composerDraftOf(screen: String, agent: String? = null): ComposerDraft? {
+    // A busy Hermes prompt has an icon before the glyph. Earlier boxed prompts belong to the transcript.
+    if (agent == "hermes") hermesBusyLine(screen)?.let { text ->
+        return text.takeIf { it.isNotBlank() }?.let { ComposerDraft(it, bounded = false, menu = false) }
+    }
     // 2.2.19 (hd2219-pi-phantom-draft): pi, Oh My Pi and Copilot draw no prompt glyph; their boxes are read by shape
     // only, so a transcript row that starts with a glyph ("❯ git status" in a tool's output) is never their draft.
     if (AgentComposers.handles(agent)) return AgentComposers.line(screen, agent)

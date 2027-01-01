@@ -78,6 +78,27 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
     private fun on(test: suspend Computer.() -> Unit) = Computer().run { try { runBlocking { test(this@run) } } finally { home.deleteRecursively() } }
     private fun PluginInstallResult.ok() = assertTrue("$this", this is PluginInstallResult.Success)
 
+    @Test fun bridgeInstallAndUpdateLeaveTheServiceAndSystemPackagesAlone() = on {
+        val bin = File(home, "programs")
+        val calls = File(home, "calls")
+        val hermes = File(bin, "hermes")
+        check(hermes.renameTo(File(bin, "hermes-fixture")))
+        for (name in listOf("hermes", "sudo", "curl", "wget", "pip", "pip3", "systemctl")) {
+            val action = if (name == "hermes") "exec \"\$HOME/programs/hermes-fixture\" \"\$@\"" else "exit 1"
+            File(bin, name).apply {
+                writeText("#!/bin/sh\necho \"$name \$1 \$2\" >> \"\$HOME/calls\"\n$action\n")
+                check(setExecutable(true))
+            }
+        }
+        val bridge = AppPlugin.HERDR_BRIDGE
+        install(bridge).ok()
+        install(bridge, had = PluginState.Installed("1.0.0", true)).ok()
+        val seen = calls.readLines()
+        assertEquals(2, seen.count { it == "hermes plugins validate" })
+        assertTrue("hermes plugins enable" in seen)
+        assertEquals(setOf("hermes plugins list", "hermes plugins validate", "hermes plugins enable"), seen.toSet())
+    }
+
     @Test fun eachInstallsFromNothingTwiceTheSameAndRemovesItsFiles() {
         for (p in all) on {
             assertTrue("${p.key} ${state(p)}", state(p) == PluginState.Absent(less = (state(p) as PluginState.Absent).less))

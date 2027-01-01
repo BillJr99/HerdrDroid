@@ -38,6 +38,8 @@ class QuestionsFeed(
     private val cached: (QuestionSource) -> QuestionRead? = { null },
     /** 2.2.22: forgets the kept card for a `server|pane` key when a fresh read is explicitly asked for. */
     private val dropCached: (String) -> Unit = {},
+    /** hd-waiting-speed-1231: the answer target for a card the stream already confirmed, so it needs no read. */
+    private val targetFor: (QuestionSource) -> Any? = { null },
     clock: () -> Long = System::currentTimeMillis,
 ) {
     private val clock = clock
@@ -92,14 +94,25 @@ class QuestionsFeed(
         entries = emptyList()
     }
 
+    /**
+     * hd-waiting-speed-1231: a screen the stream already confirmed is the question, so fill the card now instead of
+     * waiting for the round's SSH read. The read this takes is newer than any already out, so an older one cannot
+     * overwrite it; [readAt] keeps the polls from rising.
+     */
     internal fun streamed(key: String, pane: Pane, prompt: Prompt) {
         if (!visible) return
         syncHolds()
-        if (aggregator.changedOnScreen(key, pane, prompt)) {
-            publish()
-            poke()
-        }
+        val src = sources().firstOrNull { it.key == key } ?: return
+        aggregator.ensure(src)
+        aggregator.changedOnScreen(key, pane, prompt)
+        val token = aggregator.beginRead(key)
+        aggregator.applyRead(src, QuestionRead(prompt, targetFor(src)), token, viaStream = true)
+        publish()
+        poke()
     }
+
+    /** hd-waiting-speed-1231: recent question-read stage times, for Diagnostics. */
+    fun stages(): List<QuestionStage> = aggregator.stages()
 
     /** Something changed (a pane's state, an answer sent) or Refresh was tapped: a round now, through the loop's one conflated wake. */
     fun poke() { wake.trySend(Unit) }

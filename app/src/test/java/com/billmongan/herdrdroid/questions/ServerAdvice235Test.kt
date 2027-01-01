@@ -15,6 +15,70 @@ import org.junit.Test
 class ServerAdvice235Test {
     @Test fun progressShowsOnlyElapsedSeconds() {
         assertEquals("Recommendation on its way (coordinator asked 20 s ago)", com.billmongan.herdrdroid.plugins.adviceProgress(100, 120))
+        assertEquals("Recommendation on its way (agy asked 20 s ago)", com.billmongan.herdrdroid.plugins.adviceProgress(100, 120, "agy"))
+    }
+
+    /** hd-advice-coverage-1231: fixed reason codes render as plain English, never question words. */
+    @Test fun reasonCodesRenderInPlainEnglish() {
+        assertEquals("Not sent to the coordinator: the text looks private or secret.",
+            com.billmongan.herdrdroid.plugins.adviceReasonLine("secret in the text"))
+        assertEquals("Not sent to the coordinator: part of the prompt is cut off.",
+            com.billmongan.herdrdroid.plugins.adviceReasonLine("cut"))
+        assertEquals("Waiting for an eligible coordinator.",
+            com.billmongan.herdrdroid.plugins.adviceReasonLine("waiting for coordinator"))
+        assertEquals("The coordinator's recommendation did not match a valid choice; asked to fix it.",
+            com.billmongan.herdrdroid.plugins.adviceReasonLine("file rejected (wrong option)"))
+    }
+
+    /** hd-advice-coverage-1231: reasons of 201 to 400 chars are accepted and trimmed for display; over 400 rejected. */
+    @Test fun longReasonUpTo400AcceptedAndTrimmed() {
+        val longReason = "A".repeat(250)
+        val ok = readQuestionHints(
+            "coordinator/$id " + JSONObject().put("v", 2).put("id", id).put("digest", digest).put("pane", "p")
+                .put("question", "Which color?").put("answer", "Red").put("reason", longReason).put("by", "lead"),
+            listOf(q), "lead")[q]
+        assertEquals("Red", ok?.answer)
+        assertTrue((ok?.reason?.length ?: 999) <= 200)
+        assertTrue(ok?.reason?.endsWith("...") == true)
+
+        val tooLong = readQuestionHints(
+            "coordinator/$id " + JSONObject().put("v", 2).put("id", id).put("digest", digest).put("pane", "p")
+                .put("question", "Which color?").put("answer", "Red").put("reason", "A".repeat(401)).put("by", "lead"),
+            listOf(q), "lead")
+        assertTrue(tooLong.isEmpty())
+    }
+
+    /** hd-advice-coverage-1231 point 7: worker prose file (no options) fills phone prose card with Yes/No options. */
+    @Test fun workerProseFileFillsPhoneProseCard() {
+        val prose = AdviceQuestion("227ed051" + "0".repeat(24), "b".repeat(64), pane, "Push now?", listOf("Yes", "No"), "",
+            prose = com.billmongan.herdrdroid.ui.TextQuestion("Push now?", "Push now?", emptyList()))
+        val reply = readQuestionHints(
+            "coordinator/$id " + JSONObject().put("v", 2).put("id", id).put("digest", digest).put("pane", "p")
+                .put("question", "Push now?").put("answer", "yes").put("reason", "CI is green.").put("by", "lead"),
+            listOf(prose), "lead")[prose]
+        assertEquals("Yes", reply?.answer)
+    }
+
+    /** hd-advice-coverage-1231 M4: shared fixture verifying phone sourceKey matches plugin info.keys hash. */
+    @Test fun multiQuestionSetSourceKeyMatchesPluginInfoKeys() {
+        val paneQ = Pane("q", "t", "w", "claude", Status.NEEDS_YOU, "", "", tabLabel = "q")
+        val q2 = AdviceQuestion("local2", "localhash2", paneQ, "Which targets?", listOf("Linux", "macOS"), "")
+        // Exact SHA-256 of "q:Which targets?" verified in test_hd_advice_coverage.py::test_m4_shared_source_key_published_for_all_set_questions
+        assertEquals("ba5603a4ec30c18d1b29d81179580ab3baa4660fb72f386837bba21a31593828",
+            com.billmongan.herdrdroid.plugins.adviceHash(q2.sourceKey))
+    }
+
+    /** hd-waiting-speed-1231: the stall line is the plugin's reason and elapsed seconds, never the item's text. */
+    @Test fun aStallSaysTheReasonAndTheElapsedSeconds() {
+        assertEquals("The lead is in its own menu (75 s).",
+            com.billmongan.herdrdroid.plugins.stalledLine(
+                JSONObject().put("reason", "menu").put("pane", "lead").put("since", 1000L), 1075L))
+        assertEquals("The lead is busy (60 s).",
+            com.billmongan.herdrdroid.plugins.stalledLine(
+                JSONObject().put("reason", "busy").put("pane", "lead").put("since", 1000L), 1060L))
+        assertEquals("No coordinator can take this yet (90 s).",
+            com.billmongan.herdrdroid.plugins.stalledLine(
+                JSONObject().put("reason", "none").put("pane", "").put("since", 1000L), 1090L))
     }
 
     private val pane = Pane("p", "t", "w", "agent", Status.NEEDS_YOU, "", "", tabLabel = "worker")

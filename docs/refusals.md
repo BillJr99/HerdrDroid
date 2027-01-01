@@ -166,6 +166,11 @@ Policy (2.2.15, Bill 2026-12-04: "Really make 2.2.15 robust against these silly 
 | `Not sent: needs the connection` | A-guard | The same title, for an answer that can't wait for the connection because nothing above the question would tell it from a later one. |
 | `Not sent: the pane has another session now. The command stays here.` | A-guard | Guard 2 (2.2.33): a usage command or side question that waited, and another session took the pane meanwhile. The row keeps it. |
 | `Not stopped: the pane couldn't be read just then. The change still waits.` | B-soft | Send now on a waiting mode, thinking, model or session change (2.2.33): the turn is ended only after a fresh read shows the same session still at work. The change stays in its row and goes by itself. |
+| `Not sent to the coordinator: the text looks private or secret.` | A-guard | Guard 1 (hd-advice-coverage-1231): the prompt or command matched the secret/credential filter, so it must never be forwarded to another pane. |
+| `Not sent to the coordinator: the question is too long.` | A-guard | Guard 1 (hd-advice-coverage-1231): the prompt exceeded the bounded notice size limit and is not truncated blindly. |
+| `Not sent to the coordinator: no choices are in view.` | A-guard | Guard 1 (hd-advice-coverage-1231): a menu dialog had fewer than two readable choices on screen, so sending an incomplete option set could mislead the adviser. |
+| `Not sent to the coordinator: part of the prompt is cut off.` | A-guard | Guard 1 (hd-advice-coverage-1231): the command or dialog is clipped on screen, so recommending on a partial command is unsafe. |
+| `Not sent to the coordinator: {}.` | A-guard | Guard 1 (hd-advice-coverage-1231): displays the plugin's fixed reason code when a prompt is withheld from the coordinator without leaking any question words. |
 
 ## Mode, thinking, model and session changes (2.2.33)
 

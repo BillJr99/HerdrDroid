@@ -4,8 +4,8 @@ Install **Coordinator recommendations** on the server from the Plugins page. Her
 the worker when it loads the plugin. The coordinator can then suggest answers while your
 phone is off. By default you decide what to send.
 
-Update the plugin to 1.5.1 on the Plugins page for permission recommendations and the automatic-answer settings below.
-Use HerdrDroid 2.3.22 or later with 1.5.1 for the final Submit answers page. You decide whether to submit unless you enable automatic answers to questions.
+Update the plugin to 1.6.0 on the Plugins page for the event-driven notice, the busy card and the permission recommendations and automatic-answer settings below.
+Use HerdrDroid 2.3.23 or later with 1.6.0 for the busy coordinator line and the final Submit answers page. You decide whether to submit unless you enable automatic answers to questions.
 With 1.3.0 the app can still show advice on ordinary questions. For manual permission advice, keep the phone connected. The phone matches the command and choices to
 the current agent, terminal or session, and the open request in the question list,
 log or tool call. It skips permission advice if it cannot identify that occurrence,
@@ -145,6 +145,18 @@ For example, this setting allows advice while the coordinator is idle.
 The other modes are `always` and `never`. Only a coordinator that accepts messages
 during a turn can receive them while working.
 
+## When the coordinator is busy
+
+On a server with herdr's event socket, the worker wakes on a pane status change instead of
+waiting for its next round, so a notice goes out as soon as the coordinator can take it. On
+an older server it keeps its timed wait; the round count does not rise either way.
+
+If no eligible coordinator can take a notice for a minute (the lead is in its own menu, is
+busy, or none is set), the question card says which one and for how long, and the worker
+asks the next eligible coordinator once. Private panes stay private and a free pane is never
+asked. The first valid recommendation file still answers, digest checked, and the worker
+never sends an answer itself.
+
 ## Automatic answers
 
 Version 1.5.0 offers **Answer ordinary questions automatically** and **Approve commands automatically**. Both start off. Confirm each switch separately for each server. Cancel leaves it off. Installation never turns either on.
@@ -183,6 +195,37 @@ worker to stop first.
 If you edit `advice.py`, the app cannot run it to stop the service. Removal
 leaves the plugin installed and keeps your edits. Save a copy of your changes,
 restore the app's version on the Plugins screen, then choose Remove again.
+
+## Coverage, failover and named reasons (1.7.0)
+
+- **Coordinator's own questions and menu failover:** When the asking pane is the lead
+  coordinator, the worker skips the lead and asks the next eligible subscription adviser
+  immediately (no wait). When the lead is in a menu for another pane's question, failover
+  happens after 10 seconds (instead of 60). While the lead is in a menu, every eligible
+  subscription adviser in order counts, including busy stand-ins (using `--allow-busy` for
+  Claude or `--queue` for other harnesses), never the asker itself. When the lead returns
+  and an item still has no file, the lead is asked at once.
+- **Worker-side permission dialogs:** The worker asks on non-restricted permission dialogs
+  using the same `id` and `digest` as the phone so there is never a second notice. Masked,
+  cut, or secret commands are not sent and record a fixed reason code.
+- **Named reasons and rejection feedback:** Every skipped or dropped item records a fixed
+  reason code (never the question's words) in `info` (`reasons` and `asked_by`). A rejected
+  recommendation file triggers one short correction to the adviser immediately. Reasons of
+  201 to 400 characters are accepted and trimmed for display.
+- **Partial batch delivery and prose questions:** A stale item in a batch drops only itself
+  and sends the rest in the same round. Prose questions take the last question sentence up
+  to 1,000 characters while preserving code-block and list guards.
+
+- **Multi-question sets:** When an agent opens a set of 2 to 4 questions, the worker reads
+  all unanswered questions from the agent's session record (read-only, only for non-private
+  panes, never opened for panes marked private): `~/.claude/projects`, `~/.codex/sessions`,
+  and `~/.omp/agent/sessions`. For screen-only agents (including OpenCode and Agy) it caches
+  each question as seen without pressing keys. All questions in the set go out in one notice
+  with per-question digests (question text, options, multi flag, agent, session, call id),
+  skipping the Submit summary page.
+- **Event socket backoff and drain:** Failed event-socket subscriptions retry with growing
+  backoff (2 s up to 60 s) even when the pane set has not changed; `wait()` drains all
+  available socket bytes in one go and wakes at most once per second.
 
 ## Tests
 
