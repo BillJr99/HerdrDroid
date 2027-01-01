@@ -1,0 +1,38 @@
+id = "herdrdroid.questions"
+name = "Questions"
+version = "1.0.0"
+runs = "herdr"
+description = "Files a question in a queue the app shows, and takes Bill's answer back."
+min_herdr_version = "0.9.5"
+needs = ["usr-python3", "ps"]
+shows = "the Waiting on you list"
+answers = "user-question"
+home = ".local/share/herdrdroid/plugins/questions"
+
+[lifecycle]
+install = "link"
+update = "relink"
+remove = "unlink"
+check = "info"
+
+[[files]]
+path = "user-question"
+sha256 = "91c9fb50a4808239c91f178647f84eb54fe4701b80307567a1a93ab449958068"
+
+[[files]]
+path = "herdr-plugin.toml"
+sha256 = "d04e8efbf6fa75d14e18ddd95a4622cd191a345909551c53f863172f552e78cf"
+
+[[files]]
+path = "README.md"
+sha256 = "b3b2b934b70f477be8b1415a1b140411b2b556932ac0ce72860f704ee516e0a1"
+
+[[links]]
+name = "user-question"
+file = "user-question"
+
+[[leaves]]
+path = ".local/share/herdrdroid/plugins/questions"
+
+[[leaves]]
+path = ".local/state/herdr/plugins/herdrdroid.questions/"

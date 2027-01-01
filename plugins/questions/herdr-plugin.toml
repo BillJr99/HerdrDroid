@@ -1,0 +1,12 @@
+id = "herdrdroid.questions"
+name = "Questions"
+version = "1.0.0"
+min_herdr_version = "0.9.5"
+description = "Files a question in a queue the app shows, and takes Bill's answer back."
+platforms = ["linux", "macos"]
+
+[[actions]]
+id = "info"
+title = "Question queue plugin info"
+contexts = ["workspace"]
+command = ["python3", "-I", "-B", "user-question", "info"]
