@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.hermes
 
+import com.billmongan.herdrdroid.pollQuestions
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.delay
@@ -93,6 +94,65 @@ class HermesGatewayPrompts2212Test {
         }
         answerGatewayPrompt(gw, shownApproval(), "deny")
         Unit
+    }
+
+    @Test fun lateReplyIsDetachedOnceAndNeverPolledTwice() = runTest {
+        var resumes = 0
+        val gw = Fake { method, _ ->
+            when (method) {
+                "session.active_list" -> activeList
+                "session.resume" -> {
+                    if (++resumes == 1) delay(25_000)
+                    snapshot(approval())
+                }
+                else -> JSONObject()
+            }
+        }
+        val observer = HermesGatewayPromptObserver(gw)
+        observer.read()
+        observer.read()
+        assertEquals(1, resumes)
+        advanceTimeBy(25_001 - testScheduler.currentTime)
+        assertEquals(1, gw.methods.count { it == "session.detach" })
+        assertEquals(sid, observer.read()!!.prompts.single().sessionId)
+        assertEquals(2, resumes)
+        observer.close()
+    }
+
+    @Test fun unchangedFastPollsAreSilent() = runTest {
+        val observer = HermesGatewayPromptObserver(gateway())
+        val log = com.billmongan.herdrdroid.diag.DiagLog
+        val initial = checkNotNull(observer.read()).prompts
+        log.clear()
+        val before = log.text()
+        repeat(100) { observer.read(initial) }
+        assertEquals(before, log.text())
+        observer.close()
+    }
+
+    @Test fun returningInterruptsAnUnfinishedAttach() = runTest {
+        val gw = gateway()
+        gw.open = false
+        gw.onConnect = { if (gw.connections == 1) delay(45_000) }
+        val observer = HermesGatewayPromptObserver(gw)
+        val wake = androidx.compose.runtime.mutableStateOf(0L)
+        var cards = emptyList<GatewayPrompt>()
+        val poll = pollQuestions({ 15_000L }, { throw it }, { wake.value }) {
+            observer.read { cards = it }
+        }
+        try {
+            runCurrent()
+            observer.pause(this)
+            observer.resume()
+            wake.value++
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            advanceTimeBy(2_000)
+            assertEquals(2, gw.connections)
+            assertEquals(sid, cards.single().sessionId)
+        } finally {
+            poll.cancel()
+            observer.close()
+        }
     }
 
     @Test fun threeWaitingSessionsShareOneTimeoutWindow() = runTest {

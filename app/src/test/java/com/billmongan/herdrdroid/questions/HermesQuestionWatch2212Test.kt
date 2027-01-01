@@ -152,6 +152,41 @@ class HermesQuestionWatch2212Test {
         watch.close()
     }
 
+    @Test fun aLateConversationKeepsItsAlertAndDetachesOnce() = kotlinx.coroutines.test.runTest {
+        val gateway = Gateway()
+        val watch = HermesQuestionWatch(gateway)
+        var known = emptySet<String>()
+        var sounds = 0
+        suspend fun poll() {
+            val prompts = checkNotNull(watch.read(emptySet())).filter { it.key.sessionId == "tg-two" }
+            val cards = mergeHermesPromptCards("server", prompts, null, emptyList(), emptyList(), 1)
+            sounds += hermesPromptAlerts(known, cards).added.size
+            known = cards.map { it.id }.toSet()
+        }
+        poll()
+        gateway.slowMiddle = true
+        poll()
+        poll()
+        fun count(method: String) = gateway.calls.count { it.first == method && it.second.optString("session_id") == "tg-two" }
+        assertEquals(2, count("session.resume"))
+        testScheduler.advanceTimeBy(25_001 - testScheduler.currentTime)
+        assertEquals(2, count("session.detach"))
+        gateway.slowMiddle = false
+        poll()
+        assertEquals(1, sounds)
+        watch.close()
+    }
+
+    @Test fun transientFailureDoesNotWithdrawAnAlert() = kotlinx.coroutines.test.runTest {
+        val gateway = Gateway()
+        val watch = HermesQuestionWatch(gateway)
+        val first = checkNotNull(watch.read(emptySet())).map { it.key }
+        gateway.slowMiddle = true
+        val next = checkNotNull(watch.read(emptySet())).map { it.key }
+        assertTrue(next.containsAll(first))
+        watch.close()
+    }
+
     private class Gateway : HermesGatewayPort {
         override var open = false
         override val frames = MutableSharedFlow<JSONObject>()
@@ -170,7 +205,7 @@ class HermesQuestionWatch2212Test {
             calls += method to params
             if (slowList && method == "session.active_list") kotlinx.coroutines.withTimeout(timeoutMs) { kotlinx.coroutines.delay(6_000) }
             if (slowMiddle && method == "session.resume" && params.optString("session_id") == "tg-two") {
-                kotlinx.coroutines.withTimeout(timeoutMs) { kotlinx.coroutines.delay(60_000) }
+                kotlinx.coroutines.withTimeout(timeoutMs) { kotlinx.coroutines.delay(25_000) }
             }
             return when (method) {
                 "session.active_list" -> {
