@@ -1,0 +1,126 @@
+{
+  "items": [
+    {
+      "acked": false,
+      "agent": "helper",
+      "answers": [],
+      "card": "",
+      "created": 1700000000,
+      "decided_by": null,
+      "default_choices": [],
+      "delivered": false,
+      "delivery": null,
+      "delivery_note": null,
+      "digest": "d3f003bdedb894960dae1f6e220bcb8dc57dad4275d80c046120c37d8e7a968f",
+      "expires": 1700086400,
+      "holds_work": false,
+      "id": "QN-00000001",
+      "is_user_answer": false,
+      "note": null,
+      "pane": "w9:p1",
+      "private": true,
+      "questions": [
+        {
+          "default": null,
+          "free_text": true,
+          "header": "A choice",
+          "multi": false,
+          "options": [
+            {
+              "description": "go on anyway",
+              "label": "Later"
+            }
+          ],
+          "text": "Ship it?"
+        }
+      ],
+      "state": "withdrawn",
+      "status": "withdrawn",
+      "tab": "w9:t1"
+    },
+    {
+      "acked": false,
+      "agent": "helper",
+      "answers": [],
+      "card": "",
+      "created": 1700000001,
+      "decided_by": null,
+      "default_choices": [],
+      "delivered": false,
+      "delivery": null,
+      "delivery_note": null,
+      "digest": "d3f003bdedb894960dae1f6e220bcb8dc57dad4275d80c046120c37d8e7a968f",
+      "expires": 1700000061,
+      "holds_work": false,
+      "id": "QN-00000002",
+      "is_user_answer": false,
+      "note": null,
+      "pane": "w9:p1",
+      "private": true,
+      "questions": [
+        {
+          "default": null,
+          "free_text": true,
+          "header": "A choice",
+          "multi": false,
+          "options": [
+            {
+              "description": "go on anyway",
+              "label": "Later"
+            }
+          ],
+          "text": "Ship it?"
+        }
+      ],
+      "state": "expired",
+      "status": "expired",
+      "tab": "w9:t1"
+    },
+    {
+      "acked": false,
+      "agent": "helper",
+      "answers": [],
+      "card": "",
+      "created": 1700000121,
+      "decided_by": "default",
+      "default_choices": [
+        {
+          "label": "Later",
+          "question": 0
+        }
+      ],
+      "delivered": false,
+      "delivery": null,
+      "delivery_note": null,
+      "digest": "6c4bd72fb50e9defaad7eda0a6be7c07a611b1660d59e2961fac68b9d485428c",
+      "expires": 1700000181,
+      "holds_work": false,
+      "id": "QN-00000003",
+      "is_user_answer": false,
+      "note": "No answer from the user. The agent goes on with its default: Later",
+      "pane": "w9:p1",
+      "private": true,
+      "questions": [
+        {
+          "default": "Later",
+          "free_text": true,
+          "header": "A choice",
+          "multi": false,
+          "options": [
+            {
+              "description": "go on anyway",
+              "label": "Later"
+            }
+          ],
+          "text": "Ship it?"
+        }
+      ],
+      "state": "defaulted",
+      "status": "defaulted",
+      "tab": "w9:t1"
+    }
+  ],
+  "now": 1700000241,
+  "skipped": 0,
+  "v": 1
+}

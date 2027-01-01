@@ -91,6 +91,26 @@ class QuestionQueueTest {
         assertNull(QuestionDraft(texts = mapOf(0 to "other")).answers(q))
     }
 
+    /** The JSON the real `user-question` printed while the contract test drove it, not a hand-written copy. */
+    private fun fixture(name: String): String =
+        javaClass.getResourceAsStream("/questions/$name")?.bufferedReader()?.use { it.readText() }
+            ?: error("missing fixture $name")
+
+    @Test fun theRealToolFixturesParse() {
+        val open = parseQuestionList(fixture("open-private.json"))!!
+        assertTrue(open.items.single().private)
+        assertEquals("Ship it?", open.items.single().questions.single().text)
+        val redacted = parseQuestionList(fixture("open-redacted.json"))!!
+        // The public list omits both the digest and prompts. Never offer an answer for a stub.
+        assertTrue(redacted.items.isEmpty())
+        val answered = parseQuestionList(fixture("answered.json"))!!.items.single()
+        assertTrue(answered.isUserAnswer)
+        assertEquals("Later", answered.answers.single().label)
+        val ended = parseQuestionList(fixture("ended.json"))!!.items
+        assertEquals(listOf("withdrawn", "expired", "defaulted"), ended.map { it.state })
+        assertEquals(listOf("Later"), ended.last().defaultChoices.map { it.label })
+    }
+
     @Test fun onlyTheToolAcceptingTheAnswerCountsAsSent() {
         val id = "QN-0123abcd"
         assertEquals(QuestionSaid.Accepted, questionSaid(ExecResult(0, "$id answered by app\n", ""), id))

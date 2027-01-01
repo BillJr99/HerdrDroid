@@ -17,7 +17,7 @@ check = "info"
 
 [[files]]
 path = "user-question"
-sha256 = "0432160fe4fb6743c1374397598eee3f33b66ed91fea94e6f55658057c79750b"
+sha256 = "5ce57a8733adbd502c2fe42943a6b5c0b76f6bd6114d722fcbd522e555f9e0b3"
 
 [[files]]
 path = "herdr-plugin.toml"
