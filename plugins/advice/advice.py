@@ -20,7 +20,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.7.2"
+VERSION = "1.7.3"
 #: Non-priority retries: first at once, second after 300 s, then every 600 s until a file, an answer or a
 #: clear reason ends the item.
 RETRY_AGAIN_S = 600
@@ -695,12 +695,31 @@ def _set_why(why, reason):
         why["reason"] = reason
 
 
+def _last_question_mark(text):
+    """The index of the last '?' that asks something. A '?' inside a web address is not one: skip it
+    only when its own token starts with http:// or https:// and the next character belongs to the
+    address rather than whitespace, the end, or closing punctuation. Everything else is a question."""
+    for i in range(len(text) - 1, -1, -1):
+        if text[i] != "?":
+            continue
+        nxt = text[i + 1] if i + 1 < len(text) else ""
+        start = max(text.rfind(" ", 0, i), text.rfind("\n", 0, i)) + 1
+        token = text[start:i].lstrip("([<\"'`*")
+        address = nxt and not nxt.isspace() and nxt not in ")]>\"'`*!.,"
+        if token.lower().startswith(("http://", "https://")) and address:
+            continue
+        return i
+    return -1
+
+
 def _last_question_sentence(text):
     if not text or "?" not in text:
         return None
     if text.endswith("?") and len(text) <= 1000:
         return text
-    end = text.rfind("?")
+    end = _last_question_mark(text)
+    if end < 0:
+        return None
     prefix = text[:end + 1]
     cut = max(prefix.rfind(". ", 0, end), prefix.rfind("! ", 0, end), prefix.rfind("? ", 0, end))
     return prefix[cut + 2:].strip() if cut >= 0 else prefix.strip()
