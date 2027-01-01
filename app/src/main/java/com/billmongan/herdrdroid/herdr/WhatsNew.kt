@@ -25,6 +25,14 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.24",
+        listOf(
+            WhatsNewItem("Stop Kiro's own working line reading as a draft in its pane."),
+            WhatsNewItem("Stop Oh My Pi's shake meter and grey suggestion reading as a draft."),
+            WhatsNewItem("Copy the text on the Draft in the pane card to the clipboard."),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.23",
         listOf(
             WhatsNewItem("See the agent’s suggested choice while you wait for the coordinator’s recommendation.", WhatsNewTarget.QUESTIONS),
@@ -42,14 +50,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("See pending approvals while the app checks Chat cards.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("See which panes need you before their questions load.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Keep queued messages with the same agent session when it changes folders."),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.21",
-        listOf(
-            WhatsNewItem("Get recommendations while the agent keeps working.", WhatsNewTarget.ADVICE),
-            WhatsNewItem("See why an approval has no recommendation yet.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("When local pace expires, see a fresh reading and its server name.", WhatsNewTarget.USAGE),
         ),
     ),
 )

@@ -83,7 +83,7 @@ internal class OmpBoxRig(suggest: String = SUGGESTION, typed: String = "", grey:
             def put(name, value, how='w'):
                 with open(os.path.join(home, name), how, encoding='utf-8') as f:
                     f.write(value)
-            MUTED, NORMAL, OFF = '\x1b[38;2;141;148;163m', '\x1b[38;2;229;229;231m', '\x1b[0m'
+            MUTED, NORMAL, OFF, ACCENT = '\x1b[38;2;141;148;163m', '\x1b[38;2;229;229;231m', '\x1b[0m', '\x1b[1m\x1b[38;2;0;180;255m'
             args = sys.argv[1:]
             verb = args[1] if len(args) > 1 else ''
             typed = get('typed')
@@ -98,9 +98,12 @@ internal class OmpBoxRig(suggest: String = SUGGESTION, typed: String = "", grey:
                     sys.exit(0)
                 count = int(get('reads') or 0) + 1
                 put('reads', str(count))
-                text = MUTED + get('suggest') + (' ' + 'x' * count if get('moving') else '') + OFF
+                sugg = MUTED + get('suggest') + (' ' + 'x' * count if get('moving') else '') + OFF
                 if typed:
+                    # omp drops its meter and its suggestion when text arrives (hd-kiro-draft-copy-0101).
                     text = (MUTED if get('grey') else NORMAL) + typed + OFF
+                else:
+                    text = (ACCENT + get('meter') + OFF + ' ' if get('meter') else '') + sugg
                 sys.stdout.write('\r\n'.join([
                     ' The sample checks ran; one of them failed.', '',
                     MUTED + '12s \u00b7 1.2K tok this turn' + OFF, '',

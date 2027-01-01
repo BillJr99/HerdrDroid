@@ -913,6 +913,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 blockedNote = blockedDraft,
                 literalLabel = checked?.literalLabel == true,
                 automaticNotice = checked?.automaticNotice == true,
+                partial = checked?.partial == true,
                 watching = watching,
             )
         }

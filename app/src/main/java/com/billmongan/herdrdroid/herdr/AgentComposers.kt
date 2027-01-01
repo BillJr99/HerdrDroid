@@ -226,19 +226,36 @@ internal object AgentComposers {
      * send proves that nothing is typed ([Herdr.withoutProvenSuggestion], 2.3.0).
      */
     private fun draftText(raw: List<String>, plain: List<String>, display: Boolean): String {
-        class Cell(val ch: Char, val muted: Boolean)
+        class Cell(val ch: Char, val muted: Boolean, val accent: Boolean)
         val rows = plain.indices.map { i ->
             val gutter = if (i == 0) 2 else 0
             val chars = if (raw[i].contains('\u001B')) styledChars(raw[i]) else null
             val text = chars?.joinToString("") { it.ch.toString() }
             if (chars != null && text!!.trimEnd() == (if (i == 0) "╰─" else "") + plain[i])
-                chars.drop(gutter).map { Cell(it.ch, display && (it.faint || it.rgb == OMP_SUGGESTION_RGB)) }
-            else plain[i].map { Cell(it, false) }
+                chars.drop(gutter).map {
+                    Cell(it.ch, display && (it.faint || it.rgb == OMP_SUGGESTION_RGB), it.rgb == OMP_ACCENT_RGB)
+                }
+            else plain[i].map { Cell(it, false, false) }
         }
+        // 2.3.24 (hd-kiro-draft-copy-0101): omp 19.6.1's idle box draws its shake/context meter ("🫨 Shake ❄
+        // <64k") in its accent colour and its suggestion after it in the suggestion colour. The meter is omp's own
+        // hint, not typing, so a display read leaves it out and the suggestion after it can then be taken whole.
+        // A plain read cannot see the colour, so it keeps the meter (the send gate and Clear still hold, and a
+        // probe right before a send proves the suggestion, as for a box that shows one alone).
+        val shown: List<List<Cell>> = if (display && rows.isNotEmpty()) {
+            val first = rows[0]
+            var from = 0
+            while (from < first.size && first[from].ch.isWhitespace()) from++
+            var at = from
+            while (at < first.size && first[at].accent) at++
+            if (at > from && OMP_STATUS.matches(first.subList(from, at).joinToString("") { it.ch.toString() }.trim()))
+                listOf(first.take(from) + first.subList(at, first.size).dropWhile { it.ch == ' ' }) + rows.drop(1)
+            else rows
+        } else rows
         // The last visible character that is not suggestion-styled ends the typed part.
         var endRow = -1; var endCol = -1
-        rows.forEachIndexed { r, cells -> cells.forEachIndexed { c, cell -> if (!cell.ch.isWhitespace() && !cell.muted) { endRow = r; endCol = c } } }
-        return rows.mapIndexed { r, cells ->
+        shown.forEachIndexed { r, cells -> cells.forEachIndexed { c, cell -> if (!cell.ch.isWhitespace() && !cell.muted) { endRow = r; endCol = c } } }
+        return shown.mapIndexed { r, cells ->
             when {
                 r < endRow -> cells.joinToString("") { it.ch.toString() }
                 r == endRow -> cells.take(endCol + 1).joinToString("") { it.ch.toString() }

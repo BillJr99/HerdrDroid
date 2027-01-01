@@ -4,6 +4,8 @@ import com.billmongan.herdrdroid.herdr.Pane
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,7 +55,14 @@ import com.billmongan.herdrdroid.herdr.sameShownDraft
  *
  * The confirmation holds the [draft] as it was when Clear draft was tapped, shows its text, and is
  * dismissed if the draft on screen changes meanwhile, so it never clears something else.
+ *
+ * 2.3.24 (the user: "add a button to the pink draft card to copy text in pane to clipboard"): Copy puts the exact
+ * text the card shows on the phone's clipboard, keeps its line breaks, and never writes to the pane. It works
+ * whatever state Send or Clear is in. [partial] says the box holds more rows than the screen shows, so the copy
+ * notice says only the visible rows went. A paste label is not copied, because the agent keeps that text off the
+ * screen; the note above already says the app can't show or copy it.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun <T> PaneDraftCard(
     agent: String,
@@ -72,6 +83,8 @@ internal fun <T> PaneDraftCard(
     literalLabel: Boolean = false,
     /** 2.3.0: an automatic message the app typed itself, still in the box after its first 20 seconds. */
     automaticNotice: Boolean = false,
+    /** 2.3.24: the box holds more rows than the screen shows, so Copy can take only what is visible. */
+    partial: Boolean = false,
     /** 2.3.6 A: the app is looking in the agent's log to see whether the draft went. */
     watching: String? = null,
     /** Whether two drafts are of the same pane, so an open Send question may send the newer one. */
@@ -79,6 +92,7 @@ internal fun <T> PaneDraftCard(
 ) {
     var confirmClear by remember { mutableStateOf<Pair<T, String>?>(null) }
     var confirmSend by remember { mutableStateOf<Pair<T, String>?>(null) }
+    val copy = rememberCopier()
     val labelOnly = isPasteLabelOnly(text)
     // 2.3.6: a verified draft is tappable in every state but one. A real question or approval on the screen holds the
     // tap ([heldOpen]: the card's own line, and nothing opens); every other note is a wait the tap takes at once, so the
@@ -144,7 +158,11 @@ internal fun <T> PaneDraftCard(
                     Text("Clear draft is off for this draft. Clear it at the computer.", color = Palette.Muted, fontSize = 12.5.sp)
             }
             // The buttons belong to a draft; the watch's own line stands alone when the box has emptied.
-            if (draft != null && text != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 2.3.24: Copy joins Send and Clear, and the row wraps so all three fit a narrow pane or a large font.
+            if (draft != null && text != null) FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Button(onClick = { if (canSend && draft != null && text != null) confirmSend = draft to text },
                     enabled = canSend, modifier = Modifier.testTag("pane-draft-send")) {
                     Text(if (busy == "send") "Sending…" else "Send draft")
@@ -153,6 +171,13 @@ internal fun <T> PaneDraftCard(
                     enabled = interact && canClear, modifier = Modifier.testTag("pane-draft-clear")) {
                     Text(if (busy == "clear") "Clearing…" else "Clear draft")
                 }
+                // 2.3.24: the text the card shows, on the phone's clipboard, with nothing written to the pane. A label
+                // the agent drew is not copied: it keeps the pasted text off the screen. Words typed as that label are
+                // copied, since they are really on the screen.
+                if (!labelOnly || literalLabel) OutlinedButton(
+                    onClick = { text?.let { copy(it, if (partial) "Copied the visible rows" else "Copied") } },
+                    modifier = Modifier.testTag("pane-draft-copy").semantics { contentDescription = "Copy draft" },
+                ) { Text("Copy") }
             }
             // 2.3.6 A: the log's verdict on the send that just went, as one plain row with no toast.
             watching?.let {

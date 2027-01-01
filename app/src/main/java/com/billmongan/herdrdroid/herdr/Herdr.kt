@@ -3230,6 +3230,8 @@ private val KIRO_GLYPHS = listOf(
     Triple("enter", ".", "<-"),
     Triple("Enter", "|", "left"),
 )
+private val KIRO_WORKING: List<Regex> = KIRO_GLYPHS.map { (_, dot, _) -> kiroWorkingLine(dot) }
+
 private val KIRO_PLACEHOLDERS: List<Regex> = KIRO_GLYPHS.flatMap { (enter, dot, left) ->
     val d = Regex.escape(dot); val l = Regex.escape(left); val en = Regex.escape(enter)
     listOf(
@@ -3239,7 +3241,7 @@ private val KIRO_PLACEHOLDERS: List<Regex> = KIRO_GLYPHS.flatMap { (enter, dot, 
         Regex("^ask a question or describe a task $d /tangent to go back $d /tangent ls to view$"),
         Regex("^/ for commands, $l for sessions, \\? for keys$"),
     )
-}
+} + KIRO_WORKING
 
 private val PLACEHOLDER_PATTERNS: Map<String, List<Regex>> = mapOf(
     "claude" to listOf(
@@ -3276,7 +3278,9 @@ fun isComposerHint(agent: String?, text: String): Boolean {
     val key = agent?.lowercase()?.let(::canonicalAgent) ?: return false
     val norm = text.trim().replace(Regex("""\s+"""), " ")
     // 2.2.33: Claude's `Try "..."` examples count on a plain read too, by their exact forms.
-    return norm in COMPOSER_HINTS[key].orEmpty() || key == "claude" && PLACEHOLDER_PATTERNS["claude"].orEmpty().any { it.matches(norm) }
+    return norm in COMPOSER_HINTS[key].orEmpty() ||
+        (key == "claude" && PLACEHOLDER_PATTERNS["claude"].orEmpty().any { it.matches(norm) }) ||
+        (key == "kiro" && KIRO_WORKING.any { it.matches(norm) })
 }
 
 /**
