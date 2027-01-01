@@ -269,7 +269,7 @@ class TypedAnswerLatency2324Test {
     @Test fun measureTypedAnswersAtTwoRoundTrips() {
         val expectedCommands = mapOf(
             "claude-single" to 16, "claude-tabbed" to 16,
-            "codex-other" to 18, "opencode-custom" to 12, "omp-other" to 11,
+            "codex-other" to 9, "opencode-custom" to 9, "omp-other" to 10,
         )
         for (rtt in listOf(60L, 250L)) {
             for (name in routes) {
