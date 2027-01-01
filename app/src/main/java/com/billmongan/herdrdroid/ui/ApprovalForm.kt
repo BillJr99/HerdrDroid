@@ -77,7 +77,7 @@ import com.billmongan.herdrdroid.questions.inertLine
 
 /*
  * 2.2.33: the approval queue's requests as questions with choices, the same in a chat and on the questions page. 2.3.0:
- * each is a card of its own, all of them are there at once, and a tap on an answer sends it. Everything on a card comes
+ * each is a card of its own. A tap selects an answer for batch servers and sends it on older ones. Everything on a card comes
  * from the queue's own list and is drawn as plain characters ([inert]).
  */
 
@@ -152,7 +152,7 @@ internal fun AskCode(vm: AppViewModel, place: String, rows: List<AskRow>) {
     val coding = batch.pendingAt(place)
     val server = coding.firstOrNull()?.row ?: return
     val more = coding.map { it.row.serverId to it.row.serverLabel }.distinct().drop(1).map { it.second }
-    val others = rows.any { it.serverId == server.serverId && !batch.onItsWay(it) && !batch.putOff(it) && vm.waiting.chat.heldFor(it) == null }
+    val others = !server.batchCode && rows.any { it.serverId == server.serverId && !batch.onItsWay(it) && !batch.putOff(it) && vm.waiting.chat.heldFor(it) == null }
     key(server.serverId) { FormCard("code") { CodePage(server.serverLabel, coding.count { it.row.serverId == server.serverId }, more, others, batch.busy, batch.codeNote,
         batch.digits(server.serverId), { batch.type(server.serverId, it) }, batch::stopCode) } }
 }
@@ -258,7 +258,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, now: Lo
     val recommended = hint?.takeIf { it.coordinator && !it.odd && !(it.approve && terminal) }
     if (recommended != null && !row.batchCode) SendRecommended(if (recommended.approve) "Approve" else "Deny", !busy && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
     // 2.3.5: grey and not empty, and only while advice is on its way.
-    else if (hint == null && (advice?.startsWith(ADVICE_WAITING) == true || advice == ADVICE_SOON)) Button(onClick = {}, enabled = false, shape = RoundedCornerShape(14.dp),
+    else if (!row.batchCode && hint == null && (advice?.startsWith(ADVICE_WAITING) == true || advice == ADVICE_SOON)) Button(onClick = {}, enabled = false, shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("recommended-soon")) { Text("Send recommended: none yet", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
 }
 

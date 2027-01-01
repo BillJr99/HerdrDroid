@@ -17,12 +17,14 @@ class BatchCode224Test {
 
     private class Tool : AskSide("fixture-a") {
         var flag: Any? = true
+        var onList: () -> Unit = {}
         var beforeAnswer: () -> Unit = {}
         var bytes: ByteArray? = null
         var reply: ExecResult? = null
         override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
             val result = super.immediate(command, timeoutSeconds, expectedConnection)
             if (!result.out.startsWith("{") || !result.out.contains("\"items\"")) return result
+            onList()
             return ExecResult(0, JSONObject(result.out).put("batch_code", flag).toString(), "")
         }
 
@@ -61,6 +63,31 @@ class BatchCode224Test {
         assertEquals(3, batch.results.count { it.done })
         assertTrue(batch.digits(a.server.id).isEmpty())
         assertTrue(batch.pending.isEmpty())
+    }
+
+    @Test fun backgroundDuringRecheckDropsTheCodeBeforeTransport() = rig { tool ->
+        a.ask("Q-1"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true)
+        tool.onList = { vm.forgetCodes() }
+        batch.type(a.server.id, "123456"); idle()
+        assertTrue(a.answers.isEmpty() && a.stdin.isEmpty())
+        assertEquals("", batch.digits(a.server.id))
+        assertEquals(AskPick.YES, batch.chosen(row("Q-1")))
+        assertEquals(1, batch.pending.size)
+    }
+
+    @Test fun noFallbackOrRetryWhenTheAdvertisedCommandFails() = rig { tool ->
+        a.ask("Q-1"); read()
+        var attempts = 0
+        tool.beforeAnswer = { attempts++ }
+        tool.reply = ExecResult(2, "", "unsupported")
+        send(row("Q-1") to true, codes = mapOf(a.server.id to "123456"))
+        read(); idle()
+        assertEquals(1, attempts)
+        assertTrue(a.decided.isEmpty())
+        assertFalse(vm.waiting.batch.results.single().done)
+        assertTrue(tool.bytes!!.all { it == 0.toByte() })
     }
 
     @Test fun onlyDenialsNeedNoCode() = rig {

@@ -53,7 +53,7 @@ internal const val ASK_NO_CODE_WAY = "Nothing was decided. The queue on this com
 
 /**
  * The answers to the requests of the approval queues, the same in a chat and in the list. 2.3.0: every request is a card of
- * its own, and one tap on an answer sends it. Where a server wants a code, the answers for it wait in [pending], so that
+ * its own, and a tap sends it unless the server advertises batch codes. Where a server wants a code, the answers for it wait in [pending], so that
  * one code sends all of them. Each answer is for the exact text that was on screen: right before anything goes out the
  * lists are read again, and a request that changed gets no answer, while the others go (2.3.4). A code is used for one call and kept nowhere. Nothing
  * here is saved.
@@ -89,7 +89,9 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** 2.3.2: the code half typed, by the server it is for, so a turn of the phone keeps it. Memory only. */
     private var typed by mutableStateOf("" to "")
     fun digits(server: String): String = typed.second.takeIf { typed.first == server }.orEmpty()
-    fun forgetDigits() { typed = "" to "" }
+    // A background transition during the final list read must also discard a complete code.
+    private var checkingCode: String? = null
+    fun forgetDigits() { typed = "" to ""; checkingCode = null }
     /** The code page's field, after each change: the sixth digit sends the code by itself. */
     fun type(server: String, text: String) {
         if (busy) return
@@ -244,15 +246,23 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         val some = pending.filter { it.row.serverId == server }
         codeNote = null
         forgetDigits()
+        checkingCode = code
         run(some) {
-            val go = fit(some)
+            val go: List<AskAnswer>
+            val checked: String
+            try {
+                go = fit(some)
+                checked = checkingCode ?: return@run
+            } finally {
+                checkingCode = null
+            }
             fun without(gone: List<AskAnswer>) = pending.filter { p -> gone.none { it.row.noteKey == p.row.noteKey } }
             pending = without(some.filter { s -> go.none { it.row.noteKey == s.row.noteKey } })
             if (go.isEmpty()) return@run
             // Null only when the queue's own tool knows no such answer; an empty map when nothing was sent.
-            val came = waiting.answerWithCode(server, go.map { it.row to it.approve }, code) ?: throughPlugin(server, go, code)
+            val came = waiting.answerWithCode(server, go.map { it.row to it.approve }, checked) ?: throughPlugin(server, go, checked)
             val refused = came.values.firstOrNull { CODE_REFUSED in it }
-            if (refused != null) codeNote = refused.removeSuffix(KEPT) + KEPT
+            if (refused != null) codeNote = if (go.first().row.batchCode) "Code refused. Nothing sent.$KEPT" else refused.removeSuffix(KEPT) + KEPT
             // 2.3.5: the code never left the phone, so the answers still wait for one, and its box stays open.
             else if (go.all { came[it.row.key] in NOT_SENT }) codeNote = CODE_NOT_SENT
             else {
