@@ -184,7 +184,8 @@ fi
                     if (command.endsWith(" start")) {
                         val current = com.billmongan.herdrdroid.plugins.sha256(File(repo, "plugins/loop/loop.py").readBytes())
                         assertTrue(current in command)
-                        val old = com.billmongan.herdrdroid.plugins.ShippedPlugins.of("loop.py") - current
+                        // Loop and Questions ship the same script. Count each version once.
+                        val old = com.billmongan.herdrdroid.plugins.ShippedPlugins.of("loop.py").toSet() - current
                         assertTrue("no launcher fallback to a previous start protocol", old.none { it in command })
                     }
                     val body = runCatching { JSONObject(String(input)) }.getOrNull()
