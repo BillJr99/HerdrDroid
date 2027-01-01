@@ -33,6 +33,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Answer long written summaries with numbered decisions on a card, ticking individual items or tapping Yes or No.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Keep OpenCode permission recommendations visible when the side panel wraps the command.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Show Hermes replies that arrive whole in message.complete without earlier deltas."),
+            WhatsNewItem("Ask for a recommendation again until a usable answer comes.", WhatsNewTarget.ADVICE),
             WhatsNewItem("Keep usage readings with relative reset labels merged under one account.", WhatsNewTarget.USAGE),
             WhatsNewItem("Stop Kiro's working line and Oh My Pi's shake meter suggestion from reading as drafts in the pane."),
             WhatsNewItem("Copy the text on the Draft in the pane card to the clipboard."),

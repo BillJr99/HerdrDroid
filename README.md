@@ -1459,6 +1459,8 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 ### 2.3.24
 
+**Recommendation retries.** The server asks the coordinator again while a question waits, instead of stopping after two tries, and counts a file that does not answer as a file rather than an answer.
+
 **Waiting on you** shows one queued question set at a time. Tap **Answer later** to move to the next set. Each draft belongs to the exact request on its server. If the connection drops while you answer, the app checks the queue again without resending. After two missed updates the card shows the time of the last successful check. Android can restore a public draft for the same request after restarting the app. Private drafts stay in memory and disappear when the app locks or its process ends.
 
 The **Questions** plugin queues questions on the server and delivers each answer once when the asking pane is ready. Its Claude Code hook queues `AskUserQuestion` prompts when the phone and delivery worker are ready, while busy queues and private panes keep the terminal dialog.
