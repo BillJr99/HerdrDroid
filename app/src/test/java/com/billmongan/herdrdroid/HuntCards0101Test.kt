@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.ui.ApprovalForm
 import org.junit.Rule
@@ -29,7 +30,7 @@ class HuntCards0101Test {
             restore.setContent { ApprovalForm(rig.vm, "list", rig.vm.waiting.open(), 900.dp) }
             rule.onNodeWithTag("ask-show").performClick()
             rule.onNodeWithTag("ask-command").assertTextContains("echo 20", substring = true)
-            restore.emulateSaveInstanceStateRestore()
+            restore.emulateSavedInstanceStateRestore()
             rule.onNodeWithTag("ask-command").assertTextContains("echo 20", substring = true)
         } finally { rig.close() }
     }
