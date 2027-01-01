@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -120,6 +121,31 @@ class HuntCards0101Test {
             for (tag in listOf("question-answer-QN-00000001", "question-later-QN-00000001")) {
                 val b = rule.onNodeWithTag(tag).performScrollTo().getUnclippedBoundsInRoot()
                 assertTrue("$tag $b", b.left >= 0.dp && b.right <= 320.dp && b.bottom - b.top >= 40.dp)
+            }
+        } finally { rig.close() }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w320dp-h640dp")
+    fun aLongOptionStaysInsideAtLargeText() {
+        val tool = QTool("fixture-a")
+        val rig = AskRig(tool)
+        try {
+            rig.enableQuestions(tool)
+            val description = "long ".repeat(40)
+            tool.page = tool.list("""{"id":"QN-00000001","digest":"${"a".repeat(64)}","state":"open","created":1,"expires":200,
+                |"pane":"p1","private":false,"questions":[{"header":"H","text":"Pick","options":[{"label":"A","description":"$description"},{"label":"B"}],"free_text":false}]}""".trimMargin())
+            runBlocking { rig.vm.waiting.questionRows.round(rig.vm, tool.server.id, tool.server.label) }
+            rule.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                    Box(Modifier.size(320.dp, 640.dp)) { QuestionDeck(rig.vm) }
+                }
+            }
+            rule.onNodeWithTag("question-field-0").performScrollTo()
+            val nodes = rule.onAllNodesWithText("long", substring = true)
+            for (i in 0 until nodes.fetchSemanticsNodes().size) {
+                val b = nodes[i].getUnclippedBoundsInRoot()
+                assertTrue("$b", b.left >= 0.dp && b.right <= 320.dp)
             }
         } finally { rig.close() }
     }
