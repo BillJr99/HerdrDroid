@@ -157,7 +157,7 @@ internal fun parseQuestionList(json: String): QuestionList? = runCatching {
             row.optBoolean("holds_work", false), row.optLong("created"), row.optLong("expires"),
             // The server's status is what it shows: a question past its time is expired even before a write runs expire.
             row.text("status").ifEmpty { row.text("state") },
-            prompts, answers,
+            prompts.orEmpty(), answers,
             row.text("decided_by").ifEmpty { null }, row.optBoolean("delivered", false), row.optBoolean("acked", false),
             priv, defaultChoices = defaults, isUserAnswer = row.optBoolean("is_user_answer", false),
             note = row.text("note").ifEmpty { null }, delivery = row.text("delivery").ifEmpty { null },
