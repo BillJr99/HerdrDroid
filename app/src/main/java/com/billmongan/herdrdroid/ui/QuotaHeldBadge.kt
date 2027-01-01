@@ -176,6 +176,8 @@ private fun paceInk(word: String): Color = when (word) {
 /** The worst window's pace against the part of it that has passed (2.3.5, the user plans by pace). */
 internal data class PaceStatus(
     val word: String, val window: String, val usedPercent: Double, val elapsedPercent: Double, val estimated: Boolean,
+    /** The short name to show, when the resolved length is known; empty means [paceWindow] reads the label. */
+    val windowName: String = "",
 )
 
 internal fun QuotaReading.paceExpired(now: java.time.Instant) =
@@ -184,8 +186,11 @@ internal fun QuotaReading.paceExpired(now: java.time.Instant) =
 internal fun drawerPace(pace: PaceStatus?, stale: Boolean): String {
     if (stale || pace == null) return "Pace unavailable"
     val label = paceDirection(pace.usedPercent, pace.elapsedPercent)
-    return "$label (${paceWindow(pace.window)})" + if (pace.estimated) " (estimated)" else ""
+    return "$label (${paceDisplayName(pace)})" + if (pace.estimated) " (estimated)" else ""
 }
+
+/** The window's shown name: the resolved length's own short name, else the label's word. */
+private fun paceDisplayName(pace: PaceStatus): String = pace.windowName.ifEmpty { paceWindow(pace.window) }
 
 private fun paceDirection(used: Double, elapsed: Double) = when {
     used > elapsed + 1.0 -> "Ahead of pace"
@@ -212,8 +217,8 @@ private fun paceOf(item: QuotaItem, nowMs: Long, estimated: Boolean = false, obs
         if (nowMs < win.start || win.end <= nowMs) return null
         val elapsed = (nowMs - win.start).toDouble() / (win.end - win.start)
         val word = paceWord(item.usedPercent, elapsed * 100.0)
-        return PaceStatus(word, paceWindowName(item.label, win), item.usedPercent, elapsed * 100.0,
-            estimated || item.estimated || win.estimated)
+        return PaceStatus(word, item.label, item.usedPercent, elapsed * 100.0,
+            estimated || item.estimated || win.estimated, paceWindowName(item.label, win))
     }
     val reset = item.resets?.let { com.billmongan.herdrdroid.herdr.resetMillis(it, observedAt) } ?: return null
     val start = usageWindowStart(item, reset, zone, agent) ?: return null
@@ -225,7 +230,7 @@ private fun paceOf(item: QuotaItem, nowMs: Long, estimated: Boolean = false, obs
         direction == "Ahead of pace" -> "Above pace"
         else -> direction
     }
-    return PaceStatus(word, item.label, item.usedPercent, elapsed * 100.0, estimated || item.estimated)
+    return PaceStatus(word, item.label, item.usedPercent, elapsed * 100.0, estimated || item.estimated, paceWindow(item.label))
 }
 
 /** The direction word for one resolved window; [paceDirection] names the same three ways. */
@@ -242,18 +247,26 @@ private fun paceRank(word: String): Int = when (word) {
     else -> 0
 }
 
-/** The window's short name for one with a resolved pace: the label's own, or the length's when the label says none. */
+/** The window's short name for one with a resolved pace: its length, unless the label's own word measures the same. */
 private fun paceWindowName(label: String, win: PaceWindow): String {
+    val length = win.end - win.start
     val named = paceWindow(label)
-    if (named != label) return named
-    val days = (win.end - win.start) / 86_400_000L
+    if (named != label && namesLength(named, length)) return named
     return when {
-        win.end - win.start == 18_000_000L -> "5h"
-        days == 7L -> "week"
-        days in 28L..31L -> "month"
-        days >= 1L -> "$days day"
+        length == 18_000_000L -> "5h"
+        length in 6 * 86_400_000L..8 * 86_400_000L -> "week"
+        length in 28 * 86_400_000L..31 * 86_400_000L -> "month"
+        length >= 86_400_000L -> "${length / 86_400_000L} day"
         else -> label
     }
+}
+
+private fun namesLength(name: String, length: Long): Boolean = when (name) {
+    "5h" -> length == 18_000_000L
+    "week" -> length in 6 * 86_400_000L..8 * 86_400_000L
+    "month" -> length in 28 * 86_400_000L..31 * 86_400_000L
+    "day" -> length in 22 * 3_600_000L..26 * 3_600_000L
+    else -> false
 }
 
 /** "week", "5h", "month": the window's short name for the menu form. */
@@ -308,9 +321,9 @@ internal fun quotaStatus(figure: PaneQuotaReading?, reading: QuotaReading?, held
     if (old) return "Pace unavailable"
     return when (pace.word) {
         "At limit" -> "At limit" + est
-        "Above pace" -> "Above pace (${paceWindow(pace.window)})" + est
-        "Behind pace" -> "Behind pace (${paceWindow(pace.window)})" + est
-        else -> "On pace (${paceWindow(pace.window)})" + est
+        "Above pace" -> "Above pace (${paceDisplayName(pace)})" + est
+        "Behind pace" -> "Behind pace (${paceDisplayName(pace)})" + est
+        else -> "On pace (${paceDisplayName(pace)})" + est
     }
 }
 
@@ -322,7 +335,7 @@ internal fun quotaStatusDetail(reading: QuotaReading?, now: java.time.Instant = 
     val pace = paceStatus(reading.items, now.toEpochMilli(), reading.estimated, reading.at, agent = agent) ?: return null
     if (reading.paceExpired(now)) return PaceDetail("Pace unavailable", false)
     val est = if (pace.estimated) " (estimated)" else ""
-    val window = paceWindow(pace.window)
+    val window = paceDisplayName(pace)
     val thisWindow = if (window == "5h") "this 5 hours" else "this $window"
     return PaceDetail(
         pace.word + " " + thisWindow + ", ${quotaPercent(pace.usedPercent)} used, ${quotaPercent(pace.elapsedPercent)} of the time gone" + est,

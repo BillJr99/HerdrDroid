@@ -6,7 +6,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.quota.resolvePaceWindows
+import com.billmongan.herdrdroid.quota.seenResets
 import com.billmongan.herdrdroid.store.AppPrefs
+import com.billmongan.herdrdroid.ui.paceStatus
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -77,11 +79,109 @@ class QuotaPaceAll2324Test {
         assertTrue("a cadence seen from resets is an estimate", win.estimated)
     }
 
+    @Test fun movingRelativeResetsAreOneResetNotACadenceOfMinutes() {
+        val base = at(2026, 1, 1, 12)
+        val seen = listOf(SeenReset(base, base), SeenReset(base + 60_000L, base + 60_000L), SeenReset(at(2026, 1, 8, 12), at(2026, 1, 8, 12)))
+        val item = QuotaItem("Mystery usage", 30.0, Instant.ofEpochMilli(at(2026, 1, 8, 12)).toString())
+        val win = paceWindowFor(item, "codex", zone, at(2026, 1, 9, 12), at(2026, 1, 9, 12), seen)!!
+        assertEquals(7 * day, win.end - win.start)
+    }
+
+    @Test fun aMissedResetIsADoubleNotTheCadence() {
+        val jan = at(2026, 1, 1)
+        val jan8 = at(2026, 1, 8)
+        val jan22 = at(2026, 1, 22)
+        val seen = listOf(SeenReset(jan, jan), SeenReset(jan8, jan8), SeenReset(jan22, jan22))
+        val item = QuotaItem("Mystery usage", 30.0, Instant.ofEpochMilli(jan22).toString())
+        val win = paceWindowFor(item, "codex", zone, jan22 + day, jan22 + day, seen)!!
+        assertEquals(7 * day, win.end - win.start)
+    }
+
+    @Test fun aProviderResetEndsTheMonthDefaultThere() {
+        val now = at(2026, 1, 10, 12)
+        val reset = at(2026, 1, 15, 12)
+        val item = QuotaItem("Vibe usage", 40.0, Instant.ofEpochMilli(reset).toString())
+        val win = paceWindowFor(item, "vibe", zone, now, now)!!
+        assertEquals(at(2025, 12, 15, 12), win.start)
+        assertEquals(reset, win.end)
+        assertTrue(win.estimated)
+    }
+
+    @Test fun aKnownLengthWithNoResetHasNoPaceAtAll() {
+        val now = at(2026, 1, 15, 12)
+        assertNull(paceWindowFor(QuotaItem("Vibe weekly", 40.0, null), "vibe", zone, now, now))
+        assertNull(paceWindowFor(QuotaItem("Kiro 5-hour", 40.0, null), "kiro", zone, now, now))
+    }
+
+    @Test fun aRiseAcrossTheMonthBoundaryMeansItWasNoReset() {
+        val now = at(2026, 1, 1, 12)
+        val before = QuotaReading(at(2025, 12, 30, 12), listOf(QuotaItem("Vibe usage", 60.0, null)))
+        val item = QuotaItem("Vibe usage", 65.0, null)
+        assertNull(paceWindowFor(item, "vibe", zone, now, now, emptyList(), before))
+        val fallen = item.copy(usedPercent = 20.0)
+        assertNotNull(paceWindowFor(fallen, "vibe", zone, now, now, emptyList(), before))
+    }
+
+    @Test fun aFirstReadingAlreadyMostUsedInTheMonthsFirstDaysHasNoBasis() {
+        val now = at(2026, 1, 1, 12)
+        assertNull(paceWindowFor(QuotaItem("Vibe usage", 65.0, null), "vibe", zone, now, now))
+        assertNotNull(paceWindowFor(QuotaItem("Vibe usage", 20.0, null), "vibe", zone, now, now))
+    }
+
+    @Test fun aMissedResetStillUsesTheSeenCadenceWhenTheLengthIsKnown() {
+        val now = at(2026, 2, 5, 12)
+        val jan1 = at(2026, 1, 1)
+        val jan8 = at(2026, 1, 8)
+        val seen = listOf(SeenReset(jan1, jan1), SeenReset(jan8, jan8))
+        val item = QuotaItem("Mystery usage", 30.0, null, durationSeconds = 604_800L)
+        val win = paceWindowFor(item, "codex", zone, now, now, seen)!!
+        assertEquals(7 * day, win.end - win.start)
+        assertTrue(win.estimated)
+        assertTrue("now must lie inside the window", now in win.start until win.end)
+    }
+
+    @Test fun aMonthAnchoredToSeenResetsIsStillEstimated() {
+        val now = at(2026, 2, 15, 12)
+        val feb1 = at(2026, 2, 1)
+        val mar1 = at(2026, 3, 1)
+        val seen = listOf(SeenReset(feb1, feb1), SeenReset(now, mar1))
+        val item = QuotaItem("Gemini monthly", 40.0, null)
+        val win = paceWindowFor(item, "agy", zone, now, now, seen)!!
+        assertTrue("the reset was inferred, so the window is an estimate", win.estimated)
+    }
+
+    @Test fun aProviderCorrectionIsNotAReset() {
+        val now = at(2026, 1, 15, 12)
+        val before = QuotaReading(now - 6 * 3_600_000L,
+            listOf(QuotaItem("Claude 3 day", 80.0, null, durationSeconds = 259_200L)))
+        val item = QuotaItem("Claude 3 day", 35.0, null, durationSeconds = 259_200L)
+        assertNull("a sharp correction with no reset is not a refill",
+            paceWindowFor(item, "claude", zone, now, now, emptyList(), before))
+    }
+
+    @Test fun aZoneChangeDoesNotBecomeACadence() {
+        val old = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"))
+            val a = resetMillis("2026-02-01", at(2026, 1, 15, 12))!!
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+            val b = resetMillis("2026-02-01", at(2026, 1, 15, 13))!!
+            assertTrue("same text, different zone", a != b)
+            val now = at(2026, 2, 1, 6)
+            val win = paceWindowFor(QuotaItem("Kiro usage", 20.0, null), "kiro", ZoneId.of("UTC"), now, now,
+                listOf(SeenReset(at(2026, 1, 15, 12), a, "2026-02-01"), SeenReset(at(2026, 1, 15, 13), b, "2026-02-01")))!!
+            assertTrue("one reset named in two zones stays a month default, marked estimated", win.estimated)
+            assertTrue(win.end - win.start in 28 * day..31 * day)
+        } finally {
+            java.util.TimeZone.setDefault(old)
+        }
+    }
+
     @Test fun aSharpDropStartsTheNextWindowAtTheDrop() {
         val now = at(2026, 1, 15, 12)
         val before = QuotaReading(now - 6 * 3_600_000L,
             listOf(QuotaItem("Claude weekly", 80.0, null, durationSeconds = 604_800L)))
-        val item = QuotaItem("Claude weekly", 5.0, null, durationSeconds = 604_800L)
+        val item = QuotaItem("Claude weekly", 0.0, null, durationSeconds = 604_800L)
         val win = paceWindowFor(item, "claude", zone, now, now, emptyList(), before)!!
         assertEquals(now, win.start)
         assertEquals(now + 7 * day, win.end)
@@ -132,6 +232,72 @@ class QuotaPaceAll2324Test {
         val noLength = QuotaReading(now, listOf(QuotaItem("Unknown window", 35.0, Instant.ofEpochMilli(now + 3_600_000L).toString())))
         assertEquals("35% used · no window length known",
             com.billmongan.herdrdroid.ui.quotaStatus(PaneQuotaReading(35.0, instant), noLength, null, instant))
+    }
+
+    @Test fun aLongCadenceIsNotNamedAfterAShortLabel() {
+        val now = at(2026, 2, 5, 12)
+        val seen = listOf(SeenReset(at(2026, 1, 1), at(2026, 1, 1)), SeenReset(at(2026, 1, 15), at(2026, 1, 15)))
+        val item = QuotaItem("Mystery weekly", 60.0, null, pace = paceWindowFor(
+            QuotaItem("Mystery weekly", 60.0, null), "codex", zone, now, now, seen)!!)
+        val status = com.billmongan.herdrdroid.ui.quotaStatus(
+            PaneQuotaReading(60.0, Instant.ofEpochMilli(now)), QuotaReading(now, listOf(item)), null,
+            Instant.ofEpochMilli(now),
+        )
+        assertEquals("Above pace (14 day) (estimated)", status)
+    }
+
+    @Test fun aRefillIsKeptAsASeenResetAndStartsTheNextMonth() {
+        val prefs = AppPrefs(app)
+        prefs.quotaResets = "{}"
+        prefs.forgetQuotas("srv2")
+        val jan = at(2026, 1, 1, 12)
+        val jan8 = at(2026, 1, 8, 12)
+        val first = QuotaReading(jan, listOf(QuotaItem("Vibe usage", 60.0, null)))
+        val second = QuotaReading(jan8, listOf(QuotaItem("Vibe usage", 0.0, null)))
+        resolvePaceWindows(prefs, "srv2", "vibe", first, null, zone, jan)
+        val resolved = resolvePaceWindows(prefs, "srv2", "vibe", second, first, zone, jan8)
+        val win = resolved.items.single().pace!!
+        assertEquals(jan8, win.start)
+        assertEquals(at(2026, 2, 8, 12), win.end)
+        assertTrue(win.estimated)
+    }
+
+    @Test fun twoRefillsAWeekApartMakeTheWindowWeekly() {
+        val prefs = AppPrefs(app)
+        prefs.quotaResets = "{}"
+        prefs.forgetQuotas("srv2")
+        fun resolve(at: Long, used: Double, previous: QuotaReading?) =
+            resolvePaceWindows(prefs, "srv2", "vibe", QuotaReading(at, listOf(QuotaItem("Vibe usage", used, null))), previous, zone, at)
+        val jan1 = at(2026, 1, 1, 12)
+        val jan8 = at(2026, 1, 8, 12)
+        val jan10 = at(2026, 1, 10, 12)
+        val jan15 = at(2026, 1, 15, 12)
+        val r1 = resolve(jan1, 80.0, null)
+        val r2 = resolve(jan8, 0.0, r1)
+        val r3 = resolve(jan10, 70.0, r2)
+        val r4 = resolve(jan15, 0.0, r3)
+        val win = r4.items.single().pace!!
+        assertEquals(7 * day, win.end - win.start)
+        assertTrue(win.estimated)
+    }
+
+    @Test fun leapFebruaryHasTwentyNineDays() {
+        val leap = paceWindowFor(QuotaItem("Vibe usage", 40.0, null), "vibe", zone, at(2024, 2, 10, 12), at(2024, 2, 10, 12))!!
+        assertEquals(29 * day, leap.end - leap.start)
+    }
+
+    @Test fun screenReadingsFromDifferentAccountsDoNotShareAResetHistory() {
+        val prefs = AppPrefs(app)
+        prefs.quotaResets = "{}"
+        prefs.forgetQuotas("srv")
+        val jan8 = at(2026, 1, 8)
+        val jan9 = at(2026, 1, 9)
+        val a = QuotaReading(at(2026, 1, 1, 12), listOf(QuotaItem("Antigravity usage", 10.0, Instant.ofEpochMilli(jan8).toString())))
+        val b = QuotaReading(at(2026, 1, 2, 12), listOf(QuotaItem("Antigravity usage", 10.0, Instant.ofEpochMilli(jan9).toString())))
+        resolvePaceWindows(prefs, "srv", "agy", a, null, zone, a.at)
+        resolvePaceWindows(prefs, "srv", "agy", b, null, zone, b.at)
+        assertTrue("group-less Antigravity readings keep no shared cadence",
+            seenResets(prefs, "srv", "agy", null, "Antigravity usage").isEmpty())
     }
 
     @Test fun theResolvedWindowAndSeenResetsSurviveOnThePhone() {

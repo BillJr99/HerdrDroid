@@ -698,9 +698,11 @@ class AppPrefs(context: Context) {
                                 it.optLong("observedReset").takeIf { time -> time in 1L..r.getLong("at") }
                             } else lastRefill(history?.optJSONArray("$serverId|$agent"), it.getString("label"), r.getLong("at")),
                             pace = it.optJSONObject("pace")?.let { p ->
-                                com.billmongan.herdrdroid.herdr.PaceWindow(
-                                    p.optLong("start"), p.optLong("end"), p.optBoolean("estimated"),
-                                )
+                                val start = p.optLong("start")
+                                val end = p.optLong("end")
+                                if (start in 1 until end) com.billmongan.herdrdroid.herdr.PaceWindow(
+                                    start, end, p.optBoolean("estimated"),
+                                ) else null
                             },
                         )
                     }

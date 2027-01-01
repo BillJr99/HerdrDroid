@@ -5,13 +5,21 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /** One reset time the app has seen for one quota window (2.3.24). [at] is when it read it, [reset] what it named. */
-internal data class SeenReset(val at: Long, val reset: Long)
+internal data class SeenReset(val at: Long, val reset: Long, /** The provider's own reset text, kept so the same reset read in another time zone collapses. */
+                              val text: String? = null, /** True when the moment was a refill the app saw, not a reset the provider named. */
+                              val inferred: Boolean = false)
 
 /**
  * The window pace is measured against (2.3.24). It is the provider's own start and end when they are known,
- * else the agent's default month or a length inferred from earlier resets; [estimated] says which.
+ * else the agent's default month or a cadence seen from earlier resets; [estimated] says which.
  */
 data class PaceWindow(val start: Long, val end: Long, val estimated: Boolean)
+
+/** A cadence shorter than an hour is never a window: relative labels move by minutes between readings. */
+internal const val MIN_CADENCE_MS = 3_600_000L
+
+/** The cadence seen for one window: its last reset moment and the smallest plausible gap between resets. */
+private data class Cadence(val anchor: Long, val length: Long)
 
 /**
  * Vibe and Kiro report a plan without naming its window length, so their pace uses the calendar month
@@ -32,7 +40,11 @@ internal fun calendarMonthEnd(at: Long, zone: ZoneId): Long =
         it.withDayOfMonth(1).toLocalDate().plusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli()
     }
 
-/** One calendar month after [at], keeping its time of day (a sharp refill's next window). */
+/** One calendar month before [reset], keeping its time of day; a provider's reset ends its month here. */
+private fun monthStartBefore(reset: Long, zone: ZoneId): Long =
+    ZonedDateTime.ofInstant(Instant.ofEpochMilli(reset), zone).minusMonths(1).toInstant().toEpochMilli()
+
+/** One calendar month after [at], keeping its time of day (a refill's next window). */
 private fun plusCalendarMonth(at: Long, zone: ZoneId): Long =
     ZonedDateTime.ofInstant(Instant.ofEpochMilli(at), zone).plusMonths(1).toInstant().toEpochMilli()
 
@@ -41,8 +53,8 @@ private fun plusCalendarMonth(at: Long, zone: ZoneId): Long =
  * same account and window ([seen]) and the reading before this one ([previous]).
  *
  * Order (2.3.24): the provider's own duration and reset, then the label, then the cadence seen from earlier
- * resets of that account and window, then the agent's known default (Vibe and Kiro: calendar month, only when
- * nothing was ever seen). A provider's real value always wins, and a seen cadence replaces the default at once.
+ * resets of that account and window, then the agent's default (Vibe and Kiro: calendar month, only when no
+ * cadence was ever seen). A provider's real value always wins, and a seen cadence replaces the default at once.
  * Null when there is no basis at all, so the caller keeps the plain figure.
  */
 internal fun paceWindowFor(
@@ -62,61 +74,108 @@ internal fun paceWindowFor(
     val monthLabel = WINDOW_MONTH.containsMatchIn(item.label)
     val defaultMonth = isMonthDefaultAgent(agent)
     val providerReset = item.resets?.let { resetMillis(it, observedAt) }?.takeIf { it > 0 }
-    val seenResets = seen.map { it.reset }.filter { it > 0 }.distinct().sorted()
-    val anchor = providerReset ?: seenResets.lastOrNull()
-    val cadence = seenResets.takeIf { it.size >= 2 }?.let { it.last() - it[it.size - 2] }?.takeIf { it > 0 }
+    val kept = distinctResets(seen)
+    val cadence = cadenceOf(kept)
+    val latestSeen = kept.map { it.reset }.filter { it > 0 }.maxOrNull()
+    val latestInferred = latestSeen != null && kept.any { it.reset == latestSeen && it.inferred }
 
     // Source 1: the provider's own duration. Source 2: a label that names a length.
     if (fixed != null) {
-        if (anchor != null) return PaceWindow(anchor - fixed * 1000, anchor, false)
-        if (fresh && cadence != null) return cadenceWindow(seenResets.last(), cadence, nowMs) ?: null
+        if (providerReset != null) return PaceWindow(providerReset - fixed * 1000, providerReset, false)
+        if (fresh && cadence != null) return cadenceWindow(cadence, nowMs)
         if (fresh && dropped(item, previous, observedAt)) {
             return PaceWindow(observedAt, observedAt + fixed * 1000, true)
         }
-        if (fresh && defaultMonth) return defaultMonthWindow(nowMs, zone)
+        // A known length with no reset at all has no pace: the month default never stands in for a week or 5-hour label.
         return null
     }
     if (monthLabel) {
-        if (anchor != null) {
-            val start = windowStart(item.label, anchor, zone) ?: return null
-            return PaceWindow(start, anchor, false)
-        }
-        if (fresh && cadence != null) return cadenceWindow(seenResets.last(), cadence, nowMs) ?: null
+        if (providerReset != null) return PaceWindow(monthStartBefore(providerReset, zone), providerReset, false)
+        if (fresh && cadence != null) return cadenceWindow(cadence, nowMs)
         if (fresh && dropped(item, previous, observedAt)) {
             return PaceWindow(observedAt, plusCalendarMonth(observedAt, zone), true)
         }
-        if (fresh && defaultMonth) return defaultMonthWindow(nowMs, zone)
+        if (fresh) return defaultMonthWindow(item, previous, nowMs, zone)
         return null
     }
 
-    // Source 3: the cadence this account's window has been seen to keep, for every agent.
-    if (fresh && cadence != null) return cadenceWindow(seenResets.last(), cadence, nowMs) ?: null
-    // Source 4: the agent's default, only when no reset was ever seen.
-    if (fresh && defaultMonth) return defaultMonthWindow(nowMs, zone)
-    return null
+    // Sources 3 and 4 need a current reading: neither an invented reset nor a stale one shows pace.
+    if (!fresh) return null
+    if (cadence != null) return cadenceWindow(cadence, nowMs)
+    if (!defaultMonth) return null
+    // A reset the provider named ends the month there. A refill the app saw starts one month from that moment.
+    if (providerReset != null) return PaceWindow(monthStartBefore(providerReset, zone), providerReset, true)
+    if (latestInferred && latestSeen != null) {
+        return PaceWindow(latestSeen, plusCalendarMonth(latestSeen, zone), true)
+    }
+    if (latestSeen != null) return PaceWindow(monthStartBefore(latestSeen, zone), latestSeen, true)
+    return defaultMonthWindow(item, previous, nowMs, zone)
 }
 
-/** A window of the [length] seen between two resets, rolled forward from the last one to hold [nowMs]. */
-private fun cadenceWindow(last: Long, length: Long, nowMs: Long): PaceWindow? {
-    var end = last
-    if (end <= nowMs) end += (nowMs - end) / length * length + length
-    val start = end - length
+/** The same provider reset text read again, even in another time zone, is one reset, not a cadence. */
+private fun distinctResets(seen: List<SeenReset>): List<SeenReset> {
+    val out = mutableListOf<SeenReset>()
+    for (entry in seen) {
+        val text = entry.text?.trim()?.takeIf { it.isNotEmpty() }
+        if (text != null && out.any { it.text?.trim() == text }) continue
+        out += entry
+    }
+    return out
+}
+
+/** A window of the cadence seen between resets, rolled forward from the last one to hold [nowMs]. */
+private fun cadenceWindow(cadence: Cadence, nowMs: Long): PaceWindow? {
+    var end = cadence.anchor
+    if (end <= nowMs) end += (nowMs - end) / cadence.length * cadence.length + cadence.length
+    val start = end - cadence.length
     if (end > nowMs && nowMs >= start) return PaceWindow(start, end, true)
     return null
 }
 
-/** The calendar month from its first day, marked estimated: Bill's rule for an agent with no reset known. */
-private fun defaultMonthWindow(nowMs: Long, zone: ZoneId): PaceWindow {
-    val start = calendarMonthStart(nowMs, zone)
-    return PaceWindow(start, calendarMonthEnd(nowMs, zone), true)
+/**
+ * The cadence seen from the resets kept for one window. Moments closer together than the smallest plausible
+ * window, or than five percent of the usual gap, are one reset seen twice through a moving relative label. A
+ * gap that is a double (a reset missed while the phone was off) is not the cadence: the smallest plausible gap wins.
+ */
+private fun cadenceOf(seen: List<SeenReset>): Cadence? {
+    val times = seen.map { it.reset }.filter { it > 0 }.distinct().sorted()
+    if (times.size < 2) return null
+    val gaps = times.zipWithNext { a, b -> b - a }
+    val usual = gaps.filter { it >= MIN_CADENCE_MS }.minOrNull() ?: return null
+    val join = maxOf(MIN_CADENCE_MS, usual / 20)
+    val clusters = mutableListOf<MutableList<Long>>()
+    for (t in times) {
+        val last = clusters.lastOrNull()
+        if (last != null && t - last.last() < join) last += t else clusters += mutableListOf(t)
+    }
+    val reps = clusters.map { it.first() }
+    val length = reps.zipWithNext { a, b -> b - a }.filter { it >= MIN_CADENCE_MS }.minOrNull() ?: return null
+    return Cadence(reps.last(), length)
 }
 
-/** A sharp fall between two real readings of the same window is a refill, so its moment starts the next window. */
+/** A calendar month from its first day, when the reading fits it: no rise across the boundary and no early high figure. */
+private fun defaultMonthWindow(item: QuotaItem, previous: QuotaReading?, nowMs: Long, zone: ZoneId): PaceWindow? {
+    val start = calendarMonthStart(nowMs, zone)
+    val end = calendarMonthEnd(nowMs, zone)
+    // A reading after the month began that is not lower than the last one before it means the boundary was no reset.
+    val before = previous?.takeIf { it.at < start && !it.estimated }?.items?.firstOrNull {
+        it.label == item.label && it.group == item.group && !it.estimated && !it.manual
+    }
+    if (before != null && item.usedPercent >= before.usedPercent) return null
+    // A first reading that has already used most of the month in its first days is not a month-long plan.
+    if (nowMs - start < 3 * 86_400_000L && item.usedPercent > 50.0) return null
+    return PaceWindow(start, end, true)
+}
+
+/** A refill is a fall to empty, or the provider naming a new reset. A sharp accounting correction is neither. */
 private fun dropped(item: QuotaItem, previous: QuotaReading?, observedAt: Long): Boolean {
     val before = previous ?: return false
     if (before.estimated || before.at >= observedAt || observedAt - before.at > READING_MAX_AGE_MS) return false
     val prior = before.items.firstOrNull {
         it.label == item.label && it.group == item.group && !it.estimated && !it.manual
     } ?: return false
-    return refill(prior.usedPercent, item.usedPercent)
+    if (prior.usedPercent > 0 && item.usedPercent == 0.0) return true
+    val oldReset = prior.resets
+    val newReset = item.resets
+    return oldReset != null && newReset != null && !sameResetTime(oldReset, before.at, newReset, observedAt)
 }

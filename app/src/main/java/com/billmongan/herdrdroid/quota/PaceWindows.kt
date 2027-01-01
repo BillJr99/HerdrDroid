@@ -15,6 +15,9 @@ import java.time.ZoneId
 /** How many resets to keep for one window: enough to see the length and a refill, small enough to stay cheap. */
 private const val SEEN_RESET_LIMIT = 12
 
+/** A refill can be read across more than two days of missed readings, but not across the eight kept. */
+private const val REFILL_GAP_MS = 8 * 86_400_000L
+
 private fun windowKey(serverId: String, agent: String, group: String?, label: String) =
     "$serverId|$agent|${group.orEmpty()}|$label"
 
@@ -42,25 +45,43 @@ internal fun resolvePaceWindows(
         val list = seen.getOrPut(key) { mutableListOf() }
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            list += SeenReset(o.optLong("at"), o.optLong("reset"))
+            list += SeenReset(o.optLong("at"), o.optLong("reset"), o.optString("text").ifBlank { null }, o.optBoolean("inferred"))
         }
     }
     val items = r.items.map { item ->
         val key = windowKey(serverId, agent, item.group, item.label)
-        if (item.isEstimableWindow() && !item.estimated && !item.manual) {
-            item.resets?.let { resetMillis(it, r.at) }?.takeIf { it > 0 }?.let { millis ->
-                val list = seen.getOrPut(key) { mutableListOf() }
-                if (list.none { it.at == r.at && it.reset == millis }) list += SeenReset(r.at, millis)
+        // Two Antigravity panes on different accounts both report group = null: their resets cannot be told apart,
+        // so no cadence is kept for them.
+        val ambiguousPool = QuotaProfiles.forAgent(agent)?.groupedModels == true && item.group == null
+        if (!ambiguousPool && item.isEstimableWindow() && !item.estimated && !item.manual) {
+            val named = item.resets?.let { resetMillis(it, r.at) }?.takeIf { it > 0 }
+            val list = seen.getOrPut(key) { mutableListOf() }
+            if (named != null) {
+                // The provider's own reset moment, kept with its text so a time-zone change cannot split it.
+                val text = item.resets?.trim()?.takeIf { it.isNotEmpty() }
+                if (list.none { it.text?.trim() == text && it.reset == named }) list += SeenReset(r.at, named, text)
+            } else {
+                // An agent that reports only a percent (Vibe) still shows its refills: keep the fall to empty.
+                val prior = previous?.takeIf { it.at < r.at && r.at - it.at <= REFILL_GAP_MS && !it.estimated }
+                    ?.items?.firstOrNull {
+                        it.label == item.label && it.group == item.group && !it.estimated && !it.manual
+                    }
+                if (prior != null && prior.usedPercent > 0 && item.usedPercent == 0.0) {
+                    if (list.none { it.inferred && it.at == r.at }) list += SeenReset(r.at, r.at, inferred = true)
+                }
             }
         }
-        val list = seen[key].orEmpty().distinctBy { it.at to it.reset }.sortedBy { it.at }
+        val list = if (ambiguousPool) emptyList<SeenReset>() else seen[key].orEmpty()
+            .distinctBy { Triple(it.at, it.reset, it.text) }.sortedBy { it.at }
         val win = paceWindowFor(item, agent, zone, nowMs, r.at, list, previous)
         if (win == item.pace) item else item.copy(pace = win)
     }
     for ((key, list) in seen) {
         if (!key.startsWith(prefix)) continue
-        val kept = list.distinctBy { it.at to it.reset }.sortedBy { it.at }.takeLast(SEEN_RESET_LIMIT)
-        root.put(key, JSONArray(kept.map { JSONObject().put("at", it.at).put("reset", it.reset) }))
+        val kept = list.distinctBy { Triple(it.at, it.reset, it.text) }.sortedBy { it.at }.takeLast(SEEN_RESET_LIMIT)
+        root.put(key, JSONArray(kept.map {
+            JSONObject().put("at", it.at).put("reset", it.reset).put("text", it.text ?: "").put("inferred", it.inferred)
+        }))
     }
     prefs.quotaResets = root.toString()
     return r.copy(items = items)
