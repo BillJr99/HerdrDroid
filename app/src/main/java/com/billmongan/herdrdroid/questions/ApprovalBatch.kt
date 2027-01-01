@@ -299,10 +299,6 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
             fun without(gone: List<AskAnswer>) = pending.filter { p -> gone.none { it.row.noteKey == p.row.noteKey } }
             pending = without(some.filter { s -> go.none { it.row.noteKey == s.row.noteKey } })
             if (go.isEmpty()) return@sendCode
-            if (!claimCode(server, checked)) {
-                codeNote = "That code was used for another server. Enter a different code."
-                return@sendCode
-            }
             // Null only when the queue's own tool knows no such answer; an empty map when nothing was sent.
             val came = waiting.answerWithCode(server, go.map { it.row to it.approve }, checked) ?: throughPlugin(server, go, checked)
             val refused = came.values.firstOrNull { CODE_REFUSED in it }
@@ -314,33 +310,6 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
                 keep(go.map { AskResult(it.row, it.approve, came[it.row.key] ?: ASK_ON_ITS_WAY, waiting.took(it.row)) })
             }
         }
-    }
-
-    // Keep only a keyed comparison value in this session. Each attempt expires independently.
-    private val comparison by lazy {
-        javax.crypto.Mac.getInstance("HmacSHA256").apply {
-            init(javax.crypto.KeyGenerator.getInstance("HmacSHA256").generateKey())
-        }
-    }
-    private class Used(val server: String, val tag: ByteArray, val at: Long)
-    private val used = mutableListOf<Used>()
-    private fun claimCode(server: String, code: String): Boolean {
-        val input = code.toByteArray()
-        val tag = try { comparison.doFinal(input) } finally { input.fill(0) }
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (used.any { it.server != server && now - it.at < CODE_WINDOW && it.tag.contentEquals(tag) }) {
-            tag.fill(0)
-            return false
-        }
-        val attempt = Used(server, tag, now)
-        used.add(attempt)
-        vm.viewModelScope.launch {
-            try { delay(CODE_WINDOW) } finally {
-                used.remove(attempt)
-                attempt.tag.fill(0)
-            }
-        }
-        return true
     }
 
     /** The code is not given: nothing is sent, and each card takes an answer again. */
@@ -516,7 +485,6 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
 /** Why an answer can't go now, while its request is still the same one: [WaitingOnYou.settle] deals with these. */
 private val CAN_WAIT = setOf(ASK_LOCKED, ASK_OFFLINE, ASK_STALE, ASK_MASKED)
 private const val WAIT_SECONDS = 50L
-private const val CODE_WINDOW = 60_000L
 private const val BACK_MS = 2_000L
 private const val RESULTS_MS = 6_000L
 private const val SPOKEN_RESULTS_MS = 15_000L
