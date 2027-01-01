@@ -155,7 +155,6 @@ class TypedAnswerLatency2324Test {
 
         fun wire(baseKeys: ((String) -> String?)?, baseText: String?, baseTextFn: ((String) -> String?)?) {
             // The waits are the app's receipt pause here: the same clock the existing tests drive.
-            f.vm.answerWait = { }
             f.vm.submitReceiptPause = { ms -> waits.add(ms); virtualMs += ms; applyFrame(); ShadowSystemClock.advanceBy(Duration.ofMillis(ms)) }
             f.vm.heldAnswerPause = { ms -> ShadowSystemClock.advanceBy(Duration.ofMillis(ms)) }
             f.roundTrip = {
