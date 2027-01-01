@@ -206,7 +206,8 @@ internal object ClaudeCompactAsk {
         // if the very same state shows.
         suspend fun press(input: CardInput, at: Look) {
             try { io.send(input, at.guard) } catch (e: CardChanged) {
-                io.pause(lookBackoff(0))
+                // 2.3.24: a card-change refusal waits the redraw gap and looks again, as before.
+                io.pause(READ_GAP_MS)
                 val again = io.look() ?: throw e
                 val was = ours(at) ?: throw e
                 val v = ours(again) ?: throw e

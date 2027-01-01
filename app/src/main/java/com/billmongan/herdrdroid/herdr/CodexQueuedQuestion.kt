@@ -32,7 +32,7 @@ internal object CodexQueuedQuestion {
     const val SKIP_LABEL = "Skip"
     const val OTHER_KEYS = "queued-other"
     const val OTHER_LABEL = "Other"
-    private const val LOOKS = 7
+    private const val LOOKS = 9
     const val USAGE = "Not sent. Choose one of the listed answers, or type one line for Other."
     const val STALE = "Not sent. Codex's picker did not show this same question and row. Send it again, or use the agent's keys in the chat."
     const val TYPED = "Not sent. The typed answer did not show on Codex's Other row. Check the terminal."

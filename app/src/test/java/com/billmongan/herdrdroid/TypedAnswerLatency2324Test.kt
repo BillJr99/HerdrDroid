@@ -1,11 +1,14 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
+import android.os.SystemClock.elapsedRealtime
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.SuccessiveCardAnswerTest.Fixture
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -15,9 +18,8 @@ import org.robolectric.Shadows.shadowOf
 /**
  * 2.3.24 (the user: "Type something else on question cards has some latency when sending"): how long a typed answer
  * takes over a made-up server that charges each remote command a fixed round trip. The server delay is counted, not
- * slept; the app's own waits go through [AppViewModel.answerWait] and are recorded here, so neither inflates the
- * other. One line per scenario: the remote commands, the fixed waits and the modelled time from the Send tap to the
- * held card, to the last keys and to the card going.
+ * slept; the app's own waits go through [AppViewModel.answerWait] and are recorded here. A redraw delay holds the old
+ * screen for that much counted server time, so the answer has to keep looking before it refuses.
  */
 @RunWith(AndroidJUnit4::class)
 class TypedAnswerLatency2324Test {
@@ -33,7 +35,6 @@ class TypedAnswerLatency2324Test {
                 "tap-keys ${tapKeysMs}ms | tap-gone ${tapGoneMs}ms | total@60 ${total(60)}ms | total@250 ${total(250)}ms"
     }
 
-    /** A scenario's captured dialog and the frames its own keys and text leave behind. */
     private class Plan(val card: Prompt, val choice: Choice, val text: String)
 
     private fun plan(f: Fixture, name: String): Plan = when (name) {
@@ -72,7 +73,6 @@ class TypedAnswerLatency2324Test {
             val card = f.displayed()
             val choice = card.choices.single { it.label.contains("Type something") }
             val text = "Docs coverage"
-            // Move Claude's own highlight from row 1 to the typed row, then put the words in that row.
             val initial = frame(name)
             val moved = initial
                 .replace("\u001b[0m\u001b[38;2;177;185;249m❯ \u001b[0m\u001b[38;2;153;153;153m1. ",
@@ -96,8 +96,10 @@ class TypedAnswerLatency2324Test {
         "opencode-custom" -> {
             f.readSelectedPane()
             val card = f.displayed()
-            val choice = Choice("Type your own answer", checkNotNull(card.openCodeCustom), false)
-            f.afterSend = openCodeQuestion(1).replace("↑↓ select  enter submit  esc dismiss", "enter submit  esc close")
+            val digit = checkNotNull(card.openCodeCustom)
+            val choice = Choice("Type your own answer", digit, false)
+            val open = openCodeQuestion(1).replace("↑↓ select  enter submit  esc dismiss", "enter submit  esc close")
+            f.afterKeys = { keys -> open.takeIf { keys == digit } }
             Plan(card, choice, "MariaDB")
         }
         "omp-other" -> {
@@ -106,7 +108,7 @@ class TypedAnswerLatency2324Test {
             val choice = card.choices.single { it.label == "Other: type your own" }
             val moved = res("/screens/omp/live-2026-11-24-ask/ask-open-first.ansi")
                 .replace("❯ ◉ Leave", "  ◉ Leave").replace("  ○ Other", "❯ ○ Other")
-            f.afterSend = moved
+            f.afterKeys = { keys -> moved.takeIf { keys.startsWith("down") } }
             f.afterText = moved.replace("❯ ○ Other:  type your own", "❯ ◉ Other: look at the logs first")
             Plan(card, choice, "look at the logs first")
         }
@@ -142,48 +144,105 @@ class TypedAnswerLatency2324Test {
         """.trimIndent()
     }
 
-    private fun measure(name: String, rtt: Long) {
+    private class Outcome(val row: Row, val sent: List<String>, val notice: String?, val heldText: String?)
+
+    /**
+     * One run: server round trip [rtt] per command, and a frame a key or text asks for shows only [redrawMs] of
+     * counted server time later (Long.MAX_VALUE: it never shows).
+     */
+    private fun run(name: String, rtt: Long, redrawMs: Long): Outcome {
         val f = Fixture(agentOf(name), frame(name))
+        var virtualMs = 0L
+        var pending: String? = null
+        var showAt = 0L
         try {
             val rec = mutableListOf<Long>()
             f.vm.answerWait = { rec.add(it) }
             f.vm.submitReceiptPause = { }
             f.vm.heldAnswerPause = { }
             var commands = 0
-            f.roundTrip = { commands += 1 }
+            f.roundTrip = {
+                virtualMs += rtt
+                commands += 1
+                if (pending != null && virtualMs >= showAt) {
+                    f.frame = pending!!
+                    pending = null
+                }
+            }
+            fun later(next: String?): String? {
+                if (next != null) {
+                    pending = next
+                    showAt = if (redrawMs == Long.MAX_VALUE) Long.MAX_VALUE else virtualMs + redrawMs
+                }
+                return null // the old frame stays until its time comes
+            }
             val p = plan(f, name)
             val baseKeys = f.afterKeys
             var keysAt = -1L
-            f.afterKeys = { keys -> keysAt = System.nanoTime() / 1_000_000; baseKeys?.invoke(keys) }
+            f.afterKeys = { keys -> keysAt = System.nanoTime() / 1_000_000; later(baseKeys?.invoke(keys)) }
+            val baseText = f.afterText
+            val baseTextFn = f.afterTextFn
+            f.afterText = null
+            f.afterTextFn = { text -> later(baseTextFn?.invoke(text) ?: baseText) }
             val target = checkNotNull(f.vm.cardTarget("p1"))
             val draft = AppViewModel.ChatAnswerDraft(target, p.card, p.choice, p.text)
             val t0 = System.nanoTime() / 1_000_000
             val started = f.vm.giveTypedAnswer("fixture", checkNotNull(f.vm.pane("p1")), p.card, draft)
             val visibleAt = System.nanoTime() / 1_000_000
             assertTrue("$name: the typed answer started", started)
-            val goneAt = f.drainAnswer()
-            assertTrue("$name: the typed text went out", f.sent.any { it.startsWith("text:") })
-            assertTrue("$name: its Enter went out", f.sent.contains("enter"))
+            f.drainAnswer()
+            val goneAt = System.nanoTime() / 1_000_000
             val row = Row(name, commands, rec.sum(), goneAt - t0, visibleAt - t0, keysAt - t0, goneAt - t0)
-            println("TYPED-LATENCY $row")
+            return Outcome(row, f.sent.toList(), f.vm.notice, f.vm.heldAnswer("fixture", "p1")?.choice?.label)
         } finally {
             f.vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
         }
     }
 
-    private fun Fixture.drainAnswer(): Long {
-        drainWithTime {
-            !vm.answerInFlight("p1") && vm.heldAnswer("fixture", "p1")?.phase != AnswerPhase.SENDING
-        }
-        return System.nanoTime() / 1_000_000
+    private fun Fixture.drainAnswer() {
+        drainWithTime { !vm.answerInFlight("p1") && vm.heldAnswer("fixture", "p1")?.phase != AnswerPhase.SENDING }
     }
 
+    private val routes = listOf("claude-single", "claude-tabbed", "claude-checkbox", "codex-other", "opencode-custom", "omp-other")
+
     @Test fun measureTypedAnswersAtTwoRoundTrips() {
+        val expectedCommands = mapOf(
+            "claude-single" to 20, "claude-tabbed" to 20, "claude-checkbox" to 33,
+            "codex-other" to 18, "opencode-custom" to 12, "omp-other" to 11,
+        )
         for (rtt in listOf(60L, 250L)) {
-            for (name in listOf("claude-single", "claude-tabbed", "claude-checkbox", "codex-other", "opencode-custom", "omp-other")) {
-                measure(name, rtt)
+            for (name in routes) {
+                val o = run(name, rtt, 0)
+                println("TYPED-LATENCY ${o.row}")
+                assertEquals("$name: no fixed wait with an instant redraw", 0L, o.row.fixedMs)
+                assertEquals("$name: commands with an instant redraw", expectedCommands.getValue(name), o.row.commands)
+                assertEquals("$name: one text", 1, o.sent.count { it.startsWith("text:") })
+                assertEquals("$name: one Enter", 1, o.sent.count { it == "enter" })
             }
+        }
+    }
+
+    @Test fun aSlowRedrawStillSendsOnceAtZeroFixedWait() {
+        // The first look is immediate; a host that redraws late is waited out by the short backoffs.
+        for (delay in listOf(0L, 120L, 300L, 900L)) {
+            for (name in routes) {
+                val o = run(name, 60, delay)
+                println("TYPED-LATENCY redraw=${delay}ms ${o.row}")
+                assertEquals("$name at $delay ms: one text", 1, o.sent.count { it.startsWith("text:") })
+                assertEquals("$name at $delay ms: one Enter", 1, o.sent.count { it == "enter" })
+                assertFalse("$name at $delay ms: refused: ${o.notice}", o.notice?.contains("Not sent") == true)
+            }
+        }
+    }
+
+    @Test fun aRedrawThatNeverComesIsRefusedWithNothingTyped() {
+        for (name in routes) {
+            val o = run(name, 60, Long.MAX_VALUE)
+            println("TYPED-LATENCY never ${o.row}")
+            assertTrue("$name: nothing was typed", o.sent.none { it.startsWith("text:") })
+            assertTrue("$name: no Enter", o.sent.none { it == "enter" })
+            assertTrue("$name: the refusal is shown", !o.notice.isNullOrBlank())
         }
     }
 }

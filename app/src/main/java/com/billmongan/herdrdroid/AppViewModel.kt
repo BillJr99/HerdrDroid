@@ -8412,7 +8412,7 @@ class AppViewModel internal constructor(
     /** 2.2.32: reads after a key until one is [ok], for a slow redraw; null when none was in about two seconds. */
     private suspend fun CardTarget.readUntil(h: Herdr, shown: Prompt, fits: (Prompt, Prompt) -> Boolean = ::cardAnswerStillFits,
         ok: (Pair<Prompt, CardGuard?>) -> Boolean): Pair<Prompt, CardGuard?>? {
-        for (n in 0..KEY_REREADS) {
+        for (n in 0..KEY_REREADS + 2) {
             answerWait(lookBackoff(n)) // 2.3.24: the first look is at once; a retry waits a short backoff
             if (locked || !isCurrent(h)) return null
             freshAnswerGuarded(h, shown, fits = fits)?.takeIf(ok)?.let { return it }
@@ -9971,7 +9971,7 @@ class AppViewModel internal constructor(
                 if (needsCodexTab) {
                     sendCheckedCardInput(h, t.server, id, live, CardInput.Keys(listOf("tab")), guard, t.connection, remembered = false)
                     var open = false
-                    for (n in 0..KEY_REREADS) {
+                    for (n in 0..KEY_REREADS + 2) {
                         answerWait(lookBackoff(n)) // 2.3.24: look at once, then a short backoff
                         val (paneNow, occNow) = h.cardPaneGuarded(id, t.connection) ?: continue
                         if (locked || !t.pane.sameCardOccupant(paneNow) || paneNow.scrollOffset != 0) return@answerCardInput false
@@ -10205,27 +10205,48 @@ class AppViewModel internal constructor(
             val id = t.pane.id
             val focused = fresh.selected != null || fresh.ompAsk?.onSubmit == true
             sendCheckedCardInput(h, t.server, id, fresh, CardInput.Keys(listOf("esc")), guard, t.connection, remembered = false)
-            // 2.3.24: the first look is at once, then a short backoff.
-            var next: Pair<Prompt, CardGuard?>? = null
-            for (n in 0..answerRereads) {
+            // 2.3.24: look at once, then keep looking (a short backoff) until the Ask is really gone or the
+            // composer really holds the keys. A read that could not tell (a blank screen, a changed dialog) is
+            // not proof either way, so it is tried again.
+            var gone = false
+            var decided = false
+            var refused = false
+            for (n in 0..answerRereads + 2) {
                 answerWait(lookBackoff(n))
                 if (locked || !t.isCurrent(h)) return@answerCardInput true
-                next = t.freshAnswerGuarded(h, prompt, fits = ::same)
-                if (next != null) break
+                val next = t.freshAnswerGuarded(h, prompt, fits = ::same, onGone = { gone = true })
+                if (next == null) {
+                    if (gone) {
+                        decided = true
+                        break
+                    }
+                    continue
+                }
+                val live = next.first
+                // A second Esc only on a successful read of the same occupant that shows the pane not working.
+                val quiet = h.cardPaneGuarded(id, t.connection)?.first?.let { p2 ->
+                    t.pane.sameCardOccupant(p2) && p2.status in setOf(Status.IDLE, Status.NEEDS_YOU, Status.DONE) } == true
+                val working = !quiet
+                val composerHolds = focused && live.selected == null && live.ompAsk?.onSubmit != true
+                if (!composerHolds) {
+                    if (live.ompAsk != null) continue // the Ask is still there; wait it out
+                    decided = true
+                    break
+                }
+                if (working) {
+                    val why = "Ask still open; tap Cancel again when omp is idle"
+                    flash(why); feedback?.invoke(why)
+                    refused = true
+                    break
+                }
+                sendCheckedCardInput(h, t.server, id, live, CardInput.Keys(listOf("esc")), next.second, t.connection, remembered = false)
+                decided = true
+                break
             }
-            val done = next ?: return@answerCardInput true
-            val live = done.first
-            // A second Esc only on a successful read of the same occupant that shows the pane not working.
-            val quiet = h.cardPaneGuarded(id, t.connection)?.first?.let { p2 ->
-                t.pane.sameCardOccupant(p2) && p2.status in setOf(Status.IDLE, Status.NEEDS_YOU, Status.DONE) } == true
-            val working = !quiet
-            val composerHolds = focused && live.selected == null && live.ompAsk?.onSubmit != true
-            if (!composerHolds || working) {
+            if (!decided && !refused) {
                 val why = "Ask still open; tap Cancel again when omp is idle"
                 flash(why); feedback?.invoke(why)
-                return@answerCardInput true
             }
-            sendCheckedCardInput(h, t.server, id, live, CardInput.Keys(listOf("esc")), done.second, t.connection, remembered = false)
             true
         }
     }
@@ -10341,7 +10362,7 @@ class AppViewModel internal constructor(
     private suspend fun afterFreeTextEnter(h: Herdr, t: CardTarget, feedback: ((String) -> Unit)?, note: (String) -> Unit,
         receipt: (String) -> Boolean, changed: (String) -> Boolean): Boolean {
         var moved = false
-        repeat(8) {
+        repeat(12) {
             answerWait(lookBackoff(it)) // 2.3.24: the receipt is read at once, then waits a short backoff
             val after = stripUntrustedAnsi(h.readStyledViewport(t.pane.id, t.connection))
             if (after.isBlank()) return@repeat
@@ -10527,7 +10548,7 @@ class AppViewModel internal constructor(
                 // hd2219 ("it says it can't verify the question"): Claude may not have redrawn 300 ms after a key,
                 // so the field is read again, a little later, before the answer is refused.
                 var read: Pair<Prompt, CardGuard?>? = null
-                for (attempt in 0..answerRereads) {
+                for (attempt in 0..answerRereads + 3) {
                     answerWait(lookBackoff(attempt)) // 2.3.24: read at once, then a short backoff
                     // Locked during the wait or the read: the answer stops here, with no further key or text.
                     if (locked) return false
@@ -10697,37 +10718,41 @@ class AppViewModel internal constructor(
         val answer = text.trim()
         if (answer.isEmpty() || answer.any { it == '\n' || it == '\r' } || fresh.openCodeQuestionFrame == null) return false
         var textGuard: CardGuard? = null
-        var after = ""
+        var opened = false
+        val wanted = fresh.question.filterNot(Char::isWhitespace)
         if (card != null) {
             val (t, guard) = card
             sendCheckedCardInput(h, t.server, paneId, fresh, CardInput.Keys(listOf(digit)), guard, t.connection, remembered = false)
-            // 2.3.24: look at once, then a short backoff; never a fixed wait before the first look.
-            for (n in 0..answerRereads) {
+            // 2.3.24: look at once, then a short backoff, until the row is open for this very question. The first
+            // read can be the old frame, so a screen that is not open yet is looked at again, not refused.
+            for (n in 0..answerRereads + 2) {
                 answerWait(lookBackoff(n))
                 if (locked || !t.isCurrent(h)) return false
-                // 2.3.24: the pane record and the live screen in one command when the link supports it.
-                val read = h.cardRead(paneId, t.connection) ?: return false
+                // The pane record and the live screen in one command when the link supports it; a null read is retried.
+                val read = h.cardRead(paneId, t.connection) ?: continue
                 val (live, occupant) = read.pane to read.occupant
                 if (!t.pane.sameCardOccupant(live)) return false
-                val raw = (read.viewport ?: h.readStyledViewport(paneId, t.connection)).takeUnless { it.isBlank() }
-                if (raw != null) {
-                    after = raw
+                val raw = (read.viewport ?: h.readStyledViewport(paneId, t.connection)).takeUnless { it.isBlank() } ?: continue
+                val open = com.billmongan.herdrdroid.herdr.openCodeQuestionEditing(raw)
+                if (open != null && open.filterNot(Char::isWhitespace) == wanted) {
                     textGuard = occupant?.let { CardGuard(it, cardScreenDigest(raw, live.agent)) }
+                    opened = true
                     break
                 }
             }
-            if (after.isEmpty()) return false
         } else {
             h.sendKeys(paneId, digit, expectedConnection = connection)
-            for (n in 0..answerRereads) {
+            for (n in 0..answerRereads + 2) {
                 answerWait(lookBackoff(n))
-                after = runCatching { reread() }.getOrNull()?.takeUnless { it.isBlank() } ?: ""
-                if (after.isNotEmpty()) break
+                val raw = runCatching { reread() }.getOrNull()?.takeUnless { it.isBlank() } ?: continue
+                val open = com.billmongan.herdrdroid.herdr.openCodeQuestionEditing(raw)
+                if (open != null && open.filterNot(Char::isWhitespace) == wanted) {
+                    opened = true
+                    break
+                }
             }
-            if (after.isEmpty()) return false
         }
-        val open = com.billmongan.herdrdroid.herdr.openCodeQuestionEditing(after)
-        if (open == null || open.filterNot(Char::isWhitespace) != fresh.question.filterNot(Char::isWhitespace)) {
+        if (!opened) {
             DiagLog.log("answer", "$paneId: OpenCode's answer row didn't open for the same question; nothing typed")
             return false
         }
