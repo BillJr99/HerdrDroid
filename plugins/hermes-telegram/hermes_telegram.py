@@ -1072,7 +1072,9 @@ class App:
         elif kind in ("approval.settled", "clarify.settled"):
             if self.prompts.pop(payload.get("prompt_id"), None) is not None:
                 self._end_stream()
-                self.out("(a pending prompt was settled)")
+                number = self.number_of.get(payload.get("prompt_id"))
+                if number is not None:
+                    self.out(f"(prompt #{number} settled)")
         elif kind == "message.start":
             self._end_stream()
             if params.get("admission_id") not in self.mine:
@@ -1458,9 +1460,9 @@ class App:
                 self.prompts.pop(t.prompt_id, None)
         self.answers.write(kind=kind, choice=choice, status=status)
         if status == "resolved":
-            self.out(f"{kind} answered: {choice}")
+            self.out(f"{kind} #{t.number} skipped" if choice == "skip" else f"{kind} #{t.number} answered: {choice}")
         elif status in ("already_resolved", "stale_generation"):
-            self.out(f"(already answered elsewhere; nothing was sent: {status})")
+            self.out(f"(prompt #{t.number} already answered elsewhere; nothing was sent: {status})")
         elif status == "unconfirmed":
             self.out(f"! Hermes did not confirm this {kind} answer; check the chat. It is not retried.")
         else:

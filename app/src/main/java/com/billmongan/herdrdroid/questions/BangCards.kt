@@ -99,9 +99,11 @@ internal enum class BangState { READY, QUEUED, SENDING, RAN, MAYBE, FAILED }
  */
 internal data class BangRun(val state: BangState, val rowId: Long? = null, val note: String? = null, val tab: CommandTab? = null,
     val askedAt: Long = 0, val tries: Int = 0, val rows: List<Long> = emptyList(), val sent: Int = 0, val unsure: Int = 0,
-    val receipt: BangReceipt? = null, val inputKey: String? = null) {
+    val receipt: BangReceipt? = null, val inputKey: String? = null, val wait: BangWait? = null) {
     /** You tapped Run and the app has the rest to do: nothing waits for you. */
-    val tapped: Boolean get() = state == BangState.QUEUED || state == BangState.SENDING || state == BangState.RAN
+    val pending: Boolean get() = state == BangState.QUEUED || state == BangState.SENDING
+    fun hidesQueueRow(cardVisible: Boolean) = cardVisible && (state == BangState.FAILED || state == BangState.MAYBE)
+    val tapped: Boolean get() = pending || state == BangState.RAN
 }
 
 /** [load] and [save] keep the answered requests on the phone: one "<kind> <hash>" a line, no command. */
@@ -414,6 +416,11 @@ internal fun AppViewModel.bangCardsShown(includeReceipts: Boolean = false): List
         .filterNot { bangCardDismissed(it, includeReceipts) }
 }
 
+/** Pending commands belong to the chat queue. They need no action on Waiting. */
+internal fun AppViewModel.bangCardsForWaiting() = bangCardsShown(includeReceipts = true).filterNot {
+    bangRun(it).tapped && it.key !in bangCards.shells
+}
+
 /** The open cards of [pane] in the Chat. */
 internal fun AppViewModel.bangCardsInPane(pane: Pane, includeReceipts: Boolean = false): List<BangCard> {
     val server = current?.id ?: return emptyList()
@@ -447,7 +454,7 @@ internal fun AppViewModel.bangRun(card: BangCard): BangRun {
     val rowId = if (run.rows.isEmpty()) run.rowId else run.rows.firstOrNull { id -> queued.any { it.id == id } } ?: return ready
     val now = if (rowId == null) run else {
         val row = queued.firstOrNull { it.id == rowId } ?: return ready
-        run.copy(rowId = rowId, note = row.note, state = when {
+        run.copy(rowId = rowId, note = row.note, wait = row.bangWait, state = when {
             row.inFlight() -> BangState.SENDING
             row.mayHaveSent -> BangState.MAYBE
             row.needsTap -> BangState.FAILED
@@ -462,15 +469,15 @@ internal fun AppViewModel.bangRun(card: BangCard): BangRun {
     if (before != null) return now.copy(note = "Waits for your answer on the ${if (before.command) "command" else "message"} before it.")
     // hd235: a queued command never sits silent. Each thing that can hold it has its own line; what none of them names
     // goes at once, and a card that has said nothing for two seconds says so.
-    if (linkDown) return now.copy(note = "It runs by itself once the app is connected again. If the app closes first, the card asks again.")
+    if (linkDown) return now.copy(wait = BangWait.OFFLINE, note = "It runs by itself once the app is connected again. If the app closes first, the card asks again.")
+    if (locked) return now.copy(wait = BangWait.LOCKED, note = "Runs by itself once the app is unlocked.")
     if (row != null) {
         pane(card.paneId)?.let { live ->
-            if (!live.status.over) return now.copy(note = "Waits until ${live.agentName} is done with this turn, then runs by itself.")
+            if (!live.status.over) return now.copy(wait = BangWait.WORKING, note = "Waits until ${live.agentName} is done with this turn, then runs by itself.")
             if (waiting.open().any { it.serverId == card.serverId && it.item.pane == live.id }) return now.copy(note = "Waits while ${live.agentName} asks you something, then runs by itself.")
         }
-        if (locked) return now.copy(note = "Runs by itself once the app is unlocked.")
         val held = android.os.SystemClock.elapsedRealtime() - maxOf(row.askedAt, row.triedAt)
-        if (held >= 2_000L) return now.copy(note = "Runs in a moment: the app could not read ${card.pane.agentName}'s input box just now.")
+        if (held >= 2_000L) return now.copy(wait = BangWait.UNREADABLE, note = "Runs in a moment: the app could not read ${card.pane.agentName}'s input box just now.")
     }
     return now
 }
@@ -557,6 +564,16 @@ internal suspend fun AppViewModel.checkBangLog(
     return false
 }
 
+enum class BangWait(val label: String) {
+    OFFLINE("Offline"), LOCKED("App locked"), WORKING("Agent busy"), UNREADABLE("Retrying read")
+}
+
+internal fun bangAutomaticWait(why: Herdr.BangSend?): BangWait? = when (why) {
+    Herdr.BangSend.NOT_IDLE -> BangWait.WORKING
+    Herdr.BangSend.NOT_CHECKED, null -> BangWait.UNREADABLE
+    else -> null
+}
+
 internal fun bangWaitNote(why: Herdr.BangSend?, agent: String, force: Boolean): String? = when (why) {
     Herdr.BangSend.DRAFT -> "Waits until $agent's input box is empty."
     Herdr.BangSend.NOT_IDLE -> if (force) "$agent is working. The command runs when it is ready." else null
@@ -586,6 +603,7 @@ internal fun AppViewModel.runBangCommand(card: BangCard, newTab: Boolean = false
     if (bangCards.shells[shown.key]?.running == true) return flashNote("Not run: it is running as you now. Stop that first.")
     bangCards.shells -= shown.key
     val now = bangRun(shown)
+    if (now.pending && !newTab) return
     if (shown.several && !newTab) return runSteps(shown, live, now)
     when (now.state) {
         BangState.SENDING, BangState.RAN -> return
@@ -653,6 +671,7 @@ private fun AppViewModel.runSteps(card: BangCard, live: Pane, now: BangRun) {
 /** 2.2.33: Stop on a card with several commands: what has not gone does not go. One on its way can't be called back. */
 internal fun AppViewModel.stopBangSteps(card: BangCard) {
     val run = bangCards.runs[card.key] ?: return
+    if (run.state == BangState.SENDING && run.rowId == null && run.rows.isEmpty()) return
     var late = false
     for (row in queued.filter { it.id in run.rows || it.id == run.rowId }) {
         if (row.id in run.rows && row.mayHaveSent && !row.inFlight()) bangCards.stepDone(card, run.rows.indexOf(row.id), sure = false)

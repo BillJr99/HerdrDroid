@@ -96,6 +96,23 @@ class HermesPromptLifecycle2212Test {
         }
     }
 
+    @Test fun returningAfterTenBackgroundFailuresAllowsAnImmediateRead() = kotlinx.coroutines.test.runTest {
+        val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
+        try {
+            vm.onBackground()
+            val failures = field(vm, "hermesFeedFailures")
+            val retry = field(vm, "hermesFeedRetryAt")
+            failures.setInt(vm, 10)
+            retry.setLong(vm, System.currentTimeMillis() + 300_000L)
+            vm.onForeground()
+            assertEquals(0, failures.getInt(vm))
+            assertTrue(retry.getLong(vm) <= System.currentTimeMillis() + 1_000L)
+            assertTrue(testScheduler.currentTime < 1_000L)
+        } finally {
+            vm.clearForTest()
+        }
+    }
+
     private fun card() = HermesPromptCard(
         "fixture", GatewayPromptKey("example-conversation", "example-prompt", 1L),
         HermesSession("example-conversation", "Gateway conversation", "", 0.0, "telegram", true, null),

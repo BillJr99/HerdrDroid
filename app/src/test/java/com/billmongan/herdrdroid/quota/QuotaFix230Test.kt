@@ -51,12 +51,14 @@ class QuotaFix230Test {
     }
 
     @Test fun anEstimateNeverHoldsAPane() {
+        val now = ZonedDateTime.now()
+        val reset = now.plusDays(2).toInstant().toString()
         val before = reading(0L, QuotaItem("Claude weekly", 90.0, reset))
         val last = reading(10 * 60_000L, QuotaItem("Claude weekly", 94.0, reset))
         val estimated = estimateQuota(before, last, 20 * 60_000L) { 1.0 }!!
         assertTrue(estimated.items.single().estimated)
         assertEquals(98.0, estimated.items.single().usedPercent, 1e-6)
-        assertNull(quotaHeldLabel(estimated, ZonedDateTime.now()))
+        assertNull(quotaHeldLabel(estimated, now))
         assertFalse(com.billmongan.herdrdroid.herdr.CrossServerNotice.quotaSkips(estimated, 95))
     }
 
