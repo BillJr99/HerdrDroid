@@ -12,7 +12,12 @@ data class QuotaItem(val label: String, val usedPercent: Double, val resets: Str
     /** 2.3.5 (hd235-usage): the window's length in seconds, when the reading or the label says it. Needed for pace. */
     val durationSeconds: Long? = null,
     /** Latest observed reset of this allowance, in epoch milliseconds. Only used for display. */
-    val observedReset: Long? = null)
+    val observedReset: Long? = null,
+    /**
+     * 2.3.24: the window pace is measured against, when the provider and the label do not give both ends
+     * ([PaceWindow]). Resolved from the agent's known default or earlier resets and kept on the phone.
+     */
+    val pace: PaceWindow? = null)
 
 /** The model and reasoning effort read from an agent's own screen; either may be unknown. */
 data class PaneInfo(val model: String?, val effort: String?)
@@ -168,7 +173,7 @@ internal fun resetMillis(reset: String, at: Long): Long? =
         ?: resetTime(reset, java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()))?.toInstant()?.toEpochMilli()
 
 /** Some providers are read once a day, so one missed reading still shows (with its age) and a second does not. */
-private const val READING_MAX_AGE_MS = 48 * 3_600_000L
+internal const val READING_MAX_AGE_MS = 48 * 3_600_000L
 
 /** Older than this a figure says nothing, even with its age: it is what a version long replaced once saved. */
 private const val LAST_KNOWN_MAX_AGE_MS = 14 * 86_400_000L

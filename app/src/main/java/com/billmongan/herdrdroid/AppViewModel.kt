@@ -10796,7 +10796,10 @@ class AppViewModel internal constructor(
     /** Keeps each of [new] that was read later than the one shown now. */
     private fun takeQuotas(serverId: String, read: Map<String, QuotaReading>) {
         val before = quotas
-        val new = read.mapValues { (key, r) -> r.resetsInZone(hostTzs[serverId]).afterResets(before[key]) }
+        val new = read.mapValues { (key, r) ->
+            com.billmongan.herdrdroid.quota.resolvePaceWindows(prefs, serverId, key,
+                r.resetsInZone(hostTzs[serverId]).afterResets(before[key]), before[key], java.time.ZoneId.systemDefault())
+        }
         // 2.3.0: the previous reading is what an estimate extrapolates from, kept through close repeats.
         for ((key, r) in new) rememberQuotaPrevious(serverId, key, before[key], r)
         val next = before.withNewest(new, System.currentTimeMillis())
