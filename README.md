@@ -1044,7 +1044,9 @@ Always asks right away, including for requests already open when you connect. Th
 
 **Where the mark comes from.** The plugin handles queued approvals and ordinary questions. The phone asks about confirmed questions while agents work and complete permission dialogs with plugin 1.4.0 or later. The coordinator must save its recommendation to a file. If it only replied in chat, tap **Ask again**. Late replies can still mark open cards.
 
-The phone checks both file formats against the open request and the coordinator named by the server at write time. When the question looks different across screens, the pane, question words and one exact choice must agree. A heading alone needs confirmation from the server that the recommendation belongs to this open permission. Without that confirmation, the full question, including the command, must match and the file must have been saved after the dialog opened. If the same command appears again word for word, the phone cannot distinguish a late file for the first request from one for the second without that confirmation. The phone explains rejected files on the card. A mark never sends an answer.
+For a shell permission, the phone compares the title, the complete command, the choices and the terminal. You can switch between Chat and **Waiting on you** or resize the pane. A new request for the same command needs a new recommendation. The phone leaves cut or masked commands unmarked.
+
+The phone checks both file formats against the open request and the coordinator named by the server at write time. When the question looks different across screens, the pane, question words and one exact choice must agree. A heading alone needs confirmation from the server that the recommendation belongs to this open permission. Without that confirmation, the full question, including the command, must match and the file must have been saved after the dialog opened. If the same command appears again word for word, the phone cannot distinguish a late file for the first request from one for the second without that confirmation. While the card waits for a reply, it checks every two seconds for two minutes, then every 15 seconds until ten minutes have passed. After that, regular sync still picks up replies. The phone explains rejected files on the card. A mark never sends an answer.
 
 **When the coordinator asks you (2.3.5).** If the coordinator marks one choice **(Recommended)** and the usual selection checks pass, you see that recommendation immediately. A permission dialog cannot recommend its own answer. For a question in prose the coordinator gets the usual notice when it can take a message. For an open dialog without a trusted recommendation, the phone asks the next available eligible pane in the server’s coordinator order. The app skips tabs listed in `settings.public_only` and sends nothing to a backup if it cannot verify the settings. It also ignores earlier advice from a previous coordinator on that list. It skips quota holds, names the responding pane in the reason and checks its tab name against the reply. If nobody is available, the card says so. If the coordinator changes while a reply is pending, the original backup can still answer that question. The app forgets the backup when the question closes. The phone never types a notice into the dialog. You still choose whether to send the answer. Risky actions and lasting permissions stay out of **Answer all**.
 
@@ -1451,6 +1453,10 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 - **The APK won't install over the old app.** It was signed with a different key. See [Installing](#installing).
 
 ## Version history
+
+### 2.3.24
+
+If OpenCode wraps a command differently when you open the side panel, its recommendation stays with the open request. The card checks less often after two minutes and stops extra checks after ten minutes. If the phone rejects a saved recommendation, the card tells you why.
 
 ### 2.3.23
 

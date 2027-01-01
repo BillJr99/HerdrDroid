@@ -39,7 +39,9 @@ private fun String.foldSpaces() = trim().replace(Regex("""[\s\p{Z}]+"""), " ")
 internal fun String.hintTime() = substringAfter(' ').substringBefore(' ').toLongOrNull() ?: 0L
 internal fun String.hintJson() = substringAfter(' ').let { if (hintTime() > 0) it.substringAfter(' ') else it }
 
-internal fun AdviceQuestion.matchesWholeQuestion(words: String) = question.foldSpaces() == words.foldSpaces()
+internal fun AdviceQuestion.matchesWholeQuestion(words: String) =
+    if (permission) question == words || question.replaceFirst('\n', ' ') == words
+    else question.foldSpaces() == words.foldSpaces()
 
 /** Find a candidate. A permission heading alone still needs live occurrence proof in readQuestionHints. */
 internal fun serverQuestion(o: JSONObject, file: String, open: List<AdviceQuestion>): AdviceQuestion? {

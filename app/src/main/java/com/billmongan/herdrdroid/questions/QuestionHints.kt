@@ -140,7 +140,16 @@ internal fun readQuestionHints(
                 reject("The recommendation cannot be matched to this request.")
                 continue
             }
+            if (q.permission && direct != null && q.openedMs > 0 && written < q.openedMs) {
+                reject("The file was saved before this request opened or has no verified time.")
+                continue
+            }
             if (q.permission && direct == null) {
+                // A phone file with the same command but another id belongs to a different terminal or opening.
+                if (id == q.id || !id.startsWith("P-") && o.opt("digest") == q.digest) {
+                    reject("The recommendation belongs to another permission request.")
+                    continue
+                }
                 val seen = observed(q, o.optString("digest"))
                 if (seen == null && !q.matchesWholeQuestion(o.optString("question"))) {
                     reject("The recommendation does not identify this command.")
@@ -233,7 +242,9 @@ internal class QuestionHints(private val vm: AppViewModel) {
             return
         }
         if (result.exit != 0 || !current()) return
-        val reply = readQuestionHints(result.out, listOf(q), author, coordinator = order)[q] ?: return
+        val reply = readQuestionHints(result.out, listOf(q), author, coordinator = order, failed = { _, _, why ->
+            rejected[server] = rejected[server].orEmpty() + (q.key to why)
+        })[q] ?: return
         val shown = if (author == lead.coordinatorTab) reply else reply.copy(reason = "$author recommends this. ${reply.reason}")
         replies[server] = replies[server].orEmpty() + (q to shown)
     }
