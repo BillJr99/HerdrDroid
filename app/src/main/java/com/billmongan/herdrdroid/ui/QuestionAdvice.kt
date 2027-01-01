@@ -179,7 +179,7 @@ internal fun rememberAdviceTick(): Long {
 
 /** True for a line whose words depend on the clock, so only those start the tick. */
 internal fun String.adviceClockRuns(): Boolean =
-    this == ADVICE_BUSY || this == ADVICE_WAITING || this == ADVICE_SOON || startsWith(ADVICE_PROGRESS)
+    this == ADVICE_BUSY || this == ADVICE_WAITING || this == ADVICE_SOON || startsWith(ADVICE_PROGRESS) || endsWith(" s).")
 
 
 /**

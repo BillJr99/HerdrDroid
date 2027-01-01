@@ -39,7 +39,9 @@ class UsageScreen230UiTest {
     @Test fun theTitleIsJustUsage() {
         state("current", server)
         state("link", Link.CONNECTED)
-        state("quotas", mapOf("claude" to QuotaReading(System.currentTimeMillis(), listOf(QuotaItem("Week", 55.0, "2027-01-01T00:00:00Z")))))
+        val now = java.time.ZonedDateTime.now()
+        val week = QuotaItem("Week", 55.0, now.plusDays(2).toInstant().toString())
+        state("quotas", mapOf("claude" to QuotaReading(now.toInstant().toEpochMilli(), listOf(week))))
         rule.setContent { UsageScreen(vm) }
         rule.onNodeWithText("Usage").assertExists()
         rule.onNodeWithText("Usage · Usage Box").assertDoesNotExist()
