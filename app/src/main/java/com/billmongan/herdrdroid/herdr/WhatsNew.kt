@@ -27,8 +27,14 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.24",
         listOf(
-            WhatsNewItem("Stop Kiro's own working line reading as a draft in its pane."),
-            WhatsNewItem("Stop Oh My Pi's shake meter and grey suggestion reading as a draft."),
+            WhatsNewItem("Answer queued server questions one card at a time in Waiting on you, or tap Answer later to keep your draft.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Install the Questions plugin to queue Claude questions on the server and deliver each answer once.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Confirm selected approvals with one six-digit code per server on servers that support batch codes.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Answer long written summaries with numbered decisions on a card, ticking individual items or tapping Yes or No.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Keep OpenCode permission recommendations visible when the side panel wraps the command.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Show Hermes replies that arrive whole in message.complete without earlier deltas."),
+            WhatsNewItem("Keep usage readings with relative reset labels merged under one account.", WhatsNewTarget.USAGE),
+            WhatsNewItem("Stop Kiro's working line and Oh My Pi's shake meter suggestion from reading as drafts in the pane."),
             WhatsNewItem("Copy the text on the Draft in the pane card to the clipboard."),
         ),
     ),
