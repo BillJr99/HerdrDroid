@@ -2,6 +2,8 @@ package com.billmongan.herdrdroid.hermes
 
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -41,7 +43,7 @@ class HermesGatewayPrompts2212Test {
 
     private val bridgeOk = JSONObject().put("plugin", "herdr-bridge").put("interface", 2).put("outside_answers", true).put("mark_tokens", true)
 
-    private class Fake(val onRequest: (String, JSONObject) -> JSONObject) : HermesGatewayPort {
+    private class Fake(val onRequest: suspend (String, JSONObject) -> JSONObject) : HermesGatewayPort {
         override var open = true
         override val frames = MutableSharedFlow<JSONObject>(extraBufferCapacity = 8)
         val requests = mutableListOf<Pair<String, JSONObject>>()
@@ -89,6 +91,41 @@ class HermesGatewayPrompts2212Test {
         }
         answerGatewayPrompt(gw, shownApproval(), "deny")
         Unit
+    }
+
+    @Test fun threeWaitingSessionsShareOneTimeoutWindow() = runTest {
+        val states = (1..3).map { HermesLiveState("demo-$it", "waiting", "demo-$it", "telegram") }
+        val gw = Fake { method, params ->
+            if (method == "session.detach") JSONObject() else {
+                val id = params.getString("session_id")
+                delay(if (id == "demo-1") 30_000 else 100)
+                snapshot(approval(), session = id)
+            }
+        }
+        val got = readGatewayPrompts(gw, states)
+        assertEquals(10_000L, testScheduler.currentTime)
+        assertEquals(listOf("demo-2", "demo-3"), got.map { it.sessionId })
+        assertEquals(2, gw.methods.count { it == "session.detach" })
+    }
+
+    @Test fun aTransientListFailureKeepsTheSocketAndLogsOnlyTheClass() = runTest {
+        var fail = true
+        val gw = Fake { method, _ ->
+            when (method) {
+                "session.active_list" -> if (fail) error("invented payload") else activeList
+                "session.resume" -> snapshot(approval())
+                else -> JSONObject()
+            }
+        }
+        val observer = HermesGatewayPromptObserver(gw)
+        val log = com.billmongan.herdrdroid.diag.DiagLog
+        log.clear()
+        observer.read()
+        assertTrue(gw.open)
+        assertTrue(log.text().contains("IllegalStateException"))
+        assertFalse(log.text().contains("invented payload"))
+        fail = false
+        assertEquals(sid, observer.read()!!.prompts.single().sessionId)
     }
 
     @Test fun theLiveListSaysWhichMessagingConversationWaits() {
