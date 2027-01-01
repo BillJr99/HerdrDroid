@@ -196,7 +196,7 @@ internal fun questionIdentity(paneId: String, item: QuestionItem): String =
     if (item.private) "qn|${item.id}" else "$paneId|${cardQuestionKey(item.questions.first().text)}"
 
 /** One row the line is fed. */
-data class CardQueue(val identity: String, val since: Long, val blocks: Boolean, val title: String, val private: Boolean)
+data class CardQueue(val identity: String, val since: Long, val blocks: Boolean, val title: String, val private: Boolean = false)
 
 /**
  * The queue's rows, read once a round like the approval queue and filed into the same lines. A server where the
