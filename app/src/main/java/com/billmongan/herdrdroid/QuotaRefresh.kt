@@ -15,6 +15,7 @@ import com.billmongan.herdrdroid.herdr.supersedes
 import com.billmongan.herdrdroid.herdr.withNewest
 import com.billmongan.herdrdroid.quota.estimateQuota
 import com.billmongan.herdrdroid.quota.readQuotaReport
+import com.billmongan.herdrdroid.quota.resolvePaceWindows
 import com.billmongan.herdrdroid.store.Server
 import com.billmongan.herdrdroid.herdr.itemsForModel
 import com.billmongan.herdrdroid.herdr.planForModel
@@ -61,7 +62,8 @@ internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: L
         val report = h.readQuotaReport(request).readings.mapValues { (_, r) -> r.resetsInZone(hostTzs[s.id]) }
         for ((key, reading) in report) {
             if (!reading.supersedes(stored[key], now)) continue
-            val updated = reading.afterResets(stored[key])
+            val updated = resolvePaceWindows(prefs, s.id, key, reading.afterResets(stored[key]), stored[key],
+                java.time.ZoneId.systemDefault())
             stored[key] = updated
             recordQuota(s.id, key, updated)
         }
@@ -80,7 +82,8 @@ internal suspend fun AppViewModel.readServerQuotas(s: Server, h: Herdr, fresh: L
         }
         if (r != null) {
             if (stored.withNewest(mapOf(agentKey to r), now)[agentKey] != r) continue
-            val updated = r.afterResets(stored[agentKey])
+            val updated = resolvePaceWindows(prefs, s.id, agentKey, r.afterResets(stored[agentKey]), stored[agentKey],
+                java.time.ZoneId.systemDefault())
             stored[agentKey] = updated
             recordQuota(s.id, agentKey, updated)
         }
@@ -136,7 +139,7 @@ internal fun AppViewModel.panePaceFor(serverId: String, pane: Pane, isCurrent: B
     val ms = now.toEpochMilli()
     val model = modelFor(serverId, pane.id)
     fun usable(r: QuotaReading) = !r.paceExpired(now) && r.planForModel(model) != null &&
-        paceStatus(r.itemsForModel(model), ms, r.estimated, r.at) != null
+        paceStatus(r.itemsForModel(model), ms, r.estimated, r.at, agent = com.billmongan.herdrdroid.herdr.QuotaProfiles.forAgent(pane.agent)?.agents?.first()) != null
     if (local != null && (usable(local) || local.plan?.manual == true ||
             com.billmongan.herdrdroid.herdr.quotaHeldLabel(local, java.time.ZonedDateTime.now(), holdFor(serverId, pane), model) != null)) return local
     val agentKey = QuotaProfiles.key(pane.agent) ?: return local
