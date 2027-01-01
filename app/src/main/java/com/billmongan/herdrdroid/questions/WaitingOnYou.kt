@@ -641,18 +641,18 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
                 if (client.connectionIdentity !== connection || go.any { (row, yes) -> refusal(row, yes) != null }) break
                 r = send()
             }
+            if (r?.exit == CODE_EXIT) {
+                val reason = if (batchCode) null else r.err.substringAfter("the code was not accepted: ", "")
+                    .substringBefore(". Nothing changed").takeIf { it.isNotBlank() && code !in it }
+                return all("The $CODE_REFUSED: " + (reason?.let { inertLine(it).take(160) }
+                    ?: "it is wrong, too old or already used") + ". Nothing changed.")
+            }
             val ends = go.map { (row, yes) -> r?.let { answeredExit(it, row.item.id, yes) } }
             return when {
                 ends.any { it != null } -> stopped + go.zip(ends).associate { (pick, exit) ->
                     pick.first.key to outcome(pick.first, pick.second, exit, client, connection, words = if (batchCode) null else r?.let { answeredText(it, pick.first.item.id) }) }
                 r?.exit == NO_CHANNEL -> all(ASK_NO_PLACE)
                 r == null || r.exit < 0 -> all("The code was sent, but no answer to it came back. The list is read again. Use a new code for what is still here.", uncertain = true)
-                r.exit == CODE_EXIT -> {
-                    val reason = if (batchCode) null else r.err.substringAfter("the code was not accepted: ", "")
-                        .substringBefore(". Nothing changed").takeIf { it.isNotBlank() && code !in it }
-                    all("The $CODE_REFUSED: " + (reason?.let { inertLine(it).take(160) }
-                        ?: "it is wrong, too old or already used") + ". Nothing changed.")
-                }
                 batchCode -> all(ASK_UNSURE, uncertain = true)
                 r.exit == 2 || r.exit == NO_ASK_QUEUE -> null
                 else -> all(ASK_TROUBLE)
