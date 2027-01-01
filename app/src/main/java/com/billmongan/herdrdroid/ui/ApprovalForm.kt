@@ -189,7 +189,7 @@ internal fun AskCode(vm: AppViewModel, place: String, rows: List<AskRow>) {
     key(server.serverId) { FormCard(answers) {
         if (batch.frozen) {
             val approvals = answers.count { it.approve }
-            Title("Approve $approvals, deny ${answers.size - approvals}")
+            AskTitle("Approve $approvals, deny ${answers.size - approvals}")
             answers.forEach {
                 val verb = if (it.approve) "Approve" else "Deny"
                 Text("$verb: ${inertLine(it.row.item.summary)}", color = Palette.Ink, fontSize = 14.sp)
@@ -218,7 +218,7 @@ internal fun formRoom(): Dp = (LocalConfiguration.current.screenHeightDp.dp - SC
 
 /** The card's own title, in the orange ink of the approval cards. */
 @Composable
-internal fun Title(text: String) = Text(text, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-title"))
+internal fun AskTitle(text: String) = Text(text, color = Palette.OrangeInk, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.testTag("ask-title"))
 
 /**
  * One request as a question: the question, what it does and why it asks, the command, whether it can be undone, what is
@@ -393,7 +393,7 @@ private fun WhereText(row: AskRow, tag: String) = Text(
 @Composable
 private fun CodePage(server: String, answers: Int, more: List<String>, others: Boolean, busy: Boolean, note: String?,
                      digits: String, onDigits: (String) -> Unit, onBack: () -> Unit) {
-    Title("Code for $server")
+    AskTitle("Code for $server")
     Text("Type the 6 digits from your authenticator app. They send your ${if (answers == 1) "answer" else "$answers answers"} to $server." +
         (if (more.isEmpty()) "" else " Then comes ${more.joinToString(" and ")}, with a code of its own.") +
         if (others) " You can answer the others for $server first: one code sends them all." else "", color = Palette.Ink, fontSize = 14.sp, modifier = Modifier.testTag("code-for"))

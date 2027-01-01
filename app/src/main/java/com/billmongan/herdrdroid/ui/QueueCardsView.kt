@@ -80,7 +80,7 @@ internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) 
     ) {
         Box(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
             FormCard(t.row.key, Modifier.testTag("queue-terminal-dialog"), scroll = true) {
-                Title(if (step == TerminalStep.CODE) "Code for $server" else "Approve for $server?")
+                AskTitle(if (step == TerminalStep.CODE) "Code for $server" else "Approve for $server?")
                 val scroll = rememberScrollState()
                 // 2.3.2: new lines move the view only when it is at the end already.
                 var end by rememberSaveable { mutableIntStateOf(0) }
