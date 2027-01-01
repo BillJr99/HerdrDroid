@@ -36,7 +36,8 @@ class QuestionCardsUiTest {
         rule.setContent { QuestionField(0, prompt(), draft) { draft = it } }
         rule.onNodeWithText("A choice").assertExists()
         rule.onNodeWithText("Ship it?").assertExists()
-        rule.onNodeWithText("Yes (recommended)").assertExists()
+        rule.onNodeWithText("Yes").assertExists()
+        rule.onNodeWithText("No").assertExists()
         rule.onNodeWithText("If you do not answer: Later").assertExists()
         rule.onNodeWithTag("question-skip-0").performClick()
         rule.onNodeWithText("Unskip").assertExists()
