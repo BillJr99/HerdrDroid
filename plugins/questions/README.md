@@ -33,9 +33,8 @@ JSON. `show ID` prints one. `withdraw ID` takes back an open question, and only 
 `ack ID` marks the answer of an answered question as read, and only that pane can acknowledge it.
 
 `answer` is the app's path. `--via app` is required, and the caller must be an SSH login outside Herdr, tmux and
-screen. It takes the choices from `--file F` or from `--answers JSON`, never both. It checks the digest, that
-every question has one answer or an explicit skip, the option labels, the free text rule and the state, then
-records the choice. It refuses a wrong digest, an unknown label, repeated labels, text
+screen. It checks the digest, that every question has one answer or an explicit skip, the option labels, the free
+text rule and the state, then records the choice. It refuses a wrong digest, an unknown label, repeated labels, text
 where none is allowed, a skip mixed with any other entry for that question, a partially answered set, a closed or expired question, and any caller inside Herdr, tmux or
 screen or without an SSH login.
 
@@ -128,24 +127,6 @@ The separate `delivery` field shows what happened.
 
 When the worker is stopped, you can check the queue once by running `python3 -I -B delivery.py once` in the plugin directory.
 
-## In the app
-
-The app reads this queue in the same round as the approval queue, only where the plugin is installed, and shows one
-card per question set in **Waiting on you**, beside the chat and dialog cards. A card carries every question of the
-set, marks the recommended option, allows typed text where it is allowed and several choices where it allows them,
-and gives each question an explicit skip. A card that holds an agent's work sorts first, then oldest; Answer later
-never answers. A default is shown as `If you do not answer: ...`, and a defaulted card never looks answered.
-
-An answer is one call of `answer` with the id and digest, sent once and accepted only after the tool confirms it.
-A lost connection keeps the picks, marks the card not sent and never sends a second answer; a changed or closed
-question is named. A choice needs no code, and nothing on the card reads like an approval of a command. Private
-questions are shown on the phone and go to no log, report or adviser. When the user answers, the card shows the
-answer as theirs; delivery itself is the server worker above.
-
-## What is not here yet
-
-The advice reader does not read this queue yet. That comes with the later slice. Nothing here runs a command, reads a secret, or writes outside its own
-state folder.
 
 ## Question hooks
 

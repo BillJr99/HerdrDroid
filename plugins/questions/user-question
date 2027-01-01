@@ -670,21 +670,15 @@ def ack(args, env, now):
 def answer(args, read_file, env, names, now):
     if len(args) < 4 or not ID.fullmatch(args[0]) or args[1] != "--digest":
         raise Stop(USAGE, USAGE_TEXT)
-    got = options(args[3:], ("--file", "--answers", "--via"))
-    if got.get("--via") != "app" or ("--file" in got) == ("--answers" in got):
+    got = options(args[3:], ("--file", "--via"))
+    if set(got) != {"--file", "--via"} or got["--via"] != "app":
         raise Stop(USAGE, USAGE_TEXT)
     refuse_agents(env, names)
-    if "--answers" in got:
-        given = got["--answers"]
-        raw = given.encode("utf-8", "replace") if isinstance(given, str) else None
-        if raw is None or len(raw) > 64 * 1024:
-            raise Stop(USAGE, "the answers are empty or too long")
-    else:
-        try:
-            with open(got["--file"], "rb") as f:
-                raw = f.read(64 * 1024 + 1)
-        except OSError:
-            raise Stop(USAGE, "the answer file could not be read")
+    try:
+        with open(got["--file"], "rb") as f:
+            raw = f.read(64 * 1024 + 1)
+    except OSError:
+        raise Stop(USAGE, "the answer file could not be read")
     try:
         data = json.loads(raw.decode("utf-8")) if raw else None
     except (ValueError, UnicodeDecodeError):
@@ -740,7 +734,7 @@ def answer(args, read_file, env, names, now):
 
 
 USAGE_TEXT = ("usage: user-question ask --file F | list [--json] [--private] | show ID [--json] [--private]"
-              " | withdraw ID | ack ID | answer ID --digest D (--file F | --answers JSON) --via app | info")
+              " | withdraw ID | ack ID | answer ID --digest D --file F --via app | info")
 
 
 def run(args, read_file, env, names, clock=time.time):
