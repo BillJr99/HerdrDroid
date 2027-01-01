@@ -328,13 +328,10 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         // An offline server's rows stay for its chats, where a tap waits for the connection; [open] leaves them out.
         rows = rows.filterKeys { id -> servers.any { it.id == id } }
         questionRows.retain(vm, servers.map { it.id }.toSet())
+        val selected = servers.filter { only == null || it.id == only }
+        for (s in selected) questionRows.poll(vm, s.id, s.label)
         coroutineScope {
-            for (s in servers) {
-                if (!vm.serverLive(s.id)) questionRows.clear(vm, s.id)
-                if (only != null && only != s.id) continue
-                launch { questionRows.round(vm, s.id, s.label) }
-                launch { read(s.id, s.label, all, withHints = true) }
-            }
+            for (s in selected) launch { read(s.id, s.label, all, withHints = true) }
         }
         val keys = rows.values.flatten().map { it.key }.toSet()
         batch.tidy(keys)

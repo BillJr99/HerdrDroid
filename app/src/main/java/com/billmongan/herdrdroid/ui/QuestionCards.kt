@@ -33,7 +33,6 @@ import com.billmongan.herdrdroid.questions.QuestionAnswer
 import com.billmongan.herdrdroid.questions.QuestionItem
 import com.billmongan.herdrdroid.questions.QuestionPrompt
 import com.billmongan.herdrdroid.questions.QuestionRows
-import com.billmongan.herdrdroid.questions.QuestionSaid
 import com.billmongan.herdrdroid.sendQuestionAnswer
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
@@ -77,15 +76,20 @@ internal fun QuestionDeck(vm: AppViewModel) {
     val queue = vm.waiting.questionRows
     val rows = queue.visible()
     // Save by exact identity. The same map serves the sheet and the full page.
-    rememberSaveable(saver = Saver<androidx.compose.runtime.snapshots.SnapshotStateMap<String, QuestionDraft>, HashMap<String, QuestionDraft>>(
-        save = { drafts -> HashMap(drafts) },
-        restore = { saved -> queue.drafts.apply { putAll(saved) } }
-    )) { queue.drafts }
+    rememberSaveable(saver = Saver<QuestionRows, HashMap<String, QuestionDraft>>(
+        save = { it.saveDrafts() },
+        restore = { saved -> queue.also { if (!vm.locked) it.restoreDrafts(saved) } }
+    )) { queue }
     val row = queue.shown(rows) ?: return
     Column(Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp)
         .padding(horizontal = 12.dp, vertical = 6.dp).testTag("question-deck")) {
         if (rows.size > 1) Text("${rows.size - 1} more waiting", color = Palette.Muted)
-        key(row.identity) { QuestionCard(vm, row, rows.size > 1) }
+        key(row.identity) {
+            if (row.item.private) androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.runtime.saveable.LocalSaveableStateRegistry provides null
+            ) { QuestionCard(vm, row, rows.size > 1) }
+            else QuestionCard(vm, row, rows.size > 1)
+        }
     }
 }
 
@@ -112,6 +116,9 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
                     QuestionField(i, q, draft) { if (!busy) { queue.drafts[row.identity] = it; note = "" } }
                 }
             }
+            queue.warning(row.serverId)?.let { Text(it, color = Palette.OrangeInk, fontSize = 12.sp) }
+            if (row.identity in queue.unconfirmed) Text("Answer unconfirmed. Check the question before trying again.",
+                color = Palette.OrangeInk, fontSize = 12.sp)
             if (note.isNotBlank()) Text(note, color = Palette.OrangeInk, fontSize = 12.sp,
                 modifier = Modifier.testTag("question-note-${item.id}"))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -123,11 +130,10 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
                         note = "Every question needs an answer or a skip."
                     } else {
                         vm.viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                            if (vm.sendQuestionAnswer(row.serverId, item, answers) is QuestionSaid.Refused)
-                                note = "Answer unconfirmed. Check the question before trying again."
+                            vm.sendQuestionAnswer(row.serverId, item, answers)
                         }
                     }
-                }, enabled = !busy, modifier = Modifier.testTag("question-answer-${item.id}")) {
+                }, enabled = !busy && !queue.stale(row.serverId), modifier = Modifier.testTag("question-answer-${item.id}")) {
                     Text(if (busy) "Sending…" else "Answer")
                 }
             }

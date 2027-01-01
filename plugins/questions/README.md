@@ -139,7 +139,13 @@ logs and advice. If the tool cannot accept answers over standard input, update t
 
 **Waiting on you** shows one set of questions and how many more are waiting. A new arrival leaves the open
 card in place. **Answer later** opens the next set without sending anything. Your draft follows the request
-across a rotation. A different server, request id or digest starts a fresh draft.
+across a rotation. A different server, request id or digest starts a fresh draft. Android can restore
+a public draft after a restart once the queue confirms the request. Private drafts stay in memory only.
+
+A failed poll keeps the last cards and choices on screen. Answering waits for a successful poll.
+After two failures, the card shows when the last poll succeeded. Each poll reads the list once.
+If the server refuses private requests, the next poll asks for the public list. The app remembers
+that choice and the reply format for this connection. Approvals refresh independently.
 
 Pick an option or type a reply where allowed. For multiple choices, you can also add text. Use **Skip**
 for an individual question you choose to leave unanswered. Tap **Answer** once for the set. A question

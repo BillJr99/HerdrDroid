@@ -25,7 +25,7 @@ sha256 = "1235c8fa421f4ed996512f36cd3e516a966a4c7d6031b94caed859b461a642ac"
 
 [[files]]
 path = "README.md"
-sha256 = "23af1e6a300e70b2982566255d13fd534ee753d92236115197ea38da27ffda71"
+sha256 = "1bc2162ff6455ba1c948d4971d24e7d0f8b3a8e18997c8c57c7bf890dc23446c"
 
 [[files]]
 path = "delivery.py"
