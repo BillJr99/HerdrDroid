@@ -77,7 +77,7 @@ internal fun AppViewModel.cancelOmpAsk(target: AppViewModel.CardTarget?, prompt:
 
 internal suspend fun AppViewModel.typeOpenCodeCustom(h: Herdr, paneId: String, fresh: Prompt, text: String, connection: Any?,
         /** 2.2.7 (Grok's review): from a card, the digit and the text each go under the check of the read before them. */
-        card: Pair<CardTarget, CardGuard?>? = null,
+        card: Pair<AppViewModel.CardTarget, CardGuard?>? = null,
         spent: () -> Unit = {},
         reread: suspend () -> String?): Boolean {
         val digit = fresh.openCodeCustom ?: return false
