@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -23,7 +25,17 @@ import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginChecks
 import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.pluginChecks
+import com.billmongan.herdrdroid.questions.AskPick
+import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.QuestionAnswer
+import com.billmongan.herdrdroid.questions.QuestionEntry
+import com.billmongan.herdrdroid.questions.QuestionSource
+import com.billmongan.herdrdroid.herdr.Choice
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.ui.TypedAnswer
+import com.billmongan.herdrdroid.ui.TypedAnswerDialog
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ui.ApprovalForm
 import com.billmongan.herdrdroid.ui.PaneAskCards
@@ -123,6 +135,34 @@ class HuntCards0101Test {
                 val b = rule.onNodeWithTag(tag).performScrollTo().getUnclippedBoundsInRoot()
                 assertTrue("$tag $b", b.left >= 0.dp && b.right <= 320.dp && b.bottom - b.top >= 40.dp)
             }
+        } finally { rig.close() }
+    }
+
+    @Test fun rotationKeepsTheTypedAnswerText() {
+        val prompt = Prompt("Which one?", listOf(Choice("Red", "1", false)), selected = "1")
+        val entry = QuestionEntry(
+            QuestionSource("laptop", "Laptop", true, Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/work", tabLabel = "worker", terminalId = "t1")),
+            EntryState.READY, System.currentTimeMillis(), prompt = prompt, target = Any())
+        val restore = StateRestorationTester(rule)
+        restore.setContent { TypedAnswerDialog(TypedAnswer(entry, prompt, null), submitted = false, sending = false, problem = null, onDismiss = {}, onSend = {}) }
+        rule.onNodeWithTag("questions-typed").performTextInput("my answer")
+        restore.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("questions-typed").assertTextContains("my answer")
+    }
+
+    @Test fun oldServerAndBatchServerBothAnswer() {
+        val old = BatchCode224Test.Tool().apply { flag = false }
+        val neu = BatchCode224Test.Tool("fixture-b").apply { flag = true }
+        val rig = AskRig(old, neu)
+        try {
+            rig.a.ask("Q-1"); rig.b.ask("Q-2"); rig.read()
+            val batch = rig.vm.waiting.batch
+            batch.choose("list", rig.row("Q-1"), AskPick.YES); rig.idle()
+            assertEquals("approved", old.items.getValue("Q-1").getString("status"))
+            batch.choose("list", rig.row("Q-2"), AskPick.YES); rig.idle()
+            batch.sendMarked("list", rig.vm.waiting.open(), batch.selection(rig.vm.waiting.open())); rig.idle()
+            batch.code("123456"); rig.idle()
+            assertEquals("approved", neu.items.getValue("Q-2").getString("status"))
         } finally { rig.close() }
     }
 
