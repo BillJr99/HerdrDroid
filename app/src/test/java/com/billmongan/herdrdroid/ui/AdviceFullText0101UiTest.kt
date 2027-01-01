@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -98,7 +99,7 @@ class AdviceFullText0101UiTest {
                 }
             }
             rule.waitForIdle()
-            rule.onNodeWithTag("ask-recommend").performClick()
+            rule.onNodeWithTag("ask-recommend").performScrollTo().performClick()
             rule.waitForIdle()
             assertEquals("opened, label was ${label()}", "Show less", label())
             // The whole reason is in the text a screen reader reads.

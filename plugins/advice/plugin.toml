@@ -18,7 +18,7 @@ check = "info"
 
 [[files]]
 path = "advice.py"
-sha256 = "1894f0ffec5eb05d4e5cf977238a53620a5f2da8aeefa6f6987bda2421101352"
+sha256 = "1fe494cc2cfd864362b6fe0daa66480cdadc208a96a3db58d1dd3a0ef80e2579"
 
 [[files]]
 path = "private_panes.py"
@@ -26,7 +26,7 @@ sha256 = "f2d448364fca0fa4e0c0e1cffd350f04a8bf37dbf835460ccec4c3f944c1b793"
 
 [[files]]
 path = "herdr-plugin.toml"
-sha256 = "3d877881de8a5df241ad1d7ec04e3faa8000f1835fb467fb0f69404be21413d2"
+sha256 = "fd3bec5e31421b2ac750e6dcfc51b2d8cf02a9a22b0cec521ae77cb609873b3f"
 
 [[files]]
 path = "README.md"

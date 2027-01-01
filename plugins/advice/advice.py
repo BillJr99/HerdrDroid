@@ -20,7 +20,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.7.2"
+VERSION = "1.7.3"
 #: Non-priority retries: first at once, second after 300 s, then every 600 s until a file, an answer or a
 #: clear reason ends the item.
 RETRY_AGAIN_S = 600
