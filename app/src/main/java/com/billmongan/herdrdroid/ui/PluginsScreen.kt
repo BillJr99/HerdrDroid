@@ -54,7 +54,6 @@ import com.billmongan.herdrdroid.plugins.AUTO_APPROVALS
 import com.billmongan.herdrdroid.plugins.AUTO_MINUTES
 import com.billmongan.herdrdroid.plugins.AUTO_QUESTIONS
 import com.billmongan.herdrdroid.plugins.AppPlugin
-import com.billmongan.herdrdroid.plugins.OLDER_STAYS
 import com.billmongan.herdrdroid.plugins.PluginHost
 import com.billmongan.herdrdroid.plugins.PluginSetting
 import com.billmongan.herdrdroid.plugins.PluginState
@@ -128,7 +127,6 @@ internal fun PluginCheckResult(vm: AppViewModel) {
 /** What to know before updates start: the same in the prompt and on the Plugins screen. */
 internal fun updateNotes(vm: AppViewModel, all: List<PluginUpdate>): List<String> = listOfNotNull(
     "An update replaces only the app's own files. If you changed one of them, the Plugins screen asks first.",
-    OLDER_STAYS.takeIf { all.any { (vm.pluginChecks.state(it.server, it.plugin) as? PluginState.Installed)?.theirs == true } },
     "Hermes loads its plugin at its next restart.".takeIf { all.any { it.plugin.host == PluginHost.HERMES } },
 )
 

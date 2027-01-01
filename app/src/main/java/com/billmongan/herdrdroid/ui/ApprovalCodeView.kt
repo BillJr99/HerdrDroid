@@ -56,7 +56,6 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewModelScope
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.plugins.AppPlugin
-import com.billmongan.herdrdroid.plugins.OLDER_BESIDE
 import com.billmongan.herdrdroid.plugins.PluginAct
 import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.pluginChecks
@@ -176,12 +175,12 @@ internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
             Text("The new code tool is here and has no key yet. The server's older tool is used until then.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("code-waits"))
             Button(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-set-up-new")) { Text("Set up the new tool") }
         }
-        if (plain) Text((if (waits) "" else "This server has an older code tool of its own, and the app leaves it as it is. Update puts the app's tool beside it. " + (if (state == CodeState.NONE) "Or set up its code in a terminal on the server." else "A new code for the older tool is made in a terminal on the server.")) +
+        if (plain) Text((if (waits) "" else "This server has an older code tool of its own. Tap Install to replace it with the app's copy. " + (if (state == CodeState.NONE) "Or set up its code in a terminal on the server." else "A new code for the older tool is made in a terminal on the server.")) +
             " Run as me gives the code to that tool as an argument, so for a moment it is in the server's process list. It works only once.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("code-plain"))
         // The queue plugin looks for the tool by its name in the usual folders, so it finds the older one.
         val mine = vm.pluginChecks.state(s.id, AppPlugin.APPROVAL_CODE) as? PluginState.Installed
         val queue = vm.pluginChecks.state(s.id, AppPlugin.APPROVAL_QUEUE) as? PluginState.Installed
-        if (queue != null && !queue.theirs && mine != null && (mine.theirs && mine.newer != null || mine.less == OLDER_BESIDE))
+        if (queue != null && !queue.theirs && mine != null && mine.theirs)
             Text("The Approval queue plugin here finds the older code tool and can't read it, so it takes no answers. Nothing is approved by mistake.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("code-queue-limit"))
         if (on && state != CodeState.LOCKED && state != CodeState.SET && state != CodeState.ASKING && state != CodeState.AWAY)
             Text("Run as me needs the code tool on this server and a code that is set up.", color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("run-as-me-needs"))

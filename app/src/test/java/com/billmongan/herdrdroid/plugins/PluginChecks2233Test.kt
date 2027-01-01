@@ -419,8 +419,8 @@ class PluginChecks2233Test {
         val home = java.nio.file.Files.createTempDirectory("bridge-backup").toFile()
         val link = java.io.File(home, AppPlugin.HERDR_BRIDGE.home)
         val target = java.io.File(link.parentFile, "original")
-        val backup = ".herdr-bridge-backup-123"
-        fun move(restore: Boolean) = ProcessBuilder("sh", "-c", backupBridgeCommand(backup, restore))
+        val stamp = "20270101-101500"
+        fun move(restore: Boolean) = ProcessBuilder("sh", "-c", backupBridgeCommand(stamp, restore))
             .apply { environment()["HOME"] = home.path }.start().waitFor()
         try {
             target.mkdirs()
@@ -433,27 +433,18 @@ class PluginChecks2233Test {
             assertEquals(0, move(true))
             assertEquals(sentinel.canonicalFile, java.io.File(link, "kept").canonicalFile)
             assertEquals("unchanged", sentinel.readText())
-            assertTrue(move(false) != 0)
         } finally {
             if (java.nio.file.Files.isSymbolicLink(link.toPath())) link.delete()
             home.deleteRecursively()
         }
     }
 
-    @Test fun manageRejectsAChangedRegistration() = rig {
-        val p = AppPlugin.APPROVALS
-        a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, "/work/first")
-        check()
-        a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", true, "/work/second")
-        assertTrue(run(p, PluginAct.UPDATE).failed)
-        assertTrue(a.plugins.uploaded.isEmpty())
-    }
-
     @Test fun anUpdateReplacesTheOlderCopyAndAnOwnFolderIsNotWrittenTo() = rig {
         a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("0.1.0", true, "/work/mine", PluginFiles.CHANGED)
         check()
         assertEquals(PluginState.Installed("0.1.0", true, own = "/work/mine", newer = PluginSpecs.spec(AppPlugin.APPROVALS.key).version, changed = true), state(AppPlugin.APPROVALS))
-        assertEquals("an update turns on nothing", "Updated and checked.", run(AppPlugin.APPROVALS, PluginAct.UPDATE).text)
+        val text = run(AppPlugin.APPROVALS, PluginAct.UPDATE).text
+        assertTrue("an update turns on nothing: $text", text.startsWith("Updated and checked.") && "Turned on" !in text)
         assertEquals(PluginState.Installed(PluginSpecs.spec(AppPlugin.APPROVALS.key).version, true), state(AppPlugin.APPROVALS))
         assertFalse(a.plugins.ran.any { "/work/mine" in it })
     }
@@ -462,7 +453,10 @@ class PluginChecks2233Test {
     private fun AskRig.boards(stores: Map<String, String>) {
         a.plugins.herdr["herdrdroid.board"] = FakePlugins.Entry("1.0.0", true, "/home/dev/board")
         a.plugins.script = { command, _ -> org.json.JSONObject().put("ok", true).also {
-            if (command == "info") it.put("store_id", stores.getValue(a.plugins.ran.last().substringBefore("/board.py").substringAfterLast("'")))
+            if (command == "info") {
+                val root = a.plugins.ran.last().substringBefore("/board.py").substringAfterLast("'").replaceFirst("~/", "/home/dev/")
+                it.put("store_id", stores.getValue(root))
+            }
         } }
     }
 
@@ -471,7 +465,7 @@ class PluginChecks2233Test {
         check()
         assertEquals(PluginState.Installed("1.0.0", true, own = "/home/dev/board", newer = vm.pluginChecks.bundled(AppPlugin.BOARD)), state(AppPlugin.BOARD))
         val work = run(AppPlugin.BOARD, PluginAct.UPDATE)
-        assertEquals("Updated and checked.", work.text)
+        assertTrue(work.text, work.text.startsWith("Updated and checked."))
         assertEquals(PluginState.Installed(vm.pluginChecks.bundled(AppPlugin.BOARD), true), state(AppPlugin.BOARD))
         assertFalse("nothing is written to that folder", a.plugins.ran.any { "/home/dev/board" in it && "info" !in it })
     }

@@ -372,18 +372,20 @@ internal class PluginChecks(private val vm: AppViewModel, private val reuseMs: L
         work[key] = PluginWork("Starting...", running = true)
         return vm.viewModelScope.launch {
             var kept: String? = null
+            var note: String? = null
             val error = try {
                 if (act == PluginAct.INSTALL || act == PluginAct.UPDATE) {
                     val files = withContext(Dispatchers.IO) { plugin.files.associateWith { asset(plugin, it) } }
                     val r = installPlugin(plugin, client, connection, files, copies()[plugin]?.version,
                         stillCurrent = current,
-                        onProgress = { work[key] = PluginWork(it, running = true) }, had = had.takeIf { act == PluginAct.UPDATE },
+                        onProgress = { work[key] = PluginWork(it, running = true) }, had = had,
                         agreed = agreed, keepReadme = keepReadme, update = act == PluginAct.UPDATE)
                     if (r is PluginInstallResult.Asks) {
                         work[key] = PluginWork("Nothing was changed yet. Something of your own is in the way. Choose on the Plugins screen what stays.", asks = r.clashes, act = act)
                         return@launch
                     }
                     kept = (r as? PluginInstallResult.Success)?.kept
+                    note = (r as? PluginInstallResult.Success)?.note
                     (r as? PluginInstallResult.Failure)?.let { "${it.step}: ${it.message}" }
                 } else switchPlugin(plugin, act, client, connection, if (plugin == AppPlugin.LOOP) current else ({ true }))
             } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "The server did not answer." }
@@ -394,7 +396,7 @@ internal class PluginChecks(private val vm: AppViewModel, private val reuseMs: L
             if (plugin == AppPlugin.APPROVAL_CODE) vm.waiting.code.refresh(server)
             // A server without a queue is asked once on each connection, so it is asked anew.
             if (plugin == AppPlugin.APPROVAL_QUEUE) vm.waiting.forget(server)
-            val there = now is PluginState.Installed && now.enabled && !now.theirs
+            val there = now is PluginState.Installed && now.enabled && !now.theirs && now.own == null
             if (plugin == AppPlugin.LOOP && there && error == null) vm.loopClient.refresh(server, force = true)
             if (plugin == AppPlugin.ADVICE) recommendations.refresh(server, true, if (there && error == null && act != PluginAct.REMOVE) "start" else "info")
             val gone = now is PluginState.Absent || now is PluginState.Installed && now.theirs || now is PluginState.Installed && plugin.host == PluginHost.HERMES && !now.enabled
@@ -409,12 +411,8 @@ internal class PluginChecks(private val vm: AppViewModel, private val reuseMs: L
                 !verified -> PluginWork("The server took the command, but the check after it doesn't show the change.", failed = true)
                 // A remove hides the settings but keeps their values, so installing again restores them.
                 else -> PluginWork(when (act) {
-                    PluginAct.INSTALL -> "Installed and checked."
-                    PluginAct.UPDATE -> when {
-                        had?.theirs != true -> "Updated and checked."
-                        had.newer != null -> "Installed beside the older tool, which stays and is used until the new one has a key."
-                        else -> "Managed copy checked. The original stays in place."
-                    }
+                    PluginAct.INSTALL -> listOfNotNull("Installed and checked.", note).joinToString(" ")
+                    PluginAct.UPDATE -> listOfNotNull("Updated and checked.", note).joinToString(" ")
                     PluginAct.ENABLE -> "Turned on."
                     PluginAct.DISABLE -> "Turned off."
                     PluginAct.REMOVE -> "Removed." + if (plugin.keeps.isEmpty()) "" else " ${plugin.keeps} is still on the server."

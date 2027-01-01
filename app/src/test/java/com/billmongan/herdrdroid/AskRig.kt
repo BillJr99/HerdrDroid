@@ -315,10 +315,20 @@ internal class FakePlugins {
     /** The app's own commands in ~/.local/bin, and the names that a program of the user's own has. */
     val links = mutableSetOf<String>()
     val theirs = mutableSetOf<String>()
+    /** Foreign non-plugin files occupying ~/.local/bin/<name>: left alone and refused. */
+    val foreignLinks = mutableSetOf<String>()
     /** Those of [theirs] that are older than the app's, and the app's programs that lie beside one. */
     val older = mutableSetOf<String>()
     val beside = mutableSetOf<String>()
     var linkMakeError: String? = null
+    var programError: String? = null
+    var moveLinksError: String? = null
+    var moveFolderError: String? = null
+    /** What # folder-move reports ("moved-folder", "moved-link", "kept-git", "kept-shared"). */
+    var moveFolderOutcome: String = "moved-folder"
+    val movedLinks = mutableSetOf<String>()
+    var movedFolder: String? = null
+    private var snapshotRoot: String? = null
     /** What stands in the plugins' folders and is not the app's: "KEY/NAME" to what a look says of it. */
     val edited = mutableMapOf<String, String>()
     var probeWorks = true
@@ -356,7 +366,7 @@ internal class FakePlugins {
         }.map { "${it.value}  ${it.key}" }.joinToString("\n")
     }
 
-    private fun linkNames(command: String) = AppPlugin.entries.flatMap { it.links }.map { it.name }.filter { "/.local/bin/$it" in command }
+    private fun linkNames(command: String) = AppPlugin.entries.flatMap { it.links }.map { it.name }.filter { "/.local/bin/$it" in command || "'$it:" in command }
     suspend fun immediate(command: String): ExecResult? {
         real?.invoke(command, ByteArray(0))?.let { return it }
         raw?.invoke(command.substringAfterLast(' '), JSONObject())?.let { return ExecResult(0, it, "") }
@@ -368,8 +378,51 @@ internal class FakePlugins {
             if (needsBreak) throw java.io.IOException("broken pipe")
             onNeeds(); needsEnd
         }
-        "# link-check" in command -> if (linkNames(command).any { it in theirs }) ExecResult(1, "", "This server has its own copy.") else ExecResult(0, "", "")
-        "# start-beside" in command -> { ran += command; linkMakeError?.let { ExecResult(1, "", it) } ?: ExecResult(0, "", "").also { beside += "user-totp" } }
+        "# link-foreign-check" in command -> {
+            val bad = linkNames(command).firstOrNull { it in foreignLinks }
+            if (bad != null) ExecResult(3, "", "Something else has the name $bad in ~/.local/bin. The app leaves it as it is.")
+            else ExecResult(0, "", "")
+        }
+        "# program-check" in command -> {
+            ran += command
+            programError?.let { ExecResult(1, "", it) } ?: ExecResult(0, "", "")
+        }
+        "# link-move" in command -> {
+            ran += command
+            moveLinksError?.let { return ExecResult(1, "", it) }
+            val names = linkNames(command).filter { it in theirs }
+            theirs -= names.toSet()
+            movedLinks += names
+            ExecResult(0, if (names.isNotEmpty()) "moved-links\n" else "", "")
+        }
+        "# link-restore" in command -> {
+            ran += command
+            val names = linkNames(command).filter { it in movedLinks }
+            movedLinks -= names.toSet()
+            theirs += names
+            ExecResult(0, "", "")
+        }
+        "# root-snapshot" in command -> {
+            ran += command
+            val p = AppPlugin.entries.firstOrNull { "'${it.id}'" in command }
+            val entry = p?.let { herdr[it.id] }
+            snapshotRoot = entry?.root?.takeIf { !it.endsWith("/${p.home}") }
+            ExecResult(0, if (snapshotRoot != null) "snapshot-saved\n" else "", "")
+        }
+        "# folder-move" in command -> {
+            ran += command
+            moveFolderError?.let { return ExecResult(1, "", it) }
+            if (snapshotRoot != null && (moveFolderOutcome == "moved-folder" || moveFolderOutcome == "moved-link")) {
+                movedFolder = snapshotRoot
+            }
+            ExecResult(0, if (snapshotRoot != null) "$moveFolderOutcome\n" else "", "")
+        }
+        "# folder-restore" in command -> {
+            ran += command
+            movedFolder = null
+            snapshotRoot = null
+            ExecResult(0, "", "")
+        }
         "# link-make" in command -> { ran += command; linkMakeError?.let { ExecResult(1, "", it) } ?: ExecResult(0, if (links.containsAll(linkNames(command))) "" else "link-made\n", "").also { links += linkNames(command) } }
         "# link-remove" in command -> { ran += command; links -= linkNames(command).toSet(); ExecResult(0, "", "") }
         "# plugin-look" in command -> { val p = AppPlugin.entries.first { "/${it.home}\"" in command }
