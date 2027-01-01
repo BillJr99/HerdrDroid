@@ -1,7 +1,6 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
-import android.os.SystemClock.elapsedRealtime
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.SuccessiveCardAnswerTest.Fixture
 import com.billmongan.herdrdroid.herdr.Choice
@@ -14,6 +13,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 /**
  * 2.3.24 (the user: "Type something else on question cards has some latency when sending"): how long a typed answer
@@ -154,8 +155,9 @@ class TypedAnswerLatency2324Test {
 
         fun wire(baseKeys: ((String) -> String?)?, baseText: String?, baseTextFn: ((String) -> String?)?) {
             f.vm.answerWait = { ms -> waits.add(ms); virtualMs += ms; applyFrame() }
-            f.vm.submitReceiptPause = { }
-            f.vm.heldAnswerPause = { }
+            // Advance the test clock, not a no-op, so a held answer's wait loop reaches its cap instead of spinning.
+            f.vm.submitReceiptPause = { ms -> ShadowSystemClock.advanceBy(Duration.ofMillis(ms)) }
+            f.vm.heldAnswerPause = { ms -> ShadowSystemClock.advanceBy(Duration.ofMillis(ms)) }
             f.roundTrip = {
                 virtualMs += rtt
                 commands += 1
