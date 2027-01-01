@@ -257,8 +257,8 @@ class ChosenAnswer235Test {
             assertEquals(listOf("Delete", "Publish"), now.question.choices.map { it.label })
             assertNull("no line stays on the card", vm.prose.failed(now))
             assertEquals(TEXT_QUESTION_NEW, vm.notice)
-            // 2.3.24: a changed question is not a run note, so the line stays until it is dismissed.
-            vm.notice = null
+            settle { vm.notice == null }
+            assertNull("the line goes by itself", vm.notice)
         }
     }
 
@@ -280,11 +280,8 @@ class ChosenAnswer235Test {
             settle { if (sent.isEmpty()) vm.notice == TEXT_QUESTION_NEW else side.typed.isNotEmpty() }
             side.onRead = null
             assertEquals("${side.server.id}: $then", sent, side.typed)
-            if (sent.isEmpty()) {
-                assertTrue(vm.prose.open().single { it.serverId == side.server.id }.question.choices.none { it.label == "Review" })
-                // 2.3.24: a changed question is not a run note, so its line stays until it is dismissed.
-                vm.notice = null
-            } else settle { vm.notice == null }
+            if (sent.isEmpty()) assertTrue(vm.prose.open().single { it.serverId == side.server.id }.question.choices.none { it.label == "Review" })
+            settle { vm.notice == null }
         }
     }
 

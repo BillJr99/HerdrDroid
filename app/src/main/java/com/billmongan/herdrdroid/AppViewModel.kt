@@ -90,6 +90,7 @@ import com.billmongan.herdrdroid.ui.DarkPalette
 import com.billmongan.herdrdroid.ui.leadsBackTo
 import com.billmongan.herdrdroid.ui.paneAttention
 import com.billmongan.herdrdroid.ui.pendingMessagePaneIds
+import com.billmongan.herdrdroid.ui.isRunNote
 import com.billmongan.herdrdroid.ui.stuckPaneDraftIds
 import com.billmongan.herdrdroid.ui.wentThrough
 import androidx.compose.runtime.mutableStateMapOf
@@ -9776,8 +9777,9 @@ class AppViewModel internal constructor(
         val held = answerAttempt.get()
         if (held != null) {
             held.said = text
-            // A held answer that is over is said once, when it is dropped.
-            if (text in OVER_NOTES || text != OCCUPANT_REFUSAL) return
+            // A held answer that is over is said once, when it is dropped. 2.3.24: a run note is over anyway, so it
+            // is not held back for later and it clears itself even while another answer is held.
+            if (!wentThrough(text)) return
         }
         flashCount++
         // 2.2.19: a refused or unconfirmed send never ends there: Chat offers the terminal's keys ([ChatRawAnswer]).
@@ -9785,22 +9787,16 @@ class AppViewModel internal constructor(
         noteFailure(current?.id, (screen as? Screen.Agent)?.paneId, text)
         if (text in OVER_NOTES) return warn(text, current?.id, (screen as? Screen.Agent)?.paneId?.let(::pane))
         notice = text
-        // Only a changed occupant loses the card that would show the refusal.
-        if (held == null) armNoticeClear(text)
+        armNoticeClear(text)
     }
 
-    /** A note that only says a command was sent, is running or finished well (2.3.24). */
-    private fun isRunNote(text: String) =
-        text.startsWith("Command sent to ") || text.startsWith("Running in Command tab ") || text.contains(" ran the command")
-
     /**
-     * A note that nothing is left to do about goes away by itself: what went through ([wentThrough]), and a run note,
-     * which a screen reader gets longer to read ([ApprovalBatch.scheduleClear]). Every other note stays until it is dismissed.
+     * Takes a note off by itself, so a newer note cancels the older one's clear. Every note gets one, as before
+     * 2.3.24; a run note, which a screen reader reads aloud, gets longer ([ApprovalBatch.scheduleClear]).
      */
     private fun armNoticeClear(text: String) {
         noticeJob?.cancel()
         val run = isRunNote(text)
-        if (!run && !wentThrough(text)) return
         var ms = 5_000L
         if (run) {
             val am = getApplication<Application>().getSystemService(AccessibilityManager::class.java)

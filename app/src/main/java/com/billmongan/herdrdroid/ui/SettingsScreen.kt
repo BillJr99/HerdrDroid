@@ -368,8 +368,8 @@ fun ServerBanners(vm: AppViewModel) {
         ErrorBanner("Agent messages to other servers now go without asking you first.", actionLabel = "OK",
             secondLabel = "Ask first", onSecond = { vm.changeAskBeforeAgentMessages(true) }) { vm.changeAskBeforeAgentMessages(false) }
     }
-    // A one-time note (1.4.0: "Debug bundle copied").
-    vm.notice?.let { ErrorBanner(it) { vm.notice = null } }
+    // A one-time note (1.4.0: "Debug bundle copied"). A run note has no button: it goes by itself (2.3.24).
+    vm.notice?.takeIf { !wentThrough(it) }?.let { ErrorBanner(it) { vm.notice = null } }
 }
 
 /**

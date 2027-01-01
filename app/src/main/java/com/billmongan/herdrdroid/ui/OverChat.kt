@@ -47,9 +47,31 @@ internal fun OverChat(notice: String?, onDismiss: () -> Unit, notes: List<String
     }
 }
 
-/** "Sent 1 to Claude: Yes", "Answered.": nothing about it is left to be read or done. */
+/**
+ * 2.3.24: a note that only says a command was sent, is running or finished well. The three exact shapes the app writes:
+ * "Command sent to <agent>. Check the chat for the result.", "Running in Command tab <tab>." and "<agent> ran the
+ * command" with a "." or ": <said>" after it. A question or an error that quotes those words is not one.
+ */
+internal fun isRunNote(text: String): Boolean {
+    if (text.startsWith("Command sent to ") && text.endsWith(". Check the chat for the result.") &&
+        text.length > "Command sent to . Check the chat for the result.".length
+    ) return true
+    if (text.startsWith("Running in Command tab ") && text.endsWith(".") &&
+        text.length > "Running in Command tab .".length
+    ) return true
+    val at = text.indexOf(" ran the command")
+    if (at <= 0) return false
+    val agent = text.substring(0, at)
+    if (agent.any { it in ".!?,;:\n" }) return false
+    val rest = text.substring(at + " ran the command".length)
+    return rest == "." || rest.startsWith(": ")
+}
+
+/** "Sent 1 to Claude: Yes", "Answered.", a run note: nothing about it is left to be read or done. */
 internal fun wentThrough(notice: String): Boolean =
-    (notice.startsWith("Sent ") || notice == "Answered." || notice.startsWith("Answered: ")) && ", but " !in notice && "; check" !in notice
+    isRunNote(notice) ||
+        ((notice.startsWith("Sent ") || notice == "Answered." || notice.startsWith("Answered: ")) &&
+            ", but " !in notice && "; check" !in notice)
 
 /**
  * 2.2.20: which key buttons a question card offers beside its options. Claude's edit approval reads Shift+Tab as "Yes,
