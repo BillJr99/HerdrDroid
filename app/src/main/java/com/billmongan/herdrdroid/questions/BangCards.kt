@@ -101,7 +101,8 @@ internal data class BangRun(val state: BangState, val rowId: Long? = null, val n
     val askedAt: Long = 0, val tries: Int = 0, val rows: List<Long> = emptyList(), val sent: Int = 0, val unsure: Int = 0,
     val receipt: BangReceipt? = null, val inputKey: String? = null) {
     /** You tapped Run and the app has the rest to do: nothing waits for you. */
-    val tapped: Boolean get() = state == BangState.QUEUED || state == BangState.SENDING || state == BangState.RAN
+    val pending: Boolean get() = state == BangState.QUEUED || state == BangState.SENDING
+    val tapped: Boolean get() = pending || state == BangState.RAN
 }
 
 /** [load] and [save] keep the answered requests on the phone: one "<kind> <hash>" a line, no command. */
@@ -414,6 +415,11 @@ internal fun AppViewModel.bangCardsShown(includeReceipts: Boolean = false): List
         .filterNot { bangCardDismissed(it, includeReceipts) }
 }
 
+/** Pending commands belong to the chat queue. They need no action on Waiting. */
+internal fun AppViewModel.bangCardsForWaiting() = bangCardsShown(includeReceipts = true).filterNot {
+    bangRun(it).tapped && it.key !in bangCards.shells
+}
+
 /** The open cards of [pane] in the Chat. */
 internal fun AppViewModel.bangCardsInPane(pane: Pane, includeReceipts: Boolean = false): List<BangCard> {
     val server = current?.id ?: return emptyList()
@@ -463,12 +469,12 @@ internal fun AppViewModel.bangRun(card: BangCard): BangRun {
     // hd235: a queued command never sits silent. Each thing that can hold it has its own line; what none of them names
     // goes at once, and a card that has said nothing for two seconds says so.
     if (linkDown) return now.copy(note = "It runs by itself once the app is connected again. If the app closes first, the card asks again.")
+    if (locked) return now.copy(note = "Runs by itself once the app is unlocked.")
     if (row != null) {
         pane(card.paneId)?.let { live ->
             if (!live.status.over) return now.copy(note = "Waits until ${live.agentName} is done with this turn, then runs by itself.")
             if (waiting.open().any { it.serverId == card.serverId && it.item.pane == live.id }) return now.copy(note = "Waits while ${live.agentName} asks you something, then runs by itself.")
         }
-        if (locked) return now.copy(note = "Runs by itself once the app is unlocked.")
         val held = android.os.SystemClock.elapsedRealtime() - maxOf(row.askedAt, row.triedAt)
         if (held >= 2_000L) return now.copy(note = "Runs in a moment: the app could not read ${card.pane.agentName}'s input box just now.")
     }
@@ -586,6 +592,7 @@ internal fun AppViewModel.runBangCommand(card: BangCard, newTab: Boolean = false
     if (bangCards.shells[shown.key]?.running == true) return flashNote("Not run: it is running as you now. Stop that first.")
     bangCards.shells -= shown.key
     val now = bangRun(shown)
+    if (now.pending && !newTab) return
     if (shown.several && !newTab) return runSteps(shown, live, now)
     when (now.state) {
         BangState.SENDING, BangState.RAN -> return
@@ -653,6 +660,7 @@ private fun AppViewModel.runSteps(card: BangCard, live: Pane, now: BangRun) {
 /** 2.2.33: Stop on a card with several commands: what has not gone does not go. One on its way can't be called back. */
 internal fun AppViewModel.stopBangSteps(card: BangCard) {
     val run = bangCards.runs[card.key] ?: return
+    if (run.state == BangState.SENDING && run.rowId == null && run.rows.isEmpty()) return
     var late = false
     for (row in queued.filter { it.id in run.rows || it.id == run.rowId }) {
         if (row.id in run.rows && row.mayHaveSent && !row.inFlight()) bangCards.stepDone(card, run.rows.indexOf(row.id), sure = false)

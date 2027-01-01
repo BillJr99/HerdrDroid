@@ -15,6 +15,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.questions.BangCard
 import com.billmongan.herdrdroid.questions.BangState
 import com.billmongan.herdrdroid.questions.bangCardsInPane
+import com.billmongan.herdrdroid.questions.bangCardsForWaiting
 import com.billmongan.herdrdroid.questions.bangCardsShown
 import com.billmongan.herdrdroid.questions.bangCardsWaiting
 import com.billmongan.herdrdroid.questions.waitingBangCard
@@ -130,12 +131,13 @@ class BangSend2215VmTest {
     }
 
     @Test fun queuedRowsSurviveLosingTheCardStateWithoutAnotherSend() = fixture("claude", claudeScreen()) {
+        vm.holdReconnectForTest()
         link(Link.OFFLINE)
         read(askMake)
         val card = vm.bangCardsShown().single()
         vm.runBangCommand(card)
         val row = vm.queued.single()
-        assertTrue(vm.bangCardsShown(includeReceipts = true).isEmpty())
+        assertTrue(vm.bangCardsForWaiting().isEmpty())
         assertTrue(vm.bangRun(card).note.orEmpty().contains("connected"))
         vm.bangCards.put(card, null)
         read(askMake)
@@ -149,7 +151,7 @@ class BangSend2215VmTest {
         val card = card("Please run `pwd`")
         state("locked", true)
         vm.runBangCommand(card)
-        assertTrue(vm.bangCardsShown(includeReceipts = true).isEmpty())
+        assertTrue(vm.bangCardsForWaiting().isEmpty())
         assertTrue(vm.bangRun(card).note.orEmpty().contains("unlock"))
         vm.stopBangSteps(card)
         assertEquals(listOf(card), vm.bangCardsShown())
@@ -167,7 +169,7 @@ class BangSend2215VmTest {
         setPaneStatus(Status.WORKING)
         // 2.2.33: the card says that the command waits, and no longer counts as waiting for you. A second tap neither
         // queues nor writes it again.
-        assertTrue(vm.bangCardsShown(includeReceipts = true).isEmpty())
+        assertTrue(vm.bangCardsForWaiting().isEmpty())
         assertEquals("the badge drops it", 0, vm.bangCardsWaiting())
         assertFalse("Agents clears the queued request", vm.waitingBangCard("bang", pane))
         assertEquals("the Chat too", listOf(card), vm.bangCardsInPane(pane))

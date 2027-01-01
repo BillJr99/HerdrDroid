@@ -185,6 +185,7 @@ import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.canonicalAgent
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.questions.bangCardsInPane
+import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.recommendedChoice
 
 /** A modifier key: off, on for the next key only (tap), or held until tapped again (long-press). */
@@ -1353,6 +1354,14 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
         val queuedMessages: @Composable () -> Unit = {
             idleQueue.forEachIndexed { i, q ->
+                val card = if (q.command) vm.bangCards.ofRow(q.id) else null
+                if (card != null && pane != null && card.sameOccupant(pane)) {
+                    val run = vm.bangRun(card)
+                    if (run.pending) {
+                        if (run.rowId == q.id) androidx.compose.runtime.key(card.key) { BangCommandCardFor(vm, card) }
+                        return@forEachIndexed
+                    }
+                }
                 androidx.compose.runtime.key(q.id) {
                     // Chat and Terminal view use the same guards and explain a blocked send on the row.
                     val blockedWhy = when {
