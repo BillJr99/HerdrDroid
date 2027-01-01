@@ -19,7 +19,8 @@ class QuestionHookTest(unittest.TestCase):
         exec(compile(TOOL.read_bytes(), str(TOOL), "exec"), self.tool.__dict__)
         self.tool.home = lambda: self.tmp.name
         self.pane = dict(agent="claude", tab="t1", pane="p1", occupant=["claude", "term", "session"])
-        self.tool.current_pane = lambda: self.pane
+        self.resolve = self.tool.current_pane
+        self.tool.current_pane = lambda **kwargs: self.pane
         self.now = 1000
         self.ask = dict(header="Colors", question="Which colors?", multiSelect=True,
                         options=[dict(label="Green (Recommended)", description="Matches the background"),
@@ -42,6 +43,32 @@ class QuestionHookTest(unittest.TestCase):
 
     def hook(self):
         return self.tool.question_hook(json.dumps(self.event).encode(), self.now)
+
+    def test_pane_checks_share_three_seconds_then_keep_dialog(self):
+        self.poll()
+        self.tool.current_pane = self.resolve
+        tool = Path(self.tmp.name, "bin", "herdr")
+        tool.parent.mkdir()
+        tool.touch(mode=0o700)
+        proc = self.tool.subprocess
+        replies = [
+            proc.CompletedProcess([], 0, '{"result":{"process_info":{"pane_id":"p1","shell_pid":42}}}'),
+            proc.CompletedProcess([], 0, "42 1 shell"),
+            proc.TimeoutExpired("herdr", 1),
+        ]
+        with patch.dict(os.environ, HERDR_PANE_ID="p1"), patch.object(os, "getppid", return_value=42), \
+                patch.object(self.tool.time, "monotonic", side_effect=[0, 0, 1, 2]), \
+                patch.object(proc, "run", side_effect=replies) as run:
+            self.assertIsNone(self.hook())
+        self.assertEqual([3, 2, 1], [call.kwargs.get("timeout") for call in run.call_args_list])
+        self.assertFalse(self.tool.load()[0])
+
+    def test_busy_queue_keeps_dialog(self):
+        self.poll()
+        with open(Path(self.tool.folder()) / "lock", "rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertIsNone(self.hook())
+        self.assertFalse(self.tool.load()[0])
 
     def test_no_filing_without_recent_phone_and_worker(self):
         self.assertIsNone(self.hook())

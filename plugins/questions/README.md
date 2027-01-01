@@ -138,7 +138,9 @@ over SSH. The server records the poll time in `cards-ready`. The hook checks tha
 delivery worker's last update are at most two minutes old and that the worker still holds `delivery.lock`.
 A manual delivery check cannot turn on automatic filing.
 
-The hook keeps the original dialog if it cannot verify the public pane, terminal and agent session.
+The hook gives Herdr and the process lookup three seconds in total to verify the public pane,
+terminal and agent session. If verification fails, time runs out or the queue is busy, the
+original dialog stays open.
 It also leaves the dialog alone when it cannot represent every question and choice, the queue is full,
 or a write fails. It skips permission and approval prompts. A recommendation appears in the option
 description and never becomes a default. After saving the question, the hook stops the live dialog
