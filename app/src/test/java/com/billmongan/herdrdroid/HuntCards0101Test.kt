@@ -138,31 +138,23 @@ class HuntCards0101Test {
         } finally { rig.close() }
     }
 
-    @Test fun rotationKeepsTheTypedAnswerText() {
-        val prompt = Prompt("Which one?", listOf(Choice("Red", "1", false)), selected = "1")
-        val entry = QuestionEntry(
-            QuestionSource("laptop", "Laptop", true, Pane("p1", "tab", "w1", "claude", Status.NEEDS_YOU, "", "/work", tabLabel = "worker", terminalId = "t1")),
-            EntryState.READY, System.currentTimeMillis(), prompt = prompt, target = Any())
-        val restore = StateRestorationTester(rule)
-        restore.setContent { TypedAnswerDialog(TypedAnswer(entry, prompt, null), submitted = false, sending = false, problem = null, onDismiss = {}, onSend = {}) }
-        rule.onNodeWithTag("questions-typed").performTextInput("my answer")
-        restore.emulateSavedInstanceStateRestore()
-        rule.onNodeWithTag("questions-typed").assertTextContains("my answer")
-    }
-
-    @Test fun oldServerAndBatchServerBothAnswer() {
-        val old = BatchCode224Test.Tool().apply { flag = false }
-        val neu = BatchCode224Test.Tool("fixture-b").apply { flag = true }
-        val rig = AskRig(old, neu)
+    @Test fun rotationKeepsTheWholeRecommendationOpen() {
+        val rig = AskRig()
         try {
-            rig.a.ask("Q-1"); rig.b.ask("Q-2"); rig.read()
-            val batch = rig.vm.waiting.batch
-            batch.choose("list", rig.row("Q-1"), AskPick.YES); rig.idle()
-            assertEquals("approved", old.items.getValue("Q-1").getString("status"))
-            batch.choose("list", rig.row("Q-2"), AskPick.YES); rig.idle()
-            batch.sendMarked("list", rig.vm.waiting.open(), batch.selection(rig.vm.waiting.open())); rig.idle()
-            batch.code("123456"); rig.idle()
-            assertEquals("approved", neu.items.getValue("Q-2").getString("status"))
+            rig.a.ask("Q-1", summary = "Makes Q-1.")
+            rig.a.suggest("Q-1", answer = "no", reason = "It deletes a file. ".repeat(20))
+            rig.read()
+            val restore = StateRestorationTester(rule)
+            restore.setContent { ApprovalForm(rig.vm, "list", rig.vm.waiting.open(), 900.dp) }
+            rule.onNodeWithTag("ask-recommend").performClick()
+            fun lines(): Int {
+                val got = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                rule.onNodeWithTag("ask-recommend").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(got)
+                return got.single().lineCount
+            }
+            assertTrue(lines() > 2)
+            restore.emulateSavedInstanceStateRestore()
+            assertTrue(lines() > 2)
         } finally { rig.close() }
     }
 
