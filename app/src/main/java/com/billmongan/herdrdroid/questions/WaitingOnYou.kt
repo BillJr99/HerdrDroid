@@ -30,9 +30,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** A request in one server's queue. [skew]: how far that server's clock is ahead of the phone's (milliseconds). */
-internal data class AskRow(val serverId: String, val serverLabel: String, val item: AskItem, val skew: Long) {
+internal data class AskRow(val serverId: String, val serverLabel: String, val item: AskItem, val skew: Long, val batchCode: Boolean = false) {
     /** Another text under the same id is another row: nothing opened or tapped on the old one counts for it. */
-    val key: String get() = "$serverId|${item.id}|${item.digest}"
+    val key: String get() = "$serverId|${item.id}|${item.digest}" + if (batchCode) "|batch" else ""
     val sourceKey get() = item.id + ":" + item.digest
     val agentName: String get() = item.pane.ifBlank { item.agent.ifBlank { "An agent" } }
     /** The request itself, whatever its text is now. */
@@ -376,7 +376,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         // A decision went out meanwhile: this list may still have its row.
         if (began != visit || asOf != (decisions[serverId] ?: 0)) return poke()
         val live = vm.serverLive(serverId) && vm.clientFor(serverId)?.connectionIdentity === connection
-        val fresh = list?.items?.map { AskRow(serverId, label, it, list.now * 1000 - System.currentTimeMillis()) }
+        val fresh = list?.items?.map { AskRow(serverId, label, it, list.now * 1000 - System.currentTimeMillis(), list.batchCode) }
         // While the app is locked a read only tells that something waits: nothing of it is kept.
         reads[serverId] = LastRead(connection, clock(), without = r?.exit == NO_ASK_QUEUE, ok = fresh != null && live && !vm.locked)
         if (vm.locked) return chat.alert(serverId, label, fresh.orEmpty())
@@ -390,7 +390,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         for (id in fresh.orEmpty().map { it.item.id }) elsewhereDecided.remove(serverId to id)
         for (old in before) {
             val now = fresh?.firstOrNull { it.item.id == old.item.id }
-            if (now != null && now.key != old.key) { if (sameRequest(old.item, now.item)) batch.moved(old, now) else note(now, changed(old)) }
+            if (now != null && now.key != old.key) { if (!old.batchCode && !now.batchCode && sameRequest(old.item, now.item)) batch.moved(old, now) else note(now, changed(old)) }
             else if (now == null) list?.decided?.get(old.item.id)?.let { d ->
                 elsewhereDecided[old.serverId to old.item.id] = d
                 chat.endedElsewhere(old, d)
@@ -458,7 +458,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun current(row: AskRow): AskRow? = rows[row.serverId].orEmpty().firstOrNull { it.item.id == row.item.id }
 
     /** 2.3.4: [row] as it stands now, when it is still the same request, so that an answer to it goes on; else null. */
-    fun follow(row: AskRow): AskRow? = current(row)?.takeIf { it.key == row.key || sameRequest(row.item, it.item) }
+    fun follow(row: AskRow): AskRow? = current(row)?.takeIf { it.key == row.key || !row.batchCode && !it.batchCode && sameRequest(row.item, it.item) }
 
     /** Says what is different in [row]'s request since it was on screen. */
     private fun changed(row: AskRow): String = current(row).also { now ->
@@ -625,10 +625,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         try {
             suspend fun send() = try { client.askQueueAnswer(connection, go.map { it.first.item to it.second }, code) }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            val batchCode = go.any { it.first.batchCode }
             var r = send()
             // 2.3.4: the computer had no free channel, so the code never left the phone and may still go, for what is still the same.
             for (again in 1..RESENDS) {
-                if (r?.exit != NO_CHANNEL) break
+                if (batchCode || r?.exit != NO_CHANNEL) break
                 delay(PLACE_MS)
                 if (client.connectionIdentity !== connection || go.any { (row, yes) -> refusal(row, yes) != null }) break
                 r = send()
@@ -636,11 +637,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             val ends = go.map { (row, _) -> r?.let { answeredExit(it, row.item.id) } }
             return when {
                 ends.any { it != null } -> stopped + go.zip(ends).associate { (pick, exit) ->
-                    pick.first.key to outcome(pick.first, pick.second, exit, client, connection, words = r?.let { answeredText(it, pick.first.item.id) }) }
+                    pick.first.key to outcome(pick.first, pick.second, exit, client, connection, words = if (batchCode) null else r?.let { answeredText(it, pick.first.item.id) }) }
                 r?.exit == NO_CHANNEL -> all(ASK_NO_PLACE)
                 r == null || r.exit < 0 -> all("The code was sent, but no answer to it came back. The list is read again. Use a new code for what is still here.")
-                r.exit == CODE_EXIT -> all("The $CODE_REFUSED" + (r.err.substringAfter("the code was not accepted: ", "").substringBefore(". Nothing changed")
-                    .takeIf { it.isNotBlank() }?.let { ": ${inertLine(it).take(160)}" } ?: "") + ". Nothing changed.")
+                r.exit == CODE_EXIT -> all("The $CODE_REFUSED: it is wrong, too old or already used. Nothing changed.")
+                batchCode -> all(ASK_TROUBLE)
                 r.exit == 2 || r.exit == NO_ASK_QUEUE -> null
                 else -> all(ASK_TROUBLE)
             }
@@ -684,6 +685,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
      */
     suspend fun settle(row: AskRow, approve: Boolean, hold: Int? = null): String? {
         if (busy(row)) return null
+        if (row.batchCode && approve) return ASK_CODE
         refusal(row, approve)?.let {
             if (hold != null && (it == ASK_OFFLINE || it == ASK_STALE)) { chat.hold(row, approve, hold); poke(); return null }
             record(row, approve, com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT)
@@ -698,7 +700,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             var r = send(row)
             val until = clock() + RESEND_MS
             for (again in 1..RESENDS) {
-                if (r?.exit != CHANGED_EXIT) break
+                if (row.batchCode || r?.exit != CHANGED_EXIT) break
                 read(row.serverId, row.serverLabel, true)
                 val now = follow(row)?.takeIf { it.key != row.key && refusal(it, approve) == null } ?: break
                 if (clock() > until || client.connectionIdentity !== connection) break

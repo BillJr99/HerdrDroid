@@ -1,0 +1,128 @@
+package com.billmongan.herdrdroid
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.questions.AskPick
+import com.billmongan.herdrdroid.ssh.ExecResult
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
+class BatchCode224Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+
+    private class Tool : AskSide("fixture-a") {
+        var flag: Any? = true
+        var beforeAnswer: () -> Unit = {}
+        var bytes: ByteArray? = null
+        var reply: ExecResult? = null
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            val result = super.immediate(command, timeoutSeconds, expectedConnection)
+            if (!result.out.startsWith("{") || !result.out.contains("\"items\"")) return result
+            return ExecResult(0, JSONObject(result.out).put("batch_code", flag).toString(), "")
+        }
+
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if (" ask-queue " in command) {
+                bytes = input
+                beforeAnswer()
+                reply?.let { return it }
+            }
+            return super.input(command, input, expectedConnection)
+        }
+    }
+
+    private fun rig(test: AskRig.(Tool) -> Unit) {
+        val tool = Tool()
+        AskRig(tool).run { try { test(tool) } finally { close() } }
+    }
+
+    @Test fun oneExplicitSendBindsThePicksAndOnlyUsesStdin() = rig { tool ->
+        a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3")
+        val rows = read()
+        val batch = vm.waiting.batch
+        batch.choose("list", row("Q-1"), AskPick.YES)
+        batch.choose("list", row("Q-2"), AskPick.NO)
+        batch.choose("list", row("Q-3"), AskPick.YES)
+        idle()
+        assertTrue(a.decided.isEmpty() && batch.pending.isEmpty())
+        batch.sendMarked("list", rows); idle()
+        assertEquals(3, batch.pending.size)
+        assertTrue(a.answers.isEmpty() && a.decided.isEmpty())
+        batch.code("123456"); idle()
+        assertEquals(1, a.answers.size)
+        assertEquals(listOf("123456\n"), a.stdin)
+        assertFalse(a.answers.flatten().any { "123456" in it })
+        assertTrue(tool.bytes!!.all { it == 0.toByte() })
+        assertEquals(3, batch.results.count { it.done })
+        assertTrue(batch.digits(a.server.id).isEmpty())
+        assertTrue(batch.pending.isEmpty())
+    }
+
+    @Test fun onlyDenialsNeedNoCode() = rig {
+        a.ask("Q-1"); val rows = read()
+        val batch = vm.waiting.batch
+        batch.choose("list", rows.single(), AskPick.NO)
+        assertTrue(a.decided.isEmpty())
+        batch.sendMarked("list", rows); idle()
+        assertEquals(1, a.decided.size)
+        assertTrue(batch.pending.isEmpty() && a.stdin.isEmpty())
+    }
+
+    @Test fun absentOrNonBooleanFlagKeepsTheOldFlow() = rig { tool ->
+        for ((i, value) in listOf(null, false, "true").withIndex()) {
+            tool.flag = value
+            a.ask("Q-$i"); read()
+            vm.waiting.batch.choose("list", row("Q-$i"), AskPick.YES); idle()
+            assertEquals(i + 1, a.decided.size)
+        }
+    }
+
+    @Test fun refusalKeepsBothPicksAndDiscardsServerTextAndDigits() = rig { tool ->
+        a.ask("Q-1"); a.ask("Q-2"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true, row("Q-2") to false)
+        batch.type(a.server.id, "111")
+        vm.forgetCodes()
+        assertEquals("", batch.digits(a.server.id))
+        tool.reply = ExecResult(7, "", "the code was not accepted: 111111. Nothing changed")
+        batch.type(a.server.id, "111111"); idle()
+        assertEquals(2, batch.pending.size)
+        assertTrue(a.decided.isEmpty())
+        assertEquals(AskPick.YES, batch.chosen(row("Q-1")))
+        assertEquals(AskPick.NO, batch.chosen(row("Q-2")))
+        assertFalse(batch.codeNote!!.contains("111111"))
+        assertEquals("", batch.digits(a.server.id))
+        assertTrue(tool.bytes!!.all { it == 0.toByte() })
+    }
+
+    @Test fun digestChangeEvenForSameCommandRequiresAnotherLook() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); read()
+        send(row("Q-1") to true, row("Q-2") to true)
+        a.items.getValue("Q-1").put("digest", "a".repeat(64))
+        vm.waiting.batch.code("123456"); idle()
+        assertFalse(a.answers.single().any { it.startsWith("Q-1:") })
+        assertNull(vm.waiting.batch.chosen(row("Q-1")))
+        assertEquals(1, vm.waiting.batch.results.count { it.done })
+    }
+
+    @Test fun partialResultsAndBrokenConnectionsNeverSendAgain() = rig { tool ->
+        a.ask("Q-1"); a.ask("Q-2"); read()
+        tool.beforeAnswer = { a.items.remove("Q-2") }
+        send(row("Q-1") to true, row("Q-2") to false, codes = mapOf(a.server.id to "123456"))
+        val batch = vm.waiting.batch
+        assertEquals(2, batch.results.size)
+        assertEquals(1, batch.results.count { it.done })
+        a.ask("Q-3"); read()
+        a.answerBreaks = true
+        send(row("Q-3") to true, codes = mapOf(a.server.id to "999999"))
+        read(); idle()
+        assertEquals(2, a.answers.size)
+        assertTrue(a.decided.isEmpty() && batch.pending.isEmpty())
+        assertTrue(tool.bytes!!.all { it == 0.toByte() })
+    }
+}

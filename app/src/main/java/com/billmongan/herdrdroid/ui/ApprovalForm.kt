@@ -92,9 +92,22 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, m
     val room = if (coding) maxHeight / 2 else maxHeight
     Column(Modifier.testTag("ask-form")) {
         Column(Modifier.heightIn(max = room).verticalScroll(rememberScrollState()).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SendMarked(vm, place, rows)
             cards.forEach { r -> key(r.key) { AskCard(vm, place, r, open = r in rows) } }
         }
         if (coding) Box(Modifier.heightIn(max = room).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) { AskCode(vm, place, rows) }
+    }
+}
+
+@Composable
+internal fun SendMarked(vm: AppViewModel, place: String, rows: List<AskRow>) {
+    val batch = vm.waiting.batch
+    val count = batch.markedAt(place, rows).size
+    if (count > 0 && batch.pending.isEmpty()) {
+        Button(onClick = { batch.sendMarked(place, rows) }, enabled = !batch.busy,
+            modifier = Modifier.fillMaxWidth().testTag("send-marked")) {
+            Text(if (count == 1) "Send 1 answer" else "Send $count answers")
+        }
     }
 }
 
@@ -235,7 +248,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, now: Lo
         val no = suggested.takeIf { hint?.approve == false }
         val who = "$name on ${row.serverLabel}"
         // A choice that waits for its code says how far it is.
-        fun under(answer: AskPick, does: String) = if (pick != answer || failed != null) does else if (busy) "Sending…" else if (batch.onItsWay(row)) "It goes out with the code" else "Nothing is sent yet. Tap to send"
+        fun under(answer: AskPick, does: String) = if (pick != answer || failed != null) does else if (busy) "Sending…" else if (batch.onItsWay(row)) "It goes out with the code" else if (row.batchCode) "Selected. Tap Send to confirm." else "Nothing is sent yet. Tap to send"
         if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, !busy, "ask-terminal", "answer 1 of 3. Approve in a terminal for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { waiting.chat.openTerminal(row) }
         else AskChoice("Approve", under(AskPick.YES, "It may run this once"), pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { onPick(AskPick.YES) }
         AskChoice("Deny", under(AskPick.NO, "It is not run"), pick == AskPick.NO, !busy, "ask-deny", "answer 2 of 3. Deny for $who", no, mark.takeIf { no != null }, lead && no != null) { onPick(AskPick.NO) }
@@ -243,7 +256,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, now: Lo
     }
     // 2.3.4: its room is there from the start, so the button moves nothing when the advice comes.
     val recommended = hint?.takeIf { it.coordinator && !it.odd && !(it.approve && terminal) }
-    if (recommended != null) SendRecommended(if (recommended.approve) "Approve" else "Deny", !busy && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
+    if (recommended != null && !row.batchCode) SendRecommended(if (recommended.approve) "Approve" else "Deny", !busy && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
     // 2.3.5: grey and not empty, and only while advice is on its way.
     else if (hint == null && (advice?.startsWith(ADVICE_WAITING) == true || advice == ADVICE_SOON)) Button(onClick = {}, enabled = false, shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("recommended-soon")) { Text("Send recommended: none yet", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
@@ -333,6 +346,7 @@ private fun CodePage(server: String, answers: Int, more: List<String>, others: B
     val (value, change) = atEnd(digits, onDigits)
     BasicTextField(
         value, change,
+        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
         enabled = !busy, singleLine = true, cursorBrush = SolidColor(Color.Transparent),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
         modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { password(); contentDescription = "6-digit code for $server, ${digits.length} of 6 typed" }.testTag("code-field"),
@@ -342,7 +356,7 @@ private fun CodePage(server: String, answers: Int, more: List<String>, others: B
                     val next = i == digits.length && !busy
                     Box(Modifier.weight(1f).heightIn(min = 52.dp).background(Palette.Code, RoundedCornerShape(10.dp))
                         .border(if (next) 2.dp else 1.dp, if (next) Palette.Blue else Palette.Line, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                        Text(digits.getOrNull(i)?.toString().orEmpty(), color = Palette.Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(if (i < digits.length) "•" else "", color = Palette.Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
             }

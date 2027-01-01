@@ -98,7 +98,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
     suspend fun settle(row: AskRow, approve: Boolean): String? {
         if (heldFor(row) != null) return null
         tapped.remove(row.noteKey)
-        return waiting.settle(row, approve, hold = 0)
+        return waiting.settle(row, approve, hold = if (row.batchCode) null else 0)
     }
 
     fun cancelHold(row: AskRow) { held.remove(row.noteKey) }
