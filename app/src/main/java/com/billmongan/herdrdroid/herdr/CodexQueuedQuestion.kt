@@ -352,7 +352,7 @@ internal object CodexQueuedQuestion {
 
     /** What the answer needs from the pane: keys sent under a screen check, and a fresh read (screen text and its check). */
     class Io(val send: suspend (CardInput, CardGuard) -> Unit, val look: suspend () -> Pair<String, CardGuard>?,
-        /** 2.3.24: the wait before a retry, routed to the view model's [com.billmongan.herdrdroid.answerWait]. */
+        /** 2.3.24: the wait before a retry, routed to the view model's [com.billmongan.herdrdroid.AppViewModel.submitReceiptPause]. */
         val pause: suspend (Long) -> Unit = {})
 
     fun io(send: suspend (CardInput, CardGuard) -> Unit, look: suspend () -> Pair<String, CardGuard>?,

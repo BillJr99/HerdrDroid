@@ -154,9 +154,9 @@ class TypedAnswerLatency2324Test {
         private var showAt = 0L
 
         fun wire(baseKeys: ((String) -> String?)?, baseText: String?, baseTextFn: ((String) -> String?)?) {
-            f.vm.answerWait = { ms -> waits.add(ms); virtualMs += ms; applyFrame() }
-            // Advance the test clock, not a no-op, so a held answer's wait loop reaches its cap instead of spinning.
-            f.vm.submitReceiptPause = { ms -> ShadowSystemClock.advanceBy(Duration.ofMillis(ms)) }
+            // The waits are the app's receipt pause here: the same clock the existing tests drive.
+            f.vm.answerWait = { }
+            f.vm.submitReceiptPause = { ms -> waits.add(ms); virtualMs += ms; applyFrame(); ShadowSystemClock.advanceBy(Duration.ofMillis(ms)) }
             f.vm.heldAnswerPause = { ms -> ShadowSystemClock.advanceBy(Duration.ofMillis(ms)) }
             f.roundTrip = {
                 virtualMs += rtt

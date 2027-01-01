@@ -35,7 +35,7 @@ internal fun AppViewModel.cancelOmpAsk(target: AppViewModel.CardTarget?, prompt:
             var decided = false
             var refused = false
             for (n in 0..answerRereads + 2) {
-                answerWait(lookBackoff(n))
+                submitReceiptPause(lookBackoff(n))
                 if (locked || !t.isCurrent(h)) return@answerCardInput true
                 val next = t.freshAnswerGuarded(h, prompt, fits = ::same, onGone = { gone = true })
                 if (next == null) {
@@ -92,7 +92,7 @@ internal suspend fun AppViewModel.typeOpenCodeCustom(h: Herdr, paneId: String, f
             // 2.3.24: look at once, then a short backoff, until the row is open for this very question. The first
             // read can be the old frame, so a screen that is not open yet is looked at again, not refused.
             for (n in 0..answerRereads + 2) {
-                answerWait(lookBackoff(n))
+                submitReceiptPause(lookBackoff(n))
                 if (locked || !t.isCurrent(h)) return false
                 // The pane record and the live screen in one command when the link supports it; a null read is retried.
                 val read = h.cardRead(paneId, t.connection) ?: continue
@@ -109,7 +109,7 @@ internal suspend fun AppViewModel.typeOpenCodeCustom(h: Herdr, paneId: String, f
         } else {
             h.sendKeys(paneId, digit, expectedConnection = connection)
             for (n in 0..answerRereads + 2) {
-                answerWait(lookBackoff(n))
+                submitReceiptPause(lookBackoff(n))
                 val raw = runCatching { reread() }.getOrNull()?.takeUnless { it.isBlank() } ?: continue
                 val open = com.billmongan.herdrdroid.herdr.openCodeQuestionEditing(raw)
                 if (open != null && open.filterNot(Char::isWhitespace) == wanted) {
