@@ -48,4 +48,40 @@ class BatchCode224UiTest {
             assertEquals(3, field.config[SemanticsProperties.Text].count { it.text == "•" })
         } finally { rig.close() }
     }
+
+    @Test fun anotherChatCanFindOrCancelTheFrozenBatch() {
+        val rig = AskRig(BatchCode224Test.Tool())
+        try {
+            val vm = rig.vm
+            val batch = vm.waiting.batch
+            val first = "${rig.a.server.id}|p1"
+            val other = "${rig.a.server.id}|p2"
+            rig.a.ask("Q-1")
+            rig.a.ask("Q-2", tab = "other")
+            rig.read()
+            rig.send(rig.row("Q-1") to true, place = first)
+            batch.type(rig.a.server.id, "123")
+            batch.leave(first)
+            vm.screen = Screen.Agent("p2")
+            batch.enter(other)
+            val next = rig.row("Q-2")
+            rule.setContent { ApprovalForm(vm, other, listOf(next), 900.dp) }
+            rule.onNodeWithTag("ask-approve").assertIsNotEnabled()
+            rule.onNodeWithText("A batch waits for your code in worker.").assertIsDisplayed()
+            rule.onNodeWithText("Open batch").performClick()
+            rule.runOnIdle {
+                assertEquals(Screen.Agent("p1"), vm.screen)
+                assertEquals("Q-1", batch.pending.single().row.item.id)
+                assertEquals("", batch.digits(rig.a.server.id))
+                vm.screen = Screen.Agent("p2")
+            }
+            rule.onNodeWithText("Do not send").performClick()
+            rule.onNodeWithTag("ask-approve").assertIsEnabled().performClick()
+            rule.runOnIdle {
+                assertEquals(emptyList<Any>(), batch.pending)
+                assertEquals(listOf(next), batch.markedIn(listOf(next)))
+                assertEquals(0, rig.a.answers.size + rig.a.decided.size)
+            }
+        } finally { rig.close() }
+    }
 }
