@@ -100,12 +100,67 @@ internal fun QuotaReading.real(): QuotaReading = copy(
     estimated = false,
 )
 
-/** Whether two reset texts name the same window: parsed times within ten minutes (the wording can differ by seconds, 2.3.0). */
+/** A relative reset label: "in 4h 12m", "6d 21h", "in 2 days". */
+private val RELATIVE_RESET = Regex("""^(?:in\s+)?((?:\d{1,6}\s*(?:d|days?|h|hrs?|hours?|m|mins?|minutes?)\s*)+)$""", RegexOption.IGNORE_CASE)
+private val RESET_PART = Regex("""(\d+)\s*([a-z]+)""", RegexOption.IGNORE_CASE)
+private val CLOCK_SECONDS = Regex("""\d{1,2}:\d{2}:\d{2}""")
+private val CLOCK_PART = Regex("""(?i)\d{1,2}:\d{2}|\d{1,2}\s*[ap]\.?m\.?""")
+private val MINUTE_PART = Regex("""(?i)\d+\s*(?:m|min|mins|minute|minutes)\b""")
+private val DATE_ONLY = Regex("""(?i)^(?:[a-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{4}-\d{2}-\d{2})$""")
+
+/** The span of reset times a label can name, read at [at]: [earliest, latest), or null when unreadable.
+ *  Providers truncate a relative label to its smallest unit: the Hermes screen fixture pairs "in 6d 21h"
+ *  with an absolute "2026-11-18 06:04 EST" and was committed 2026-11-11 13:44 UTC, a 6d 21h 20m gap
+ *  floored to the hour. So "in 4h" is [t+4h, t+5h), "2h 15m" is [t+2h15m, t+2h16m), "5d" is
+ *  [t+5d, t+6d), and a clock time is its minute (2.3.24). */
+internal fun resetSpan(reset: String, at: Long): LongArray? {
+    var text = reset.trim().removePrefix("Resets").removePrefix("resets").trim().removePrefix(":").removePrefix("at").trim()
+    Regex("""\(([^)]+)\)""").find(text)?.let { m ->
+        if (runCatching { java.time.ZoneId.of(m.groupValues[1].trim()) }.isSuccess) text = text.removeRange(m.range).trim()
+    }
+    RELATIVE_RESET.find(text)?.let { m ->
+        var millis = 0L
+        var step = 0L
+        RESET_PART.findAll(m.groupValues[1]).forEach { p ->
+            val n = p.groupValues[1].toLong()
+            val unit = when (p.groupValues[2].lowercase().first()) {
+                'd' -> 86_400_000L
+                'h' -> 3_600_000L
+                else -> 60_000L
+            }
+            millis += n * unit
+            if (step == 0L || unit < step) step = unit
+        }
+        if (step > 0L) {
+            val start = at + millis
+            return longArrayOf(start, start + step)
+        }
+    }
+    val start = resetMillis(reset, at) ?: return null
+    val step = when {
+        CLOCK_SECONDS.containsMatchIn(text) -> 1_000L
+        CLOCK_PART.containsMatchIn(text) -> 60_000L
+        DATE_ONLY.matches(text) -> 86_400_000L
+        else -> 60_000L
+    }
+    return longArrayOf(start, start + step)
+}
+
+/** Whether a label names its reset to the minute (minutes or a clock time), so ten minutes of slack apply. */
+internal fun isPreciseReset(reset: String): Boolean =
+    MINUTE_PART.containsMatchIn(reset) || CLOCK_PART.containsMatchIn(reset)
+
+/** Whether two reset texts name the same window (2.3.0; 2.3.24): their spans, each read at its own time,
+ *  overlap, or are separated by at most ten minutes when both labels are precise and by at most one
+ *  minute otherwise. */
 internal fun sameResetTime(left: String?, atLeft: Long, right: String?, atRight: Long): Boolean {
     if (left == null || right == null) return left == right
-    val a = resetMillis(left, atLeft) ?: return left == right
-    val b = resetMillis(right, atRight) ?: return left == right
-    return kotlin.math.abs(a - b) <= 10 * 60_000L
+    val a = resetSpan(left, atLeft) ?: return left == right
+    val b = resetSpan(right, atRight) ?: return left == right
+    if (a[0] < b[1] && b[0] < a[1]) return true
+    val gap = if (a[1] <= b[0]) b[0] - a[1] else a[0] - b[1]
+    val slack = if (isPreciseReset(left) && isPreciseReset(right)) 10 * 60_000L else 60_000L
+    return gap > 0 && gap <= slack
 }
 
 internal fun resetMillis(reset: String, at: Long): Long? =

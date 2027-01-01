@@ -187,6 +187,15 @@ import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.questions.bangCardsInPane
 import com.billmongan.herdrdroid.questions.bangRun
 import com.billmongan.herdrdroid.questions.recommendedChoice
+import com.billmongan.herdrdroid.cardIdentity
+import com.billmongan.herdrdroid.cardLineKey
+import com.billmongan.herdrdroid.confirmCardTap
+import com.billmongan.herdrdroid.fileCardChat
+import com.billmongan.herdrdroid.fileCardDialog
+import com.billmongan.herdrdroid.cardLineNext
+import com.billmongan.herdrdroid.cardLineSkip
+import com.billmongan.herdrdroid.cardLineDismiss
+import com.billmongan.herdrdroid.questions.CardItem
 
 /** A modifier key: off, on for the next key only (tap), or held until tapped again (long-press). */
 enum class Hold { OFF, ONCE, LOCKED }
@@ -575,6 +584,32 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // The question a parser read; the unread-question card leaves the chat's open questions in place.
     val questionCard: Prompt? = prompt?.takeUnless { it.unreadQuestion || it.readingQuestion }
     val questionOpen = vm.confirmedComposerQuestion(questionCard, openingPreview != null) != null
+    // hd-async-questions-1231 part 7: this pane's one question line. The dialog and the question in the chat
+    // file into it; a newer question waits behind the open card instead of covering it, and the bar above the
+    // card says where the open card is and offers Next and Skip.
+    val cardLineTick = vm.waiting.cardLine.tick
+    val cardKey = cardLineKey(vm.current?.id, paneId)
+    val drawnCard: CardItem? = remember(cardLineTick, questionCard?.question) {
+        questionCard?.let { vm.waiting.cardLine.line(cardKey).item(cardIdentity(paneId, it.question)) }
+    }
+    val drawnIdentity = drawnCard?.identity
+    val drawnGeneration = drawnCard?.generation ?: -1L
+    // The card the line shows: its open one, or the next waiting one once that card is gone. A question
+    // behind a live open card waits; a question whose predecessor left the screen takes the display.
+    val cardShownIdentity = remember(cardLineTick) { vm.waiting.cardLine.line(cardKey).shown()?.identity }
+    val proseWait = pane?.let { vm.prose.of(vm.current?.id.orEmpty(), it) }
+    // The chat question's own card identity, from the same words the feed files.
+    val chatIdentity = proseWait?.question?.words?.let { cardIdentity(paneId, it) }
+    val cardTapConfirmed = {
+        drawnIdentity != null && vm.confirmCardTap(vm.current?.id, paneId, drawnIdentity, drawnGeneration)
+    }
+    LaunchedEffect(paneId, vm.current?.id, questionCard?.question) {
+        vm.fileCardDialog(paneId, questionCard?.question, System.currentTimeMillis())
+    }
+    LaunchedEffect(paneId, vm.current?.id, proseWait?.question?.words) {
+        vm.fileCardChat(paneId, proseWait?.question?.words, proseWait?.since ?: System.currentTimeMillis(),
+            proseWait?.draft.orEmpty(), proseWait?.pick?.send)
+    }
     androidx.compose.runtime.SideEffect {
         rawAnswerOn = rawAnswerWanted
         questionPending = questionView.state == com.billmongan.herdrdroid.herdr.QuestionState.READING || ChatFallback.pending(prompt, promptLike)
@@ -774,6 +809,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // 2.2.33 (asked for: "don't show question cards in terminal view"): no card of any kind stands in Terminal view.
     val cardState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val promptCard: @Composable () -> Unit = { CardsInChat(fullTerminal, paneId, cardState) { WithQuestionAdvice(vm, vm.current?.id, paneId) {
+        CardLineBar(vm, vm.current?.id, paneId)
         // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
         // pane's screen, so the Hermes pane's chat shows it as its own card.
         if (showGateway) vm.hermesGatewayPrompts.forEach { g ->
@@ -786,11 +822,15 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             Spacer(Modifier.height(10.dp))
         }
         if (!vm.submittingCard(vm.current?.id, pane, prompt)) prompt?.let { p ->
-          QuestionPlace(reading = p.readingQuestion) {
+          // hd-async-questions-1231 part 7: only the line's shown card is drawn. A dialog waiting behind an
+          // open chat question stays in Waiting for you until Next opens it.
+          if (cardShownIdentity == null || cardShownIdentity == drawnIdentity) QuestionPlace(reading = p.readingQuestion) {
               QuestionCardBlock(vm, paneId, pane, p, instant, shownTarget,
                   preview = openingPreview != null || (instant != null && p.claudeAsk &&
                       vm.paneTextPane == paneId && liveScreenText.isBlank()), screenText,
-                  answerDraft?.text, { setAnswerDraft(it) }) { hermesLive = false; fullTerminal = true; termFollow = true }
+                  answerDraft?.text, { setAnswerDraft(it) },
+                  onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
+                  confirmTap = cardTapConfirmed)
           }
         } ?: vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) } ?: if (backgroundDrawer) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -816,6 +856,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         // 2.2.19: a question asked in the agent's message, with no dialog on the pane (its own composable, as below).
         if (!live && TextQuestion.allowed(questionCard, promptLike, rawAnswerWanted) && !usageBlocksInput &&
             !backgroundDrawer && openingPreview == null && !waitingForHermes &&
+            // hd-async-questions-1231 part 7: the chat question's card shows only while it is the line's shown
+            // card; behind a dialog it waits in Waiting for you.
+            (cardShownIdentity == null || cardShownIdentity == chatIdentity) &&
             // 2.2.33: a done pane has no dialog, so one failed screen read says nothing against a question in its log.
             (vm.paneReadProblem == null || structured && (status == Status.DONE || status == Status.IDLE)))
             PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
@@ -2430,6 +2473,11 @@ private fun QuestionCardBlock(
     /** What is typed in the answer field so far. */
     typed: String?, setAnswerDraft: (AppViewModel.ChatAnswerDraft?) -> Unit,
     onShowTerminal: () -> Unit,
+    /**
+     * hd-async-questions-1231 part 7: the identity and generation of the card this one was drawn for, carried
+     * by [confirmTap]. It is false once the line changed under the finger, so the tap lands on nothing.
+     */
+    confirmTap: () -> Boolean = { true },
 ) {
     val questionScope = androidx.compose.runtime.rememberCoroutineScope()
     // The transcript already shows prose and attachments. The parsed question has no
@@ -2485,13 +2533,15 @@ private fun QuestionCardBlock(
         // Only a verified clipped Grok card asks to auto-expand; other clipped cards would hit refusals.
         autoExpand = shownTarget != null && !preview &&
             pane?.agent.equals("grok", true) && p.clipped,
-        onChoice = { c -> vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label) },
+        onChoice = { c -> if (confirmTap()) vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Pick(c), c.label) },
         onKey = { k ->
-            val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
-            // 2.2.15: a card shown for reading takes its keys as Terminal does (to the dialog it shows).
-            if (com.billmongan.herdrdroid.herdr.cardKeysGoToTerminal(p, k)) vm.sendCardReviewKey(paneId, p, k, shownTarget?.pane)
-            else if (k == "ctrl+f" && p.clipped) vm.answerCardKey(shownTarget, p, k, label)
-            else vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Key(k), label)
+            if (confirmTap()) {
+                val label = "Pressed " + when (k) { "esc" -> "Esc"; "tab" -> "Tab"; "shift+tab" -> "Shift+Tab"; "ctrl+c" -> "Ctrl+C"; else -> k }
+                // 2.2.15: a card shown for reading takes its keys as Terminal does (to the dialog it shows).
+                if (com.billmongan.herdrdroid.herdr.cardKeysGoToTerminal(p, k)) vm.sendCardReviewKey(paneId, p, k, shownTarget?.pane)
+                else if (k == "ctrl+f" && p.clipped) vm.answerCardKey(shownTarget, p, k, label)
+                else vm.giveCardAnswer(paneId, instant?.pane ?: shownTarget?.pane, p, AnswerAct.Key(k), label)
+            }
         },
         onTypeAnswer = { setAnswerDraft(AppViewModel.ChatAnswerDraft(shownTarget, p, null, typed.orEmpty())) },
         // 2.2.12: an Oh My Pi form field's draft starts from its current value, to edit it.
@@ -2701,6 +2751,36 @@ internal fun CardsInChat(showingTerminal: Boolean, paneId: String, state: androi
     cards: @Composable () -> Unit) {
     if (!showingTerminal) state.SaveableStateProvider("cards-$paneId") {
         Column(Modifier.fillMaxWidth()) { cards() }
+    }
+}
+
+/**
+ * hd-async-questions-1231 part 7: where the pane's open card sits in its line, and the Next and Skip that
+ * move it without answering. One card is open at a time, so a new question waits behind it. A card whose
+ * source went away stays, marked "No longer asked", with its typed words and nothing to answer.
+ */
+@Composable
+internal fun CardLineBar(vm: AppViewModel, serverId: String?, paneId: String) {
+    vm.waiting.cardLine.tick
+    val line = vm.waiting.cardLine.line(cardLineKey(serverId, paneId))
+    val shown = line.shown()
+    val open = line.open()
+    val count = line.openableCount()
+    if (shown == null && open == null) return
+    // A gone open card with nothing left to answer is the bar's own trace: it says so and offers Dismiss.
+    val gone = shown == null && open?.gone == true
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(if (gone) "No longer asked" else "${shown?.let { line.place(it.identity) } ?: 0} of $count",
+            color = if (gone) Palette.Muted else Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.testTag("card-line-place"))
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = { vm.cardLineNext(serverId, paneId) }, enabled = count > 1,
+            modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-next")) { Text("Next") }
+        TextButton(onClick = { vm.cardLineSkip(serverId, paneId) }, enabled = count > 0,
+            modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-skip")) { Text("Skip") }
+        if (gone) TextButton(onClick = { vm.cardLineDismiss(serverId, paneId, open!!.identity) },
+            modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-dismiss")) { Text("Dismiss") }
     }
 }
 

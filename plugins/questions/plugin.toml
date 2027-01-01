@@ -1,0 +1,50 @@
+id = "herdrdroid.questions"
+name = "Questions"
+version = "1.0.0"
+runs = "herdr"
+description = "Files a question in a queue the app shows, and takes the user's answer back."
+min_herdr_version = "0.9.5"
+needs = ["usr-python3", "ps"]
+shows = "the Waiting on you list"
+answers = "user-question"
+home = ".local/share/herdrdroid/plugins/questions"
+
+[lifecycle]
+install = "link"
+update = "relink"
+remove = "unlink"
+check = "info"
+
+[[files]]
+path = "user-question"
+sha256 = "5ce57a8733adbd502c2fe42943a6b5c0b76f6bd6114d722fcbd522e555f9e0b3"
+
+[[files]]
+path = "herdr-plugin.toml"
+sha256 = "1235c8fa421f4ed996512f36cd3e516a966a4c7d6031b94caed859b461a642ac"
+
+[[files]]
+path = "README.md"
+sha256 = "1bc2162ff6455ba1c948d4971d24e7d0f8b3a8e18997c8c57c7bf890dc23446c"
+
+[[files]]
+path = "delivery.py"
+sha256 = "5ee78bd6ee2eea144ad1a8ebe5e2ffd707471bcaea5d136660e4e382614e7710"
+
+[[files]]
+path = "loop.py"
+sha256 = "dea1da934457f99fe85a4011b1038b8532572636f425b0795298d25a5066f2ac"
+
+[[files]]
+path = "private_panes.py"
+sha256 = "f2d448364fca0fa4e0c0e1cffd350f04a8bf37dbf835460ccec4c3f944c1b793"
+
+[[links]]
+name = "user-question"
+file = "user-question"
+
+[[leaves]]
+path = ".local/share/herdrdroid/plugins/questions"
+
+[[leaves]]
+path = ".local/state/herdr/plugins/herdrdroid.questions/"

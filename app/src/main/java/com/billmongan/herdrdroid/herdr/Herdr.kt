@@ -3230,7 +3230,6 @@ private val KIRO_GLYPHS = listOf(
     Triple("enter", ".", "<-"),
     Triple("Enter", "|", "left"),
 )
-/** 2.3.24 (hd-kiro-draft-copy-0101): Kiro's own working line, its own text and not a draft. */
 private val KIRO_WORKING: List<Regex> = KIRO_GLYPHS.map { (_, dot, _) -> kiroWorkingLine(dot) }
 
 private val KIRO_PLACEHOLDERS: List<Regex> = KIRO_GLYPHS.flatMap { (enter, dot, left) ->
@@ -3279,7 +3278,6 @@ fun isComposerHint(agent: String?, text: String): Boolean {
     val key = agent?.lowercase()?.let(::canonicalAgent) ?: return false
     val norm = text.trim().replace(Regex("""\s+"""), " ")
     // 2.2.33: Claude's `Try "..."` examples count on a plain read too, by their exact forms.
-    // 2.3.24: Kiro's working line is its own text on a plain read too (hd-kiro-draft-copy-0101).
     return norm in COMPOSER_HINTS[key].orEmpty() ||
         (key == "claude" && PLACEHOLDER_PATTERNS["claude"].orEmpty().any { it.matches(norm) }) ||
         (key == "kiro" && KIRO_WORKING.any { it.matches(norm) })
@@ -5270,6 +5268,19 @@ internal fun openCodePermissionRan(screen: String): Boolean {
     }
 }
 
+private const val OPEN_CODE_JOINED = "Wrapped lines were joined for display. Check Terminal for exact spacing."
+private const val OPEN_CODE_WRAPPED = "Line breaks follow the terminal display."
+
+/** Keep terminal formatting on the card, but compare the same command across different row counts. */
+internal fun QuestionParts.openCodeAdviceBlocks(): List<QBlock> {
+    val note = blocks.lastOrNull() ?: return blocks
+    if (note.kind != QKind.TEXT || note.text != OPEN_CODE_JOINED && note.text != OPEN_CODE_WRAPPED) return blocks
+    val body = blocks.dropLast(1)
+    val command = body.lastOrNull()?.takeIf { it.kind == QKind.COMMAND } ?: return blocks
+    if (note.text == OPEN_CODE_JOINED) return body
+    return body.dropLast(1) + command.copy(text = joinOpenCodePermissionCommand(command.text.lines()))
+}
+
 private fun joinOpenCodePermissionCommand(lines: List<String>): String = buildString {
     append(lines.first().trimEnd())
     lines.zipWithNext().forEach { (row, next) ->
@@ -5384,8 +5395,7 @@ internal fun detectOpenCodePermission(styled: String, text: String): Prompt? {
         val commandLines = listOf(first.removePrefix(gutter).removePrefix("$ ")) + continuation.map { it.removePrefix(gutter) }
         val joined = commandLines.size >= 4
         val display = if (joined) joinOpenCodePermissionCommand(commandLines) else commandLines.joinToString("\n")
-        val wrapNote = if (joined) "Wrapped lines were joined for display. Check Terminal for exact spacing."
-            else "Line breaks follow the terminal display."
+        val wrapNote = if (joined) OPEN_CODE_JOINED else OPEN_CODE_WRAPPED
         parsed.copy(blocks = parsed.blocks + QBlock(QKind.COMMAND, display) + QBlock(QKind.TEXT, wrapNote))
     } else questionParts((listOf(heading) + body).map { QLine(it) })
     val labels = listOfNotNull(buttons.groups[1]?.value, buttons.groups[2]?.value, buttons.groups[3]?.value)

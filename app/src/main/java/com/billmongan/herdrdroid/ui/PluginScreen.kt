@@ -85,7 +85,7 @@ private fun PluginSettings(vm: AppViewModel, plugin: AppPlugin, servers: List<Se
             }
         }
         AppPlugin.APPROVAL_CODE -> Column(tag) { ApprovalCodeSettings(vm, having, servers.filterNot { vm.pluginChecks.off(it.id, plugin) }) }
-        AppPlugin.BOARD, AppPlugin.HERMES_TELEGRAM, AppPlugin.APPROVAL_QUEUE, AppPlugin.HERDR_BRIDGE -> {
+        AppPlugin.BOARD, AppPlugin.HERMES_TELEGRAM, AppPlugin.APPROVAL_QUEUE, AppPlugin.QUESTIONS, AppPlugin.HERDR_BRIDGE -> {
             Text("Manage this plugin using the server controls above.", color = Palette.Muted, fontSize = 13.sp)
             if (plugin == AppPlugin.BOARD && vm.boardPageAvailable)
                 OutlinedButton(onClick = vm::openBoard, modifier = tag) { Text("Open Board") }

@@ -26,6 +26,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -53,14 +54,32 @@ internal const val ASK_NO_CODE_WAY = "Nothing was decided. The queue on this com
 
 /**
  * The answers to the requests of the approval queues, the same in a chat and in the list. 2.3.0: every request is a card of
- * its own, and one tap on an answer sends it. Where a server wants a code, the answers for it wait in [pending], so that
+ * its own, and a tap sends it unless the server advertises batch codes. Where a server wants a code, the answers for it wait in [pending], so that
  * one code sends all of them. Each answer is for the exact text that was on screen: right before anything goes out the
- * lists are read again, and a request that changed gets no answer, while the others go (2.3.4). A code is used for one call and kept nowhere. Nothing
+ * lists are read again. A changed request cancels a frozen confirmation. A code is used for one call and kept nowhere. Nothing
  * here is saved.
  */
 internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: WaitingOnYou) {
     /** By row key, which has the digest in it: another text under the same id has no choice. */
     private val picks = mutableStateMapOf<String, AskPick>()
+    // A batch mark is the explicit answer itself. A missing pick never implies a denial.
+    fun markedIn(rows: List<AskRow>) = rows.filter { it.batchCode && it.key in picks && !onItsWay(it) }
+    // An old footer must not submit choices restored after cancellation, even if all answers match.
+    internal data class Selection(val generation: Long, val answers: List<AskAnswer>)
+    private var generation by mutableStateOf(0L)
+    fun selection(rows: List<AskRow>) = Selection(generation, markedIn(rows).mapNotNull { row ->
+        when (picks[row.key]) {
+            AskPick.YES -> AskAnswer(row, true)
+            AskPick.NO -> AskAnswer(row, false)
+            else -> null
+        }
+    })
+
+    fun sendMarked(place: String, rows: List<AskRow>, shown: Selection) {
+        if (busy || pending.isNotEmpty() || shown != selection(rows)) return
+        send(place, shown.answers)
+    }
+
     /** Put off with Not now: one line until the page is opened again. */
     private val folded = mutableStateMapOf<String, Boolean>()
     /** Answers that were tapped and are being sent, by note key. */
@@ -70,21 +89,51 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     val results = mutableStateListOf<AskResult>()
     /** Takes the results that are [over] off the screen after a while. */
     private var clearJob: Job? = null
-    /** Answers that wait for a code, one server after the other. */
-    var pending by mutableStateOf<List<AskAnswer>>(emptyList())
-        private set
+    // Only legacy servers allow edits while waiting for a code.
+    private sealed class Phase(val snapshot: List<AskAnswer>, val frozen: Boolean) {
+        object Choosing : Phase(emptyList(), false)
+        class Confirming(answers: List<AskAnswer>, frozen: Boolean) : Phase(answers, frozen)
+        class Sending(answers: List<AskAnswer>, frozen: Boolean) : Phase(answers, frozen)
+    }
+    private var phase by mutableStateOf<Phase>(Phase.Choosing)
+    val busy get() = phase is Phase.Sending
+    val frozen get() = phase.frozen
+    val pending get() = phase.snapshot
+    private fun transition(answers: List<AskAnswer>, sending: Boolean = busy, freeze: Boolean = frozen) {
+        phase = when {
+            sending -> Phase.Sending(answers, freeze)
+            answers.isEmpty() -> Phase.Choosing
+            else -> Phase.Confirming(answers, freeze)
+        }
+    }
+    private var active: Job? = null
+
+    fun locked() {
+        active?.cancel()
+        forgetDigits()
+        next.clear()
+        sending.clear()
+        takeBack(pending.map { it.row })
+        ends.clear()
+        generation++
+        picks.clear()
+        results.clear()
+        codeNote = null
+        phase = Phase.Choosing
+    }
+
     /** Why the last code was not taken. */
     var codeNote by mutableStateOf<String?>(null)
-        private set
-    var busy by mutableStateOf(false)
         private set
     /** 2.3.2: the code half typed, by the server it is for, so a turn of the phone keeps it. Memory only. */
     private var typed by mutableStateOf("" to "")
     fun digits(server: String): String = typed.second.takeIf { typed.first == server }.orEmpty()
-    fun forgetDigits() { typed = "" to "" }
+    // A background transition during the final list read must also discard a complete code.
+    private var checkingCode: String? = null
+    fun forgetDigits() { typed = "" to ""; checkingCode = null }
     /** The code page's field, after each change: the sixth digit sends the code by itself. */
     fun type(server: String, text: String) {
-        if (busy) return
+        if (busy || pending.firstOrNull()?.row?.serverId != server) return
         val now = text.filter { it in '0'..'9' }.take(6)
         if (now.length < 6) typed = server to now else { forgetDigits(); code(now) }
     }
@@ -114,7 +163,14 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
 
     /** One tap on an answer of [row]'s card at [place]: it goes at once, or with the code of its server. */
     fun choose(place: String, row: AskRow, pick: AskPick) {
-        if (row.noteKey in sending || pick == AskPick.YES && waiting.hidden(row)) return
+        if (frozen || row.noteKey in sending || pick == AskPick.YES && waiting.hidden(row)) return
+        if (row.batchCode) generation++
+        if (row.batchCode && pick != AskPick.LATER) {
+            takeBack(listOf(row))
+            results.removeAll { it.row.noteKey == row.noteKey }
+            picks[row.key] = pick
+            return
+        }
         if (pick != AskPick.LATER) return send(place, listOf(AskAnswer(row, pick == AskPick.YES)))
         takeBack(listOf(row))
         results.removeAll { it.row.noteKey == row.noteKey }
@@ -127,7 +183,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         val keys = rows.map { it.noteKey }.toSet()
         val (out, stay) = pending.partition { it.row.noteKey in keys }
         if (out.isEmpty()) return
-        pending = stay
+        transition(stay)
         if (stay.isEmpty()) codeNote = null
         if (out.any { it.row.serverId == typed.first }) forgetDigits()
         out.forEach { ends.remove(it.row.noteKey)?.invoke(false) }
@@ -137,10 +193,10 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     fun leave(place: String) {
         unfold(folded.keys.toList())
         // 2.3.5: also while another answer is on its way.
-        forgetDigits()
         if (from != place) return
+        forgetDigits()
         if (busy) { gone = place; return }
-        stopCode()
+        if (!frozen) stopCode()
         results.removeAll { over(it) }
     }
     /** Left while an answer was on its way: the rest of [leave] follows when that is over. */
@@ -149,6 +205,10 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     private var leaving: Pair<String, Job>? = null
     /** [place] is on the screen. */
     fun enter(place: String) {
+        if (frozen && place == "list" && from != place) {
+            forgetDigits()
+            from = place
+        }
         if (gone == place) gone = null
         val (old, job) = leaving ?: return
         leaving = null
@@ -164,16 +224,20 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     internal fun tidy(keys: Set<String>) {
         picks.keys.filter { it !in keys }.forEach(picks::remove)
         folded.keys.filter { it !in keys }.forEach(folded::remove)
-        // No code for a request that is gone, and nothing more said of one whose question is gone.
-        if (!busy) takeBack(pending.map { it.row }.filter { it.key !in keys })
+        if (!busy) {
+            val lost = pending.filter { it.row.key !in keys }
+            if (frozen && lost.isNotEmpty()) invalidate(pending, lost)
+            else takeBack(lost.map { it.row })
+        }
         if (clearJob?.isActive != true) scheduleClear()
     }
 
     /** 2.3.4: [old] is listed as [now], the same request with another digest: what was chosen for it stays. */
     internal fun moved(old: AskRow, now: AskRow) {
+        if (frozen && pending.any { it.row.key == old.key }) return
         picks.remove(old.key)?.let { picks[now.key] = it }
         folded.remove(old.key)?.let { folded[now.key] = it }
-        pending = pending.map { if (it.row.key == old.key) it.copy(row = now) else it }
+        if (!frozen) transition(pending.map { if (it.row.key == old.key) it.copy(row = now) else it })
     }
 
     /** The user wants to answer them after all. */
@@ -185,7 +249,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
 
     /** Sends [answers] as one tap of the user's, but each on its own: [came] is called once for each. */
     fun sendAlone(place: String, answers: List<AskAnswer>, came: (AskRow, Boolean) -> Unit) {
-        if (busy) return answers.forEach { came(it.row, false) }
+        if (busy || pending.isNotEmpty()) return answers.forEach { came(it.row, false) }
         takeBack(answers.map { it.row })
         answers.forEach { a -> ends[a.row.noteKey] = { came(a.row, it) } }
         send(place, answers)
@@ -193,8 +257,11 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
 
     /** Sends [answers], each once. Where a server wants a code, they wait in [pending] for it, with those that wait already. */
     fun send(place: String, answers: List<AskAnswer>) {
+        if (frozen) return
         val go = answers.filter { it.row.noteKey !in sending }
         if (go.isEmpty()) return
+        if (go.any { it.row.batchCode } && (pending.isNotEmpty() || busy)) return
+        generation++
         from = place
         go.forEach { sending[it.row.noteKey] = true; picks[it.row.key] = if (it.approve) AskPick.YES else AskPick.NO }
         // Answering a request again takes the place of what was said of it before.
@@ -207,13 +274,13 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         val chosen = next.removeFirstOrNull() ?: return
         run(chosen) {
             // One that is given again with the same choice, or another, is not in it twice.
-            pending = pending.filter { old -> chosen.none { it.row.noteKey == old.row.noteKey } }
+            transition(pending.filter { old -> chosen.none { it.row.noteKey == old.row.noteKey } })
             val answers = fit(chosen)
             if (answers.isEmpty()) return@run
             val came = coroutineScope { answers.groupBy { it.row.serverId }.map { (server, some) -> async { sendTo(server, some) } }.awaitAll() }.flatten().associateBy { it.row.key }
             // In the order of the list, whichever server was first.
             keep(answers.mapNotNull { came[it.row.key] })
-            pending = pending + answers.filter { it.row.key !in came }
+            transition(pending + answers.filter { it.row.key !in came })
             // The code page is another server's now.
             if (pending.firstOrNull()?.row?.serverId != typed.first) forgetDigits()
         }
@@ -226,20 +293,38 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         val some = pending.filter { it.row.serverId == server }
         codeNote = null
         forgetDigits()
-        run(some) {
-            val go = fit(some)
+        checkingCode = code
+        run(some) sendCode@{
+            val go: List<AskAnswer>
+            val checked: String
+            try {
+                go = if (frozen) {
+                    if (fit(pending).isEmpty()) return@sendCode
+                    some
+                } else fit(some)
+                checked = checkingCode ?: kotlin.run {
+                    if (pending.isNotEmpty()) codeNote = CODE_NOT_SENT
+                    return@sendCode
+                }
+            } finally {
+                checkingCode = null
+            }
             fun without(gone: List<AskAnswer>) = pending.filter { p -> gone.none { it.row.noteKey == p.row.noteKey } }
-            pending = without(some.filter { s -> go.none { it.row.noteKey == s.row.noteKey } })
-            if (go.isEmpty()) return@run
+            if (!frozen) transition(without(some.filter { s -> go.none { it.row.noteKey == s.row.noteKey } }))
+            if (go.isEmpty()) return@sendCode
             // Null only when the queue's own tool knows no such answer; an empty map when nothing was sent.
-            val came = waiting.answerWithCode(server, go.map { it.row to it.approve }, code) ?: throughPlugin(server, go, code)
+            // Receipts belong only to this call. Lock or cancellation discards them with its coroutine.
+            val accepted = mutableSetOf<String>()
+            val came = waiting.answerWithCode(server, go.map { it.row to it.approve }, checked) { accepted += it }
+                ?: throughPlugin(server, go, checked) { accepted += it }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val refused = came.values.firstOrNull { CODE_REFUSED in it }
-            if (refused != null) codeNote = refused.removeSuffix(KEPT) + KEPT
+            if (refused != null) codeNote = if (go.first().row.batchCode) "Code refused. Nothing sent.$KEPT" else refused.removeSuffix(KEPT) + KEPT
             // 2.3.5: the code never left the phone, so the answers still wait for one, and its box stays open.
             else if (go.all { came[it.row.key] in NOT_SENT }) codeNote = CODE_NOT_SENT
             else {
-                pending = without(go)
-                keep(go.map { AskResult(it.row, it.approve, came[it.row.key] ?: ASK_ON_ITS_WAY, waiting.took(it.row)) })
+                transition(without(go))
+                keep(go.map { AskResult(it.row, it.approve, came[it.row.key] ?: ASK_ON_ITS_WAY, it.row.key in accepted) })
             }
         }
     }
@@ -247,29 +332,66 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** The code is not given: nothing is sent, and each card takes an answer again. */
     fun stopCode() {
         if (busy) return
+        restore(pending)
         takeBack(pending.map { it.row })
+    }
+
+    private fun restore(answers: List<AskAnswer>) {
+        generation++
+        answers.forEach { picks[it.row.key] = if (it.approve) AskPick.YES else AskPick.NO }
+    }
+
+    /** One changed member ends the whole confirmation. Never apply the code to a smaller set. */
+    private fun invalidate(snapshot: List<AskAnswer>, changed: List<AskAnswer>) {
+        forgetDigits()
+        restore(snapshot - changed.toSet())
+        keep(changed.map {
+            val why = "${it.row.item.id} changed or is no longer available. Review your choices and tap Send again."
+            waiting.note(it.row, why)
+            AskResult(it.row, it.approve, why)
+        })
+        takeBack(snapshot.map { it.row })
     }
 
     /** [send], and then what was tapped meanwhile. */
     private fun run(answers: List<AskAnswer>, send: suspend () -> Unit) {
-        busy = true
+        transition(pending, sending = true, freeze = frozen || answers.any { it.row.batchCode })
         answers.forEach { sending[it.row.noteKey] = true }
-        vm.viewModelScope.launch {
-            try { send() } finally { busy = false; answers.forEach { sending.remove(it.row.noteKey) } }
+        active = vm.viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try { send() } finally {
+                transition(pending, sending = false)
+                answers.forEach { sending.remove(it.row.noteKey) }
+            }
             scheduleClear()
             if (next.isEmpty()) gone?.let { gone = null; leave(it) }
             sendNext()
         }
+        active?.start()
     }
 
-    /**
-     * Reads the lists as they are now and returns what may go out, each for its request as it is listed now. One that is
-     * gone or is another question now is held back alone, and [results] say so.
-     */
+    /** Recheck every server in the snapshot before sending any code. */
     private suspend fun fit(answers: List<AskAnswer>): List<AskAnswer> {
-        val stale = waiting.recheck(answers.map { it.row to it.approve }).filterValues { it !in CAN_WAIT }
+        val problems = waiting.recheck(answers.map { it.row to it.approve })
+        if (frozen) {
+            val changed = answers.filter {
+                val problem = problems[it.row.key]
+                waiting.current(it.row)?.key != it.row.key ||
+                    problem != null && problem != ASK_STALE && problem != ASK_OFFLINE
+            }
+            if (changed.isNotEmpty()) {
+                invalidate(answers, changed)
+                return emptyList()
+            }
+            if (pending.isNotEmpty() && problems.isNotEmpty()) {
+                codeNote = CODE_NOT_SENT
+                return emptyList()
+            }
+            if (problems.isEmpty()) return answers
+        }
+        val stale = problems.filterValues { frozen || it !in CAN_WAIT }
         val (held, go) = answers.partition { it.row.key in stale }
         keep(held.map { a -> val why = stale.getValue(a.row.key); waiting.note(a.row, why); AskResult(a.row, a.approve, waiting.chat.endOf(a.row)?.let { "$it Nothing was sent." } ?: why) })
+        if (frozen) return go
         return go.map { it.copy(row = waiting.follow(it.row) ?: it.row) }
     }
 
@@ -280,7 +402,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         // The one line of "Answer as recommended" counts those that went; what did not stays to be read.
         if (end == null || !r.done) results += r
         // It is gone or changed, or it turned out that a yes to it is taken only in a terminal.
-        if (waiting.current(r.row)?.key != r.row.key || r.approve && waiting.hidden(r.row)) picks.remove(r.row.key)
+        if (r.row.batchCode || waiting.current(r.row)?.key != r.row.key || r.approve && waiting.hidden(r.row)) picks.remove(r.row.key)
     }
 
     /**
@@ -299,11 +421,14 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** What came of [answers]; those that need a code are not in it. */
     private suspend fun sendTo(server: String, answers: List<AskAnswer>): List<AskResult> {
         val out = mutableListOf<AskResult>()
-        if (!waiting.needsCode(server)) for (a in answers) {
-            val said = waiting.chat.settle(a.row, a.approve)
+        val batchCode = answers.any { it.row.batchCode }
+        if (batchCode && answers.any { it.approve }) return emptyList()
+        if (batchCode || !waiting.needsCode(server)) for (a in answers) {
+            var done = false
+            val said = waiting.chat.settle(a.row, a.approve) { done = true }
             // The computer takes none of them without a code, so the others are not even tried.
-            if (said == ASK_CODE) return out
-            out += AskResult(a.row, a.approve, said ?: if (waiting.chat.heldFor(a.row) != null) ASK_KEPT else ASK_ON_ITS_WAY, waiting.took(a.row))
+            if (!batchCode && said == ASK_CODE) return out
+            out += AskResult(a.row, a.approve, said ?: if (waiting.chat.heldFor(a.row) != null) ASK_KEPT else ASK_ON_ITS_WAY, done)
         }
         return out
     }
@@ -312,7 +437,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
      * The same answers and code through the Approvals plugin, where the app can't give the queue a code itself: the
      * plugin's own settings say what the tool is called there. What came of each, by row key.
      */
-    private suspend fun throughPlugin(server: String, answers: List<AskAnswer>, code: String): Map<String, String> {
+    private suspend fun throughPlugin(server: String, answers: List<AskAnswer>, code: String, onTaken: (String) -> Unit): Map<String, String> {
         val stopped = answers.mapNotNull { a -> (if (waiting.busy(a.row)) ASK_ON_ITS_WAY else waiting.refusal(a.row, a.approve))?.let { a.row.key to it } }.toMap()
         val go = answers.filter { it.row.key !in stopped }
         if (go.isEmpty()) return stopped
@@ -331,7 +456,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
             stopped + go.associate { a ->
                 val o = by[a.row.item.id]
                 a.row.key to when (o?.optString("outcome")) {
-                    if (a.approve) "approved" else "denied" -> waiting.outcome(a.row, a.approve, 0, client, connection)
+                    if (a.approve) "approved" else "denied" -> waiting.outcome(a.row, a.approve, 0, client, connection) { onTaken(a.row.key) }
                     "refused" -> ("It was not answered. The computer says: " + inertLine(o.optString("text"))).also { waiting.note(a.row, it) }
                     else -> ASK_UNSURE.also { waiting.note(a.row, it) }
                 }
