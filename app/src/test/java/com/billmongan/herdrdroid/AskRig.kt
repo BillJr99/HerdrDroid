@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginFiles
+import com.billmongan.herdrdroid.plugins.PluginHost
 import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.fleet.FleetState
 import com.billmongan.herdrdroid.herdr.Backend
@@ -315,10 +316,23 @@ internal class FakePlugins {
     /** The app's own commands in ~/.local/bin, and the names that a program of the user's own has. */
     val links = mutableSetOf<String>()
     val theirs = mutableSetOf<String>()
+    /** Foreign non-plugin files occupying ~/.local/bin/<name>: left alone and refused. */
+    val foreignLinks = mutableSetOf<String>()
+    /** Server-owned approval tools (e.g. "user-ask-queue") that do not answer info with this app's plugin_id. */
+    val serverOwn = mutableSetOf<String>()
     /** Those of [theirs] that are older than the app's, and the app's programs that lie beside one. */
     val older = mutableSetOf<String>()
     val beside = mutableSetOf<String>()
     var linkMakeError: String? = null
+    var programError: String? = null
+    var moveLinksError: String? = null
+    var moveFolderError: String? = null
+    var endCheckError: String? = null
+    /** What # folder-move reports ("moved-folder", "moved-link", "kept-git", "kept-shared"). */
+    var moveFolderOutcome: String = "moved-folder"
+    val movedLinks = mutableSetOf<String>()
+    var movedFolder: String? = null
+    private var snapshotRoot: String? = null
     /** What stands in the plugins' folders and is not the app's: "KEY/NAME" to what a look says of it. */
     val edited = mutableMapOf<String, String>()
     var probeWorks = true
@@ -356,7 +370,7 @@ internal class FakePlugins {
         }.map { "${it.value}  ${it.key}" }.joinToString("\n")
     }
 
-    private fun linkNames(command: String) = AppPlugin.entries.flatMap { it.links }.map { it.name }.filter { "/.local/bin/$it" in command }
+    private fun linkNames(command: String) = AppPlugin.entries.flatMap { it.links }.map { it.name }.filter { "/.local/bin/$it" in command || "'$it:" in command }
     suspend fun immediate(command: String): ExecResult? {
         real?.invoke(command, ByteArray(0))?.let { return it }
         raw?.invoke(command.substringAfterLast(' '), JSONObject())?.let { return ExecResult(0, it, "") }
@@ -368,8 +382,77 @@ internal class FakePlugins {
             if (needsBreak) throw java.io.IOException("broken pipe")
             onNeeds(); needsEnd
         }
-        "# link-check" in command -> if (linkNames(command).any { it in theirs }) ExecResult(1, "", "This server has its own copy.") else ExecResult(0, "", "")
-        "# start-beside" in command -> { ran += command; linkMakeError?.let { ExecResult(1, "", it) } ?: ExecResult(0, "", "").also { beside += "user-totp" } }
+        "# switch-recover" in command -> ExecResult(0, "{\"ok\": true, \"recovered\": []}\n", "")
+        "# switch-stage" in command || "# switch-stage-clean" in command -> { ran += command; ExecResult(0, "", "") }
+        "# plugin-switch " in command -> {
+            ran += command
+            val key = command.substringAfter("# plugin-switch ").trim()
+            val p = AppPlugin.entries.first { it.key == key }
+            val isApproval = p == AppPlugin.APPROVAL_QUEUE || p == AppPlugin.APPROVAL_CODE
+            if (isApproval && "user-ask-queue" in serverOwn) {
+                val msg = if (p == AppPlugin.APPROVAL_CODE) "Used by this server's own approval tool. The app leaves it as it is."
+                    else "This server uses its own approval tool. The app leaves it as it is."
+                ExecResult(4, JSONObject().put("ok", false).put("step", "Checking approval tools").put("message", msg).toString() + "\n", "")
+            } else if (p.links.any { it.name in foreignLinks }) {
+                val bad = p.links.first { it.name in foreignLinks }.name
+                ExecResult(3, JSONObject().put("ok", false).put("step", "Checking ~/.local/bin").put("message", "Something else has the name $bad in ~/.local/bin. The app leaves it as it is.").toString() + "\n", "")
+            } else if (programError != null) {
+                ExecResult(1, JSONObject().put("ok", false).put("step", "Checking new copy").put("restored", true).put("message", "$programError Everything is again as it was.").toString() + "\n", "")
+            } else if (linkError != null) {
+                ExecResult(1, JSONObject().put("ok", false).put("step", "Linking plugin").put("restored", true).put("message", "$linkError Everything is again as it was.").toString() + "\n", "")
+            } else if (linkMakeError != null) {
+                ExecResult(1, JSONObject().put("ok", false).put("step", "Adding command").put("restored", true).put("message", "$linkMakeError Everything is again as it was.").toString() + "\n", "")
+            } else if (endCheckError != null && isApproval) {
+                ExecResult(1, JSONObject().put("ok", false).put("step", "Checking approval tools").put("restored", true).put("message", "$endCheckError Everything is again as it was.").toString() + "\n", "")
+            } else if (moveFolderError != null && herdr[p.id]?.root?.endsWith("/${p.home}") == false) {
+                ExecResult(1, JSONObject().put("ok", false).put("step", "Moving old copy").put("restored", true).put("message", "$moveFolderError Everything is again as it was.").toString() + "\n", "")
+            } else {
+                // Check Board store continuity via script callback if configured.
+                if (p == AppPlugin.BOARD && herdr[p.id] != null) {
+                    val oldRoot = herdr.getValue(p.id).root
+                    ran += "'$oldRoot/board.py' info"
+                    val oldStore = script("info", JSONObject())?.optString("store_id").orEmpty()
+                    ran += "'/home/dev/${p.home}/board.py' info"
+                    val newStore = script("info", JSONObject())?.optString("store_id").orEmpty()
+                    if (oldStore.isNotEmpty() && newStore != oldStore) {
+                        return ExecResult(1, JSONObject().put("ok", false).put("step", "Checking the board").put("restored", true).put("message", "The new copy does not open the same board. Everything is again as it was.").toString() + "\n", "")
+                    }
+                } else if (p.answersInfo != null) {
+                    val reply = script("info", JSONObject())
+                    if (reply?.opt("ok") != true) {
+                        val msg = reply?.optJSONObject("error")?.optString("message").orEmpty().ifBlank { "Plugin info failed." }
+                        return ExecResult(1, JSONObject().put("ok", false).put("step", "Verifying plugin").put("restored", true).put("message", "$msg Everything is again as it was.").toString() + "\n", "")
+                    }
+                }
+                val oldEntry = herdr[p.id]
+                val outside = oldEntry != null && !oldEntry.root.endsWith("/${p.home}")
+                var movedAny = false
+                if (outside) {
+                    if (moveFolderOutcome == "moved-folder" || moveFolderOutcome == "moved-link") {
+                        movedFolder = oldEntry!!.root
+                        movedAny = true
+                    }
+                }
+                for (l in p.links) {
+                    if (l.name in theirs) { theirs -= l.name; movedLinks += l.name; movedAny = true }
+                    links += l.name
+                }
+                val replacedFiles = edited.keys.any { it.startsWith("${p.key}/") }
+                edited.keys.removeAll { it.startsWith("${p.key}/") }
+                val ver = uploaded["${p.key}/${p.manifest}"]?.let { com.billmongan.herdrdroid.plugins.manifestVersion(it.toString(Charsets.UTF_8)) } ?: "1.0.0"
+                val keepOff = "\"update\":true" in command && !outside &&
+                    (if (p.host == PluginHost.HERMES) "\"status\":\"disabled\"" in hermes.orEmpty() else oldEntry?.enabled == false)
+                if (p.host == PluginHost.HERMES) {
+                    hermes = """[{"name":"${p.id}","status":"${if (keepOff) "disabled" else "enabled"}","version":"$ver"}]"""
+                } else {
+                    herdr[p.id] = Entry(ver, !keepOff, "/home/dev/${p.home}", PluginFiles.SAME)
+                }
+                val keptReason = if (outside) when (moveFolderOutcome) { "kept-git" -> "git"; "kept-shared" -> "shared"; else -> "" } else ""
+                val backup = "~/.local/share/herdrdroid/replaced/${p.key}-20270101-101500-demo"
+                val keptPath = if (movedAny) backup else if (replacedFiles) "$backup/ours-prev" else ""
+                ExecResult(0, JSONObject().put("ok", true).put("version", ver).put("enabled", !keepOff).put("root", "/home/dev/${p.home}").put("kept", keptPath).put("kept_reason", keptReason).put("moved_any", movedAny).toString() + "\n", "")
+            }
+        }
         "# link-make" in command -> { ran += command; linkMakeError?.let { ExecResult(1, "", it) } ?: ExecResult(0, if (links.containsAll(linkNames(command))) "" else "link-made\n", "").also { links += linkNames(command) } }
         "# link-remove" in command -> { ran += command; links -= linkNames(command).toSet(); ExecResult(0, "", "") }
         "# plugin-look" in command -> { val p = AppPlugin.entries.first { "/${it.home}\"" in command }
@@ -393,7 +476,7 @@ internal class FakePlugins {
             }))).toString(), "")
         }
         "plugins list --json" in command -> hermes?.let { ExecResult(0, it, "") } ?: ExecResult(1, "", "broken")
-        "probe-done" in command -> if (probeWorks) ExecResult(0, (there + (if ("python3" in there) setOf("python3.12", "usr-python3", "ps") else emptySet()) - lacks + links.map { "link-$it" } + theirs.map { "theirs-$it" } + older.map { "older-$it" } + beside.map { "beside-$it" } + "probe-done").joinToString("\n"), "") else ExecResult(1, "", "")
+        "probe-done" in command -> if (probeWorks) ExecResult(0, (there + (if ("python3" in there) setOf("python3.12", "usr-python3", "ps") else emptySet()) - lacks + links.map { "link-$it" } + theirs.map { "theirs-$it" } + serverOwn.map { "server-own-$it" } + older.map { "older-$it" } + beside.map { "beside-$it" } + "probe-done").joinToString("\n"), "") else ExecResult(1, "", "")
         " plugin link " in command -> { ran += command; linkError?.let { ExecResult(1, "", it) } ?: run {
             val key = command.substringAfterLast('/').trim('"', '\'')
             val text = uploaded.getValue("$key/herdr-plugin.toml").toString(Charsets.UTF_8)
@@ -433,7 +516,16 @@ internal class FakePlugins {
         if (" -I -B -c " in command && "hashlib.sha256(text)" !in command) return null
         if (" -I -B " !in command && !command.startsWith("cat > ")) return null
         if (command.startsWith("cat > ")) {
-            uploaded[command.substringBefore(" && ").substringAfter("plugins/").replace("\"", "").replace("/.", "/").removeSuffix(".tmp")] = input
+            val target = command.substringBefore(" && ").removePrefix("cat > ").replace("\"", "")
+            val keyName = if ("/.stage-" in target) {
+                val after = target.substringAfter("/.stage-")
+                val file = after.substringAfterLast('/')
+                val pluginKey = AppPlugin.entries.first { after.startsWith("${it.key}-") }.key
+                "$pluginKey/$file"
+            } else {
+                target.substringAfter("plugins/").replace("/.", "/").removeSuffix(".tmp")
+            }
+            uploaded[keyName] = input
             return ExecResult(0, "", "")
         }
         ran += command
