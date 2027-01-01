@@ -1480,6 +1480,8 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 **One code for a batch.** The approval queue plugin takes one code for all the answers you send together, and a **No** needs no code.
 
+**Questions queue by themselves.** Once the Questions plugin is installed, new questions queue on the server by themselves, so a question still waits when the phone is closed.
+
 **Pace for every agent.** The app now shows how fast each agent is using its plan, not only Claude's. It measures a window only when it knows both ends: the provider's own duration and reset first, then the label (weekly, 5-hour, month), then the cadence seen from earlier resets of that account and window, and finally the agent's own default. Vibe and Kiro report no length, so their default is the calendar month from its first day; when two of their resets turn out to be a week apart, the window turns weekly at once and the month guess goes. A window measured from one of those later sources says "(estimated)", and a provider's real duration or reset always replaces it. A window with no reset or no length keeps its plain figure and says what is missing, such as "no reset known". Nothing is invented for a free route with no plan or for a one-time token pack without expiry.
 
 A reading that shows the month boundary was no reset, or a first reading already mostly used in the month's first days, switches the month default off until a provider reset or a refill is seen; the app remembers that across a restart. Repeated readings of the same moving or truncated reset replace the stored moment instead of filling the list, so they cannot invent a short cadence, and a gap of a month belongs to the calendar rather than to a flat count of days.
