@@ -157,27 +157,31 @@ def sender_lock():
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            yield False
+            yield None
         else:
-            yield True
+            os.ftruncate(fd, 0)
+            yield fd
     finally:
         os.close(fd)
 
 
 def once():
-    with sender_lock() as acquired:
-        if acquired:
+    with sender_lock() as fd:
+        if fd is not None:
             deliver_pending()
 
 
 def worker():
-    with sender_lock() as acquired:
-        if not acquired:
+    with sender_lock() as fd:
+        if fd is None:
             return
         while True:
             try:
                 if not enabled():
                     return
+                # Only the managed worker advertises delivery to question hooks.
+                os.lseek(fd, 0, os.SEEK_SET)
+                os.write(fd, b"1")
                 deliver_pending()
             except ERRORS + (store.Stop,):
                 pass

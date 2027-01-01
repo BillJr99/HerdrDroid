@@ -74,7 +74,16 @@ def digest(core):
 
 # ---- who is asking, from herdr ----
 
-def current_pane():
+def remaining(deadline):
+    if deadline is None:
+        return 10
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError
+    return seconds
+
+
+def current_pane(deadline=None):
     """The pane id is only a hint. Verify the caller descends from its shell."""
     pid = os.environ.get("HERDR_PANE_ID", "")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,95}", pid):
@@ -85,13 +94,13 @@ def current_pane():
         return None
 
     def read(*args):
-        result = subprocess.run([tool, "pane", *args], capture_output=True, check=True, timeout=10,
+        result = subprocess.run([tool, "pane", *args], capture_output=True, check=True, timeout=remaining(deadline),
                                 env={"HOME": home(), "PATH": os.pathsep.join(SYSTEM)})
         return json.loads(result.stdout)["result"]
 
     try:
         info = read("process-info", "--pane", pid)["process_info"]
-        if info["pane_id"] != pid or info["shell_pid"] not in ancestors():
+        if info["pane_id"] != pid or info["shell_pid"] not in ancestors(deadline):
             return None
         pane = read("get", pid)["pane"]
         if pane["pane_id"] != pid or not pane.get("tab_id"):
@@ -104,13 +113,14 @@ def current_pane():
         return None
 
 
-def ancestors():
+def ancestors(deadline=None):
     """The names of the programs that this one was started by, nearest first."""
     rows = {}
     ps = next((p for p in ("/usr/bin/ps", "/bin/ps") if os.path.exists(p)), None)
     if ps is None:
         raise Stop(LOGIN, "ps is missing, so who is asking can't be told")
-    for row in subprocess.run([ps, "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, check=True).stdout.splitlines():
+    for row in subprocess.run([ps, "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True,
+                              check=True, timeout=remaining(deadline)).stdout.splitlines():
         pid, parent, name = row.split(None, 2)
         rows[int(pid)] = (int(parent), os.path.basename(name.strip()))
     names, pid = {}, os.getppid()
@@ -158,7 +168,10 @@ def marks(path=None):
         return set(), set(), True
     if not isinstance(data, dict):
         return set(), set(), True
-    names = {str(s).lower() for s in data.get("never_open", []) if isinstance(s, str)}
+    if any(not isinstance(data.get(k, []), list) or not all(isinstance(s, str) for s in data.get(k, []))
+           for k in ("never_open", "private_panes")) or not isinstance(data.get("private", False), bool):
+        return set(), set(), True
+    names = {s.lower() for s in data.get("never_open", [])}
     panes = {str(s) for s in data.get("private_panes", []) if isinstance(s, str)}
     return names, panes, data.get("private") is True
 
@@ -223,7 +236,7 @@ def write(record):
 
 
 @contextlib.contextmanager
-def queue(now, warn=None):
+def queue(now, warn=None, *, wait=True):
     """The questions by id, locked while they are used; each changed file is replaced under the lock."""
     os.makedirs(os.path.dirname(folder()), exist_ok=True)
     with contextlib.suppress(FileExistsError):
@@ -232,7 +245,7 @@ def queue(now, warn=None):
     lock = os.open(os.path.join(folder(), "lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     try:
         private(os.fstat(lock), stat.S_ISREG)
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        fcntl.flock(lock, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
         records, bad = load()
         for name, why in bad:
             warning = "skipping %s: %s" % (name, why)
@@ -460,8 +473,8 @@ def options(args, names, flags=()):
     return found
 
 
-def identity():
-    who = current_pane()
+def identity(deadline=None):
+    who = current_pane(deadline=deadline) if deadline is not None else current_pane()
     if not who or not who["pane"] or not who["tab"]:
         raise Stop(LOGIN, "the asking pane could not be verified")
     return who["pane"], who["tab"], who["agent"], who.get("occupant")
@@ -476,13 +489,21 @@ def ask(args, read_file, env, now):
     got = options(args, ("--file",))
     if set(got) != {"--file"}:
         raise Stop(USAGE, USAGE_TEXT)
-    data = question_file(got["--file"])
-    pane, tab, agent, occupant = identity()
+    return file_question(question_file(got["--file"]), now)
+
+
+def file_question(data, now, hook_agent=None):
+    deadline = time.monotonic() + 3 if hook_agent else None
+    pane, tab, agent, occupant = identity(deadline)
     priv = is_private(pane, tab, agent)
+    if hook_agent and (priv or agent != hook_agent or not occupant):
+        raise Stop(LOGIN, "keep the live dialog")
     core = {"v": 1, "pane": pane, "tab": tab, "agent": agent, "card": data["card"],
             "private": priv, "holds_work": data["holds_work"], "questions": data["questions"]}
     given = digest(core)
-    with queue(now) as records:
+    with queue(now, wait=not hook_agent) as records:
+        if hook_agent:
+            remaining(deadline)
         prune(records, now)
         for record in records.values():
             if record["state"] == "open" and same_asker(record, pane, tab, agent, occupant) and record["digest"] == given:
@@ -502,6 +523,75 @@ def ask(args, read_file, env, now):
                               "authorization": AUTHORIZATION}), ""
 
 
+@contextlib.contextmanager
+def marker(name, create=False):
+    flags = os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_CREAT | os.O_RDWR if create else os.O_RDONLY)
+    fd = os.open(os.path.join(folder(), name), flags, 0o600)
+    try:
+        private(os.fstat(fd), stat.S_ISREG)
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def cards_ready(now):
+    """A recent phone poll and a running sender are both required."""
+    with marker("cards-ready") as fd:
+        if not 0 <= now - os.fstat(fd).st_mtime <= 120:
+            return False
+    with marker("delivery.lock") as fd:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return os.read(fd, 1) == b"1" and 0 <= now - os.fstat(fd).st_mtime <= 120
+    return False
+
+
+def hook_prompt(entry):
+    if set(entry) - {"question", "header", "options", "multiSelect"}:
+        raise ValueError("unsupported question")
+    options = []
+    for option in entry["options"]:
+        if set(option) - {"label", "description"}:
+            raise ValueError("unsupported option")
+        label = option["label"]
+        description = option.get("description", "")
+        if label.endswith(" (Recommended)"):
+            label = label.removesuffix(" (Recommended)")
+            description = ("Recommended. " + description).strip()
+        options.append(dict(label=label, description=description))
+    return question(dict(header=entry["header"], text=entry["question"], options=options,
+                         multi=entry.get("multiSelect", False), free_text=True), "question")
+
+
+def question_hook(raw, now):
+    """Leave the native dialog alone unless the complete question is on disk."""
+    try:
+        if len(raw) > 65536:
+            return None
+        event = json.loads(raw)
+        if event.get("hook_event_name") != "PreToolUse" or event.get("tool_name") != "AskUserQuestion":
+            return None
+        if event.get("agent_id") or not cards_ready(now):
+            return None
+        inputs = event["tool_input"]
+        if set(inputs) - {"questions", "metadata"}:
+            return None
+        entries = inputs["questions"]
+        if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_QUESTIONS:
+            return None
+        data = dict(card="", holds_work=False, minutes=LIFE_MINUTES, questions=[hook_prompt(q) for q in entries])
+        if any(acts(q["header"]) or acts(q["text"]) or any(acts(o["label"]) or acts(o["description"]) for o in q["options"])
+               for q in data["questions"]):
+            return None
+        _, result, _ = file_question(data, now, hook_agent="claude")
+        ident = json.loads(result)["id"]
+    except (Stop, KeyError, AttributeError, TypeError, ValueError, OSError, RecursionError, subprocess.SubprocessError):
+        return None
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": "Queued as %s. Continue other work while the user decides." % ident}}
+
+
 def listing(now, full, env, names, warn=None):
     if full:
         refuse_agents(env, names)
@@ -518,6 +608,11 @@ def listing_command(args, env, names, now, verb):
     items = listing(now, full, env, names, warnings.append)
     err = "\n".join(warnings)
     if "--json" in got:
+        if env.get("HERDRDROID_QUESTION_CARDS") == "1":
+            with contextlib.suppress(Stop, OSError, subprocess.SubprocessError):
+                refuse_agents(env, names)
+                with marker("cards-ready", create=True) as fd:
+                    os.utime(fd, (now, now))
         return 0, json.dumps({"v": 1, "now": int(now), "items": items, "skipped": len(warnings)}), err
     waiting = [told(i, now) for i in items if i["status"] == "open" and not i.get("private")]
     return 0, "\n\n".join(waiting) or "Nothing is waiting.", err
@@ -677,6 +772,11 @@ def read_file(path):
 
 def main():
     os.umask(0o077)
+    if sys.argv[1:] == ["hook"]:
+        reply = question_hook(sys.stdin.buffer.read(65537), time.time())
+        if reply:
+            print(json.dumps(reply))
+        return 0
     try:
         code, out, err = run(sys.argv[1:], read_file, os.environ, parents)
     except Stop as stop:
