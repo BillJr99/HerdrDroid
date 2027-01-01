@@ -183,16 +183,21 @@ internal fun askTerminalPromptReady(text: String): Boolean {
 
 internal const val AUTH_PROMPT = "Code from your authenticator:"
 
-/** Only the tool's footer just before our prompt. A command row always has at least four leading spaces. */
-internal fun terminalRequest(text: String, tool: String = QUEUE_TOOL): String {
+// Match a single ordered footer. The three instructions must name the same tool and decision pair.
+// The two-space indents are literal. Command lines have at least four leading spaces.
+private val TERMINAL_FOOTER = Regex(
+    """\n  yes: ((?:[\w.-]+-)?${QUEUE_TOOL.removePrefix("user-")}) decide (${ASK_ID.pattern}) approve --digest (${ASK_DIGEST.pattern})""" +
+        """\n  no:  \1 decide \2 deny --digest \3""" +
+        """\n  A secret is masked in it: yes only in a terminal \(an ssh login outside herdr and tmux\), no from anywhere\.""" +
+        """(?:\n\nTo answer, with the code from your authenticator:""" +
+        """\n  \1 answer CODE yes 1""" +
+        """\nIn a chat put ! in front, and send it when the agent is idle, because a code is good for about a minute\.)?\z"""
+)
+
+internal fun terminalRequest(text: String): String {
     val split = text.lastIndexOf("\n$ASK_TERMINAL_PROMPT")
     if (split < 0) return text
-    val name = Regex.escape(tool)
-    val decision = Regex(""" {0,3}(yes|no): +$name decide [\w.-]+ (approve|deny)(?: --digest [\da-fA-F]+)? *""")
-    val answer = Regex(""" {0,3}To answer, with the code[^:\n]*: +$name answer CODE yes \d+ *""")
-    val request = text.substring(0, split).lines().dropLastWhile { line ->
-        line.isBlank() || decision.matches(line) || answer.matches(line)
-    }.joinToString("\n")
+    val request = text.substring(0, split).trimEnd('\n').replace(TERMINAL_FOOTER, "")
     val rest = text.substring(split + 1 + ASK_TERMINAL_PROMPT.length).trim()
     return if (rest.isEmpty() || rest == "yes" || rest == "no" || rest.endsWith(AUTH_PROMPT)) request
     else "$request\n$rest"

@@ -23,6 +23,8 @@ import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.questions.ASK_CHANGED
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.AskTerminal
+import com.billmongan.herdrdroid.questions.QUEUE_TOOL
+import com.billmongan.herdrdroid.questions.terminalRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -144,14 +146,40 @@ class AskTerminalButtons239UiTest {
         rule.onNodeWithTag("queue-terminal-deny").assertDoesNotExist()
     }
 
-    @Test fun onlyUnindentedTrailingInstructionsDisappear() = rig {
-        val yes = "yes: demo-tool decide Q-1 approve"
-        val no = "no: demo-tool decide Q-1 deny"
-        val hint = "To answer, with the code from your authenticator: demo-tool answer CODE yes 1"
-        val request = "Request Q-1\n$yes\nCommand:\n    $yes\n    $no\n    $hint"
-        val shown = "$request\n$yes\n$no\n$hint\n\n$promptLine"
-        assertEquals(request, com.billmongan.herdrdroid.questions.terminalRequest(shown, "demo-tool"))
-        assertEquals("$request\nOther prompt:", com.billmongan.herdrdroid.questions.terminalRequest(shown + "\nOther prompt: ", "demo-tool"))
+    @Test fun onlyTheCompleteOrderedFooterDisappears() {
+        val short = QUEUE_TOOL.removePrefix("user-")
+        for (tool in listOf(QUEUE_TOOL, short, "demo-team-$short")) {
+            val yes = "  yes: $tool decide Q-1 approve --digest 0123456789abcdef"
+            val no = "  no:  $tool decide Q-1 deny --digest 0123456789abcdef"
+            val footer = listOf(
+                yes, no,
+                "  A secret is masked in it: yes only in a terminal (an ssh login outside herdr and tmux), no from anywhere.",
+                "",
+                "To answer, with the code from your authenticator:",
+                "  $tool answer CODE yes 1",
+                "In a chat put ! in front, and send it when the agent is idle, because a code is good for about a minute.",
+            ).joinToString("\n")
+            val command = "Request Q-1\nCommand:\n" + footer.prependIndent("    ")
+            val request = "$command\n  in /some/folder\n  the approval ends when one of these changes:\n    example.txt"
+            val shown = "$request\n$footer\n\n$promptLine"
+            assertEquals(request, terminalRequest(shown))
+            assertEquals("$request\nOther prompt:", terminalRequest(shown + "\nOther prompt: "))
+            assertEquals(command, terminalRequest("$command\n\n$promptLine"))
+            val withoutCode = footer.substringBefore("\n\n")
+            assertEquals(request, terminalRequest("$request\n$withoutCode\n\n$promptLine"))
+            val imitations = listOf(
+                footer.replace("$yes\n$no", "$no\n$yes"),
+                footer.replace(no, no.replace("Q-1", "Q-2")),
+                footer.replace(no, no.replace("abcdef", "abcdee")),
+                footer.replace(yes, "  $yes"),
+                footer.prependIndent("    "),
+                "$footer\nKeep this line",
+                footer.replace("$tool answer", "unrelated answer"),
+            )
+            for (other in imitations) {
+                assertEquals("$request\n$other", terminalRequest("$request\n$other\n\n$promptLine"))
+            }
+        }
     }
 
     @Test fun wrongCodeStartsFreshWithoutReusingIt() = rig {
