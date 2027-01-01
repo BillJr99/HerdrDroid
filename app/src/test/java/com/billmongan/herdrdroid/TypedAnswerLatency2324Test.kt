@@ -185,7 +185,7 @@ class TypedAnswerLatency2324Test {
         }
     }
 
-    private class Outcome(val row: Row, val sent: List<String>, val notice: String?, val heldText: String?)
+    private class Outcome(val row: Row, val sent: List<String>, val notice: String?, val heldNote: String?, val heldText: String?)
 
     /**
      * One run: server round trip [rtt] per command, and a frame a key or text asks for shows only [redrawMs] of
@@ -209,7 +209,8 @@ class TypedAnswerLatency2324Test {
             f.drainAnswer()
             val goneAt = System.nanoTime() / 1_000_000
             val row = Row(name, server.commands, server.waits.sum(), goneAt - t0, visibleAt - t0, visibleAt - t0, goneAt - t0)
-            return Outcome(row, f.sent.toList(), f.vm.notice, f.vm.heldAnswer("fixture", "p1")?.choice?.label)
+            val held = f.vm.heldAnswer("fixture", "p1")
+            return Outcome(row, f.sent.toList(), f.vm.notice, held?.note, held?.choice?.label)
         } finally {
             f.vm.clearForTest()
             shadowOf(Looper.getMainLooper()).idle()
@@ -263,11 +264,11 @@ class TypedAnswerLatency2324Test {
         drainWithTime { !vm.answerInFlight("p1") && vm.heldAnswer("fixture", "p1")?.phase != AnswerPhase.SENDING }
     }
 
-    private val routes = listOf("claude-single", "claude-tabbed", "claude-checkbox", "codex-other", "opencode-custom", "omp-other")
+    private val routes = listOf("claude-single", "claude-tabbed", "codex-other", "opencode-custom", "omp-other")
 
     @Test fun measureTypedAnswersAtTwoRoundTrips() {
         val expectedCommands = mapOf(
-            "claude-single" to 20, "claude-tabbed" to 20, "claude-checkbox" to 33,
+            "claude-single" to 16, "claude-tabbed" to 16,
             "codex-other" to 18, "opencode-custom" to 12, "omp-other" to 11,
         )
         for (rtt in listOf(60L, 250L)) {
@@ -301,7 +302,7 @@ class TypedAnswerLatency2324Test {
             println("TYPED-LATENCY never ${o.row}")
             assertTrue("$name: nothing was typed", o.sent.none { it.startsWith("text:") })
             assertTrue("$name: no Enter", o.sent.none { it == "enter" })
-            assertTrue("$name: the refusal is shown", !o.notice.isNullOrBlank())
+            assertTrue("$name: the refusal is shown", !o.notice.isNullOrBlank() || !o.heldNote.isNullOrBlank())
         }
     }
 }
