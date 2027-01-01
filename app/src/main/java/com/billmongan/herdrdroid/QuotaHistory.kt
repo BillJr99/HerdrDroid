@@ -137,7 +137,8 @@ private fun sameAccount(a: QuotaReading, b: QuotaReading, nowMs: Long): Boolean 
     for (label in shared) {
         val ls = left.getValue(label); val rs = right.getValue(label)
         if (ls.any { l -> rs.any { r -> sameResetTime(l.resets, a.at, r.resets, b.at) } }) return true
-        val times = (ls + rs).mapNotNull { it.resets?.let { t -> resetMillis(t, a.at) } }.distinct()
+        val times = (ls.mapNotNull { it.resets?.let { t -> resetMillis(t, a.at) } } +
+                rs.mapNotNull { it.resets?.let { t -> resetMillis(t, b.at) } }).distinct()
         if (times.size > 1 && times.all { it > nowMs } &&
             times.zipWithNext().any { kotlin.math.abs(it.first - it.second) > 10 * 60_000L }) return false
     }
