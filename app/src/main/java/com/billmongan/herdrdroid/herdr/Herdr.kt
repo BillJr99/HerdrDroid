@@ -3230,20 +3230,8 @@ private val KIRO_GLYPHS = listOf(
     Triple("enter", ".", "<-"),
     Triple("Enter", "|", "left"),
 )
-/**
- * 2.3.24 (hd-kiro-draft-copy-0101): Kiro's own working line while a turn runs, "Kiro is working <dot> 3m 42s
- * <dot> Type to steer <dot> Ctrl+S to queue", in each of its three glyph sets and each time form (seconds
- * alone, minutes and seconds, hours, minutes and seconds). Its own text, not a draft. No free suffix: any
- * other words after it are typing, so "Kiro is working on it" stays a draft. A narrow pane cuts the line with
- * an ellipsis at any point of the tail, or right after the time.
- */
-private val KIRO_WORKING: List<Regex> = KIRO_GLYPHS.map { (_, dot, _) ->
-    val time = """(?:\d+h )?(?:\d+m )?\d+s"""
-    val tail = " $dot Type to steer $dot Ctrl+S to queue"
-    // The tail cut at any character, then an ellipsis (or a plain "...").
-    val cut = (0..tail.length).joinToString("|") { k -> Regex.escape(tail.substring(0, k)) + """(?:\u2026|\.\.\.)""" }
-    Regex("""^Kiro is working ${Regex.escape(dot)} $time(?:${Regex.escape(tail)}|$cut)$""")
-}
+/** 2.3.24 (hd-kiro-draft-copy-0101): Kiro's own working line, its own text and not a draft. */
+private val KIRO_WORKING: List<Regex> = KIRO_GLYPHS.map { (_, dot, _) -> kiroWorkingLine(dot) }
 
 private val KIRO_PLACEHOLDERS: List<Regex> = KIRO_GLYPHS.flatMap { (enter, dot, left) ->
     val d = Regex.escape(dot); val l = Regex.escape(left); val en = Regex.escape(enter)

@@ -170,7 +170,7 @@ class PlaceholderPhrase2213Test {
 
     // ---- hd-kiro-draft-copy-0101: Kiro's working line is its own text, not a draft ----
 
-    private fun kiroWorking(dot: String, time: String, tail: String = " Type to steer $dot Ctrl+S to queue") =
+    private fun kiroWorking(dot: String, time: String, tail: String = " $dot Type to steer $dot Ctrl+S to queue") =
         "Kiro is working $dot $time$tail"
 
     @Test fun `kiro working line is a placeholder in each glyph set and time form`() {
