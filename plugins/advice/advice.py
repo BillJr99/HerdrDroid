@@ -20,7 +20,12 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.7.1"
+VERSION = "1.7.2"
+#: Non-priority retries: first at once, second after 300 s, then every 600 s until a file, an answer or a
+#: clear reason ends the item.
+RETRY_AGAIN_S = 600
+#: The one reason a card can show for a question that cannot be asked anywhere.
+OWN_QUESTION = "the asker cannot advise itself"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -250,6 +255,20 @@ def subscribe(panes):
 
 def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def words(text):
+    """The text as single spaces: wrapping, indent and wide gaps do not change a question's identity."""
+    return " ".join(str(text).split())
+
+
+#: A timer a screen draws beside the question (" (12s)"), never part of its words.
+TIMER_TAIL = re.compile(r"\s*\(\d+\s*(?:s|sec|seconds?)\)$", re.I)
+
+
+def qtext(text):
+    """A question's stable text: spacing and a trailing timer removed, nothing else."""
+    return TIMER_TAIL.sub("", words(text))
 
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]")
@@ -983,11 +1002,16 @@ def question(p, text, *, worker=False, why=None):
             if worker and restricted:
                 _set_why(why, perm_reason)
                 return None
-        key = digest(json.dumps([p["pane_id"], ask, "" if not permission and command == PARTIAL_ASK else command, picks]))
+        # The identity hash is spacing-stable; the words kept are the screen's own.
+        text_ask, text_context, text_picks = ask, context, picks
+        key_ask, key_context = qtext(ask), qtext(context)
+        key_picks = [qtext(x) for x in picks]
+        key = digest(json.dumps([p["pane_id"], key_ask, "" if not permission and key_context == PARTIAL_ASK else key_context, key_picks]))
         if permission:
             key = digest(json.dumps([key, p["agent"], p.get("terminal_id"), p.get("state_change_seq")]))
-        if permission and ask in ("Permission required", "Approval required"):
-            ask, context = ask + " " + context, ""
+        if permission and key_ask in ("Permission required", "Approval required"):
+            text_ask, text_context = text_ask + " " + text_context, ""
+        ask, context, picks = text_ask, text_context, text_picks
     else:
         if blocked:
             _set_why(why, "cut" if CUT.search(text) else "no options")
@@ -1050,7 +1074,7 @@ def question(p, text, *, worker=False, why=None):
             return None
         ask = sentence
         picks, context = [], ""
-        key = digest(json.dumps([p["pane_id"], ask]))
+        key = digest(json.dumps([p["pane_id"], qtext(ask)]))
     item = dict(id="P-" + key[:16], digest=key, pane=p["pane_id"], question=ask, options=picks, context=context)
     if restricted:
         item["restricted"] = True
@@ -1729,6 +1753,7 @@ class Worker:
         self.list_error = ""
         self.private_error = ""
         self.rechecks = {}
+        self.scan_at = {}
         self.send_error = ""
         self.requests = {}
         self.seen = {}
@@ -1759,6 +1784,9 @@ class Worker:
             self.asked_by = {}
         self.lead_asked = set((read(STATE / "lead-asked", {}) or {}).keys())
         self.corrected = {}
+        self.outcomes = read(STATE / "outcomes", {}) or {}
+        if not isinstance(self.outcomes, dict):
+            self.outcomes = {}
         self.counts = {"requests": 0, "questions": 0, "notices": 0}
 
     @staticmethod
@@ -1806,9 +1834,12 @@ class Worker:
             self.questions.pop(pid, None)
             self.question_sets.pop(pid, None)
         began = time.monotonic()
-        for pid, p in live.items():
+        # Least recently scanned first: a 20 s budget must not always cut the same later panes.
+        order = sorted(live.items(), key=lambda kv: self.scan_at.get(kv[0], 0))
+        for pid, p in order:
             if time.monotonic() - began >= 20:
                 return False
+            self.scan_at[pid] = now
             status = p["agent_status"]
             event = (p.get("terminal_id"), p["agent"], p["tab"], status, p.get("completion_seq"), p.get("state_change_seq"))
             same = self.seen.get(pid) == event
@@ -1910,6 +1941,28 @@ class Worker:
                 args.extend(["--text", body])
         submit(args, self.heartbeat)
 
+    def file_written(self, item):
+        """Whether any suggestion file exists for this item, even one with another name or an unusable body:
+        a file came, which is not the same as nothing came."""
+        named = SUGGESTIONS / (item["id"] + ".json")
+        if named.exists():
+            return True
+        if "question" not in item or not SUGGESTIONS.is_dir():
+            return False
+        want = words(item["question"]).split()
+        try:
+            entries = sorted(SUGGESTIONS.iterdir(), key=lambda p: p.name)[:200]
+        except OSError:
+            entries = []
+        for other in entries:
+            if not other.name.endswith(".json") or other.name == named.name:
+                continue
+            obj = read(other)
+            if isinstance(obj, dict) and obj.get("pane") == item["pane"] \
+                    and words(str(obj.get("question", ""))).split() == want:
+                return True
+        return False
+
     def pending(self, now, panes, cfg, setup):
         self.counts.update(list_failed=0, messaging=0, unresolved=0, invalid_name=0,
                            excluded_source=0, excluded_request=0)
@@ -1951,6 +2004,15 @@ class Worker:
                 if self.corrected.get(key) != fp:
                     self.corrected[key] = fp
                     self.send_correction(panes, cfg, setup, item, ans_why)
+            outcome = "file" if self.file_written(item) else ("asked" if count else "none")
+            row = self.outcomes.get(key) or {}
+            if row.get("outcome") != outcome:
+                row["outcome"], row["at"] = outcome, now
+                row["hash"] = digest(item["id"] + ":" + item["digest"])
+                self.outcomes[key] = row
+                save("outcomes", self.outcomes)
+            if outcome == "file":
+                times[2] = times[2] or now
             turn = self.turns.get(key)
             if turn:
                 pane = panes.get(turn["pane"])
@@ -1975,7 +2037,9 @@ class Worker:
                     yield key, item
                 elif not ans_why.get("rejected"):
                     self.reasons[key] = f"sent {max(0, now - last)} s ago"
-            elif lead_returned or retry or count < 2 and (not count or now - last >= 300):
+            elif (lead_returned or retry
+                  or (count < 2 and (not count or now - last >= 300))
+                  or (count >= 2 and now - last >= RETRY_AGAIN_S and not ans_why.get("rejected"))):
                 yield key, item
             elif not ans_why.get("rejected"):
                 self.reasons[key] = f"sent {max(0, now - last)} s ago"
@@ -2039,6 +2103,11 @@ class Worker:
         allow_busy_standin = lead_in_menu and (bool(own_of_lead) or bool(stalled)
                                                or any(self.stuck.get(k, {}).get("asked") for k in pending))
         choices = list(advisors(panes, doc, holds, mode, allow_busy_standin=allow_busy_standin))
+        if lead_in_menu:
+            # The coordinator's own open question: a stand-in takes it, otherwise the card says why nothing will come.
+            for key, row in pending.items():
+                if is_asker(lead, row) and not any(not is_asker(o, row) and allowed(o, cfg, setup) for o in choices):
+                    self.reasons[key] = OWN_QUESTION
         if stalled:
             stuck_pane = self.stuck[stalled[0]].get("pane")
             choices = [p for p in choices if p.get("pane_id") != stuck_pane]
@@ -2247,7 +2316,7 @@ class Worker:
                             last_error=error or self.private_error or self.list_error or self.send_error or self.warning,
                             queue_found=bool(self.queue), list_error=self.list_error, counts=self.counts, keys=self.keys,
                             chat_only=self.chat_only, dialogs=self.dialogs, stalled=self.stuck,
-                            reasons=self.reasons, asked_by=self.asked_by))
+                            reasons=self.reasons, asked_by=self.asked_by, outcomes=self.outcomes))
 
     def step(self, now):
         cfg = settings(read(STATE / "config", {}))
@@ -2427,7 +2496,8 @@ def info():
                 stalled=status.get("stalled", {}),
                 reasons=status.get("reasons", {}), asked_by=status.get("asked_by", {}),
                 counts=status.get("counts", {}), keys=status.get("keys", {}), times=read(STATE / "times", {}) or {},
-                routes=read(STATE / "routes", {}) or {}, private_error=private_error())
+                routes=read(STATE / "routes", {}) or {}, outcomes=read(STATE / "outcomes", {}) or {},
+                private_error=private_error())
 
 
 def runner_lock():

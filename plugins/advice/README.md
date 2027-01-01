@@ -4,6 +4,7 @@ Install **Coordinator recommendations** on the server from the Plugins page. Her
 the worker when it loads the plugin. The coordinator can then suggest answers while your
 phone is off. By default you decide what to send.
 
+Update the plugin to 1.7.2 on the Plugins page for the retry-after-two fix, the spacing-stable question identity and the outcome record.
 Update the plugin to 1.6.0 on the Plugins page for the event-driven notice, the busy card and the permission recommendations and automatic-answer settings below.
 Use HerdrDroid 2.3.23 or later with 1.6.0 for the busy coordinator line and the final Submit answers page. You decide whether to submit unless you enable automatic answers to questions.
 With 1.3.0 the app can still show advice on ordinary questions. For manual permission advice, keep the phone connected. The phone matches the command and choices to
@@ -34,6 +35,14 @@ answers a request, submits a choice, or runs a command from a request.
 ## What the coordinator sees
 
 With **Always**, the worker checks every four seconds, including when a blocked pane is still drawing its menu. Diagnostics shows counts for unread menus, phone permissions, working panes, excluded panes and skipped requests. It asks about blocking dialogs first, then requests, then prose questions. If the coordinator cannot take a message, the worker tries another eligible adviser right away. After a minute without advice, it asks again and prefers someone who has yet to see the question. It then retries every five minutes while the item stays open. It groups new items in one notice and asks the coordinator right away. A working coordinator can receive a new question every ten seconds. A reminder can join a new notice. On its own, it waits at least a minute after the last notice to that pane. It skips private, held and public-only advisers. The first valid suggestion shown stays on the card. The app reports the times in Diagnostics.
+
+Every open item is asked again until it has a file, an answer or a clear reason: in Only when idle mode
+the first try goes at once, the second after 300 s and each later one 600 s after the last, so a question is
+never dropped after two tries. A question's id and digest ignore spacing and a trailing timer, so a wrapped
+or rewrapped screen keeps its place. A file that exists under another name still counts as a file in the
+outcome record; the record keeps only hashes, times and outcomes (answered, file, asked or none), no question
+text. The asker is never sent its own menu question: a stand-in takes it, and with no stand-in the card says
+why nothing will come.
 
 For an unmasked, complete request, the worker can include the text of a short Python, shell or JavaScript file invoked directly under a worktree, repository or active work folder. It skips links, sensitive text and scripts that would not fit. It never runs them.
 
