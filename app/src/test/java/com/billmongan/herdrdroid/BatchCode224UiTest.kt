@@ -71,8 +71,8 @@ class BatchCode224UiTest {
             vm.screen = Screen.Agent("p2")
             batch.enter(other)
             val next = rig.row("Q-2")
-            rule.setContent { ApprovalForm(vm, other, listOf(next), 900.dp) }
-            rule.onNodeWithTag("ask-approve").assertIsNotEnabled()
+            rule.setContent { ApprovalForm(vm, other, if (batch.frozen) emptyList() else listOf(next), 900.dp) }
+            rule.onNodeWithTag("ask-approve").assertDoesNotExist()
             rule.onNodeWithText("A batch waits for your code in worker.").assertIsDisplayed()
             rule.onNodeWithText("Open batch").performClick()
             rule.runOnIdle {
@@ -117,7 +117,7 @@ class BatchCode224UiTest {
 
     @Test
     @Config(sdk = [34], qualifiers = "w320dp-h480dp")
-    fun bottomChatKeepsTargetsStillAndCodeReachableAboveTheKeyboard() {
+    fun bottomChatLayoutKeepsTargetsStillWithASimulatedKeyboardInset() {
         val rig = AskRig(BatchCode224Test.Tool())
         try {
             val vm = rig.vm

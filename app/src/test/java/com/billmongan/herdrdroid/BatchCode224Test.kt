@@ -350,10 +350,19 @@ class BatchCode224Test {
         tool.reply = ExecResult(7, "", "")
         batch.code("123456"); idle()
         tool.onList = {}
+        tool.reply = null
+        assertTrue("refusal keeps choices", batch.pending.single().approve)
+        assertNull(batch.chosen(row("Q-1")))
         batch.stopCode()
+        assertTrue(batch.pending.isEmpty())
+        assertFalse(batch.frozen)
+        assertEquals(AskPick.YES, batch.chosen(row("Q-1")))
+        assertEquals(row("Q-1").key, batch.markedIn(vm.waiting.open()).single().key)
         batch.sendMarked("list", vm.waiting.open()); idle()
-        assertTrue(a.decided.isEmpty())
         assertTrue(batch.pending.single().approve)
+        batch.code("123456"); idle()
+        assertEquals("approved", a.items.getValue("Q-1").getString("status"))
+        assertTrue(batch.results.single().done)
     }
 
     @Test fun oneDisappearanceClearsTheCodeAndRestoresOnlySurvivors() = rig {
@@ -368,5 +377,60 @@ class BatchCode224Test {
         assertTrue(batch.results.single().text.contains("Q-1"))
         batch.code("123456"); idle()
         assertTrue(a.answers.isEmpty() && a.decided.isEmpty())
+    }
+
+    @Test fun lockDuringAlreadyDecidedLookupCannotDonateSuccessToAnotherDigest() = rig { tool ->
+        a.ask("Q-1"); a.ask("Q-2"); read()
+        val batch = vm.waiting.batch
+        val original = row("Q-1").key
+        var locked = false
+        tool.reply = ExecResult(4, "Q-1 approved: ok", "NOT answered: Q-2 is already decided")
+        tool.beforeAnswer = {
+            tool.onList = {
+                tool.onList = {}
+                vm.waiting.locked()
+                locked = true
+            }
+        }
+        send(row("Q-1") to true, row("Q-2") to true, codes = mapOf(a.server.id to "123456"))
+        assertTrue(locked)
+        assertTrue(batch.pending.isEmpty())
+        tool.beforeAnswer = {}
+        a.ask("Q-1", command = "touch replacement.txt")
+        a.ask("Q-3"); read()
+        val replacement = row("Q-1")
+        assertNotEquals(original, replacement.key)
+        tool.reply = ExecResult(3, "Q-3 approved: ok", "NOT answered: Q-1 has changed")
+        send(replacement to false, row("Q-3") to true, codes = mapOf(a.server.id to "654321"))
+        assertFalse(batch.results.single { it.row.key == replacement.key }.done)
+        assertEquals("Q-3", batch.results.single { it.done }.row.item.id)
+    }
+
+    @Test fun queuedSendCannotDenyASurvivorAfterInvalidation() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); val rows = read()
+        val batch = vm.waiting.batch
+        batch.choose("list", row("Q-1"), AskPick.YES)
+        batch.choose("list", row("Q-2"), AskPick.NO)
+        val tap = { batch.sendMarked("list", rows) }
+        tap(); idle()
+        assertEquals(2, batch.pending.size)
+        a.items.remove("Q-1"); read()
+        assertTrue(batch.pending.isEmpty())
+        tap(); idle()
+        assertTrue(a.decided.isEmpty())
+        assertEquals(AskPick.NO, batch.chosen(row("Q-2")))
+        batch.sendMarked("list", vm.waiting.open()); idle()
+        assertEquals("denied", a.items.getValue("Q-2").getString("status"))
+    }
+
+    @Test fun queuedSendCannotReopenTheSameChoicesAfterCancellation() = rig {
+        a.ask("Q-1"); val rows = read()
+        val batch = vm.waiting.batch
+        batch.choose("list", rows.single(), AskPick.YES)
+        val tap = { batch.sendMarked("list", rows) }
+        tap(); idle()
+        batch.stopCode()
+        tap(); idle()
+        assertTrue(batch.pending.isEmpty())
     }
 }
