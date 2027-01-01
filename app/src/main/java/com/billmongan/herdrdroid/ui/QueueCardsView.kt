@@ -98,10 +98,10 @@ internal fun AskTerminalDialog(t: AskTerminal, server: String, onType: (String) 
                     failed -> Text(t.failure ?: t.linkFailure(), color = Palette.OrangeInk,
                         modifier = Modifier.polite().testTag("queue-terminal-error"))
                     step == TerminalStep.CHOOSE -> {
-                        AskChoice("Approve", "Approve. Types yes and sends it to the terminal. It may run this once", false, true,
-                            "queue-terminal-approve", "answer 1 of 2. Approve for $server") { send("yes") }
-                        AskChoice("Deny", "Deny. Types no and sends it to the terminal. It is not run", false, true,
-                            "queue-terminal-deny", "answer 2 of 2. Deny for $server") { send("no") }
+                        AskChoice("Approve", "It may run this once", false, true,
+                            "queue-terminal-approve", "answer 1 of 2. Approve for $server. Types yes and sends it to the terminal. It may run this once") { send("yes") }
+                        AskChoice("Deny", "It is not run", false, true,
+                            "queue-terminal-deny", "answer 2 of 2. Deny for $server. Types no and sends it to the terminal. It is not run") { send("no") }
                     }
                     step == TerminalStep.CODE -> {
                         Text("One code for this request only. Enter the six digits from your authenticator, then tap $action.",
