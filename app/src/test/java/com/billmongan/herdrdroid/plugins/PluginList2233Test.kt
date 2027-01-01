@@ -136,7 +136,7 @@ class PluginList2233Test {
                 assertTrue("$part in $text", part in text)
         }
         val own = pluginConfirmation(AppPlugin.APPROVALS, PluginAct.UPDATE, PluginState.Installed("0.9.0", true, own = "/work/mine", newer = "1.0.0"), "Desk", "dev", "1.0.0")
-        assertTrue(own, "your own copy now, in /work/mine" in own)
+        assertTrue(own, "currently at /work/mine" in own)
         assertFalse("an update turns on nothing", "turns on" in own)
         val changed = PluginState.Installed("1.0.0", true, newer = "1.2.0", changed = true)
         val board = pluginConfirmation(AppPlugin.BOARD, PluginAct.UPDATE, changed, "Desk", "dev", "1.2.0")

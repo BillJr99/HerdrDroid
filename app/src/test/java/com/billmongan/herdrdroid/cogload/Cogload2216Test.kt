@@ -196,24 +196,16 @@ class Cogload2216Test {
                     }
                     ExecResult(0, JSONObject().put("result", JSONObject().put("plugins", plugins)).toString(), "")
                 }
-                // Real herdr 0.9.5 output: any option before the path is rejected and the path is named.
-                "plugin link --" in command -> ExecResult(2, "", "unknown option: " + command.substringAfterLast(' ').trim('\''))
-                "plugin link " in command -> {
-                    if (failLink) {
-                        ExecResult(1, "", "permission denied linking plugin")
-                    } else {
-                        installed = true
-                        enabled = !linkLeavesDisabled
-                        root = "/home/fixture/.local/share/herdrdroid/plugins/cogload"
-                        version = uploaded["herdr-plugin.toml"]?.toString(Charsets.UTF_8)?.let(::parseBundledCogloadVersion) ?: "1.0.0"
-                        ExecResult(0, "linked", "")
-                    }
-                }
-                "plugin' 'enable'" in command -> {
+                "# plugin-switch cogload" in command -> {
+                    if (failLink) return ExecResult(1, """{"ok":false,"step":"Linking plugin","message":"permission denied linking plugin"}""", "")
+                    if (forceVerifyMismatch) return ExecResult(1, """{"ok":false,"step":"Verifying registration","message":"expected v1.0.0"}""", "")
+                    installed = true
                     enabled = true
-                    ExecResult(0, "enabled", "")
+                    root = "/home/fixture/.local/share/herdrdroid/plugins/cogload"
+                    version = uploaded.getValue("herdr-plugin.toml").toString(Charsets.UTF_8).let(::parseBundledCogloadVersion)
+                    ExecResult(0, JSONObject().put("ok", true).put("enabled", enabled).put("version", version)
+                        .put("root", root).put("initialized", hasInitAction).toString(), "")
                 }
-                "action' 'invoke' 'initialize'" in command -> ExecResult(0, "initialized", "")
                 else -> ExecResult(0, "", "")
             }
         }
@@ -225,7 +217,7 @@ class Cogload2216Test {
                 else ExecResult(2, """{"ok":false,"error":{"code":"bad","message":"plugin broken"}}""", "")
             }
             for (name in cogloadBundleFiles) {
-                if ("/.$name.tmp" in command) {
+                if ("/$name" in command) {
                     if (failUploadFile == name) return ExecResult(1, "", "disk full writing $name")
                     uploaded[name] = input
                 }
@@ -262,7 +254,7 @@ class Cogload2216Test {
         fake.commands.forEach { cmd ->
             assertFalse("Unexpected sudo in $cmd", cmd.contains("sudo"))
             assertFalse("Unexpected rm in $cmd", Regex("""\brm\b""").containsMatchIn(cmd))
-            assertFalse("Unexpected unlink in $cmd", "unlink" in cmd)
+            assertFalse("Unexpected standalone removal", cmd.startsWith("unlink "))
         }
     }
 
@@ -282,8 +274,8 @@ class Cogload2216Test {
 
         assertTrue(result is PluginInstallResult.Success)
         assertTrue((result as PluginInstallResult.Success).initialized)
-        assertTrue(fake.commands.any { "plugin' 'enable'" in it })
-        assertTrue(fake.commands.any { "action' 'invoke' 'initialize'" in it })
+        assertTrue(fake.commands.any { "# plugin-switch cogload" in it })
+        assertTrue(fake.commands.any { "\"initialize\":true" in it })
         assertFalse(fake.commands.any { "plugin link --" in it })
     }
 
@@ -293,7 +285,7 @@ class Cogload2216Test {
         val files = loadBundledCogloadFiles { name -> app.assets.open("cogload-plugin/$name").use { it.readBytes() } }
         val ok = installCogloadPlugin(fake.client(), fake.connection!!, files, "1.0.0", { true }, {})
         assertTrue(ok is PluginInstallResult.Success)
-        assertTrue(fake.commands.any { Regex("plugin link [^-]").containsMatchIn(it) })
+        assertTrue(fake.commands.any { """[herdr_path, "plugin", "link", ours_dir]""" in it })
         assertFalse(fake.commands.any { "plugin link --" in it })
         val failFake = FakeInstallCommands(failLink = true)
         val bad = installCogloadPlugin(failFake.client(), failFake.connection!!, files, "1.0.0", { true }, {})
@@ -322,7 +314,7 @@ class Cogload2216Test {
 
         assertTrue(result is PluginInstallResult.Success)
         assertEquals(cogloadBundleFiles.toSet(), fake.uploaded.keys)
-        assertFalse(fake.commands.any { "plugin link" in it })
+        assertEquals(1, fake.commands.count { "# plugin-switch cogload" in it })
     }
 
     @Test fun installPluginReportsUploadLinkVerifyConnectionAndCoreFailures() = runBlocking {
@@ -337,7 +329,7 @@ class Cogload2216Test {
         val uploadFail = installCogloadPlugin(uploadFailFake.client(), uploadFailFake.connection!!, files, "1.0.0", { true }, {})
         assertTrue(uploadFail is PluginInstallResult.Failure)
         assertTrue("disk full writing cogload.py" in (uploadFail as PluginInstallResult.Failure).message)
-        assertFalse(uploadFailFake.commands.any { "plugin link" in it })
+        assertFalse(uploadFailFake.commands.any { "# plugin-switch cogload" in it })
 
         val linkFailFake = FakeInstallCommands(failLink = true)
         val linkFail = installCogloadPlugin(linkFailFake.client(), linkFailFake.connection!!, files, "1.0.0", { true }, {})

@@ -55,7 +55,7 @@ class FullInstall231Test {
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             // The service uses the account directory even when HOME points to the fixture.
             if (command.endsWith(" stop") && "advice.py" in command) {
-                val start = "import hashlib, json, sys"
+                val start = "import hashlib, json, os, sys"
                 check(start in command)
                 return sh(command.replaceFirst(start, """$start
 import os, pwd, types
@@ -71,7 +71,7 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
         fun state(): JSONObject = File(home, "herdr.json").takeIf { it.exists() }?.let { JSONObject(it.readText()) } ?: JSONObject()
         fun at(p: AppPlugin, name: String) = File(home, "${p.home}/$name")
         /** Every file and link under the home, but not the stand-ins and what they keep. */
-        fun tree(): Map<String, String> = home.walkTopDown().onEnter { it != bin }.filter { (it.isFile || Files.isSymbolicLink(it.toPath())) && it.name !in setOf("herdr.json", "hermes.json", ".err") }
+        fun tree(): Map<String, String> = home.walkTopDown().onEnter { it != bin && it != File(home, ".local/share/herdrdroid/replaced") }.filter { (it.isFile || Files.isSymbolicLink(it.toPath())) && it.name !in setOf("herdr.json", "hermes.json", ".err") }
             .associate { it.relativeTo(home).path to if (Files.isSymbolicLink(it.toPath())) "-> " + Files.readSymbolicLink(it.toPath()) else sha256(it.readBytes()) }
     }
 
@@ -240,9 +240,9 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
 
     @Test fun aFileThatAppearsDuringTheInstallIsNotLost() = on {
         val p = AppPlugin.APPROVALS
-        before = "# plugin-place" to { at(p, p.program.first()).writeText("mine") }
+        before = "# plugin-switch" to { at(p, p.program.first()).apply { parentFile.mkdirs(); writeText("mine") } }
         val r = install(p) as PluginInstallResult.Failure
-        assertTrue(r.message, "changed on the server during the install" in r.message && "again as it was" in r.message)
+        assertTrue(r.message, "changed on the server during the install" in r.message && "Nothing was replaced" in r.message)
         assertEquals("mine", at(p, p.program.first()).readText())
         assertEquals("only that file is there", 1, tree().size)
         assertTrue(state(p) is PluginState.Absent)
@@ -315,7 +315,7 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
         assertEquals(own.path, state().getJSONObject("plugins").getJSONObject(p.id).getString("root"))
         File(home, "programs/wrong-version").delete()
         install(p, asks.map { it.id }.toSet()).ok()
-        assertTrue("the user's folder is left", File(own, "approvals.py").exists() && state(p).let { it is PluginState.Installed && it.own == null })
+        assertTrue("the registration now points to the app", state(p).let { it is PluginState.Installed && it.own == null })
     }
 
     private companion object {

@@ -70,23 +70,12 @@ class ToolPlugin231Test {
         assertTrue("a link to its program in ~/.local/bin" in pluginConfirmation(p, PluginAct.INSTALL, PluginState.Absent(), "Desk", "dev", "1.0.0"))
     }
 
-    @Test fun aServerWithItsOwnToolIsReplacedByInstall() = rig {
+    @Test fun independentCodeToolCannotBeReplaced() = rig {
         a.plugins.theirs += "user-totp"
-        assertEquals(PluginState.Installed(null, true, theirs = true), check())
-        val done = run(PluginAct.INSTALL)
-        assertFalse(done.text, done.failed)
-        assertEquals(setOf("user-totp"), a.plugins.links)
-        assertTrue(a.plugins.theirs.isEmpty())
-        val now = check() as PluginState.Installed
-        assertTrue(!now.theirs && now.own == null && now.enabled)
-    }
-
-    @Test fun aNewToolThatDoesNotStartIsTakenBack() = rig {
-        a.plugins.theirs += "user-totp"; check()
-        a.plugins.programError = "The program does not start on this server."
-        val done = run(PluginAct.INSTALL)
-        assertTrue(done.text, done.failed && "Everything is again as it was." in done.text)
-        assertTrue("old command still in place", "user-totp" in a.plugins.theirs)
+        assertTrue((check() as PluginState.Installed).serverOwn)
+        assertTrue(run(PluginAct.INSTALL).failed)
+        assertTrue(a.plugins.uploaded.isEmpty())
+        assertTrue("user-totp" in a.plugins.theirs)
         assertNull(opened)
     }
 
@@ -249,7 +238,7 @@ class ToolPlugin231Test {
         install(home); tool(File(home, "bin/demo-totp"))
         assertEquals("theirs-user-totp\nserver-own-user-totp", sh(home, linkProbe(p)).second)
         tool(File(home, "bin/demo-totp"), "#!/bin/sh\necho '{\"plugin_id\": \"herdrdroid.approval-code\", \"copies\": true}'\n")
-        assertEquals("theirs-user-totp\napp-id-user-totp", sh(home, linkProbe(p)).second)
+        assertEquals("theirs-user-totp\nserver-own-user-totp", sh(home, linkProbe(p)).second)
     }
 
     @Test fun aProgramThatDoesNotStartGetsNoLink() = home { home ->

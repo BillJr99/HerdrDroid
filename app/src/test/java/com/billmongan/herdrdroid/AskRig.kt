@@ -438,7 +438,8 @@ internal class FakePlugins {
                 }
                 edited.keys.removeAll { it.startsWith("${p.key}/") }
                 val ver = uploaded["${p.key}/${p.manifest}"]?.let { com.billmongan.herdrdroid.plugins.manifestVersion(it.toString(Charsets.UTF_8)) } ?: "1.0.0"
-                val keepOff = "\"update\":true" in command && !outside && oldEntry != null && !oldEntry.enabled
+                val keepOff = "\"update\":true" in command && !outside &&
+                    (if (p.host == PluginHost.HERMES) "\"status\":\"disabled\"" in hermes.orEmpty() else oldEntry?.enabled == false)
                 if (p.host == com.billmongan.herdrdroid.plugins.PluginHost.HERMES) {
                     hermes = """[{"name":"${p.id}","status":"${if (keepOff) "disabled" else "enabled"}","version":"$ver"}]"""
                 } else {

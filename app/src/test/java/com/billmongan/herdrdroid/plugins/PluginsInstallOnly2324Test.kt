@@ -192,7 +192,7 @@ class PluginsInstallOnly2324Test {
 
     private class RealHarness : AutoCloseable {
         val home: File = Files.createTempDirectory("switch-real-home").toFile()
-        val herdrBin: File = File(home, "fake-herdr")
+        val herdrBin: File = File(home, "fake herdr")
         val stateFile: File = File(home, ".fake-herdr-state.json")
         val herdr: Herdr = Herdr(AskSide("real").ssh, herdrBin.path, Backend.TUI, null, AskSide("real"))
 
@@ -213,7 +213,7 @@ args = sys.argv[1:]
 fail_on = os.environ.get("FAKE_HERDR_FAIL_ON", "")
 if args == ["plugin", "list", "--json"]:
     st = load()
-    arr = [{"plugin_id": k, "plugin_root": v["root"], "enabled": v["enabled"], "version": v.get("version", "1.0.0")} for k, v in st.items()]
+    arr = [{"plugin_id": k, "plugin_root": v["root"], "enabled": v["enabled"], "version": v.get("version", "1.0.0"), "actions": [{"id": "initialize"}]} for k, v in st.items()]
     print(json.dumps({"result": {"plugins": arr}}))
     sys.exit(0)
 if len(args) == 3 and args[0] == "plugin" and args[1] == "link":
@@ -352,26 +352,11 @@ sys.exit(2)
         for ((k, v) in approvalsFiles("1.0.0")) File(oldDir, k).writeText(v)
         h.setRegistry(mapOf(p.id to Triple(oldDir.path, true, "1.0.0")))
 
-        // Simulate a SIGKILL right after moving oldDir into backupDir/original and placing new files.
-        val repBase = File(h.home, ".local/share/herdrdroid/replaced").apply { mkdirs() }
-        val backupDir = File(repBase, "approvals-20270101-101500-kill1").apply { mkdirs() }
-        val origDst = File(backupDir, "original")
-        val st = Files.readAttributes(oldDir.toPath(), "unix:ino,dev", LinkOption.NOFOLLOW_LINKS)
-        Files.move(oldDir.toPath(), origDst.toPath())
-        val oursDir = File(h.home, p.home).apply { mkdirs() }
-        File(oursDir, "herdr-plugin.toml").writeText("id = \"herdrdroid.approvals\"\nversion = \"1.2.0\"\n")
-        val journalFile = File(backupDir, "journal.json")
-        val journal = JSONObject()
-            .put("v", 1).put("plugin_key", p.key).put("plugin_id", p.id).put("host", "herdr").put("herdr", h.herdrBin.path)
-            .put("phase", "placing_new").put("backup_dir", backupDir.path).put("ours_dir", oursDir.path).put("stage_dir", "")
-            .put("old_registered", true).put("old_root", oldDir.path).put("old_enabled", true).put("created_ours_dir", true)
-            .put("placed_files", org.json.JSONArray(listOf("herdr-plugin.toml")))
-            .put("made_links", org.json.JSONArray())
-            .put("items", org.json.JSONArray().put(
-                JSONObject().put("kind", "folder").put("src", oldDir.path).put("dst", origDst.path).put("moved", true)
-                    .put("identity", JSONObject().put("type", "dir").put("ino", st["ino"]).put("dev", st["dev"]).put("link_target", "")),
-            ))
-        journalFile.writeText(journal.toString())
+        val (sid, hashes) = h.stage(p, approvalsFiles())
+        val cmd = PluginSwitch.switchCommand(h.herdr, p, sid, hashes, false, false, "1.2.0", false)
+        val interrupted = cmd.replace("        # ---- Phase 5:", "        os._exit(77)\n        # ---- Phase 5:")
+        assertEquals(77, h.sh(interrupted).first)
+        val journalFile = File(h.home, ".local/share/herdrdroid/replaced").walkTopDown().single { it.name == "journal.json" }
 
         // 1. If destination is occupied, recovery refuses to claim restored and keeps journal!
         oldDir.mkdirs()
@@ -415,6 +400,8 @@ sys.exit(2)
             environment()["FAKE_HERDR_SLOW_LINK"] = "1.5"
         }.start()
         Thread.sleep(250)
+        val refresh = h.sh(PluginSwitch.recoverCommand(h.herdr))
+        assertEquals("refresh cannot undo a running switch", "locked", PluginSwitch.parseResult(refresh.second)?.optString("code"))
         val (eB, oB) = h.sh(cmdB)
         val eA = procA.waitFor()
         assertEquals(0, eA)
@@ -460,23 +447,49 @@ sys.exit(2)
         assertEquals("server_own", PluginSwitch.parseResult(o1)?.optString("code"))
         assertTrue("code tool in ~/bin untouched", oldCode.isFile)
 
-        // When queue IS app's own, but new code tool loses key readiness (code=none instead of set), switch rolls back!
-        ownQueue.writeText("#!/bin/sh\necho '{\"v\":1,\"ok\":true,\"plugin_id\":\"herdrdroid.approval-queue\"}'\n")
-        val brokenCodeFiles = codeFiles + ("user-totp" to "#!/bin/sh\nif [ \"\$1\" = info ]; then echo '{\"v\":1,\"ok\":true,\"plugin_id\":\"herdrdroid.approval-code\"}'; else echo '{\"v\":1,\"code\":\"none\"}'; fi\n")
-        val (sid2, hashes2) = h.stage(p, brokenCodeFiles)
-        val (e2, o2) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid2, hashes2, update = false, keepReadme = false, bundledVersion = "1.1.0", initialize = false))
-        assertEquals(1, e2)
-        val r2 = checkNotNull(PluginSwitch.parseResult(o2)) { o2 }
-        assertTrue("rolled back when key readiness dropped: $o2", r2.optBoolean("restored"))
-        assertTrue("old code tool restored to ~/bin", oldCode.isFile)
-        assertFalse("new link removed on rollback", File(h.home, ".local/bin/user-totp").exists())
+        // Even a matching ID cannot prove that a standalone command belongs to this app.
+        ownQueue.delete()
+        val (sid2, hashes2) = h.stage(p, codeFiles)
+        val before = oldCode.readText()
+        val result = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid2, hashes2, false, false, "1.1.0", false))
+        assertEquals(4, result.first)
+        assertEquals(before, oldCode.readText())
+        assertFalse(File(h.home, ".local/bin/user-totp").exists())
+    }
 
-        // When new code tool preserves key readiness (code=set, id=k1), switch succeeds!
-        val (sid3, hashes3) = h.stage(p, codeFiles)
-        val (e3, o3) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid3, hashes3, update = false, keepReadme = false, bundledVersion = "1.1.0", initialize = false))
-        assertEquals(o3, 0, e3)
-        assertTrue(PluginSwitch.parseResult(o3)!!.optBoolean("ok"))
-        assertFalse("old code tool moved out of ~/bin", oldCode.exists())
-        assertTrue("app link installed", Files.isSymbolicLink(File(h.home, ".local/bin/user-totp").toPath()))
+    @Test fun interruptionAtEachPhaseRestoresUnchangedAndReplacedFiles() {
+        for (phase in listOf("Phase 1:", "Phase 2:", "Phase 3:", "Phase 4:", "Phase 5:", "Phase 6:")) {
+            RealHarness().use { h ->
+                val p = AppPlugin.APPROVALS
+                val dir = File(h.home, p.home).apply { mkdirs() }
+                val original = approvalsFiles("1.0.0")
+                for ((name, content) in original) File(dir, name).writeText(content)
+                h.setRegistry(mapOf(p.id to Triple(dir.path, false, "1.0.0")))
+                val (sid, hashes) = h.stage(p, approvalsFiles())
+                val command = PluginSwitch.switchCommand(h.herdr, p, sid, hashes, true, false, "1.2.0", false)
+                val stopped = command.replace("        # ---- $phase", "        os._exit(77)\n        # ---- $phase")
+                val (exit, output) = h.sh(stopped)
+                assertEquals("$phase $output", 77, exit)
+                repeat(2) {
+                    val (rc, msg) = h.sh(PluginSwitch.recoverCommand(h.herdr))
+                    assertEquals(msg, 0, rc)
+                    for ((name, content) in original) assertEquals(phase, content, File(dir, name).readText())
+                    assertFalse(h.registry().getJSONObject(p.id).getBoolean("enabled"))
+                }
+            }
+        }
+    }
+
+    @Test fun editedReplacementSurvivesRepeatedRecovery() = RealHarness().use { h ->
+        val p = AppPlugin.APPROVALS
+        val (sid, hashes) = h.stage(p, approvalsFiles())
+        val cmd = PluginSwitch.switchCommand(h.herdr, p, sid, hashes, false, false, "1.2.0", false)
+        assertEquals(77, h.sh(cmd.replace("        # ---- Phase 4:", "        os._exit(77)\n        # ---- Phase 4:")).first)
+        val changed = File(h.home, p.home + "/README.md")
+        changed.writeText("edited")
+        repeat(2) {
+            assertEquals(1, h.sh(PluginSwitch.recoverCommand(h.herdr)).first)
+            assertEquals("edited", changed.readText())
+        }
     }
 }

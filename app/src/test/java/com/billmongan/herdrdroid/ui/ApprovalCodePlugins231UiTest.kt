@@ -76,11 +76,9 @@ class ApprovalCodePlugins231UiTest {
         rule.onNode(androidx.compose.ui.test.hasText("Not connected.") and hasAnyAncestor(hasTestTag("approval-code-away-fixture-b"))).assertExists()
     }
 
-    @Test fun aServerWithItsOwnToolOffersInstallAndCancelKeepsIt() = screen({ a.codeTool.there = true; a.plugins.theirs += "user-totp" }) {
-        rule.onNodeWithTag("plugin-state-approval-code-fixture-a").performScrollTo().assertTextEquals("Installed outside the app. Tap Install to use the app's copy.")
-        rule.onNodeWithTag("plugin-button-approval-code-fixture-a").performScrollTo().assertTextEquals("Install").performClick()
-        rule.onNodeWithTag("plugin-confirm").assertTextEquals("Install")
-        rule.onNodeWithTag("plugin-cancel").performClick()
+    @Test fun aServerWithItsOwnToolKeepsIt() = screen({ a.codeTool.there = true; a.plugins.theirs += "user-totp" }) {
+        rule.onNodeWithTag("plugin-state-approval-code-fixture-a").performScrollTo().assertTextEquals("Used by this server's own approval tool.")
+        rule.onNodeWithTag("plugin-button-approval-code-fixture-a").assertTextEquals("Installed")
         assertEquals(true, a.plugins.uploaded.isEmpty())
         rule.onNodeWithTag("plugin-more-approval-code").assertDoesNotExist()
         rule.onNodeWithTag("plugin-remove-approval-code-fixture-a").assertDoesNotExist()
@@ -88,10 +86,10 @@ class ApprovalCodePlugins231UiTest {
         assertEquals("a tool that was there opens no setup", null, vm.waiting.code.setup)
     }
 
-    @Test fun anOlderToolOffersInstallInItsRowAndNoSetupOfItsOwn() = screen({ a.codeTool.there = true; a.codeTool.plain = "key: present\nlocked out: no\n"
+    @Test fun anOlderToolStaysInUse() = screen({ a.codeTool.there = true; a.codeTool.plain = "key: present\nlocked out: no\n"
         a.plugins.theirs += "user-totp" }) {
-        rule.onNodeWithTag("plugin-state-approval-code-fixture-a").performScrollTo().assertTextEquals("Installed outside the app. Tap Install to use the app's copy.")
-        rule.onNodeWithTag("plugin-button-approval-code-fixture-a").assertTextEquals("Install")
+        rule.onNodeWithTag("plugin-state-approval-code-fixture-a").performScrollTo().assertTextEquals("Used by this server's own approval tool.")
+        rule.onNodeWithTag("plugin-button-approval-code-fixture-a").assertTextEquals("Installed")
         own("code-plain").assertExists(); own("code-replace").assertDoesNotExist(); own("code-create").assertDoesNotExist(); own("code-queue-limit").assertDoesNotExist()
     }
 

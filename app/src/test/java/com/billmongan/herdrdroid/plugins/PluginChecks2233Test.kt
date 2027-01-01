@@ -460,13 +460,13 @@ class PluginChecks2233Test {
         assertEquals("the same version number does not hide it", PluginState.Installed("1.0.0", true, newer = "1.0.0", changed = true), state(AppPlugin.COGLOAD))
         a.plugins.herdr.getValue("herdrdroid.cogload").files = PluginFiles.SAME
         run(AppPlugin.COGLOAD, PluginAct.UPDATE)
-        val kept = a.plugins.ran.single { "backup-" in it }
+        val kept = a.plugins.ran.single { "b=backup-" in it }
         for (name in AppPlugin.COGLOAD.files) assertTrue(kept, name in kept)
         a.plugins.ran.clear(); a.plugins.herdr.getValue("herdrdroid.cogload").files = PluginFiles.OLD
         check()
         assertEquals(PluginState.Installed("1.0.0", true, newer = "1.0.0"), state(AppPlugin.COGLOAD))
         run(AppPlugin.COGLOAD, PluginAct.UPDATE)
-        assertTrue(a.plugins.ran.none { "backup-" in it })
+        assertTrue(a.plugins.ran.none { "b=backup-" in it })
     }
 
     @Test fun withoutTheFilesOnlyTheVersionTells() = rig {
@@ -704,7 +704,7 @@ class PluginChecks2233Test {
     @Test fun twoTapsStartOneInstall() = rig {
         repeat(2) { vm.pluginChecks.run(a.server.id, AppPlugin.APPROVALS, PluginAct.INSTALL) }
         until("done") { vm.pluginChecks.work(a.server.id, AppPlugin.APPROVALS)?.running == false }
-        assertEquals(1, a.plugins.ran.count { " plugin link " in it })
+        assertEquals(1, a.plugins.ran.count { "# plugin-switch " in it })
     }
 
     @Test fun nothingIsChangedWhileTheAppIsLocked() = rig {
