@@ -1,5 +1,8 @@
 package com.billmongan.herdrdroid
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -32,7 +35,7 @@ class QuestionCardsUiTest {
         multi = false, freeText = true, default = default)
 
     @Test fun anOpenCardShowsTheWordsTheRecommendedMarkTheDefaultAndASkip() {
-        var draft = QuestionDraft()
+        var draft by mutableStateOf(QuestionDraft())
         rule.setContent { QuestionField(0, prompt(), draft) { draft = it } }
         rule.onNodeWithText("A choice").assertExists()
         rule.onNodeWithText("Ship it?").assertExists()
@@ -45,7 +48,7 @@ class QuestionCardsUiTest {
     }
 
     @Test fun typedTextIsKeptAsTheAnswer() {
-        var draft = QuestionDraft()
+        var draft by mutableStateOf(QuestionDraft())
         rule.setContent { QuestionField(0, prompt(), draft) { draft = it } }
         rule.onNodeWithTag("question-text-0").performTextInput("ship it myself")
         assertEquals("ship it myself", draft.texts[0])
