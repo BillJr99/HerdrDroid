@@ -30,7 +30,7 @@ sha256 = "3d877881de8a5df241ad1d7ec04e3faa8000f1835fb467fb0f69404be21413d2"
 
 [[files]]
 path = "README.md"
-sha256 = "45cd6f663c36fa0c60ae5359cf2340aea37086270ec3ceef18967f2474244887"
+sha256 = "a9432d33bce6398b05ef424f5c4491422ec66f82a3c070239e2dd618266f4fb4"
 
 [[settings]]
 key = "coordinator-advice"

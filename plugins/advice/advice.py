@@ -1754,6 +1754,7 @@ class Worker:
         self.private_error = ""
         self.rechecks = {}
         self.scan_at = {}
+        self.suggested = None
         self.send_error = ""
         self.requests = {}
         self.seen = {}
@@ -1941,24 +1942,27 @@ class Worker:
                 args.extend(["--text", body])
         submit(args, self.heartbeat)
 
+    def suggestion_files(self):
+        """The suggestion folder once per round, newest first, so no open item misses a fresh file."""
+        if self.suggested is None:
+            try:
+                entries = [p for p in SUGGESTIONS.iterdir() if p.name.endswith(".json")]
+            except OSError:
+                entries = []
+            entries.sort(key=lambda p: p.stat().st_mtime_ns, reverse=True)
+            self.suggested = [(p, read(p)) for p in entries[:200]]
+        return self.suggested
+
     def file_written(self, item):
         """Whether any suggestion file exists for this item, even one with another name or an unusable body:
-        a file came, which is not the same as nothing came."""
-        named = SUGGESTIONS / (item["id"] + ".json")
-        if named.exists():
-            return True
-        if "question" not in item or not SUGGESTIONS.is_dir():
-            return False
-        want = words(item["question"]).split()
-        try:
-            entries = sorted(SUGGESTIONS.iterdir(), key=lambda p: p.name)[:200]
-        except OSError:
-            entries = []
-        for other in entries:
-            if not other.name.endswith(".json") or other.name == named.name:
+        a file came, which is not the same as nothing came nor a valid answer."""
+        want = words(item["question"]).split() if "question" in item else None
+        for other, obj in self.suggestion_files():
+            if other.name == (item["id"] + ".json"):
+                if obj is not None:
+                    return True
                 continue
-            obj = read(other)
-            if isinstance(obj, dict) and obj.get("pane") == item["pane"] \
+            if want is not None and isinstance(obj, dict) and obj.get("pane") == item["pane"] \
                     and words(str(obj.get("question", ""))).split() == want:
                 return True
         return False
@@ -1997,6 +2001,12 @@ class Worker:
                 times[2] = times[2] or now
                 self.reasons.pop(key, None)
                 self.corrected.pop(key, None)
+                row = self.outcomes.get(key) or {}
+                if row.get("outcome") != "answered":
+                    row["outcome"], row["at"] = "answered", now
+                    row["hash"] = digest(item["id"] + ":" + item["digest"])
+                    self.outcomes[key] = row
+                    save("outcomes", self.outcomes)
                 continue
             if ans_why.get("rejected"):
                 self.reasons[key] = ans_why["reason"]
@@ -2011,8 +2021,6 @@ class Worker:
                 row["hash"] = digest(item["id"] + ":" + item["digest"])
                 self.outcomes[key] = row
                 save("outcomes", self.outcomes)
-            if outcome == "file":
-                times[2] = times[2] or now
             turn = self.turns.get(key)
             if turn:
                 pane = panes.get(turn["pane"])
@@ -2385,7 +2393,11 @@ class Worker:
                 save("lead-asked", {k: True for k in self.lead_asked})
         before = {key: list(t) for key, t in self.times.items()}
         self.times = {key: t for key, t in self.times.items() if now - t[0] <= 7 * 86400}
+        self.outcomes = {key: row for key, row in self.outcomes.items()
+                         if now - int(row.get("at", now)) <= 7 * 86400}
+        save("outcomes", self.outcomes)
         self.keys.clear()
+        self.suggested = None
         pending = dict(self.pending(now, panes, cfg, setup))
         live_keys = set(self.keys.values())
         self.turns = {k: turn for k, turn in self.turns.items() if k in live_keys}

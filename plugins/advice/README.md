@@ -41,7 +41,8 @@ the first try goes at once, the second after 300 s and each later one 600 s afte
 never dropped after two tries. A question's id and digest ignore spacing and a trailing timer, so a wrapped
 or rewrapped screen keeps its place. A file that exists under another name still counts as a file in the
 outcome record; the record keeps only hashes, times and outcomes (answered, file, asked or none), no question
-text. The asker is never sent its own menu question: a stand-in takes it, and with no stand-in the card says
+text. Only an answer the app accepts ends an item; an unusable or rejected file is recorded as a file and the
+item is asked again. The asker is never sent its own menu question: a stand-in takes it, and with no stand-in the card says
 why nothing will come.
 
 For an unmasked, complete request, the worker can include the text of a short Python, shell or JavaScript file invoked directly under a worktree, repository or active work folder. It skips links, sensitive text and scripts that would not fit. It never runs them.

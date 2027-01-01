@@ -99,7 +99,7 @@ def test_a_file_under_another_name_is_a_file_not_nothing():
         self.step(5)
         times = self.a.info()["times"].get(key)
         assert times is not None, "the item was dropped"
-        assert times[2] != 0, "a file came but the record says nothing came"
+        assert times[2] == 0, "an unusable file must not read as an answer"
         assert self.a.info()["outcomes"][key]["outcome"] == "file"
 
 
@@ -239,6 +239,39 @@ def test_a_made_up_day_ends_with_no_item_without_an_outcome():
         missing = [key for key in seen if outcomes.get(key, {}).get("outcome") == "none"
                    and not reasons.get(key) and key not in times]
         assert not missing, f"{len(missing)} items without an outcome"
+
+
+def test_a_rejected_file_still_gets_another_try():
+    with advice() as self:
+        self.a.execute("config", dict(mode="idle"))
+        self.step(0, 3)
+        self.w = self.a.Worker()
+        self.step(4)
+        item = self.w.questions["writer"]
+        put(self.a.SUGGESTIONS / (item["id"] + ".json"),
+            dict(v=2, id=item["id"], digest=item["digest"], pane=item["pane"],
+                 question=item["question"], answer="Nope", reason="No.", by="lead"))
+        self.step(306, 309)
+        assert len(self.log("targets").split()) >= 2, "a rejected file ended the item"
+        key = self.a.digest(item["id"] + ":" + item["digest"])
+        assert self.a.info()["times"][key][2] == 0
+        assert self.a.info()["outcomes"][key]["outcome"] == "file"
+
+
+def test_a_good_answer_is_recorded_answered():
+    with advice() as self:
+        self.a.execute("config", dict(mode="idle"))
+        self.step(0, 3)
+        self.w = self.a.Worker()
+        self.step(4)
+        item = self.w.questions["writer"]
+        put(self.a.SUGGESTIONS / (item["id"] + ".json"),
+            dict(v=2, id=item["id"], digest=item["digest"], pane=item["pane"],
+                 question=item["question"], answer="Read", reason="Fine.", by="lead"))
+        self.step(5)
+        key = self.a.digest(item["id"] + ":" + item["digest"])
+        assert self.a.info()["outcomes"][key]["outcome"] == "answered"
+        assert self.a.info()["times"][key][2] != 0
 
 
 if __name__ == "__main__":
