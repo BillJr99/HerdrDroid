@@ -16,6 +16,7 @@ class HerdrApp : Application() {
     override fun onCreate() {
         super.onCreate()
         com.billmongan.herdrdroid.plugins.ShippedPlugins.read = { runCatching { assets.open("shipped.sha256").use { it.readBytes() }.toString(Charsets.UTF_8) }.getOrDefault("") }
+        com.billmongan.herdrdroid.plugins.ShippedPlugins.questionHooks = { assets.open("question_hooks.py").bufferedReader().use { it.readText() } }
         com.billmongan.herdrdroid.plugins.ShippedPlugins.loop = { assets.open("loop-plugin/loop.py").use { it.readBytes() } }
         com.billmongan.herdrdroid.plugins.PluginSpecs.read =
             { key -> runCatching { assets.open("$key-plugin/plugin.toml").use { it.readBytes() }.toString(Charsets.UTF_8) }.getOrNull() }

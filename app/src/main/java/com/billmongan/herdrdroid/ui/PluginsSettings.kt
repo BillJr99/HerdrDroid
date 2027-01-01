@@ -376,12 +376,19 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin, c
             PluginPower(row, state.enabled, busy, worker, service.running(server.id), service.problem(server.id),
                 retry = { checks.check(server.id) },
                 change = { on ->
-                    if (!on && (plugin == AppPlugin.APPROVAL_CODE || plugin == AppPlugin.APPROVAL_QUEUE))
+                    if (plugin == AppPlugin.QUESTIONS) asking = if (on) PluginAct.ENABLE else PluginAct.DISABLE
+                    else if (!on && (plugin == AppPlugin.APPROVAL_CODE || plugin == AppPlugin.APPROVAL_QUEUE))
                         asking = PluginAct.DISABLE
                     else checks.run(server.id, plugin, if (on) PluginAct.ENABLE else PluginAct.DISABLE)
                 })
         }
         val known = checks.known(server.id, plugin)
+        if (!away && plugin == AppPlugin.QUESTIONS && state is PluginState.Installed && state.own == null && !state.theirs) {
+            Text("Questions queue by themselves: " + (state.queueing ?: "unknown"), color = Palette.Ink,
+                modifier = Modifier.testTag("question-hooks-$row"))
+            Text("Only Claude Code queues questions automatically. Other agents keep their usual dialogs.",
+                color = Palette.Muted, fontSize = 13.sp)
+        }
         val previous = checks.previous(server.id, plugin)
         val says = pluginStatus(state, away, work)
         when {
