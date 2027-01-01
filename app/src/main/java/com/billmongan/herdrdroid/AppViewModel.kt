@@ -92,7 +92,6 @@ import com.billmongan.herdrdroid.ui.paneAttention
 import com.billmongan.herdrdroid.ui.pendingMessagePaneIds
 import com.billmongan.herdrdroid.ui.isRunNote
 import com.billmongan.herdrdroid.ui.stuckPaneDraftIds
-import com.billmongan.herdrdroid.ui.wentThrough
 import androidx.compose.runtime.mutableStateMapOf
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.Transcript
@@ -9775,11 +9774,11 @@ class AppViewModel internal constructor(
 
     internal fun flash(text: String) {
         val held = answerAttempt.get()
-        if (held != null) {
+        // 2.3.24: only a run note passes while another answer is held, and it leaves [AnswerAttempt.said] alone, because
+        // that is the held answer's own result. Every other text keeps main's path: it is said when the hold is dropped.
+        if (held != null && !isRunNote(text)) {
             held.said = text
-            // A held answer that is over is said once, when it is dropped. 2.3.24: a run note is over anyway, so it
-            // is not held back for later and it clears itself even while another answer is held.
-            if (!wentThrough(text)) return
+            return
         }
         flashCount++
         // 2.2.19: a refused or unconfirmed send never ends there: Chat offers the terminal's keys ([ChatRawAnswer]).

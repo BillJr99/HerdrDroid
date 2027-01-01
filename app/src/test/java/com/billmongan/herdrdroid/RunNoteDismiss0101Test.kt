@@ -95,6 +95,31 @@ class RunNoteDismiss0101Test {
         }
     }
 
+    /** Fault 2: only a run note passes while an answer is held; "Sent ..." keeps main's wait for the drop. */
+    @Test fun aSentNoteWhileAnAnswerIsHeldWaitsForTheHoldToDrop() = fixture {
+        withHeldAnswer {
+            val attempt = answerAttempt.get()!!
+            vm.flash("Sent 1 to Claude: Yes")
+            assertNull("an ordinary sent note waits, as on main", vm.notice)
+            assertEquals("it is kept as the held answer's result", "Sent 1 to Claude: Yes", attempt.said)
+            pass(9_000)
+            assertNull("and it never shows while the hold lasts", vm.notice)
+        }
+    }
+
+    /** The run note is not the held answer's result, so it leaves [AnswerAttempt.said] alone. */
+    @Test fun aRunNoteWhileAnAnswerIsHeldLeavesTheHeldResultAlone() = fixture {
+        withHeldAnswer {
+            val attempt = answerAttempt.get()!!
+            attempt.said = "held result"
+            vm.flash(commandSent)
+            assertEquals("the note is up at once", commandSent, vm.notice)
+            assertEquals("held result", attempt.said)
+            pass(8_000)
+            assertNull(vm.notice)
+        }
+    }
+
     /** An ordinary note keeps main's five seconds, and a later one still replaces an earlier clear. */
     @Test fun anOrdinaryNoteStillGoesAwayAfterFiveSeconds() = fixture {
         vm.flashNote(TEXT_QUESTION_NEW)

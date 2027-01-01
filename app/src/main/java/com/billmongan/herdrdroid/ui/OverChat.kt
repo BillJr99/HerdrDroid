@@ -39,12 +39,19 @@ internal fun OverChat(notice: String?, onDismiss: () -> Unit, notes: List<String
     }) {
         Column(Modifier.fillMaxWidth().testTag("over-chat")) {
             if (went == null) notice?.let { ErrorBanner(it, onAction = onDismiss) }
-            (listOfNotNull(went) + notes).forEach {
-                Text(it, color = Palette.Muted, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().background(Palette.Ground).padding(horizontal = 16.dp, vertical = 2.dp).polite())
-            }
+            (listOfNotNull(went) + notes).forEach { QuietNote(it) }
         }
     }
+}
+
+/**
+ * 2.3.24: a note that went through, drawn as one quiet line with no button, because it goes away by itself. The chat
+ * ([OverChat]) and a server screen ([ServerBanners]) share it, so both show the same words the same way.
+ */
+@Composable
+internal fun QuietNote(text: String) {
+    Text(text, color = Palette.Muted, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().background(Palette.Ground).padding(horizontal = 16.dp, vertical = 2.dp).polite())
 }
 
 /**
