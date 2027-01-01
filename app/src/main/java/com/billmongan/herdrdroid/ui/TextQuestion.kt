@@ -786,9 +786,14 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
     val ready = q != null && (q.message == settled || again)
     // 2.3.0: the agent went on, and what it asked before still waits.
     val before = if (ready) null else vm.pane(paneId)?.let { p -> vm.prose.of(server, p.copy(status = status ?: p.status)) }?.takeIf { w ->
-        val same = TextQuestion.key(w.question.question) == shown
-        // The log is judged on another thread: until then another agent's message leaves the card, and your own does not.
-        if (q == null) w.moved || same && items?.lastOrNull { it is UserItem }?.let(TextQuestion::saidByYou) == false else same
+        // Waiting on you can read a finished turn before Chat refills its log after compaction.
+        // A local reply to this very message wins while the shared reader catches up.
+        if (q != null) TextQuestion.key(w.question.question) == shown
+        else {
+            val key = w.mark.substringAfter('/')
+            val at = items?.indexOfLast { it is TextItem && it.key == key } ?: -1
+            !staleSession && (at < 0 || items.orEmpty().drop(at + 1).none(TextQuestion::saidByYou))
+        }
     }
     if (vm.prose.checking(server, paneId)) return
     if (ready && (q!!.message == repliedTo || vm.prose.dismissed(server, paneId, q, item) || vm.replyOnItsWay(paneId, items.takeIf { fromLog }))) return

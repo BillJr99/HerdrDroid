@@ -27,6 +27,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.24",
         listOf(
+            WhatsNewItem("See the open question in Chat even while the conversation reloads."),
             WhatsNewItem("Stop Kiro's own working line reading as a draft in its pane."),
             WhatsNewItem("Stop Oh My Pi's shake meter and grey suggestion reading as a draft."),
             WhatsNewItem("Copy the text on the Draft in the pane card to the clipboard."),
