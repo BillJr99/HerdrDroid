@@ -190,7 +190,7 @@ private val TERMINAL_FOOTER = Regex(
         """\n  no:  \1 decide \2 deny --digest \3""" +
         """\n  A secret is masked in it: yes only in a terminal \(an ssh login outside herdr and tmux\), no from anywhere\.""" +
         """(?:\n\nTo answer, with the code from your authenticator:""" +
-        """\n  \1 answer CODE yes 1""" +
+        """\n  \1 answer CODE yes \d+""" +
         """\nIn a chat put ! in front, and send it when the agent is idle, because a code is good for about a minute\.)?\z"""
 )
 
