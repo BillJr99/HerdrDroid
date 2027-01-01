@@ -70,6 +70,25 @@ class QuestionHookTest(unittest.TestCase):
             self.assertIsNone(self.hook())
         self.assertFalse(self.tool.load()[0])
 
+    def test_action_in_option_label_keeps_dialog(self):
+        self.poll()
+        for label in ("Run tests", "Delete files", "Publish release (Recommended)"):
+            self.ask["options"][0]["label"] = label
+            self.assertIsNone(self.hook())
+        self.assertFalse(self.tool.load()[0])
+
+    def test_private_list_needs_login_and_signal_to_refresh_cards(self):
+        args = ["list", "--json", "--private"]
+        env = {"SSH_CONNECTION": "test"}
+        self.tool.run(args, None, env, lambda: ["sshd"], lambda: self.now)
+        self.assertIsNone(self.hook())
+        env["HERDRDROID_QUESTION_CARDS"] = "1"
+        with self.assertRaises(self.tool.Stop):
+            self.tool.run(args, None, env, lambda: ["herdr"], lambda: self.now)
+        self.assertIsNone(self.hook())
+        self.tool.run(args, None, env, lambda: ["sshd"], lambda: self.now)
+        self.assertIsNotNone(self.hook())
+
     def test_no_filing_without_recent_phone_and_worker(self):
         self.assertIsNone(self.hook())
         self.poll({"SSH_CONNECTION": "test"})

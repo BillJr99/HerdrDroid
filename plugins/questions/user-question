@@ -581,7 +581,7 @@ def question_hook(raw, now):
         if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_QUESTIONS:
             return None
         data = dict(card="", holds_work=False, minutes=LIFE_MINUTES, questions=[hook_prompt(q) for q in entries])
-        if any(acts(q["header"]) or acts(q["text"]) or any(acts(o["description"]) for o in q["options"])
+        if any(acts(q["header"]) or acts(q["text"]) or any(acts(o["label"]) or acts(o["description"]) for o in q["options"])
                for q in data["questions"]):
             return None
         _, result, _ = file_question(data, now, hook_agent="claude")
@@ -608,7 +608,7 @@ def listing_command(args, env, names, now, verb):
     items = listing(now, full, env, names, warnings.append)
     err = "\n".join(warnings)
     if "--json" in got:
-        if not full and env.get("HERDRDROID_QUESTION_CARDS") == "1":
+        if env.get("HERDRDROID_QUESTION_CARDS") == "1":
             with contextlib.suppress(Stop, OSError, subprocess.SubprocessError):
                 refuse_agents(env, names)
                 with marker("cards-ready", create=True) as fd:

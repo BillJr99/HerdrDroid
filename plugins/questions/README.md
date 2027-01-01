@@ -134,7 +134,7 @@ You can send a choice to **Waiting on you** while the agent continues other work
 plugin and open the queue on your phone first. The plugin does not change any agent settings.
 
 The phone sets `HERDRDROID_QUESTION_CARDS=1` when its card reader calls `user-question list --json`
-over SSH. The server records the poll time in `cards-ready`. The hook checks that the poll and the
+over SSH, with or without `--private`. The server records the poll time in `cards-ready`. The hook checks that the poll and the
 delivery worker's last update are at most two minutes old and that the worker still holds `delivery.lock`.
 A manual delivery check cannot turn on automatic filing.
 
