@@ -105,8 +105,13 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
         var done = false
         for (id in had.toList()) {
             if (id in want) continue
-            // An answered one waits for its one Send, whatever the server's list says now.
-            if (line(lineKey).item(id)?.state == CardState.ANSWERED) continue
+            // An answered one waits for its one Send, whatever the server's list says now. The server
+            // dropping it is still a change a reader must see, but the answer stays until [sendAll].
+            if (line(lineKey).item(id)?.state == CardState.ANSWERED) {
+                had -= id
+                done = true
+                continue
+            }
             line(lineKey).remove(id)
             had -= id
             done = true

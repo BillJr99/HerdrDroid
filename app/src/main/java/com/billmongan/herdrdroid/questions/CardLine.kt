@@ -99,6 +99,17 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
     /** How many cards can still be opened. */
     fun openableCount(): Int = openable().size
 
+    /**
+     * The card the line shows: the open one while it can still be answered, otherwise the next one that
+     * waits. A gone card keeps its place in the line until it is dismissed, but it is no longer the card on
+     * screen, so the question the pane asks now takes the display.
+     */
+    fun shown(): CardItem? {
+        val open = openId?.let { items[it] }
+        if (open != null && open.openable) return open
+        return openable().firstOrNull()
+    }
+
     /** The cards answered and waiting for the one Send, oldest first (part 9). */
     fun pending(): List<CardItem> = order().filter { it.state == CardState.ANSWERED && !it.gone }
 
@@ -153,9 +164,6 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
     }
 
     /** [item] folds into [was]: one identity, earliest wait, exact source wins, the answer so far is kept. */
-    private fun wasChanged(was: CardItem, item: CardItem): Boolean =
-        was.source != item.source || was.title != item.title || was.blocks != item.blocks || was.exact != item.exact
-
     private fun merge(was: CardItem, item: CardItem, now: Long): CardItem {
         // The answer already given belongs to the question, whichever source repeats it.
         val draft = was.draft.ifEmpty { item.draft }
@@ -172,9 +180,12 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
         val title = if (item.exact && !was.exact) item.title else was.title.ifEmpty { item.title }
         val since = minOf(was.since, item.since)
         val blocks = was.blocks || item.blocks
-        val generation = if (wasChanged(was, item)) was.generation + 1 else was.generation
-        // Filed again: the source asks it once more, so a card marked gone comes back answerable.
-        return CardItem(item.identity, source, blocks, since, exact, title, state, draft, pick, generation, gone = false)
+        // Nothing a reader can see changed, so the generation stands: the same ask filed again by a second
+        // source is not a new card, and a tap aimed at the old one still lands.
+        val folded = CardItem(item.identity, source, blocks, since, exact, title, state, draft, pick,
+            generation = was.generation, gone = false)
+        if (folded == was) return was
+        return folded.copy(generation = was.generation + 1)
     }
 
     /** Puts a new identity in the line, leaving the open card where it is. */

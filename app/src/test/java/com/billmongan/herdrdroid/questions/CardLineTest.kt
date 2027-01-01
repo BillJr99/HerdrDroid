@@ -248,6 +248,19 @@ class CardLineTest {
         assertEquals("q2", line.openId())
     }
 
+    @Test fun theShownCardIsTheOpenOneUntilItGoesAndThenTheNextWaitingOne() {
+        val line = line()
+        line.arrive(chat("q1", 1))
+        line.arrive(chat("q2", 2))
+        assertEquals("q1", line.shown()?.identity)
+        // q1's source went away while it was open: it keeps its place in the line, but it is no longer the
+        // card on screen, so the next question takes the display.
+        line.markGone("q1")
+        assertEquals("q1", line.openId())
+        assertTrue(line.item("q1")!!.gone)
+        assertEquals("q2", line.shown()?.identity)
+    }
+
     @Test fun anAnsweredCardIsNotOpenedByNext() {
         val line = line()
         line.arrive(chat("q1", 1))
