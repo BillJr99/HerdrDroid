@@ -44,6 +44,9 @@ internal data class QuestionPrompt(
 /** One recorded answer: an option label, typed text, or an explicit skip. */
 internal data class QuestionAnswer(val question: Int, val label: String?, val text: String?, val skipped: Boolean = false)
 
+/** A default the agent named for itself, shown as a choice that was never made. */
+internal data class QuestionChoice(val question: Int, val label: String)
+
 /** One question the server holds. [private] ones are shown on the phone only. */
 internal data class QuestionItem(
     val id: String,
@@ -62,6 +65,14 @@ internal data class QuestionItem(
     val delivered: Boolean,
     val acked: Boolean,
     val private: Boolean,
+    /** The choices the agent said it would take with no answer; only a defaulted card has them. */
+    val defaultChoices: List<QuestionChoice> = emptyList(),
+    /** True when the recorded answer is the user's own, not a default. */
+    val isUserAnswer: Boolean = false,
+    val note: String? = null,
+    val delivery: String? = null,
+    val deliveryNote: String? = null,
+    val occupant: List<String> = emptyList(),
 ) {
     /** What a card sorts by: an item that holds an agent up comes first, then the oldest. */
     val sortAt: Long get() = created
@@ -86,7 +97,8 @@ internal data class QuestionItem(
     fun redacted(): QuestionItem = if (!private) this else copy(
         pane = "", tab = "", agent = "", card = "", questions = questions.map {
             QuestionPrompt("[private]", "", emptyList(), multi = false, freeText = false, default = null)
-        }, answers = emptyList(), decidedBy = null,
+        }, answers = emptyList(), decidedBy = null, defaultChoices = emptyList(), isUserAnswer = false,
+        note = null, delivery = null, deliveryNote = null, occupant = emptyList(),
     )
 }
 
@@ -124,17 +136,26 @@ internal fun parseQuestionList(json: String): QuestionList? = runCatching {
     val parsed = all.mapNotNull { row ->
         val id = row.text("id").takeIf { QUESTION_ID.matches(it) } ?: return@mapNotNull null
         val digest = row.text("digest").takeIf { QUESTION_DIGEST.matches(it) } ?: return@mapNotNull null
+        val priv = row.optBoolean("private", false)
         val promptsJson = row.optJSONArray("questions")
+        // A private item redacted for anyone but the app has no words at all; it still counts as a question.
         val prompts = promptsJson?.let { arr -> (0 until arr.length()).mapNotNull { prompt(arr.optJSONObject(it)) } }
-        if (prompts.isNullOrEmpty() || prompts.size != promptsJson.length()) return@mapNotNull null
+        if (prompts == null || (!priv && (prompts.isEmpty() || prompts.size != promptsJson.length()))) return@mapNotNull null
         val answersJson = row.optJSONArray("answers")
         val answers = answersJson?.let { arr -> (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i) }.map(::answer) }.orEmpty()
+        val defaultsJson = row.optJSONArray("default_choices")
+        val defaults = defaultsJson?.let { arr -> (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i) }
+            ?.mapNotNull { o -> o.text("label").takeIf { it.isNotBlank() }?.let { QuestionChoice(o.optInt("question", -1), it) } } }.orEmpty()
+        val occupantJson = row.optJSONArray("occupant")
+        val occupant = occupantJson?.let { arr -> (0 until arr.length()).mapNotNull { i -> if (arr.isNull(i)) null else arr.optString(i) } }.orEmpty()
         QuestionItem(
             id, digest, row.text("pane"), row.text("tab"), row.text("agent"), row.text("card"),
             row.optBoolean("holds_work", false), row.optLong("created"), row.optLong("expires"), row.text("state"),
             prompts, answers,
             row.text("decided_by").ifEmpty { null }, row.optBoolean("delivered", false), row.optBoolean("acked", false),
-            row.optBoolean("private", false),
+            priv, defaultChoices = defaults, isUserAnswer = row.optBoolean("is_user_answer", false),
+            note = row.text("note").ifEmpty { null }, delivery = row.text("delivery").ifEmpty { null },
+            deliveryNote = row.text("delivery_note").ifEmpty { null }, occupant = occupant,
         )
     }
     QuestionList(o.getLong("now"), parsed.distinctBy { it.id })
@@ -160,8 +181,14 @@ private suspend fun Herdr.questionQueue(connection: Any, vararg args: String): E
     return commands?.immediate(command, QUESTION_SECONDS, connection) ?: ssh.execNow(command, QUESTION_SECONDS, connection)
 }
 
-/** The queue's list, or null when the answer is not one. */
-internal suspend fun Herdr.questionQueueList(connection: Any): ExecResult = questionQueue(connection, "list", "--json")
+/**
+ * The queue's list for the app, with the private questions' words: only the app's SSH login may ask for them, and a
+ * server that refuses falls back to the redacted list.
+ */
+internal suspend fun Herdr.questionQueueList(connection: Any): ExecResult {
+    val full = questionQueue(connection, "list", "--json", "--private")
+    return if (full.exit == 0) full else questionQueue(connection, "list", "--json")
+}
 
 /**
  * One answer, sent once. [answers] is the JSON the tool takes on `--answers`, which keeps the choices out of a file

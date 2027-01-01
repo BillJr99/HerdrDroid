@@ -25,12 +25,12 @@ WRAPPERS = ("herdr", "tmux", "screen")
 SYSTEM = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"]
 MAX_QUESTIONS, MAX_OPTIONS = 4, 8
 MAX_OPEN, LIFE_MINUTES, MOST_MINUTES = 8, 24 * 60, 7 * 24 * 60
-KEEP_SECONDS, MAX_RECORDS = 7 * 86400, 400
+KEEP_SECONDS, MAX_RECORDS, MAX_PER_PANE = 7 * 86400, 400, 64
 ID = re.compile(r"QN-[0-9a-f]{8}")
 LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:/+-]{0,63}")
 CARD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
-FORBIDDEN = {"approve", "deny", "allow", "not now"}
-YES_LIKE = {"yes", "no", "ok", "approve", "deny", "allow", "not now", "go", "go ahead", "proceed"}
+FORBIDDEN = re.compile(r"(?i)\b(?:approve|deny|allow|not\s+now)\b")
+YES_LIKE = re.compile(r"(?i)\b(?:yes|no|ok|approve|deny|allow|not\s+now|go|proceed|do\s+it|sure)\b")
 ACTION_WORDS = re.compile(r"(?i)\b(?:run|delete|send|publish|merge|pay|allow|approve|deny|install|reboot)\b")
 CORE_KEYS = ("v", "pane", "tab", "agent", "card", "private", "holds_work", "questions")
 RECORD_KEYS = CORE_KEYS + ("id", "digest", "created", "expires", "state", "answers",
@@ -68,24 +68,43 @@ def canonical(value):
 
 
 def digest(core):
-    """Of the whole question, worked out at each read and never saved: an edited question gets another one."""
+    """Recompute the whole question digest for readers so edits invalidate stale answers."""
     return hashlib.sha256(canonical(core).encode()).hexdigest()
 
 
 # ---- who is asking, from herdr ----
 
 def current_pane():
-    """The calling pane as herdr reports it, or None. Never the environment: an agent can set that."""
+    """The pane id is only a hint. Verify the caller descends from its shell."""
+    pid = os.environ.get("HERDR_PANE_ID", "")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,95}", pid):
+        return None
+    paths = (os.path.join(d, "herdr") for d in [os.path.join(home(), ".local/bin"), os.path.join(home(), "bin"), *SYSTEM])
+    tool = next((f for f in paths if os.path.isfile(f) and os.access(f, os.X_OK)), None)
+    if not tool:
+        return None
+
+    def read(*args):
+        result = subprocess.run([tool, "pane", *args], capture_output=True, check=True, timeout=10,
+                                env={"HOME": home(), "PATH": os.pathsep.join(SYSTEM)})
+        return json.loads(result.stdout)["result"]
+
     try:
-        done = subprocess.run(["herdr", "pane", "current"], capture_output=True, text=True, timeout=10)
-        pane = json.loads(done.stdout)["result"]["pane"]
-        return {"agent": str(pane.get("agent") or ""), "pane": str(pane.get("pane_id") or ""),
-                "tab": str(pane.get("tab_id") or "")}
-    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        info = read("process-info", "--pane", pid)["process_info"]
+        if info["pane_id"] != pid or info["shell_pid"] not in ancestors():
+            return None
+        pane = read("get", pid)["pane"]
+        if pane["pane_id"] != pid or not pane.get("tab_id"):
+            return None
+        agent = str(pane.get("agent") or "")
+        session = (pane.get("agent_session") or {}).get("value")
+        occupant = [agent, str(pane.get("terminal_id") or ""), str(session or "")]
+        return dict(pane=pid, tab=pane["tab_id"], agent=agent, occupant=occupant if all(occupant) else None)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
         return None
 
 
-def parents():
+def ancestors():
     """The names of the programs that this one was started by, nearest first."""
     rows = {}
     ps = next((p for p in ("/usr/bin/ps", "/bin/ps") if os.path.exists(p)), None)
@@ -94,12 +113,16 @@ def parents():
     for row in subprocess.run([ps, "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, check=True).stdout.splitlines():
         pid, parent, name = row.split(None, 2)
         rows[int(pid)] = (int(parent), os.path.basename(name.strip()))
-    names, pid = [], os.getppid()
-    while pid in rows and pid > 1:
+    names, pid = {}, os.getppid()
+    while pid in rows and pid > 1 and pid not in names:
         parent, name = rows[pid]
-        names.append(name)
+        names[pid] = name
         pid = parent
     return names
+
+
+def parents():
+    return list(ancestors().values())
 
 
 def refuse_agents(env, names):
@@ -142,7 +165,7 @@ def marks(path=None):
 
 def is_private(pane, tab, agent, path=None):
     """A mark covers a name family or a tab id; an unresolved pane is private."""
-    if not pane and not tab:
+    if not pane or not tab or not agent:
         return True
     names, panes, server = marks(path)
     if server or pane in panes or tab in panes:
@@ -212,8 +235,11 @@ def queue(now, warn=None):
         fcntl.flock(lock, fcntl.LOCK_EX)
         records, bad = load()
         for name, why in bad:
-            if warn:
-                warn("skipping %s: %s" % (name, why))
+            warning = "skipping %s: %s" % (name, why)
+            if warn is None:
+                print(warning, file=sys.stderr)
+            else:
+                warn(warning)
         before = {k: canonical(v) for k, v in records.items()}
         expire(records, now)
         yield records
@@ -247,36 +273,45 @@ def unsafe(record):
         labels = [str(o["label"]) for o in q["options"]]
         if q.get("default"):
             labels.append(str(q["default"]))
-        if any(label.lower() in YES_LIKE for label in labels):
+        if any(YES_LIKE.search(label) for label in labels):
             return True
-        if acts(q["header"]) or acts(q["text"]):
+        if acts(q["header"]) or acts(q["text"]) or any(acts(o.get("description")) for o in q["options"]):
             return True
     return False
 
 
 def expire(records, now):
-    """An open question past its time ends. A complete, harmless default becomes its own state, never an answer."""
+    """An open question past its time ends. A complete, harmless default is its own state, never an answer: the
+    choice goes to `default_choices` and `answers` stays empty, so nothing reads it as the user's reply."""
     for record in records.values():
         if record["state"] != "open" or now < record["expires"]:
             continue
-        chosen = [{"question": i, "label": q["default"], "text": None, "skipped": False}
+        chosen = [{"question": i, "label": q["default"]}
                   for i, q in enumerate(record["questions"]) if q.get("default")]
         if not record["holds_work"] and len(chosen) == len(record["questions"]) and not unsafe(record):
-            record.update(state="defaulted", answers=chosen, decided_by="default", decided_at=int(now))
+            record.update(state="defaulted", answers=[], default_choices=chosen,
+                          note=DEFAULT_NOTE.strip(), decided_by="default", decided_at=int(now))
         else:
             record["state"] = "expired"
 
 
 def prune(records, now):
-    """Withdrawn, defaulted and old finished records go after a week, and the store keeps a total cap."""
-    for ident, record in list(records.items()):
-        ended = record["state"] != "open" and now - ended_at(record) > KEEP_SECONDS
-        unread = record["state"] == "answered" and not record["acked"] and now - ended_at(record) > KEEP_SECONDS
-        if ended or unread:
+    """Apply the pane limit first. Keep open questions and prefer unread answers."""
+    def trim(rows, limit):
+        ended = [r for r in rows if r["state"] != "open"]
+        ended.sort(key=lambda r: (r["state"] == "answered" and not r.get("acked"), ended_at(r)))
+        for record in ended[:max(0, len(rows) - limit)]:
+            del records[record["id"]]
+
+    panes = {}
+    for ident, r in list(records.items()):
+        if r["state"] != "open" and now - ended_at(r) > KEEP_SECONDS:
             del records[ident]
-    ended_rows = sorted((r for r in records.values() if r["state"] != "open"), key=ended_at)
-    while len(records) > MAX_RECORDS and ended_rows:
-        del records[ended_rows.pop(0)["id"]]
+        elif r.get("pane"):
+            panes.setdefault(r["pane"], []).append(r)
+    for rows in panes.values():
+        trim(rows, MAX_PER_PANE)
+    trim(list(records.values()), MAX_RECORDS)
 
 
 # ---- what the app sees ----
@@ -293,12 +328,23 @@ def line(text):
 def item(record, now, full):
     """A question for the app; a private one keeps only its place in the list."""
     status = status_of(record, now)
-    priv = is_private(record["pane"], record["tab"], record["agent"])
+    priv = record["private"] or is_private(record["pane"], record["tab"], record["agent"])
     if priv and not full:
         return {"id": record["id"], "status": status, "private": True}
     row = {k: record[k] for k in ("id", "pane", "tab", "agent", "card", "holds_work", "created", "expires",
                                   "state", "questions", "answers", "decided_by", "delivered", "acked")}
-    row.update(status=status, private=priv, digest=digest({k: record[k] for k in CORE_KEYS}))
+    user_answer = status == "answered" and record["decided_by"] == "app"
+    row.update(status=status, private=priv, digest=digest({k: record[k] for k in CORE_KEYS}),
+               is_user_answer=user_answer, default_choices=[], note=None,
+               delivery=record.get("delivery", "answered") if user_answer else None,
+               delivery_note=record.get("delivery_note"))
+    if not user_answer:
+        row["answers"] = []
+    if status == "defaulted":
+        # Older records stored the fallback in answers.
+        choices = record.get("default_choices") or record["answers"]
+        row["default_choices"] = [dict(question=a["question"], label=a["label"]) for a in choices]
+        row["note"] = DEFAULT_NOTE + ", ".join(line(a["label"]) for a in choices)
     return row
 
 
@@ -308,7 +354,7 @@ def told(row, now):
         return "Question from %s: %s  %s  (private)" % (line(row["agent"]) or "an agent", line(row["id"]), line(row["status"]))
     rows = ["Question from %s: %s  %s" % (line(row["agent"]) or "an agent", line(row["id"]), line(row["status"]))]
     if row["status"] == "defaulted":
-        rows.append(DEFAULT_NOTE + "; ".join(line(a["label"]) for a in row["answers"]))
+        rows.append(row["note"])
     elif row["status"] == "open":
         rows.append("  ends in %d min" % (max(0, row["expires"] - int(now)) // 60))
     for i, q in enumerate(row["questions"], 1):
@@ -351,7 +397,7 @@ def question(raw, where):
             raise Stop(USAGE, "%s option %d is not an option" % (where, i))
         label = option.get("label")
         if not isinstance(label, str) or not LABEL.fullmatch(label) or label in seen \
-                or label.lower() in FORBIDDEN:
+                or FORBIDDEN.search(label):
             raise Stop(USAGE, "%s option %d has no usable label" % (where, i))
         seen.add(label)
         description = option.get("description", "")
@@ -414,13 +460,15 @@ def options(args, names, flags=()):
     return found
 
 
-def identity_or_private():
-    """(pane, tab, agent, private) from herdr; unresolvable is private."""
+def identity():
     who = current_pane()
-    if who is None:
-        return "", "", "", True
-    pane, tab, agent = who["pane"], who["tab"], who["agent"]
-    return pane, tab, agent, is_private(pane, tab, agent)
+    if not who or not who["pane"] or not who["tab"]:
+        raise Stop(LOGIN, "the asking pane could not be verified")
+    return who["pane"], who["tab"], who["agent"], who.get("occupant")
+
+
+def same_asker(record, pane, tab, agent, occupant):
+    return (record["pane"], record["tab"], record["agent"], record.get("occupant")) == (pane, tab, agent, occupant)
 
 
 def ask(args, read_file, env, now):
@@ -428,33 +476,35 @@ def ask(args, read_file, env, now):
     if set(got) != {"--file"}:
         raise Stop(USAGE, USAGE_TEXT)
     data = question_file(got["--file"])
-    pane, tab, agent, priv = identity_or_private()
+    pane, tab, agent, occupant = identity()
+    priv = is_private(pane, tab, agent)
     core = {"v": 1, "pane": pane, "tab": tab, "agent": agent, "card": data["card"],
             "private": priv, "holds_work": data["holds_work"], "questions": data["questions"]}
     given = digest(core)
-    key = pane or tab
     with queue(now) as records:
         prune(records, now)
         for record in records.values():
-            if record["state"] == "open" and (record["pane"] or record["tab"]) == key and record["digest"] == given:
+            if record["state"] == "open" and same_asker(record, pane, tab, agent, occupant) and record["digest"] == given:
                 return 0, json.dumps({"v": 1, "id": record["id"], "digest": given,
                                       "expires": record["expires"], "authorization": AUTHORIZATION}), ""
-        if sum(r["state"] == "open" and (r["pane"] or r["tab"]) == key for r in records.values()) >= MAX_OPEN:
+        if sum(r["state"] == "open" and r["pane"] == pane for r in records.values()) >= MAX_OPEN:
             raise Stop(TROUBLE, "this pane already has %d open questions" % MAX_OPEN)
+        if sum(r["state"] == "open" for r in records.values()) >= MAX_RECORDS:
+            raise Stop(TROUBLE, "the question queue is full")
         ident = "QN-" + secrets.token_hex(4)
         while ident in records:
             ident = "QN-" + secrets.token_hex(4)
         record = {"id": ident, "digest": given, "created": int(now), "expires": int(now) + 60 * data["minutes"],
-                  "state": "open", "answers": [], "decided_by": None, "delivered": False, "acked": False, **core}
+                  "occupant": occupant, "state": "open", "answers": [], "decided_by": None, "delivered": False, "acked": False, **core}
         records[ident] = record
         return 0, json.dumps({"v": 1, "id": ident, "digest": given, "expires": record["expires"],
                               "authorization": AUTHORIZATION}), ""
 
 
-def listing(now, full, env, names):
+def listing(now, full, env, names, warn=None):
     if full:
         refuse_agents(env, names)
-    with queue(now) as records:
+    with queue(now, warn) as records:
         prune(records, now)
         items = [item(r, now, full) for r in sorted(records.values(), key=lambda r: r["created"])]
     return items
@@ -463,11 +513,13 @@ def listing(now, full, env, names):
 def listing_command(args, env, names, now, verb):
     got = options(args, (), ("--json", "--private"))
     full = "--private" in got
-    items = listing(now, full, env, names)
+    warnings = []
+    items = listing(now, full, env, names, warnings.append)
+    err = "\n".join(warnings)
     if "--json" in got:
-        return 0, json.dumps({"v": 1, "now": int(now), "items": items}), ""
+        return 0, json.dumps({"v": 1, "now": int(now), "items": items, "skipped": len(warnings)}), err
     waiting = [told(i, now) for i in items if i["status"] == "open" and not i.get("private")]
-    return 0, "\n\n".join(waiting) or "Nothing is waiting.", ""
+    return 0, "\n\n".join(waiting) or "Nothing is waiting.", err
 
 
 def show(args, env, names, now):
@@ -490,14 +542,12 @@ def show(args, env, names, now):
 def withdraw(args, env, now):
     if len(args) != 1 or not ID.fullmatch(args[0]):
         raise Stop(USAGE, USAGE_TEXT)
-    pane, tab, _, _ = identity_or_private()
-    if not pane and not tab:
-        raise Stop(LOGIN, "the asking pane could not be resolved")
+    who = identity()
     with queue(now) as records:
         record = records.get(args[0])
         if record is None:
             raise Stop(GONE, "there is no such question")
-        if (record["pane"] or record["tab"]) != (pane or tab):
+        if not same_asker(record, *who):
             raise Stop(LOGIN, "only the pane that asked can withdraw it")
         if record["state"] != "open":
             raise Stop(CLOSED, "is already %s" % status_of(record, now))
@@ -508,14 +558,12 @@ def withdraw(args, env, now):
 def ack(args, env, now):
     if len(args) != 1 or not ID.fullmatch(args[0]):
         raise Stop(USAGE, USAGE_TEXT)
-    pane, tab, _, _ = identity_or_private()
-    if not pane and not tab:
-        raise Stop(LOGIN, "the asking pane could not be resolved")
+    who = identity()
     with queue(now) as records:
         record = records.get(args[0])
         if record is None:
             raise Stop(GONE, "there is no such question")
-        if (record["pane"] or record["tab"]) != (pane or tab):
+        if not same_asker(record, *who):
             raise Stop(LOGIN, "only the pane that asked can acknowledge it")
         if record["state"] != "answered":
             raise Stop(CLOSED, "there is no answer to acknowledge yet")
@@ -552,7 +600,7 @@ def answer(args, read_file, env, names, now):
         record = records.get(args[0])
         if record is None:
             raise Stop(GONE, "there is no such question")
-        if args[2] != record["digest"]:
+        if args[2] != record["digest"] or args[2] != digest({k: record[k] for k in CORE_KEYS}):
             raise Stop(GONE, "the question has changed or is gone. Look at the list again.")
         if status_of(record, now) != "open":
             raise Stop(CLOSED, "is already %s" % status_of(record, now))
@@ -582,6 +630,8 @@ def answer(args, read_file, env, names, now):
             raise Stop(USAGE, "every question needs an answer or an explicit skip")
         for at in set(ats):
             mine = [c for c in chosen if c["question"] == at]
+            if len(mine) > 1 and any(c["skipped"] for c in mine):
+                raise Stop(USAGE, "a skipped question cannot have another answer")
             labels = [c["label"] for c in mine if c["label"] is not None]
             if not record["questions"][at]["multi"] and len(mine) > 1:
                 raise Stop(USAGE, "question %d takes one answer" % (at + 1))

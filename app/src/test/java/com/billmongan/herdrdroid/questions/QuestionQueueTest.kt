@@ -29,11 +29,24 @@ class QuestionQueueTest {
         assertTrue(questionIdentity("w9:p1", q).endsWith("|Shipit"))
     }
 
-    @Test fun aDefaultedItemIsNotAnAnswer() {
-        val list = parseQuestionList(item(state = "defaulted").replace("\"answers\":[]", "\"answers\":[{\"question\":0,\"label\":\"No\",\"text\":null,\"skipped\":false}]"))!!
-        val q = list.items.single()
+    @Test fun aDefaultedItemKeepsItsChoicesOutOfTheAnswers() {
+        val json = item(state = "defaulted").replace("\"answers\":[]",
+            "\"answers\":[],\"default_choices\":[{\"question\":0,\"label\":\"No\"}],\"note\":\"No answer from the user.\",\"is_user_answer\":false")
+        val q = parseQuestionList(json)!!.items.single()
         assertTrue(q.defaulted)
-        assertEquals("No", q.answers.single().label)
+        assertFalse(q.isUserAnswer)
+        assertEquals(emptyList<QuestionAnswer>(), q.answers)
+        assertEquals(listOf("No"), q.defaultChoices.map { it.label })
+        assertEquals("No answer from the user.", q.note)
+    }
+
+    @Test fun anAnswerTheUserGaveIsMarkedAndCarriesDelivery() {
+        val json = item().replace("\"state\":\"open\"",
+            "\"state\":\"answered\",\"decided_by\":\"app\",\"is_user_answer\":true,\"delivery\":\"sent\",\"delivery_note\":\"to the pane\"")
+        val q = parseQuestionList(json)!!.items.single()
+        assertTrue(q.isUserAnswer)
+        assertEquals("sent", q.delivery)
+        assertEquals("to the pane", q.deliveryNote)
     }
 
     @Test fun aPrivateItemKeepsItsWordsForThePhoneAndRedactsForALog() {

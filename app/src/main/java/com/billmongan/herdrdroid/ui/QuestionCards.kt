@@ -92,6 +92,9 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow) {
             if (item.holdsWork) Text("This agent is waiting on this question.", color = Palette.OrangeInk, fontSize = 12.sp)
             if (item.defaulted) {
                 QuestionDefaulted(item)
+            } else if (item.isUserAnswer) {
+                Text("Answered by the user.", color = Palette.Ink, fontSize = 13.sp,
+                    modifier = Modifier.testTag("question-user-answer-${item.id}"))
             } else {
                 item.questions.forEachIndexed { i, q -> QuestionField(i, q, draft) { copy -> draft = copy } }
             }
@@ -112,7 +115,8 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow) {
                             }
                         }
                     }
-                }, enabled = !sent && !item.defaulted, modifier = Modifier.testTag("question-answer-${item.id}")) { Text("Answer") }
+                }, enabled = !sent && !item.defaulted && !item.isUserAnswer,
+                    modifier = Modifier.testTag("question-answer-${item.id}")) { Text("Answer") }
             }
         }
     }
@@ -121,8 +125,8 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow) {
 /** A defaulted card says so in words; it never reads as an answer Bill gave. */
 @Composable
 internal fun QuestionDefaulted(item: QuestionItem) {
-    Text("No answer from the user. The agent goes on with its default: " +
-        item.answers.joinToString("; ") { it.label ?: it.text ?: "skipped" },
+    val choices = item.defaultChoices.map { it.label }.ifEmpty { item.answers.mapNotNull { it.label ?: it.text } }
+    Text("No answer from the user. The agent goes on with its default: " + choices.joinToString("; "),
         color = Palette.Ink, fontSize = 13.sp, modifier = Modifier.testTag("question-defaulted-${item.id}"))
 }
 
