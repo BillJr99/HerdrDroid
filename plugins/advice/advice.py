@@ -695,12 +695,55 @@ SESSION_ROOTS = {
 }
 
 
+_SESSION_PATH_CACHE = {}
+
+
+def _resolve_session_path(p):
+    """H1b: resolve kind=='path' only when its real path is a regular .jsonl file inside this agent's SESSION_ROOTS."""
+    sess = p.get("agent_session")
+    if not isinstance(sess, dict) or sess.get("kind") != "path":
+        return None
+    val = sess.get("value")
+    if not isinstance(val, str) or not val.endswith(".jsonl"):
+        return None
+    agent = (p.get("agent") or "").lower().split("-")[0]
+    roots = SESSION_ROOTS.get(agent, ())
+    if not roots:
+        return None
+    try:
+        cand = Path(val)
+        if not cand.is_absolute():
+            return None
+        real = Path(os.path.realpath(cand))
+        if real.suffix != ".jsonl" or not real.is_file():
+            return None
+        st = os.lstat(real)
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        for rel in roots:
+            base = Path(os.path.realpath(HOME / rel))
+            try:
+                rel_parts = real.relative_to(base).parts
+            except ValueError:
+                continue
+            if rel_parts and not any(part.startswith(".") or re.search(r"(?i)secret|cred|token", part) for part in rel_parts):
+                return real
+    except OSError:
+        return None
+    return None
+
+
 def session_value(p):
-    """H1: read herdr's agent_session.value (with kind checked); fall back to session_id only if present."""
+    """H1/H1b: read herdr's agent_session.value (id or validated path stem); fall back to session_id if present."""
     sess = p.get("agent_session")
     if isinstance(sess, dict):
-        val = sess.get("value")
         kind = sess.get("kind")
+        if kind == "path":
+            resolved = _resolve_session_path(p)
+            if resolved is not None and re.fullmatch(r"[A-Za-z0-9._-]{1,128}", resolved.stem):
+                return resolved.stem
+            return ""
+        val = sess.get("value")
         if isinstance(val, str) and (kind is None or isinstance(kind, str)) and re.fullmatch(r"[A-Za-z0-9._-]{4,128}", val):
             return val
     sid = p.get("session_id")
@@ -710,23 +753,35 @@ def session_value(p):
 
 
 def _find_session_file(p):
+    sess = p.get("agent_session")
+    if isinstance(sess, dict) and sess.get("kind") == "path":
+        return _resolve_session_path(p)
     sid = session_value(p)
     if not sid:
         return None
     agent = (p.get("agent") or "").lower().split("-")[0]
+    cache_key = (str(HOME), p.get("pane_id") or "", agent, sid)
+    cached = _SESSION_PATH_CACHE.get(cache_key)
+    if cached is not None:
+        if cached.is_file():
+            return cached
+        _SESSION_PATH_CACHE.pop(cache_key, None)
     for rel in SESSION_ROOTS.get(agent, ()):
         base = HOME / rel
         if not base.is_dir():
             continue
         for cand in (base / (sid + ".jsonl"),):
             if cand.is_file():
+                _SESSION_PATH_CACHE[cache_key] = cand
                 return cand
         try:
             for root, dirs, files in os.walk(base):
                 dirs[:] = [d for d in dirs if not d.startswith(".") and not re.search(r"(?i)secret|cred|token", d)]
                 for name in files:
                     if name == sid + ".jsonl" or (sid in name and name.endswith(".jsonl")):
-                        return Path(root) / name
+                        found = Path(root) / name
+                        _SESSION_PATH_CACHE[cache_key] = found
+                        return found
         except OSError:
             continue
     return None

@@ -870,6 +870,72 @@ class ReviewFixH1H2M1M4L1(CoverageRig):
         self.assertNotIn(old_key, self.w.asked_by, "L1: asked_by not pruned after 7 days")
         self.assertNotIn(old_key, self.w.lead_asked, "L1: lead_asked not pruned after 7 days")
 
+    def test_h1b_omp_kind_path_finds_questions_and_rejects_escape_paths(self):
+        import os
+        from unittest.mock import patch
+        # Real omp session path form: <home>/.omp/agent/sessions/<folder>/<time>_<uuid>.jsonl
+        omp_dir = self.root / ".omp" / "agent" / "sessions" / "work"
+        omp_dir.mkdir(parents=True, exist_ok=True)
+        omp_file = omp_dir / "20261231_omp-uuid-1.jsonl"
+        o_use = {"message": {"role": "assistant", "content": [
+            {"type": "toolCall", "id": "omp_p1", "name": "ask", "arguments": {"questions": [
+                {"question": "Which mode?", "options": ["Fast", "Safe"]},
+                {"question": "Keep logs?", "options": ["Yes", "No"]},
+            ]}}
+        ]}}
+        omp_file.write_text(json.dumps(o_use) + "\n")
+        omp_p = self.pane("o", "omp", "blocked")
+        omp_p["agent_session"] = dict(agent="omp", kind="path", source="omp", value=str(omp_file))
+        with patch("os.walk", side_effect=AssertionError("kind=path must not walk folders")):
+            items = self.a.session_questions(omp_p, "Which mode?\n○ Fast\n○ Safe")
+        self.assertEqual(2, len(items or []), "H1b: omp kind=path did not find both questions")
+        self.assertEqual("20261231_omp-uuid-1", self.a.session_value(omp_p))
+        self.assertIn("20261231_omp-uuid-1", self.a.auto_identity(omp_p))
+
+        # 1) Path outside root -> None
+        outside = self.root / "outside.jsonl"
+        outside.write_text(json.dumps(o_use) + "\n")
+        bad_out = dict(omp_p, agent_session=dict(agent="omp", kind="path", source="omp", value=str(outside)))
+        self.assertIsNone(self.a.session_questions(bad_out, "Which mode?\n○ Fast\n○ Safe"))
+        self.assertEqual("", self.a.session_value(bad_out))
+
+        # 2) Symlink inside root pointing outside root -> None
+        sym = omp_dir / "escape.jsonl"
+        os.symlink(outside, sym)
+        bad_sym = dict(omp_p, agent_session=dict(agent="omp", kind="path", source="omp", value=str(sym)))
+        self.assertIsNone(self.a.session_questions(bad_sym, "Which mode?\n○ Fast\n○ Safe"))
+        self.assertEqual("", self.a.session_value(bad_sym))
+
+        # 3) Missing file -> None
+        bad_miss = dict(omp_p, agent_session=dict(agent="omp", kind="path", source="omp", value=str(omp_dir / "missing.jsonl")))
+        self.assertIsNone(self.a.session_questions(bad_miss, "Which mode?\n○ Fast\n○ Safe"))
+        self.assertEqual("", self.a.session_value(bad_miss))
+
+        # 4) Claude path passed on omp pane -> None
+        claude_file = self.root / ".claude" / "projects" / "proj" / "c1.jsonl"
+        claude_file.parent.mkdir(parents=True, exist_ok=True)
+        claude_file.write_text(json.dumps(o_use) + "\n")
+        bad_claude = dict(omp_p, agent_session=dict(agent="omp", kind="path", source="omp", value=str(claude_file)))
+        self.assertIsNone(self.a.session_questions(bad_claude, "Which mode?\n○ Fast\n○ Safe"))
+        self.assertEqual("", self.a.session_value(bad_claude))
+
+    def test_l_session_file_lookup_is_cached_and_dropped_when_removed(self):
+        from unittest.mock import patch
+        sid = "sess-cache-1"
+        p = self._real_pane("q", "claude", "blocked", sid)
+        path = self.root / ".claude" / "projects" / "nested" / f"{sid}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}\n")
+        found1 = self.a._find_session_file(p)
+        self.assertEqual(path, found1)
+        # Second lookup uses cache without walking the directory.
+        with patch("os.walk", side_effect=AssertionError("second lookup must use cached path")):
+            found2 = self.a._find_session_file(p)
+        self.assertEqual(path, found2)
+        # Removing the file drops the cache entry and returns None.
+        path.unlink()
+        self.assertIsNone(self.a._find_session_file(p))
+
 
 if __name__ == "__main__":
     unittest.main()
