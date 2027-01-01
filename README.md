@@ -825,7 +825,7 @@ The open chat, watcher and server list share one SSH connection per saved login.
 
 ## Plugins
 
-A plugin is a small program that runs on your server and adds something to the app. Every plugin is optional, and the app never installs or updates one by itself. This repository has nine plugins.
+A plugin is a small program that runs on your server and adds something to the app. Every plugin is optional, and the app never installs or updates one by itself. This repository has ten plugins.
 
 If the connection changes while you open Plugins, the app checks the list once more over the new connection. If the connection changes again, tap **Retry**. The app repeats only the check. It never repeats an install, update or removal.
 
@@ -839,9 +839,10 @@ If the connection changes while you open Plugins, the app checks the list once m
 | **Approvals** ([README](plugins/approvals/README.md)) | Tells the app at once when a request comes to the server's approval queue or leaves it, and sends your answers with a code where the app can't do that itself. It also lets the app tell agents how to ask you, and that needs no queue | herdr, Python 3 | Its own page has [**Tell agents how you answer**](#telling-agents-how-you-answer) for each server, the notice schedule and **Tell them now** | `install_plugin approvals` |
 | **Approval code** ([README](plugins/approval-code/README.md)) | Makes the key for your authenticator app and checks its 6-digit codes. **Run as me** needs it, and an approval queue can ask it for a code | herdr, Python 3 at `/usr/bin/python3`, `ps` | Its own page has [Approval code and Run as me](#approval-code). Create, replace or copy a code there | `install_plugin approval-code`, then [the link](plugins/approval-code/README.md#by-hand) |
 | **Approval queue** ([README](plugins/approval-queue/README.md)) | Keeps the requests that agents file for your approval, and your answers. For a server that has no queue of its own | herdr, Python 3 at `/usr/bin/python3`, `ps` | Its own page lists the controls for each server. See requests in **Waiting on you** and the chat that asked | `install_plugin approval-queue`, then [the link](plugins/approval-queue/README.md#install-update-and-remove) |
+| **Questions** ([README](plugins/questions/README.md)) | Queues questions while the agent works and returns your answer when its editor is clear | herdr, Python 3 at `/usr/bin/python3`, `ps` | Its own page lists the controls for each server. See questions in **Waiting on you** | `install_plugin questions` |
 | **Hermes bridge** ([README](plugins/herdr-bridge/README.md)) | Lets herdr and the app answer the approvals and questions that Hermes asks in Telegram | Hermes | Its own page lists the controls for each server. Use the answer buttons in the Hermes Telegram tab | [these lines](#the-hermes-bridge-by-hand) |
 
-The first eight run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A server that uses `herdr-core` can't run the herdr plugins.
+The first nine run in herdr 0.9.5 or newer. The Hermes bridge runs in Hermes. A server that uses `herdr-core` can't run the herdr plugins.
 
 ### Install from the app
 
@@ -956,6 +957,7 @@ The command for each plugin is in the last column of [the table above](#plugins)
 | **Approvals** | `echo '{}' \| python3 "$(linked approvals)/approvals.py" info` | `herdr plugin unlink herdrdroid.approvals` |
 | **Approval code** | `~/.local/bin/user-totp info` | `herdr plugin unlink herdrdroid.approval-code`, then `rm ~/.local/bin/user-totp` if it is a link to the plugin |
 | **Approval queue** | `~/.local/bin/user-ask-queue info` | `herdr plugin unlink herdrdroid.approval-queue`, then `rm ~/.local/bin/user-ask-queue` if it is a link to the plugin |
+| **Questions** | `~/.local/bin/user-question info` | `herdr plugin unlink herdrdroid.questions`, then `rm ~/.local/bin/user-question` if it is a link to the plugin |
 | **Hermes bridge** | `hermes plugins list --json --user` | `hermes plugins disable herdr-bridge` |
 
 `linked` prints the plugin's folder when herdr has it. `info` prints `"ok": true` when the plugin runs. An install by hand turns on nothing in the app: turn on the switch under the plugin there.
@@ -1114,6 +1116,7 @@ A plugin runs as your own user on the server, with that user's rights. This is w
 - **Approvals** starts the server's approval tool. It decides nothing by itself: every answer needs a code from your authenticator, which only that tool checks. It keeps no code. It can prepare a notice with the displayed request for the coordinator.
 - **Approval code** makes the key for your codes on the server when you set one up, keeps it in your home folder, and checks codes. It uses no network. A program that runs as your user can read the key. See [what it does not stop](plugins/approval-code/README.md#what-it-does-not-stop).
 - **Approval queue** saves requests and your answers in your home folder, and starts the code tool to check a code. It runs no requested command and uses no network. A program that runs as your user can change the queue. See [what it does not stop](plugins/approval-queue/README.md#what-it-does-not-stop).
+- **Questions** saves questions and answers on the server. Before sending an answer it checks the privacy settings, the agent session and the visible editor. Other programs running as your user can read the files. See [how answers reach the agent](plugins/questions/README.md#answer-delivery).
 - **Hermes bridge** runs inside the Hermes gateway. It lets herdr and the app answer there, and writes a short note in the chat after each such answer. It never answers by itself.
 
 ## What HerdrDroid saves on your server
@@ -1159,6 +1162,7 @@ The scripts that read chats, usage and screens run from memory and are not saved
 | <a id="saves-approvals"></a>Approvals | None | Nothing | Never | Nothing | No | The requests and answers belong to your approval tool, which has its own store |
 | <a id="saves-approval-code"></a>Approval code | `~/.local/state/user-totp/` with `state.json` and `lock`, and the link `~/.local/bin/user-totp` | The key behind your codes, the last used codes and the times of wrong ones. The link points to the plugin's program | The key when you set up a code, on the server itself or copied from another server of yours. The link when you install the plugin | Under 1 KB. **Remove** deletes the link and leaves the key | **Yes, very.** Only your user can open it | Your codes stop working there. Create a new one in the app |
 | <a id="saves-approval-queue"></a>Approval queue | `~/.local/state/user-ask-queue/` with `state.json` and `lock`, and the link `~/.local/bin/user-ask-queue`. The program is in `~/.local/share/herdrdroid/plugins/approval-queue` | Each request with its command as the agent gave it, and your answer | At the first request or read of the queue. The link when you install the plugin | A request goes a week after it ended. **Remove** deletes the link and leaves the rest | **Yes.** Only your user can open it | Open requests and answers are lost |
+| <a id="saves-questions"></a>Questions | `~/.local/state/herdr/plugins/herdrdroid.questions/`, including `lock` for queue changes and `delivery.lock` for the sender, and the link `~/.local/bin/user-question`. The program is in `~/.local/share/herdrdroid/plugins/questions` | Questions, options, answers and the asking session | At the first question or answer. The link when you install the plugin | Finished questions stay up to a week, subject to the [queue limits](plugins/questions/README.md#the-stored-question). **Remove** deletes the link and leaves the rest | **Yes.** Only your user can open it | Open questions and answers are lost |
 | <a id="saves-herdr-bridge"></a>Hermes bridge | None. Hermes notes in its own settings that the plugin is on | Nothing. Its marks are in memory for a short time | Never | Nothing | No | Hermes keeps the conversations in its own store |
 
 herdr also keeps its own list of linked plugins and a log of the plugin commands it ran.
@@ -1172,6 +1176,7 @@ rm -r ~/.herdrdroid ~/.cache/herdrdroid ~/.local/share/herdrdroid
 rm -r ~/.hermes/plugins/herdr-bridge
 rm -r ~/.local/state/user-totp                          # the key for your codes
 rm -r ~/.local/state/user-ask-queue                     # requests and answers
+rm -r ~/.local/state/herdr/plugins/herdrdroid.questions  # questions and answers
 rm -r ~/.local/state/herdr/plugins/herdrdroid.cogload ~/.local/state/herdr/plugins/herdrdroid.hermes-telegram
 rm -r "$(herdr plugin config-dir herdrdroid.board)"
 rm -r ~/.local/state/herdr/plugins/herdrdroid.board    # the board: every card and its history

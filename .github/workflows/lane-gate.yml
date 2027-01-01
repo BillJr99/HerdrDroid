@@ -225,7 +225,7 @@ jobs:
       - name: Recommendation, board, load, bridge and loop plugin tests
         run: |
           pids=(); bad=0
-          for f in plugins/{advice,board,cogload,herdr-bridge,loop}/tests/test_*.py; do
+          for f in plugins/{advice,board,cogload,herdr-bridge,loop,questions}/tests/test_*.py; do
             (cd "$(dirname "$f")" && timeout 300 python3 -I -m unittest discover -s . -p "$(basename "$f")") & pids+=($!)
           done
           for p in "${pids[@]}"; do wait "$p" || bad=1; done
