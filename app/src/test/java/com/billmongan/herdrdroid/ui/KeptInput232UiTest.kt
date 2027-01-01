@@ -200,7 +200,7 @@ class KeptInput232UiTest {
     }
 
     @Test fun aTurnKeepsTheUnsentLineAndSendClearsIt() = rig {
-        val t = AskTerminal(request())
+        val t = AskTerminal(request()).apply { text = "Custom prompt: " }
         val sent = mutableListOf<String>()
         val page = page { AskTerminalDialog(t, "Demo", { sent += it }, {}) }
         rule.onNodeWithTag("queue-terminal-line").performTextInput("yes")
