@@ -167,7 +167,8 @@ internal fun parsePluginInfo(response: JSONObject, id: String): PluginInfo? {
     val matches = (0 until plugins.length()).mapNotNull { plugins.optJSONObject(it) }.filter { it.opt("plugin_id") == id }
     val entry = matches.singleOrNull() ?: return PluginInfo(installed = matches.isNotEmpty(), enabled = false, root = null, version = null)
     val version = (entry.opt("version") as? String)?.trim()?.ifBlank { null }
-    val enabled = entry.opt("enabled") as? Boolean ?: return null
+    // Version 1.0.0 predates the enabled flag. A newer incomplete reply cannot establish the user's choice.
+    val enabled = entry.opt("enabled") as? Boolean ?: if (!entry.has("enabled") && version == "1.0.0") true else return null
     val actions = entry.optJSONArray("actions") ?: JSONArray()
     return PluginInfo(
         installed = true,

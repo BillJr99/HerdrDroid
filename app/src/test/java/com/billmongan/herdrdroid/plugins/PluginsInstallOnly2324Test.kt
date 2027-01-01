@@ -189,8 +189,14 @@ class PluginsInstallOnly2324Test {
 
     // ---- Real Python program tests in temp HOME with fake herdr that demands a real manifest ----
 
-    private class RealHarness : AutoCloseable {
-        val home: File = Files.createTempDirectory("switch-real-home").toFile()
+    private class RealHarness(linkedParent: Boolean = false) : AutoCloseable {
+        private val temp = Files.createTempDirectory("switch-real-home").toFile()
+        private val alias = File(temp, "homes")
+        val home: File = if (!linkedParent) temp else {
+            val real = File(temp, "real").apply { mkdirs() }
+            Files.createSymbolicLink(alias.toPath(), real.toPath())
+            File(alias, "user").apply { mkdirs() }
+        }
         val herdrBin: File = File(home, "fake herdr")
         val stateFile: File = File(home, ".fake-herdr-state.json")
         val herdr: Herdr = Herdr(AskSide("real").ssh, herdrBin.path, Backend.TUI, null, AskSide("real"))
@@ -291,7 +297,10 @@ sys.exit(2)
             return proc.waitFor() to out.trim()
         }
 
-        override fun close() { home.deleteRecursively() }
+        override fun close() {
+            if (Files.isSymbolicLink(alias.toPath())) alias.delete()
+            temp.deleteRecursively()
+        }
     }
 
     private fun approvalsFiles(version: String = "1.2.0", infoOk: Boolean = true): Map<String, String> = mapOf(
@@ -504,6 +513,8 @@ sync = os.fsync
 def traced(fd):
     with open(os.path.join(HOME, "sync"), "a") as log:
         print(os.readlink("/proc/self/fd/" + str(fd)), file=log)
+    if stat.S_ISDIR(os.fstat(fd).st_mode):
+        raise OSError(errno.ENOTSUP, "directory sync unsupported")
     sync(fd)
 os.fsync = traced
 """
@@ -516,6 +527,61 @@ os.fsync = traced
         val synced = File(h.home, "sync").readLines()
         assertTrue(base.path in synced && File(h.home, p.home).path in synced)
         assertTrue(synced.any { it.endsWith("/approvals.py") })
+    }
+
+    @Test fun legacyCommandsMustPointToTheRegisteredShippedFileAndSurviveRollback() {
+        val repo = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
+        for (p in listOf(AppPlugin.LOOP, AppPlugin.QUESTIONS)) RealHarness(linkedParent = true).use { h ->
+            val link = p.links.single()
+            val dir = File(h.home, "original").apply { mkdirs() }
+            val source = File(dir, link.file)
+            val manifest = "id = \"${p.id}\"\nversion = \"1.0.0\"\n"
+            File(dir, p.manifest).writeText(manifest)
+            val shipped = File(repo, "${p.source}/${link.file}").readText()
+            source.writeText(shipped)
+            h.setRegistry(mapOf(p.id to Triple(dir.path, true, "1.0.0")))
+            val slot = File(h.home, ".local/bin/${link.name}").apply { parentFile.mkdirs() }
+            fun attempt(target: File): Pair<Int, String> {
+                Files.createSymbolicLink(slot.toPath(), target.toPath())
+                val (sid, hashes) = h.stage(p, mapOf(p.manifest to manifest, link.file to shipped))
+                val cmd = PluginSwitch.switchCommand(h.herdr, p, sid, hashes, false, false, "1.0.0", false)
+                val result = h.sh(cmd.replace("        # ---- Phase 5:", "        os._exit(77)\n        # ---- Phase 5:"))
+                if (result.first == 77) assertEquals(0, h.sh(PluginSwitch.recoverCommand(h.herdr, p)).first)
+                assertEquals(target.toPath(), Files.readSymbolicLink(slot.toPath()))
+                assertTrue(slot.delete())
+                return result
+            }
+            val other = File(h.home, "other")
+            assertEquals(3, attempt(other).first)
+            other.writeText(shipped)
+            assertEquals(3, attempt(other).first)
+            source.appendText("# edited")
+            assertEquals(3, attempt(source).first)
+            source.writeText(shipped)
+            val (exit, output) = attempt(source)
+            assertEquals(output, 77, exit)
+            assertEquals(shipped, source.readText())
+            assertTrue(h.registry().getJSONObject(p.id).getBoolean("enabled"))
+        }
+    }
+
+    @Test fun retryAfterAnObstructedUpdateRelinksTheOriginalVersion() = RealHarness().use { h ->
+        val p = AppPlugin.APPROVALS
+        val dir = File(h.home, p.home).apply { mkdirs() }
+        for ((name, data) in approvalsFiles("1.0.0")) File(dir, name).writeText(data)
+        h.setRegistry(mapOf(p.id to Triple(dir.path, false, "1.0.0")))
+        val (sid, hashes) = h.stage(p, approvalsFiles())
+        val cmd = PluginSwitch.switchCommand(h.herdr, p, sid, hashes, true, false, "1.2.0", false)
+        assertEquals(77, h.sh(cmd.replace("        # ---- Phase 5:", "        os._exit(77)\n        # ---- Phase 5:")).first)
+        val manifest = File(dir, p.manifest)
+        val saved = File(h.home, "saved")
+        assertTrue(manifest.renameTo(saved))
+        manifest.writeText("occupied")
+        val recovery = PluginSwitch.recoverCommand(h.herdr, p)
+        assertEquals(1, h.sh(recovery).first)
+        assertTrue(manifest.delete() && saved.renameTo(manifest))
+        assertEquals(0, h.sh(recovery).first)
+        assertEquals("1.0.0", h.registry().getJSONObject(p.id).getString("version"))
     }
 
     @Test fun editedReplacementSurvivesRepeatedRecovery() = RealHarness().use { h ->

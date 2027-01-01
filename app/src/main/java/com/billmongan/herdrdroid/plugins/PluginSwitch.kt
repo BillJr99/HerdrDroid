@@ -67,8 +67,9 @@ os.mkdir(stage, 0o700)
         val py = """import os, shutil, sys
 home = os.environ.get("HOME", "")
 key, sid = sys.argv[1:3]
-stage = os.path.join(home, ".local/share/herdrdroid/replaced", f".stage-{key}-{sid}")
-if home and os.path.realpath(stage) == stage and os.path.isdir(stage):
+rel = os.path.join(".local/share/herdrdroid/replaced", f".stage-{key}-{sid}")
+stage = os.path.join(home, rel)
+if home and not os.path.islink(home) and os.path.realpath(stage) == os.path.join(os.path.realpath(home), rel) and os.path.isdir(stage):
     shutil.rmtree(stage, ignore_errors=True)
 """
         return "python3 -I -c ${shq(py)} ${shq(plugin.key)} ${shq(stageId)} # switch-stage-clean"
@@ -125,7 +126,10 @@ if home and os.path.realpath(stage) == stage and os.path.isdir(stage):
             .put("files", org.json.JSONArray(fileSpecs))
             .put("links", org.json.JSONArray(linkSpecs))
             .put("known_commands", JSONObject().apply {
-                for (link in plugin.links) put(link.file, org.json.JSONArray(ShippedPlugins.of(link.file)))
+                for (link in plugin.links) {
+                    val known = ShippedPlugins.of(link.file).filter { ShippedPlugins.has(plugin, link.file, it) }
+                    put(link.file, org.json.JSONArray(known))
+                }
             })
             .put("known_queue", org.json.JSONArray(ShippedPlugins.of(QUEUE_TOOL)))
             .put("known_code", org.json.JSONArray(ShippedPlugins.of(CODE_TOOL)))
@@ -170,10 +174,12 @@ def emit(obj, code=0):
 renameat2 = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
 
 def open_parent(path):
-    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+    if not path.startswith(HOME + "/") or os.path.normpath(path) != path or os.path.islink(HOME):
+        raise OSError("The path must be inside the home folder.")
+    fd = os.open(os.path.realpath(HOME), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        for part in os.path.dirname(path).split("/"):
-            if part:
+        for part in os.path.relpath(os.path.dirname(path), HOME).split("/"):
+            if part != ".":
                 child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
                 os.close(fd)
                 fd = child
@@ -193,17 +199,24 @@ def move_exclusive(src, dst):
             if renameat2(a, os.fsencode(os.path.basename(src)), b, os.fsencode(os.path.basename(dst)), 1):
                 err = ctypes.get_errno()
                 raise OSError(err, os.strerror(err))
-            os.fsync(a)
-            os.fsync(b)
+            sync_directory_fd(a)
+            sync_directory_fd(b)
         finally:
             os.close(b)
     finally:
         os.close(a)
 
+def sync_directory_fd(fd):
+    try:
+        os.fsync(fd)
+    except OSError as e:
+        if e.errno not in (errno.EINVAL, errno.ENOTSUP):
+            raise
+
 def fsync_dir(path):
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        os.fsync(fd)
+        sync_directory_fd(fd)
     finally:
         os.close(fd)
 
@@ -316,7 +329,8 @@ def herdr_reg(herdr_path, pid):
     root = m.get("plugin_root") or ""
     if not os.path.isabs(root) or os.path.normpath(root) != root or root == "/" or root != root.strip() or any(ord(c) < 32 for c in root):
         return None, f"Registration for {pid} has no folder path."
-    enabled = m.get("enabled")
+    # Version 1.0.0 predates the enabled flag. A newer incomplete reply cannot establish the user's choice.
+    enabled = m.get("enabled", True if m.get("version") == "1.0.0" else None)
     if not isinstance(enabled, bool):
         return None, "Cannot tell whether the plugin is enabled."
     return {
@@ -594,7 +608,7 @@ def rollback(journal_path, j, reason, confirmed=""):
     if host == "herdr":
         if old_reg:
             cur, err = herdr_reg(herdr_path, pid)
-            if old_root and not unrestored and (err or not cur or cur["root"] != old_root or (old_root == ours_dir and j.get("phase") in ("registering", "verifying"))):
+            if old_root and not unrestored and (err or not cur or cur["root"] != old_root or (old_root == ours_dir and j.get("phase") in ("registering", "verifying", "rollback_incomplete"))):
                 r = run_argv([herdr_path, "plugin", "link", old_root])
                 if r.returncode != 0:
                     unrestored.append(f"register {old_root}: link failed")
@@ -862,9 +876,16 @@ def do_switch(cfg):
                 if os.path.isdir(src) and not os.path.islink(src):
                     emit({"ok": False, "code": "foreign", "message": f"Something else has the name {lname} in ~/{rel}. The app leaves it as it is."}, 3)
                 # Only replace a known release. Never probe a foreign executable.
-                if pid in (q_id, c_id) or file_token(src) not in cfg["known_commands"][lfile]:
+                identity = item_identity(src)
+                candidate = src
+                if (pid not in (q_id, c_id) and identity["type"] == "link" and outside
+                        and old_root.startswith(HOME + "/") and not check_no_symlink_parents(old_root, True)):
+                    old_file = os.path.join(old_root, lfile)
+                    if identity["link_target"] in (old_file, os.path.relpath(old_file, dir_p)):
+                        candidate = old_file
+                if pid in (q_id, c_id) or file_token(candidate) not in cfg["known_commands"][lfile]:
                     emit({"ok": False, "code": "foreign", "message": f"The server already has its own {lname} command."}, 3)
-                cmd_moves.append((src, f"{tag}-{lname}", item_identity(src)))
+                cmd_moves.append((src, f"{tag}-{lname}", identity))
 
         # Decide whether old_root is moved or kept (git / shared).
         kept_reason = ""

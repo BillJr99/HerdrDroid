@@ -350,9 +350,9 @@ class PluginChecks2233Test {
         assertFalse(a.plugins.ran.any { " plugin link " in it })
     }
 
-    @Test fun missingEnabledCannotEstablishTheUsersChoice() {
+    @Test fun oldListWithoutEnabledMeansOn() {
         val row = org.json.JSONObject("""{"result":{"plugins":[{"plugin_id":"old","version":"1.0.0"}]}}""")
-        assertEquals(null, parsePluginInfo(row, "old"))
+        assertTrue(parsePluginInfo(row, "old")!!.enabled)
     }
 
     @Test fun crashOrExternalStopRestartsOnlyWhileEnabled() = rig {
