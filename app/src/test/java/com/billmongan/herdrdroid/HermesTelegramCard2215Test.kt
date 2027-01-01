@@ -42,6 +42,7 @@ class HermesTelegramCard2215Test {
                 val chat = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Hermes Telegram")) { screen }
                 val pane = com.billmongan.herdrdroid.herdr.markScreenNeedsYou(listOf(checkNotNull(vm.pane("p1"))), mapOf("p1" to screen)).single()
                 assertEquals(screen, Status.NEEDS_YOU, pane.status)
+                vm.screen = Screen.Questions
                 val source = com.billmongan.herdrdroid.questions.QuestionSource(vm.current!!.id, "Server", true, pane)
                 val agg = vm.questionsFeed.aggregator
                 agg.update(listOf(source))
