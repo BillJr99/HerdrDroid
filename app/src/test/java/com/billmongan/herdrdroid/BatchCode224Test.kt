@@ -390,6 +390,8 @@ class BatchCode224Test {
                 tool.onList = {}
                 vm.waiting.locked()
                 locked = true
+                // The suspended transport resumes with cancellation after lock.
+                throw kotlinx.coroutines.CancellationException("locked during lookup")
             }
         }
         send(row("Q-1") to true, row("Q-2") to true, codes = mapOf(a.server.id to "123456"))
