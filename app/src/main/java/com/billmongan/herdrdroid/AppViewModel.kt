@@ -730,6 +730,8 @@ class AppViewModel internal constructor(
         val literalLabel: Boolean = false,
         /** 2.3.0: an automatic message the app typed itself, still in the box after its first 20 seconds. */
         val automaticNotice: Boolean = false,
+        /** 2.3.24: the box holds more rows than the screen shows, so Copy takes only what the card knows. */
+        val partial: Boolean = false,
     )
     internal var paneDraftShown by mutableStateOf<PaneDraftShown?>(null)
 

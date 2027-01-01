@@ -2,6 +2,8 @@ package com.billmongan.herdrdroid.ui
 
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.IdleMainLooperRule
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -12,11 +14,13 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.shadows.ShadowToast
 
 /** 2.1.0: the draft card sends only on a tap and clears only after a confirmation. */
 @RunWith(AndroidJUnit4::class)
@@ -31,11 +35,17 @@ class PaneDraftCardTest {
 
     private fun show(canAct: Boolean = true, canClear: Boolean = true, sendNote: String? = null,
                      verified: Boolean = true, holdNote: String? = null, blockedNote: String? = null,
-                     lastVerified: Boolean = false, literalLabel: Boolean = false, automaticNotice: Boolean = false) = rule.setContent {
+                     lastVerified: Boolean = false, literalLabel: Boolean = false, automaticNotice: Boolean = false,
+                     partial: Boolean = false) = rule.setContent {
         val t = text.value.takeIf { verified }
         PaneDraftCard("Hermes", draft = t, text = text.value.takeIf { verified || lastVerified }, canAct = canAct, canClear = canClear, busy = null, sendNote = sendNote,
             onSend = { sends++ }, onClear = { clears++; cleared += it }, onShowTerminal = {}, holdNote = holdNote, blockedNote = blockedNote, lastVerified = lastVerified, literalLabel = literalLabel,
-            automaticNotice = automaticNotice)
+            automaticNotice = automaticNotice, partial = partial)
+    }
+
+    private fun clip(): String? {
+        val cm = ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java)
+        return cm.primaryClip?.getItemAt(0)?.text?.toString()
     }
 
     @Test fun confirmClearsTheCapturedDraftAndADraftChangeDismissesIt() {
@@ -382,5 +392,48 @@ class PaneDraftCardTest {
         text.value = "[Image #1]"
         show()
         rule.onNodeWithText("label for pasted content", substring = true).assertIsDisplayed()
+    }
+
+    // ---- 2.3.24: Copy puts the draft on the phone's clipboard --------------------------------
+
+    /** 2.3.24: Copy takes the whole text the card shows, line breaks kept, and writes nothing to the pane. */
+    @Test fun copyPutsTheWholeDraftOnTheClipboardWithItsLineBreaks() {
+        show()
+        rule.onNodeWithTag("pane-draft-copy").performClick()
+        assertEquals("first line\nsecond line", clip())
+        assertEquals("Copied", ShadowToast.getTextOfLatestToast())
+        assertEquals(0, sends + clears)
+    }
+
+    /** 2.3.24: Copy works while Send and Clear are both off, since it never touches the pane. */
+    @Test fun copyWorksWhenSendAndClearAreOff() {
+        show(canAct = false, canClear = false)
+        rule.onNodeWithTag("pane-draft-copy").assertIsEnabled().performClick()
+        assertEquals("first line\nsecond line", clip())
+        assertEquals("Copied", ShadowToast.getTextOfLatestToast())
+    }
+
+    /** 2.3.24: a box taller than its screen copies only what the app can see, and the notice says so. */
+    @Test fun aPartialDraftCopySaysOnlyTheVisibleRowsWent() {
+        show(partial = true)
+        rule.onNodeWithTag("pane-draft-copy").performClick()
+        assertEquals("first line\nsecond line", clip())
+        assertEquals("Copied the visible rows", ShadowToast.getTextOfLatestToast())
+    }
+
+    /** 2.3.24: a paste label has no text the app can copy, so there is no Copy button and the note says why. */
+    @Test fun aPasteLabelOffersNoCopyBecauseThePastedTextIsNotVisible() {
+        text.value = "[Pasted Content 1341 chars]"
+        show()
+        rule.onAllNodesWithTag("pane-draft-copy").assertCountEquals(0)
+        rule.onNodeWithText("shows only a label for pasted content", substring = true).assertIsDisplayed()
+    }
+
+    /** 2.3.24: words typed as plain text are real text, so Copy takes them like any other draft. */
+    @Test fun aLiteralTypedLabelIsCopiedLikeAnyOtherDraft() {
+        text.value = "[Pasted Content 1341 chars]"
+        show(literalLabel = true)
+        rule.onNodeWithTag("pane-draft-copy").performClick()
+        assertEquals("[Pasted Content 1341 chars]", clip())
     }
 }

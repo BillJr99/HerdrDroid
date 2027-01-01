@@ -856,7 +856,8 @@ private suspend fun AppViewModel.readPaneDraft(paneId: String, text: String, que
             // 2.2.8: per agent's clear key (Backspace, or Ctrl+U on a one-row draft).
             statusAllowsAction && o.client.backend == Backend.TUI && com.billmongan.herdrdroid.herdr.clearableDraft(agent, it),
             com.billmongan.herdrdroid.herdr.draftSendBlock(it, effectiveDraftStatus, now.agentName),
-            literalLabel = it.literalLabel, automaticNotice = it.automaticNotice)
+            literalLabel = it.literalLabel, automaticNotice = it.automaticNotice,
+            partial = it.partial)
         sendStuckDraft(paneId, shown)
         paneDraft?.takeIf { d -> d == shown } ?: shown
     }

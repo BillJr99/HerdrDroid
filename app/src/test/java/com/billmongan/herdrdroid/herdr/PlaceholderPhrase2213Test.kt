@@ -168,6 +168,66 @@ class PlaceholderPhrase2213Test {
         )) assertEquals(t, true, isPlaceholderPhrase("kiro", t))
     }
 
+    // ---- hd-kiro-draft-copy-0101: Kiro's working line is its own text, not a draft ----
+
+    private fun kiroWorking(dot: String, time: String, tail: String = " Type to steer $dot Ctrl+S to queue") =
+        "Kiro is working $dot $time$tail"
+
+    @Test fun `kiro working line is a placeholder in each glyph set and time form`() {
+        for ((enter, dot, left) in listOf("\u21B5" to "\u00B7" to "\u2190", "enter" to "." to "<-", "Enter" to "|" to "left")) {
+            for (time in listOf("42s", "3m 42s", "1h 2m 3s")) {
+                val line = kiroWorking(dot, time)
+                assertEquals(line, true, isPlaceholderPhrase("kiro", line))
+                assertEquals(line, "", guard("kiro", "›", kiro, line))
+                assertNull(line, paneDraftOf(row("›", kiro, line), "kiro"))
+            }
+        }
+    }
+
+    @Test fun `the two live kiro working rows read as no draft`() {
+        for (line in listOf(
+            "Kiro is working \u00B7 3m 42s \u00B7 Type to steer \u00B7 Ctrl+S to queue",
+            "Kiro is working \u00B7 19m 9s \u00B7 Type to steer \u00B7 Ctrl+S to queue",
+        )) {
+            assertEquals(line, "", guard("kiro", "›", kiro, line))
+            assertNull(line, paneDraftOf(row("›", kiro, line), "kiro"))
+            assertEquals(line, "", inputLineOf(row("›", kiro, line), "kiro", menuWrite = true))
+        }
+    }
+
+    @Test fun `a kiro working line cut by a narrow pane is still no draft`() {
+        for (line in listOf(
+            "Kiro is working \u00B7 3m 42s\u2026",
+            "Kiro is working \u00B7 3m 42s \u00B7 Type to steer\u2026",
+            "Kiro is working \u00B7 3m 42s \u00B7 Type to steer \u00B7 Ctrl+S to que\u2026",
+            "Kiro is working . 19m 9s . Type to steer . Ctrl+S to queue...",
+        )) {
+            assertEquals(line, "", guard("kiro", "›", kiro, line))
+            assertNull(line, paneDraftOf(row("›", kiro, line), "kiro"))
+        }
+    }
+
+    @Test fun `typed text after the kiro working hint stays a draft`() {
+        for (line in listOf(
+            "Kiro is working on it",
+            "Kiro is working \u00B7 3m 42s \u00B7 Type to steer \u00B7 Ctrl+S to queue now",
+            "Kiro is working \u00B7 3m 42s fix the build",
+        )) {
+            assertEquals(line, false, isPlaceholderPhrase("kiro", line))
+            assertEquals(line, line, guard("kiro", "›", kiro, line))
+            assertNotNull(line, paneDraftOf(row("›", kiro, line), "kiro"))
+        }
+    }
+
+    @Test fun `a plain read of the kiro working line does not hold a send`() {
+        val line = "Kiro is working \u00B7 3m 42s \u00B7 Type to steer \u00B7 Ctrl+S to queue"
+        // No escape sequences at all: a read without styles reaches the known-hint test.
+        val plain = "${"─".repeat(40)}\n›  $line\n${"─".repeat(40)}\n"
+        assertEquals("", inputLineOf(plain, "kiro", menuWrite = true))
+        assertNull(paneDraftOf(plain, "kiro"))
+        assertTrue(isComposerHint("kiro", line))
+    }
+
     @Test fun `opencode and claude example patterns are bounded to their native fields`() {
         assertEquals(true, isPlaceholderPhrase("claude", "Try \"refactor src/main/App.kt\""))
         assertEquals(true, isPlaceholderPhrase("claude", "Try \"edit <filepath> to\u2026\""))
