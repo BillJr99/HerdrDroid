@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.questions
 
+import android.os.SystemClock
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -189,6 +190,7 @@ private val TOOL_FOLDERS = listOf("\"${'$'}HOME\"/.local/bin", "\"${'$'}HOME\"/b
 internal fun questionQueueCommand(vararg args: String): String = questionQueueScript("""exec "${'$'}q" "${'$'}@"""", *args)
 
 private const val QUESTION_SECONDS = 15L
+private const val RETRY_CAPABILITY_MS = 60_000L
 
 private suspend fun Herdr.questionQueue(connection: Any, vararg args: String): ExecResult {
     val command = (if (args.first() == "list") "HERDRDROID_QUESTION_CARDS=1 " else "") + questionQueueCommand(*args)
@@ -249,8 +251,17 @@ internal class QuestionRows {
     private val reads = mutableMapOf<String, Any>()
     private val sending = mutableStateMapOf<String, Boolean>()
     private class Session(val connection: Any) {
-        var privateList = true
-        var stdin: Boolean? = null
+        var privateRetryAt = 0L
+        var stdinRetryAt = 0L
+        var stdinSupported = false
+
+        suspend fun acceptsAnswers(client: Herdr): Boolean {
+            if (!stdinSupported && SystemClock.elapsedRealtime() >= stdinRetryAt) {
+                stdinSupported = client.acceptsStdin(connection)
+                if (!stdinSupported) stdinRetryAt = SystemClock.elapsedRealtime() + RETRY_CAPABILITY_MS
+            }
+            return stdinSupported
+        }
     }
     private val sessions = mutableMapOf<String, Session>()
     private val lastGood = mutableMapOf<String, Long>()
@@ -376,18 +387,20 @@ internal class QuestionRows {
         val read = Any()
         reads[serverId] = read
         try {
-            val result = if (session.privateList) client.questionQueue(connection, "list", "--json", "--private")
+            val withPrivate = SystemClock.elapsedRealtime() >= session.privateRetryAt
+            val result = if (withPrivate) client.questionQueue(connection, "list", "--json", "--private")
                 else client.questionQueue(connection, "list", "--json")
             if (reads[serverId] !== read) return
             if (gone()) return clear(vm, serverId)
             if (vm.clientFor(serverId)?.connectionIdentity !== connection) return failed()
             if (result.exit == NO_QUESTION_QUEUE) return clear(vm, serverId)
-            if (result.exit == 2 || result.exit == 5) session.privateList = false
+            if (withPrivate && (result.exit == 2 || result.exit == 5)) {
+                session.privateRetryAt = SystemClock.elapsedRealtime() + RETRY_CAPABILITY_MS
+            }
             if (result.exit != 0) return failed()
             val list = parseQuestionList(result.out) ?: return failed()
             val live = list.items.filter { it.state == "open" || it.defaulted }
-            val supported = live.any { !it.defaulted } && (session.stdin
-                ?: client.acceptsStdin(connection).also { session.stdin = it })
+            val supported = live.any { !it.defaulted } && session.acceptsAnswers(client)
             if (reads[serverId] !== read) return
             if (gone()) return clear(vm, serverId)
             if (vm.clientFor(serverId)?.connectionIdentity !== connection || plugin() !is PluginState.Installed) return failed()

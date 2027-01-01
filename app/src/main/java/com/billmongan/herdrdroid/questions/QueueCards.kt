@@ -95,10 +95,10 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
     // ---- answering ----
 
     /** One answer from the form. Without a connection it waits for one, and this returns null, as for one that is on its way already. */
-    suspend fun settle(row: AskRow, approve: Boolean): String? {
+    suspend fun settle(row: AskRow, approve: Boolean, onTaken: () -> Unit): String? {
         if (heldFor(row) != null) return null
         tapped.remove(row.noteKey)
-        return waiting.settle(row, approve, hold = 0)
+        return waiting.settle(row, approve, hold = if (row.batchCode) null else 0, onTaken = onTaken)
     }
 
     fun cancelHold(row: AskRow) { held.remove(row.noteKey) }

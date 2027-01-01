@@ -176,7 +176,7 @@ internal fun PaneAskCards(vm: AppViewModel, paneId: String, pane: Pane?, questio
     val rows = all.filter { !questionOpen || it.noteKey in placed }
     rows.forEach { placed += it.noteKey }
     val sent = batch.resultsAt(place)
-    if (all.isEmpty() && done.isEmpty() && others == 0 && sent.isEmpty()) {
+    if (!batch.frozen && all.isEmpty() && done.isEmpty() && others == 0 && sent.isEmpty()) {
         // The queue's command has no Run card here, so its place says why there is nothing.
         if (waiting.fresh(server) && namesQueueList(text)) Text("Nothing waits for your approval.", color = Palette.Muted, fontSize = 13.sp,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).testTag("queue-none"))
