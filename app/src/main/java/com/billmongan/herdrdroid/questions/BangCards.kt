@@ -564,7 +564,7 @@ internal suspend fun AppViewModel.checkBangLog(
     return false
 }
 
-internal enum class BangWait(val label: String) {
+enum class BangWait(val label: String) {
     OFFLINE("Offline"), LOCKED("App locked"), WORKING("Agent busy"), UNREADABLE("Retrying read")
 }
 
