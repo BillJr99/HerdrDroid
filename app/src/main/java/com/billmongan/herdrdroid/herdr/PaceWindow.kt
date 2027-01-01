@@ -65,6 +65,7 @@ internal fun paceWindowFor(
     observedAt: Long = nowMs,
     seen: List<SeenReset> = emptyList(),
     previous: QuotaReading? = null,
+    monthDefaultBlocked: Boolean = false,
 ): PaceWindow? {
     // An estimated percent and a limit the user set are not a real reading to infer from, and a free route has no plan.
     if (item.manual || item.estimated || QuotaProfiles.noPlan(agent)) return null
@@ -82,7 +83,7 @@ internal fun paceWindowFor(
     // Source 1: the provider's own duration. Source 2: a label that names a length.
     if (fixed != null) {
         if (providerReset != null) return PaceWindow(providerReset - fixed * 1000, providerReset, false)
-        if (fresh && cadence != null) return cadenceWindow(cadence, nowMs)
+        if (fresh && cadence != null) return cadenceWindow(cadence, nowMs, zone)
         if (fresh && dropped(item, previous, observedAt)) {
             return PaceWindow(observedAt, observedAt + fixed * 1000, true)
         }
@@ -91,17 +92,17 @@ internal fun paceWindowFor(
     }
     if (monthLabel) {
         if (providerReset != null) return PaceWindow(monthStartBefore(providerReset, zone), providerReset, false)
-        if (fresh && cadence != null) return cadenceWindow(cadence, nowMs)
+        if (fresh && cadence != null) return cadenceWindow(cadence, nowMs, zone)
         if (fresh && dropped(item, previous, observedAt)) {
             return PaceWindow(observedAt, plusCalendarMonth(observedAt, zone), true)
         }
-        if (fresh) return defaultMonthWindow(item, previous, nowMs, zone)
+        if (fresh && !monthDefaultBlocked) return defaultMonthWindow(item, previous, nowMs, zone)
         return null
     }
 
     // Sources 3 and 4 need a current reading: neither an invented reset nor a stale one shows pace.
     if (!fresh) return null
-    if (cadence != null) return cadenceWindow(cadence, nowMs)
+    if (cadence != null) return cadenceWindow(cadence, nowMs, zone)
     if (!defaultMonth) return null
     // A reset the provider named ends the month there. A refill the app saw starts one month from that moment.
     if (providerReset != null) return PaceWindow(monthStartBefore(providerReset, zone), providerReset, true)
@@ -109,22 +110,33 @@ internal fun paceWindowFor(
         return PaceWindow(latestSeen, plusCalendarMonth(latestSeen, zone), true)
     }
     if (latestSeen != null) return PaceWindow(monthStartBefore(latestSeen, zone), latestSeen, true)
+    if (monthDefaultBlocked) return null
     return defaultMonthWindow(item, previous, nowMs, zone)
 }
 
-/** The same provider reset text read again, even in another time zone, is one reset, not a cadence. */
+/** The same absolute reset text read again, even in another time zone, is one reset, not a cadence. */
 private fun distinctResets(seen: List<SeenReset>): List<SeenReset> {
     val out = mutableListOf<SeenReset>()
     for (entry in seen) {
         val text = entry.text?.trim()?.takeIf { it.isNotEmpty() }
-        if (text != null && out.any { it.text?.trim() == text }) continue
+        if (text != null && isAbsoluteResetText(text) && out.any { it.text?.trim() == text }) continue
         out += entry
     }
     return out
 }
 
+private fun isAbsoluteResetText(text: String): Boolean =
+    Regex("\\d{4}").containsMatchIn(text) || Regex("[A-Za-z]{3,9}\\.?\\s+\\d{1,2}").containsMatchIn(text)
+
 /** A window of the cadence seen between resets, rolled forward from the last one to hold [nowMs]. */
-private fun cadenceWindow(cadence: Cadence, nowMs: Long): PaceWindow? {
+private fun cadenceWindow(cadence: Cadence, nowMs: Long, zone: ZoneId): PaceWindow? {
+    // A gap of a month belongs to the calendar, not to a flat length: January 31 to February 28 is a month.
+    if (cadence.length in 28 * 86_400_000L..31 * 86_400_000L) {
+        var end = cadence.anchor
+        while (end <= nowMs) end = plusCalendarMonth(end, zone)
+        val start = monthStartBefore(end, zone)
+        return PaceWindow(start, end, true).takeIf { end > nowMs && nowMs >= start }
+    }
     var end = cadence.anchor
     if (end <= nowMs) end += (nowMs - end) / cadence.length * cadence.length + cadence.length
     val start = end - cadence.length
@@ -155,16 +167,9 @@ private fun cadenceOf(seen: List<SeenReset>): Cadence? {
 
 /** A calendar month from its first day, when the reading fits it: no rise across the boundary and no early high figure. */
 private fun defaultMonthWindow(item: QuotaItem, previous: QuotaReading?, nowMs: Long, zone: ZoneId): PaceWindow? {
+    if (monthRefuted(item, previous, nowMs, zone)) return null
     val start = calendarMonthStart(nowMs, zone)
-    val end = calendarMonthEnd(nowMs, zone)
-    // A reading after the month began that is not lower than the last one before it means the boundary was no reset.
-    val before = previous?.takeIf { it.at < start && !it.estimated }?.items?.firstOrNull {
-        it.label == item.label && it.group == item.group && !it.estimated && !it.manual
-    }
-    if (before != null && item.usedPercent >= before.usedPercent) return null
-    // A first reading that has already used most of the month in its first days is not a month-long plan.
-    if (nowMs - start < 3 * 86_400_000L && item.usedPercent > 50.0) return null
-    return PaceWindow(start, end, true)
+    return PaceWindow(start, calendarMonthEnd(nowMs, zone), true)
 }
 
 /** A refill is a fall to empty, or the provider naming a new reset. A sharp accounting correction is neither. */
@@ -178,4 +183,14 @@ private fun dropped(item: QuotaItem, previous: QuotaReading?, observedAt: Long):
     val oldReset = prior.resets
     val newReset = item.resets
     return oldReset != null && newReset != null && !sameResetTime(oldReset, before.at, newReset, observedAt)
+}
+
+/** True when the reading itself shows the calendar month did not start at its first day. */
+internal fun monthRefuted(item: QuotaItem, previous: QuotaReading?, nowMs: Long, zone: ZoneId): Boolean {
+    val start = calendarMonthStart(nowMs, zone)
+    val before = previous?.takeIf { it.at < start && !it.estimated }?.items?.firstOrNull {
+        it.label == item.label && it.group == item.group && !it.estimated && !it.manual
+    }
+    if (before != null && item.usedPercent >= before.usedPercent) return true
+    return nowMs - start < 3 * 86_400_000L && item.usedPercent > 50.0
 }

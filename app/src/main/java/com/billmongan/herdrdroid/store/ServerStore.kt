@@ -642,6 +642,15 @@ class AppPrefs(context: Context) {
         set(v) = prefs.edit().putString("quotaResets", v).apply()
 
     /**
+     * 2.3.24: month-default pace switched off for a server, agent and window because the calendar boundary was
+     * not a reset (a reading rose across it, or a first reading was already most used). Kept until a provider
+     * reset or a refill is seen.
+     */
+    var quotaMonths: String
+        get() = prefs.getString("quotaMonths", "{}") ?: "{}"
+        set(v) = prefs.edit().putString("quotaMonths", v).apply()
+
+    /**
      * Usage dialogs the app opened and hasn't yet confirmed closed (2.1.4), as a JSON array of
      * {server, pane, agent, at, failures}: kept so that after the app is closed or killed the next
      * check or send closes it first.

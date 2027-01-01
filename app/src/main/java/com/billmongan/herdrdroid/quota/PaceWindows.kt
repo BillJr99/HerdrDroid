@@ -5,8 +5,11 @@ import com.billmongan.herdrdroid.herdr.QuotaProfiles
 import com.billmongan.herdrdroid.herdr.QuotaReading
 import com.billmongan.herdrdroid.herdr.SeenReset
 import com.billmongan.herdrdroid.herdr.isEstimableWindow
+import com.billmongan.herdrdroid.herdr.isMonthDefaultAgent
+import com.billmongan.herdrdroid.herdr.monthRefuted
 import com.billmongan.herdrdroid.herdr.paceWindowFor
 import com.billmongan.herdrdroid.herdr.resetMillis
+import com.billmongan.herdrdroid.herdr.sameResetTime
 import com.billmongan.herdrdroid.store.AppPrefs
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,6 +51,11 @@ internal fun resolvePaceWindows(
             list += SeenReset(o.optLong("at"), o.optLong("reset"), o.optString("text").ifBlank { null }, o.optBoolean("inferred"))
         }
     }
+    val monthRoot = runCatching { JSONObject(prefs.quotaMonths) }.getOrNull() ?: JSONObject()
+    val months = HashSet<String>()
+    for (key in monthRoot.keys()) {
+        if (key.startsWith(prefix) && monthRoot.optBoolean(key)) months += key
+    }
     val items = r.items.map { item ->
         val key = windowKey(serverId, agent, item.group, item.label)
         // Two Antigravity panes on different accounts both report group = null: their resets cannot be told apart,
@@ -57,9 +65,12 @@ internal fun resolvePaceWindows(
             val named = item.resets?.let { resetMillis(it, r.at) }?.takeIf { it > 0 }
             val list = seen.getOrPut(key) { mutableListOf() }
             if (named != null) {
-                // The provider's own reset moment, kept with its text so a time-zone change cannot split it.
+                // A reset already kept for this window: replace it when it names the same moment (a relative
+                // label read again, or one absolute reset seen after a time-zone change), never add a second entry.
                 val text = item.resets?.trim()?.takeIf { it.isNotEmpty() }
-                if (list.none { it.text?.trim() == text && it.reset == named }) list += SeenReset(r.at, named, text)
+                val match = list.indices.lastOrNull { sameResetTime(list[it].text, list[it].at, item.resets, r.at) }
+                if (match != null) list[match] = SeenReset(r.at, named, text)
+                else list += SeenReset(r.at, named, text)
             } else {
                 // An agent that reports only a percent (Vibe) still shows its refills: keep the fall to empty.
                 val prior = previous?.takeIf { it.at < r.at && r.at - it.at <= REFILL_GAP_MS && !it.estimated }
@@ -73,9 +84,26 @@ internal fun resolvePaceWindows(
         }
         val list = if (ambiguousPool) emptyList<SeenReset>() else seen[key].orEmpty()
             .distinctBy { Triple(it.at, it.reset, it.text) }.sortedBy { it.at }
-        val win = paceWindowFor(item, agent, zone, nowMs, r.at, list, previous)
+        val win = paceWindowFor(item, agent, zone, nowMs, r.at, list, previous, monthDefaultBlocked = key in months)
+        if (!ambiguousPool && isMonthDefaultAgent(agent) && item.isEstimableWindow() && !item.estimated && !item.manual) {
+            val providerNamed = item.resets != null
+            val refillSeen = list.any { it.inferred }
+            if (providerNamed || refillSeen) months.remove(key)
+            else if (monthRefuted(item, previous, nowMs, zone)) months += key
+        }
         if (win == item.pace) item else item.copy(pace = win)
     }
+    // The month default stays off once the boundary or the first days refute it, until a provider reset or a
+    // refill is seen. The flag lives beside the resets so a restart cannot forget it.
+    for ((key, list) in seen) {
+        if (!key.startsWith(prefix)) continue
+        if (key in months && list.any { it.inferred }) months.remove(key)
+    }
+    for (key in monthRoot.keys().toList()) {
+        if (key.startsWith(prefix) && key !in months) monthRoot.remove(key)
+    }
+    for (key in months) monthRoot.put(key, true)
+    prefs.quotaMonths = monthRoot.toString()
     for ((key, list) in seen) {
         if (!key.startsWith(prefix)) continue
         val kept = list.distinctBy { Triple(it.at, it.reset, it.text) }.sortedBy { it.at }.takeLast(SEEN_RESET_LIMIT)

@@ -35,6 +35,7 @@ class QuotaPaceAll2324Test {
     @After fun tearDown() {
         val prefs = AppPrefs(app)
         prefs.quotaResets = "{}"
+        prefs.quotaMonths = "{}"
         for (id in listOf("srv", "srv2")) prefs.forgetQuotas(id)
     }
 
@@ -279,6 +280,89 @@ class QuotaPaceAll2324Test {
         val win = r4.items.single().pace!!
         assertEquals(7 * day, win.end - win.start)
         assertTrue(win.estimated)
+    }
+
+    @Test fun aRefutedMonthStaysOffAcrossARestartUntilARefill() {
+        val prefs = AppPrefs(app)
+        prefs.quotaResets = "{}"
+        prefs.quotaMonths = "{}"
+        prefs.forgetQuotas("srv")
+        fun resolve(at: Long, used: Double, previous: QuotaReading?) =
+            resolvePaceWindows(prefs, "srv", "vibe", QuotaReading(at, listOf(QuotaItem("Vibe usage", used, null))), previous, zone, at)
+        val dec31 = at(2025, 12, 31, 12)
+        val r1 = resolve(dec31, 64.0, null)
+        assertNotNull("a December reading still fits its own month", r1.items.single().pace)
+        val jan1 = at(2026, 1, 1, 12)
+        assertNull("a rise across the boundary refutes the month", resolve(jan1, 65.0, r1).items.single().pace)
+        val jan2 = at(2026, 1, 2, 12)
+        val r3 = resolve(jan2, 66.0, resolve(jan1, 65.0, r1))
+        assertNull(r3.items.single().pace)
+        val jan5 = at(2026, 1, 5, 12)
+        val r4 = resolve(jan5, 67.0, r3)
+        assertNull("the refutation is kept, not re-guessed each reading", r4.items.single().pace)
+        val restarted = AppPrefs(app)
+        val jan20 = at(2026, 1, 20, 12)
+        val r5 = resolvePaceWindows(restarted, "srv", "vibe",
+            QuotaReading(jan20, listOf(QuotaItem("Vibe usage", 68.0, null))), r4, zone, jan20)
+        assertNull("the refutation survives a restart", r5.items.single().pace)
+        val jan22 = at(2026, 1, 22, 12)
+        val r6 = resolvePaceWindows(restarted, "srv", "vibe",
+            QuotaReading(jan22, listOf(QuotaItem("Vibe usage", 0.0, null))), r5, zone, jan22)
+        val win = r6.items.single().pace!!
+        assertEquals("a refill starts one month from its moment", jan22, win.start)
+        assertEquals(at(2026, 2, 22, 12), win.end)
+    }
+
+    @Test fun aDayOnlyLabelReadAgainIsOneStoredReset() {
+        val prefs = AppPrefs(app)
+        prefs.quotaResets = "{}"
+        prefs.quotaMonths = "{}"
+        prefs.forgetQuotas("srv")
+        val start = at(2026, 1, 1, 8)
+        for (i in 0 until 25) {
+            val at = start + i * 2 * 3_600_000L
+            resolvePaceWindows(prefs, "srv", "codex",
+                QuotaReading(at, listOf(QuotaItem("Mystery usage", 10.0, "2026-01-08"))), null, zone, at)
+        }
+        assertEquals("the same truncated label read again replaces, never adds", 1,
+            seenResets(prefs, "srv", "codex", null, "Mystery usage").size)
+    }
+
+    @Test fun twoRealWeeklyResetsKeptApartGiveACadence() {
+        val prefs = AppPrefs(app)
+        prefs.quotaResets = "{}"
+        prefs.quotaMonths = "{}"
+        prefs.forgetQuotas("srv")
+        val jan1 = at(2026, 1, 1, 12)
+        val jan8 = at(2026, 1, 8, 12)
+        for (i in 0 until 15) {
+            val at = jan1 + i * 3_600_000L
+            resolvePaceWindows(prefs, "srv", "codex",
+                QuotaReading(at, listOf(QuotaItem("Mystery usage", 10.0, Instant.ofEpochMilli(jan1).toString()))), null, zone, at)
+        }
+        for (i in 0 until 15) {
+            val at = jan8 + i * 3_600_000L
+            resolvePaceWindows(prefs, "srv", "codex",
+                QuotaReading(at, listOf(QuotaItem("Mystery usage", 10.0, Instant.ofEpochMilli(jan8).toString()))), null, zone, at)
+        }
+        val seen = seenResets(prefs, "srv", "codex", null, "Mystery usage")
+        assertEquals("two real resets stay apart through repeated reads", 2, seen.size)
+        val win = paceWindowFor(QuotaItem("Mystery usage", 10.0, null), "codex", zone, jan8 + day, jan8 + day, seen)!!
+        assertEquals(7 * day, win.end - win.start)
+    }
+
+    @Test fun aCadenceOfAMonthUsesTheCalendarNotFlatDays() {
+        val jan31 = at(2026, 1, 31, 12)
+        val feb28 = at(2026, 2, 28, 12)
+        val mar31 = at(2026, 3, 31, 12)
+        val feb = paceWindowFor(QuotaItem("Mystery usage", 20.0, null), "codex", zone, feb28 - 3_600_000L, feb28 - 3_600_000L,
+            listOf(SeenReset(jan31, jan31), SeenReset(feb28, feb28)))!!
+        assertEquals(feb28, feb.end)
+        assertEquals("one calendar month before the end", at(2026, 1, 28, 12), feb.start)
+        val mar = paceWindowFor(QuotaItem("Mystery usage", 20.0, null), "codex", zone, mar31 - 3_600_000L, mar31 - 3_600_000L,
+            listOf(SeenReset(jan31, jan31), SeenReset(feb28, feb28), SeenReset(mar31, mar31)))!!
+        assertEquals(mar31, mar.end)
+        assertEquals("February 28 is one month before March 31", feb28, mar.start)
     }
 
     @Test fun leapFebruaryHasTwentyNineDays() {
