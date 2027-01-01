@@ -70,7 +70,7 @@ internal fun AppViewModel.cardLineDismiss(serverId: String?, paneId: String, ide
  * nothing is answered, so no tap lands on the wrong card.
  */
 internal fun AppViewModel.confirmCardTap(serverId: String?, paneId: String, identity: String, generation: Long): Boolean =
-    cardLine.confirm(cardLineKey(serverId, paneId), identity, generation)
+    cardLine.line(cardLineKey(serverId, paneId)).confirm(identity, generation) != null
 
 /** Answers the card a tap was drawn for, with the words and the pick it carries. */
 internal fun AppViewModel.answerCard(serverId: String?, paneId: String, identity: String, generation: Long,
