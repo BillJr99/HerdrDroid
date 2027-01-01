@@ -220,7 +220,9 @@ jobs:
         run: python3 -I plugins/approval-code/tests/test_user_totp.py
 
       - name: Approval queue plugin tests
-        run: python3 -I plugins/approval-queue/tests/test_user_ask_queue.py
+        run: |
+          python3 -I plugins/approval-queue/tests/test_user_ask_queue.py
+          python3 -I plugins/approval-queue/tests/test_batch_code.py
 
       - name: Recommendation, board, load, bridge and loop plugin tests
         run: |
