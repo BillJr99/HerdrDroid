@@ -227,11 +227,10 @@ internal data class TextQuestion(val message: String, val question: String, val 
                 blocks.getOrNull(blocks.size - 2)?.options == null -> blocks.getOrNull(blocks.size - 2)?.text.orEmpty()
                 else -> blocks.getOrNull(blocks.size - 3)?.takeIf { it.options == null }?.text.orEmpty()
             }
-            val said = "$intro ${last.text}"
             val pickedItems = if (questions.size == 1) itemsFor(message, ask.text) else emptyList()
             val tables = if (questions.size == 1) tablesOf(message) else emptyList()
             return TextQuestion(message, ask.text, choices, questions,
-                recommended = if (choices == YES_OR_NO) recommendation(said, ask.said) else null,
+                recommended = if (choices == YES_OR_NO) recommendation(intro, ask.said) ?: recommendation(last.text, ask.said) else null,
                 items = pickedItems, tables = tables)
         }
 
@@ -263,11 +262,11 @@ internal data class TextQuestion(val message: String, val question: String, val 
         private val RECOMMENDS = Regex("""^(?:i recommend (?:saying )?|i(?:'d| would) say |my recommendation is |recommended: )(yes|no|approving|allowing|merging|pushing)(?: (?:it|this|that|(?:to|on|for) [^?.!:]{1,60}))?[.!:]?$""", RegexOption.IGNORE_CASE)
 
         private val NUMBER_SPAN = Regex(
-            """(?<![.\d:/-])#?(\d{1,2})\s*(?:through|thru|to|[-–])\s*#?(\d{1,2})(?![.\d:/%-]|(?:\s*(?:dp|px|sp|ms|sec|min|hr|gb|mb|kb)\b))((?:\s*(?:,\s*(?:and\s+)?|\band\s+)#?\d{1,2}(?![.\d:/%-]))*)""",
+            """(?<![.\d:/-])#?(\d{1,2})\s*(?:through|thru|to|[-\u2013])\s*#?(\d{1,2})(?![.\d/%-]|:(?=\d)|(?:\s*(?:dp|px|sp|ms|sec|min|hr|gb|mb|kb)\b))((?:\s*(?:,\s*(?:and\s+)?|\band\s+)#?\d{1,2}(?![.\d/%-]|:(?=\d)))*)""",
             RegexOption.IGNORE_CASE,
         )
         private val NUMBER_LIST = Regex(
-            """(?<![.\d:/-])#?(\d{1,2})(?![.\d:/%-])((?:\s*,\s*#?\d{1,2}(?![.\d:/%-]))*\s*(?:,\s*and|\band)\s+#?(\d{1,2})(?![.\d:/%-]))""",
+            """(?<![.\d:/-])#?(\d{1,2})(?![.\d/%-]|:(?=\d))((?:\s*,\s*#?\d{1,2}(?![.\d/%-]|:(?=\d)))*\s*(?:,\s*and|\band)\s+#?(\d{1,2})(?![.\d/%-]|:(?=\d)))""",
             RegexOption.IGNORE_CASE,
         )
         private val SMALL_INT = Regex("""#?(\d{1,2})""")
@@ -631,12 +630,12 @@ internal data class TextQuestion(val message: String, val question: String, val 
             if (agent != "claude") return withoutInputBox(screen, agent)
             // 2.2.33: the end of a background command is a notice, not the agent's newest words.
             val text = withoutClaudeStatusNotices(screen).lines().filterNot { BACKGROUND_END.containsMatchIn(stripAnsi(it)) }.joinToString("\n")
-            val box = composerBoxStart(text, agent) ?: return text
+            val box = composerBoxStart(text, agent) ?: return withoutInputBox(text, agent)
             val rows = text.lines()
             val plain = rows.map { stripAnsi(it).trimEnd() }
-            val end = (minOf(box, rows.size) - 1 downTo 0).firstOrNull { TURN_ENDED.matches(plain[it]) } ?: return text
-            if ((end + 1 until box).any { SAID_AFTER.containsMatchIn(plain[it]) }) return text
-            return (rows.take(end) + rows.drop(box)).joinToString("\n")
+            val end = (minOf(box, rows.size) - 1 downTo 0).firstOrNull { TURN_ENDED.matches(plain[it]) } ?: return withoutInputBox(text, agent)
+            if ((end + 1 until box).any { SAID_AFTER.containsMatchIn(plain[it]) }) return withoutInputBox(text, agent)
+            return rows.take(end).joinToString("\n")
         }
 
         /** [text] as the screen and the log both have it: no spaces, link addresses or marks at the edge of a word. What is left has to be the same: "prod_backup" is not "prodbackup". */
