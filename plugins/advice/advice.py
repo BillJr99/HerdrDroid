@@ -46,11 +46,35 @@ SENSITIVE = re.compile(
 #: Plain words (pin, password, otp, code, redacted, 3+3 digits) never hide a command.
 MASK = "•••"
 _FLAG = re.compile(r"(?i)--(?:token|secret|authorization)(?:\s|=)")
-_SECRET_ARG = re.compile(r"(?i)^--?(?:token|secret|passw(?:or)?d|passwd|passphrase|pass|pwd|api[_-]?key|apikey|auth|bearer|credential|private[_-]?key|cookie|session[_-]?key)$")
+_SECRET_ARG = re.compile(r"(?i)^--?(?:token|secret|passw(?:or)?d|passwd|passphrase|pass|pwd|api[_-]?key|apikey|auth|bearer|credential|private[_-]?key|cookie|session[_-]?key|(?<![a-z])pin(?![a-z]))$")
 _FLAG_VALUE = re.compile(r"""(?<![\w-])(-{1,2}[A-Za-z0-9_.-]+)(\s+|=)(?![-•\s])(?:"(?:[^"\\\r\n]|\\[^\r\n])*"?|'[^'\r\n]*'?|[^\s"']+)""")
-_KEY_VALUE = re.compile(r"""(?i)(?<![\w.-])([A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|passwd|passphrase|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key)[A-Za-z0-9_.-]*)(["']?\s*[=:]\s*)(?!")(?:"(?:[^"\\\r\n]|\\[^\r\n])*"?|'[^'\r\n]*'?|[^\s"',;&]+)""")
+_KEY_VALUE = re.compile(r"""(?i)(?<![\w.-])([A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|passwd|passphrase|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key|(?<![a-z])pass(?![a-z])|(?<![a-z])pwd(?![a-z])|(?<![a-z])pin(?![a-z]))[A-Za-z0-9_.-]*)(["']?\s*[=:]\s*)(?!\s|•+(?:\s|$))("(?:[^"\\\r\n]|\\[^\r\n])*"?|'[^'\r\n]*'?|[^\s"',;&]+)""")
 _MYSQL_P = re.compile(r"""(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb|mariadb-admin|mariadb-dump|mariadb-import|mariadb-check|mariadb-show))(?!\w)(?:'[^'\r\n]*'|"[^"\r\n]*"|[^\r\n|;&'"]){0,200}?\s-p(?!\s|•+(?:\s|$)|thread\b)("(?:[^"\\\r\n]|\\[^\r\n])*"?|'(?:[^'\\\r\n]|\\[^\r\n])*'?|[^\s"']+)""")
 _SSHPASS_P = re.compile(r"""(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*(?:\s+[^\s-]\S*)?){0,8}\s+-p\s*)(?!\s|•+(?:\s|$))("(?:[^"\\\r\n]|\\[^\r\n])*"?|'(?:[^'\\\r\n]|\\[^\r\n])*'?|[^\s"']+)""")
+#: A one-time code after a word that names it (otp, totp, code, pin, passcode, 2fa, check, verify).
+_CODE = re.compile(r"(?i)\b(?:otp|totp|passcode|2fa|code|pin|check|verify)\b[\s:=]{0,4}(?:(?:--?)[\w.-]+[\s:=]{0,4})?(\d{6,8}|\d{3}[ -]\d{3})\b")
+#: A secret piped in: echo/printf into --password-stdin, sudo -S or --with-token.
+_PIPE_VALUE = re.compile(r"""(?i)\b(echo|printf)\s+[^\n|]*(?=\s*\|[^\n|]*(?:--password-stdin|sudo\s+-S|--with-token))""")
+#: curl -u name:VALUE and --user name:VALUE.
+_USERPASS = re.compile(r"""(?i)((?:-u|--user)[= ])([^\s:]+):([^\s@]+)""")
+#: -storepass/-keypass VALUE.
+_STOREPASS = re.compile(r"""(?i)(-[a-z]*storepass|-[a-z]*keypass)([= ])([^\s]+)""")
+#: -passin/-passout pass:VALUE.
+_PASSINOUT = re.compile(r"""(?i)(-[a-z]*pass(?:in|out))([= ])(pass:)?([^\s]+)""")
+#: aws_secret_access_key VALUE.
+_AWS_KEY = re.compile(r"""(?i)(\baws_secret_access_key)([= ])([^\s]+)""")
+#: redis-cli -a VALUE.
+_REDIS_A = re.compile(r"""(?i)(\bredis-cli\b[^\n]*?-a)([= ])([^\s]+)""")
+#: zip -P VALUE.
+_ZIP_P = re.compile(r"""(?i)(\bzip\b[^\n]*?-P)([= ])([^\s]+)""")
+
+
+def _key_value(m):
+    key, sep, value = m.group(1), m.group(2), m.group(3)
+    # PWD=/srv/app and OLDPWD=/tmp are the working folder, not a password.
+    if re.sub(r"[^a-z]", "", key.lower()) in ("pwd", "oldpwd") and value.strip("\"'")[:1] in ("/", "~"):
+        return m.group(0)
+    return key + sep + MASK
 
 
 def _mask_flags(text):
@@ -93,7 +117,15 @@ def mask_command(text):
     out = _mask_flags(out)
     out = _SSHPASS_P.sub(lambda m: m.group(1) + MASK, out)
     out = _MYSQL_P.sub(lambda m: m.group(0)[:-len(m.group(1))] + MASK, out)
-    out = _KEY_VALUE.sub(lambda m: m.group(1) + m.group(2) + MASK, out)
+    out = _CODE.sub(lambda m: m.group(0)[:m.start(1) - m.start()] + MASK, out)
+    out = _KEY_VALUE.sub(_key_value, out)
+    out = _PIPE_VALUE.sub(lambda m: m.group(1) + " " + MASK, out)
+    out = _USERPASS.sub(lambda m: m.group(1) + m.group(2) + ":" + MASK, out)
+    out = _STOREPASS.sub(lambda m: m.group(1) + m.group(2) + MASK, out)
+    out = _PASSINOUT.sub(lambda m: m.group(1) + m.group(2) + (m.group(3) or "") + MASK, out)
+    out = _AWS_KEY.sub(lambda m: m.group(1) + m.group(2) + MASK, out)
+    out = _REDIS_A.sub(lambda m: m.group(1) + m.group(2) + MASK, out)
+    out = _ZIP_P.sub(lambda m: m.group(1) + m.group(2) + MASK, out)
     out = re.sub(r"(?<=://)[^/\s:@]+:[^/\s@]+@", MASK + "@", out)
     return out
 
