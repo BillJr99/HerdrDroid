@@ -36,17 +36,51 @@ private fun endedText(d: AskDecided): String = (if (d.approved) "approved" else 
     else -> " somewhere else."
 }
 
+internal enum class TerminalStep { WAIT, CHOOSE, CODE, OTHER }
+
 /** A terminal on the server for one request that is approved only there. What it printed stays in memory. */
 internal class AskTerminal(val row: AskRow, val connection: Any? = null) {
     var text by mutableStateOf("")
     var running by mutableStateOf(true)
-    /** 2.3.9: true once a line was sent, so the yes/no buttons hide at once and cannot fire twice. */
-    var answered by mutableStateOf(false)
-    /** 2.3.2: typed and not sent, so a turn of the phone keeps it. It may be a code: memory only. */
     var line by mutableStateOf("")
     val typed = Channel<String>(Channel.UNLIMITED)
-    /** The last line sent, which is the answer when the tool then says that it is done. */
-    var last = ""
+    // Only yes or no. Never keep a code as the decision, even for a nonstandard prompt.
+    var last by mutableStateOf("")
+    var failure by mutableStateOf<String?>(null)
+    var codeSent by mutableStateOf(false)
+    val step: TerminalStep get() {
+        if (!running || codeSent) return TerminalStep.WAIT
+        if (askTerminalPromptReady(text)) return if (last.isEmpty()) TerminalStep.CHOOSE else TerminalStep.WAIT
+        val tail = text.substringAfterLast('\n').trimEnd()
+        if (tail == AUTH_PROMPT || last.isNotEmpty() && tail.endsWith(AUTH_PROMPT)) return if (last.isEmpty()) TerminalStep.WAIT else TerminalStep.CODE
+        if (tail.isBlank() || ASK_TERMINAL_PROMPT.startsWith(tail) || AUTH_PROMPT.startsWith(tail) ||
+            tail.startsWith(ASK_TERMINAL_PROMPT)) return TerminalStep.WAIT
+        return TerminalStep.OTHER
+    }
+
+    fun send(input: String, write: (String) -> Unit) {
+        val word = input.trim()
+        if (word.isEmpty() || '\n' in word || '\r' in word) return
+        when (step) {
+            TerminalStep.WAIT -> return
+            TerminalStep.CHOOSE -> {
+                if (word != "yes" && word != "no") return
+                last = word
+            }
+            TerminalStep.CODE -> {
+                if (word.length != 6 || word.any { it !in '0'..'9' }) return
+                codeSent = true
+            }
+            TerminalStep.OTHER -> if (last.isEmpty() && word in listOf("yes", "no")) last = word
+        }
+        line = ""
+        write(word)
+    }
+
+    fun linkFailure() = if (codeSent || last.isNotEmpty() && !text.trimEnd().endsWith(AUTH_PROMPT))
+        "The connection dropped. Check the card before trying again. The server may have received your answer."
+    else "Nothing was approved. The connection dropped. Reconnect and try again."
+
     var job: Job? = null
 }
 
@@ -187,22 +221,44 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
     fun openTerminal(row: AskRow) {
         if (vm.locked) return
         val client = vm.clientFor(row.serverId)?.takeIf { waiting.fresh(row.serverId) }
-        val connection = client?.connectionIdentity ?: return waiting.note(row, ASK_OFFLINE)
+        val connection = client?.connectionIdentity
+        if (connection == null) {
+            terminal?.takeIf { it.row === row }?.failure = "Reconnect to the server before trying again."
+            return waiting.note(row, ASK_OFFLINE)
+        }
         closeTerminal()
         val t = AskTerminal(row, connection)
         terminal = t
         t.job = vm.viewModelScope.launch {
             val exit = try {
-                client.askQueueTerminal(connection, row.item, t.typed) { more -> vm.viewModelScope.launch { t.text = (t.text + stripAnsi(more).replace("\r", "")).takeLast(TERMINAL_MAX) } }
+                client.askQueueTerminal(connection, row.item, t.typed) { more ->
+                    vm.viewModelScope.launch {
+                        // Some terminals echo input. The exit status tells us what happened after the code.
+                        if (terminal === t && !t.codeSent) {
+                            val before = t.step
+                            t.text = (t.text + stripAnsi(more).replace("\r", "")).takeLast(TERMINAL_MAX)
+                            if (before != t.step) t.line = ""
+                        }
+                    }
+                }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            if (terminal !== t) return@launch
             t.running = false
-            when (exit) {
-                ASK_NO_ANSWER -> Unit
-                // Nothing was answered: the tool could not show the request.
-                else -> if (exit == 3 || t.last.isNotEmpty()) waiting.outcome(row, t.last.equals("yes", ignoreCase = true), exit, client, connection)
-                    else waiting.note(row, ASK_TROUBLE)
+            t.line = ""
+            t.typed.cancel()
+            val decided = t.last.isNotEmpty()
+            if (exit != ASK_NO_ANSWER && (exit == 3 || decided)) {
+                waiting.outcome(row, t.last == "yes", exit, client, connection)
+            } else waiting.note(row, ASK_TROUBLE)
+            if (exit == 0 && decided) {
+                if (terminal === t) terminal = null
+            } else t.failure = when (exit) {
+                7 -> "Nothing was approved. The code was wrong, expired or already used. Try again with a new code."
+                3 -> "Nothing was approved. The request changed. Check the latest card."
+                4 -> "This request was already answered. Check the card."
+                null, -1 -> t.linkFailure()
+                else -> "Nothing was approved. The server ended the request without accepting an answer."
             }
-            if (exit == 0 && terminal === t) terminal = null
             waiting.poke()
         }
     }
@@ -218,12 +274,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
     /** What the user typed and sent (or chose from Approve/Deny once the prompt line stands). */
     fun type(t: AskTerminal, line: String) {
         if (!terminalLive(t)) return
-        val word = line.trim()
-        if (word.isEmpty()) return
-        t.answered = true
-        // The tool may ask for a code next: the answer stays the yes or no, and the code is not kept.
-        if (!t.last.equals("yes", ignoreCase = true) && !t.last.equals("no", ignoreCase = true)) t.last = word
-        t.typed.trySend(word)
+        t.send(line) { t.typed.trySend(it) }
     }
 
     fun closeTerminal() {
@@ -231,6 +282,7 @@ internal class QueueCards(private val vm: AppViewModel, private val waiting: Wai
         terminal = null
         t.line = ""
         t.job?.cancel()
+        t.typed.cancel()
         waiting.poke()
     }
 

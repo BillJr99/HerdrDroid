@@ -135,13 +135,21 @@ class AskTerminalButtons239UiTest {
     @Test fun answeredViaButtonHidesButtons() = rig {
         val t = AskTerminal(maskedRow()).apply { text = "Request Q-1\n\n$promptLine" }
         val sent = mutableListOf<String>()
-        rule.setContent { HerdrTheme(dark = false) { AskTerminalDialog(t, "Demo", { sent += it }, {}) } }
+        rule.setContent { HerdrTheme(dark = false) { AskTerminalDialog(t, "Demo", { word -> t.send(word) { sent += it } }, {}) } }
         rule.waitForIdle()
         rule.onNodeWithTag("queue-terminal-approve").assertIsDisplayed().performClick()
         rule.waitForIdle()
         assertEquals(listOf("yes"), sent)
         rule.onNodeWithTag("queue-terminal-approve").assertDoesNotExist()
         rule.onNodeWithTag("queue-terminal-deny").assertDoesNotExist()
+    }
+
+    @Test fun onlyUnindentedTrailingInstructionsDisappear() = rig {
+        val yes = "yes: demo-tool decide Q-1 approve"
+        val no = "no: demo-tool decide Q-1 deny"
+        val hint = "To answer, with the code from your authenticator: demo-tool answer CODE yes 1"
+        val request = "Request Q-1\n$yes\nCommand:\n    $yes\n    $no\n    $hint"
+        assertEquals(request, com.billmongan.herdrdroid.questions.terminalRequest("$request\n$yes\n$no\n$hint\n\n$promptLine", "demo-tool"))
     }
 
     @Test fun wrongCodeStartsFreshWithoutReusingIt() = rig {
@@ -272,7 +280,7 @@ class AskTerminalButtons239UiTest {
     }
 
     @Config(sdk = [34], qualifiers = "w320dp-h640dp-xhdpi")
-    @Test fun font20At360dpShowsBothButtonsAndKeyboardCleanly() = rig {
+    @Test fun largeTextKeepsBothChoicesReachableWithoutAKeyboard() = rig {
         val r = maskedRow()
         openHost(scale = 2.0f)
         ui { vm.waiting.chat.openTerminal(r); idle() }

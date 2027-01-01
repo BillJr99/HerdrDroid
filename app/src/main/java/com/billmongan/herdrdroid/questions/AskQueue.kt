@@ -181,6 +181,20 @@ internal fun askTerminalPromptReady(text: String): Boolean {
     return text.substring(0, nl).isNotBlank()
 }
 
+internal const val AUTH_PROMPT = "Code from your authenticator:"
+
+/** Only the tool's footer just before our prompt. A command row always has at least four leading spaces. */
+internal fun terminalRequest(text: String, tool: String = QUEUE_TOOL): String {
+    val split = text.lastIndexOf("\n$ASK_TERMINAL_PROMPT")
+    if (split < 0) return text
+    val name = Regex.escape(tool)
+    val decision = Regex(""" {0,3}(yes|no): +$name decide [\w.-]+ (approve|deny)(?: --digest [\da-fA-F]+)? *""")
+    val answer = Regex(""" {0,3}To answer, with the code[^:\n]*: +$name answer CODE yes \d+ *""")
+    return text.substring(0, split).lines().dropLastWhile { line ->
+        line.isBlank() || decision.matches(line) || answer.matches(line)
+    }.joinToString("\n")
+}
+
 /**
  * For a request the tool takes only in a terminal: it prints the request there and waits for a typed yes or no. The app
  * never types the answer by itself. A request that changed since [item] was drawn is not shown and not decided.
