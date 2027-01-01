@@ -328,17 +328,33 @@ class Point6CoverageAndTiming(CoverageRig):
         self.assertGreater(sum(hit for _, hit in by_agent.values()), 100)
 
     def test_seen_to_sent_under_one_second_when_adviser_free(self):
+        from unittest.mock import patch
         self.fresh()
         self.clear_queue()
         self.a.execute("config", dict(mode="always", agents=["lead", "q"]))
         self.panes = {"lead": self.panes["lead"], "q": self.panes["q"]}
         tabs = [dict(tab_id=p["tab_id"], label=n) for n, p in self.panes.items()]
-        put(self.root / "snapshot", dict(result=dict(snapshot=dict(agents=list(self.panes.values()), tabs=tabs))))
+        snap_json = json.dumps(dict(result=dict(snapshot=dict(agents=list(self.panes.values()), tabs=tabs))))
+        screens = {"lead": self.screens["lead"], "q": self.screens["q"]}
+        sent_targets = []
+
+        def fake_call(prog, *args, **_kw):
+            if args[:2] == ("api", "snapshot"):
+                return snap_json
+            if args[:2] == ("pane", "read"):
+                return screens[args[2]]
+            return json.dumps(dict(items=[]))
+
+        def fake_submit(args, _hb):
+            sent_targets.append(args[1])
+            return True
+
         self.w.listed_at = 1000
-        began = time.monotonic()
-        self.round(0)
-        elapsed = time.monotonic() - began
-        self.assertEqual(["lead"], self.log("targets").split())
+        with patch.object(self.a, "call", side_effect=fake_call), patch.object(self.a, "submit", side_effect=fake_submit):
+            began = time.monotonic()
+            self.round(0)
+            elapsed = time.monotonic() - began
+        self.assertEqual(["lead"], sent_targets)
         item = self.w.questions["q"]
         key = self.a.digest(item["id"] + ":" + item["digest"])
         seen_t, sent_t, _ = self.w.times[key]
