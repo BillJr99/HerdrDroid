@@ -26,7 +26,7 @@ sha256 = "f2d448364fca0fa4e0c0e1cffd350f04a8bf37dbf835460ccec4c3f944c1b793"
 
 [[files]]
 path = "herdr-plugin.toml"
-sha256 = "bc678dcf21454fe055d5d409392de1079783d327060b61ba10805eb581c117de"
+sha256 = "3d877881de8a5df241ad1d7ec04e3faa8000f1835fb467fb0f69404be21413d2"
 
 [[files]]
 path = "README.md"
