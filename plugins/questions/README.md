@@ -32,8 +32,9 @@ JSON. `show ID` prints one. `withdraw ID` takes back an open question, and only 
 `ack ID` marks the answer of an answered question as read, and only that pane can acknowledge it.
 
 `answer` is the app's path. `--via app` is required, and the caller must be an SSH login outside Herdr, tmux and
-screen. It checks the digest, that every question has one answer or an explicit skip, the option labels, the free
-text rule and the state, then records the choice. It refuses a wrong digest, an unknown label, repeated labels, text
+screen. It takes the choices from `--file F` or from `--answers JSON`, never both. It checks the digest, that
+every question has one answer or an explicit skip, the option labels, the free text rule and the state, then
+records the choice. It refuses a wrong digest, an unknown label, repeated labels, text
 where none is allowed, a partially answered set, a closed or expired question, and any caller inside Herdr, tmux or
 screen or without an SSH login.
 
@@ -91,9 +92,22 @@ means every pane is public; a file that cannot be read closes everything.
 `list --json` leaves a private question's pane, tab, agent, card, questions and answers out, and keeps only its id
 and status. `--private` prints them, and only from the app's SSH login, never from inside Herdr, tmux or screen.
 
+## In the app
+
+The app reads this queue in the same round as the approval queue, only where the plugin is installed, and shows one
+card per question set in **Waiting on you**, beside the chat and dialog cards. A card carries every question of the
+set, marks the recommended option, allows typed text where it is allowed and several choices where it allows them,
+and gives each question an explicit skip. A card that holds an agent's work sorts first, then oldest; Answer later
+never answers. A default is shown as `If you do not answer: ...`, and a defaulted card never looks answered.
+
+An answer is one call of `answer` with the id and digest, sent once and accepted only after the tool confirms it.
+A lost connection keeps the picks, marks the card not sent and never sends a second answer; a changed or closed
+question is named. A choice needs no code, and nothing on the card reads like an approval of a command. Private
+questions are shown on the phone and go to no log, report or adviser.
+
 ## What is not here yet
 
-The store and the tool are wired into the app's plugin list, but no app surface consumes the queue yet: it does not
-deliver an answer to the asker (`delivered` stays false and `ack` is the agent's own mark), it does not put questions
-into the app's Waiting on you list, and it does not read the advice queue. Those come with the app slices. Nothing
-here runs a command, reads a secret, or writes outside its own state folder.
+The cards are in the app, but the server does not deliver an answer to the asker yet (`delivered` stays false and
+`ack` is the agent's own mark), the harness hooks that file a question from a live prompt are not built, and the
+advice reader does not read this queue. Those come with the later slices. Nothing here runs a command, reads a
+secret, or writes outside its own state folder.

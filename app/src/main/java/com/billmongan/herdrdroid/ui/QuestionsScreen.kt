@@ -251,6 +251,8 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         }
     }
     val boards by vm.boardStore.state.collectAsState()
+    // hd-async-questions-1231 part 4: the queue's own cards, above the approval list.
+    QuestionDeck(vm)
     Box(Modifier.weight(1f)) { QuestionsList(
         vm = vm,
         onStepNote = { e, msg -> feed.note(e.key, msg) },

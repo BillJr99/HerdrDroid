@@ -17,7 +17,7 @@ check = "info"
 
 [[files]]
 path = "user-question"
-sha256 = "4bd770d82122f0afc16e0b234f4dfddd2b161ecfc00b7eee66cd0dfe6ca0d8a2"
+sha256 = "9b0d920159e5a9a75e31371f2dfa56fc30983dc586b50bf890c474293a19b15d"
 
 [[files]]
 path = "herdr-plugin.toml"
@@ -25,7 +25,7 @@ sha256 = "32c6ba4ada3473a06c1bac6c167a933e4d74caaa74559bc4d0ced123a54883ff"
 
 [[files]]
 path = "README.md"
-sha256 = "0ad1dad8ab2ca5319bd28a44336ec9e03f09a9d11f0566396383c625039844e5"
+sha256 = "14914f734004870a9db1837e0c6c75eb12854757cc3ad0c8e64e419d9025171f"
 
 [[links]]
 name = "user-question"

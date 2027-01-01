@@ -232,6 +232,22 @@ class Queue(unittest.TestCase):
         self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--file",
                      self.answer_file(), "--via", "shell", env=APP)
 
+    def testAnInlineAnswerFileIsNotNeeded(self):
+        said = self.ask(one())
+        path = self.answer_file({"label": "Yes"})
+        out = self.run_tool("answer", said["id"], "--digest", self.pick(said["id"])["digest"],
+                         "--answers", '{"answers":[{"question":0,"label":"Yes"}]}', "--via", "app", env=APP)
+        self.assertEqual(0, out[0])
+        self.assertEqual("answered", self.records()[said["id"]]["state"])
+
+    def testAnAnswerNeedsExactlyOneSource(self):
+        said = self.ask(one())
+        ident, digest = said["id"], self.pick(said["id"])["digest"]
+        both = self.answer_file({"label": "Yes"})
+        self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--file", both,
+                     "--answers", '{"answers":[]}', "--via", "app", env=APP)
+        self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--via", "app", env=APP)
+
     def testAWrongDigestIsGone(self):
         said = self.ask(one())
         self.stopped(q.GONE, "answer", said["id"], "--digest", "0" * 64, "--file",

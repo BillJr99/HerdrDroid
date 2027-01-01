@@ -225,6 +225,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     val chat = QueueCards(vm, this)
     /** The answers marked in the list, and what came of them. */
     val batch = ApprovalBatch(vm, this)
+
+    /** hd-async-questions-1231 part 4: the server question queue, read in the same round as the approval queue. */
+    val questionRows = com.billmongan.herdrdroid.questions.QuestionRows()
     /** What the tools are called on each server, and the key behind the codes. */
     val code = ApprovalCode(vm)
     private var rows by mutableStateOf<Map<String, List<AskRow>>>(emptyMap())
@@ -328,6 +331,8 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
                 async { read(s.id, s.label, all, withHints = true) }
             }.awaitAll()
         }
+        // hd-async-questions-1231 part 4: the question queue rides the same round and route as the approvals.
+        servers.filter { vm.serverLive(it.id) }.forEach { s -> questionRows.round(vm, s.id, s.label) }
         val keys = rows.values.flatten().map { it.key }.toSet()
         batch.tidy(keys)
         hints.keys.filter { it !in keys }.forEach(hints::remove)
