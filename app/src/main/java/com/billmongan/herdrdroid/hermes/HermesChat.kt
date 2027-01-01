@@ -1357,8 +1357,9 @@ class HermesChat internal constructor(
                 appendText(payload.optString("text"))
             }
             "message.interim" -> {
+                // Keep liveText: the complete that follows must see that this turn already showed
+                // its text, while a turn with no delta at all still reaches the complete empty.
                 if (!payload.optBoolean("already_streamed")) appendText(payload.optString("text"))
-                liveText = null
             }
             "reasoning.delta", "thinking.delta" -> appendThink(payload.optString("text"))
             "tool.start" -> {
@@ -1394,7 +1395,7 @@ class HermesChat internal constructor(
             "message.complete" -> {
                 val text = payload.optString("text")
                 val reused = payload.optBoolean("response_reused")
-                if (liveText == null && text.isNotBlank() && !reused && items.lastOrNull() !is TextItem) {
+                if (liveText == null && text.isNotBlank() && !reused) {
                     appendLive(TextItem("a${seq++}", text))
                 }
                 if (payload.optString("status") == "error" && text.isNotBlank() && liveText != null) {
