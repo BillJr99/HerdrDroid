@@ -18,7 +18,9 @@ package com.billmongan.herdrdroid.questions
  *  - A card's typed words and tapped picks live here, by identity, so they survive other arrivals and the
  *    app going to the background.
  *  - [CardItem.generation] counts every change to what a card shows, so a tap that was aimed at the old card
- *    can tell that the card moved under it and not land.
+ *    can tell that the card moved under it and not land ([confirm]).
+ *  - A card whose source went away stays visible with [CardItem.gone] when it was the open one, so its typed
+ *    words are not lost; it is never answered again ([markGone], [dismiss]).
  *  - Part 9: a card answered here waits in [CardState.ANSWERED] with its pick, and [sendAll] hands the whole
  *    batch to one Send with one code.
  */
@@ -60,10 +62,12 @@ data class CardItem(
     val draft: String = "",
     val pick: String? = null,
     val generation: Long = 0L,
+    /** Its source went away while it was the open card: still shown, with its words, never answered again. */
+    val gone: Boolean = false,
 ) {
     val id: String get() = identity
-    /** The card can no longer be opened: answered, waiting its Send. */
-    val openable: Boolean get() = state == CardState.WAITING || state == CardState.OPEN
+    /** The card can no longer be opened: answered, waiting its Send, or gone. */
+    val openable: Boolean get() = !gone && (state == CardState.WAITING || state == CardState.OPEN)
 }
 
 /**
@@ -96,13 +100,21 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
     fun openableCount(): Int = openable().size
 
     /** The cards answered and waiting for the one Send, oldest first (part 9). */
-    fun pending(): List<CardItem> = order().filter { it.state == CardState.ANSWERED }
+    fun pending(): List<CardItem> = order().filter { it.state == CardState.ANSWERED && !it.gone }
 
     fun has(identity: String): Boolean = identity in items
 
     fun item(identity: String): CardItem? = items[identity]
 
     fun isCurrent(identity: String, generation: Long): Boolean = items[identity]?.generation == generation
+
+    /**
+     * The card a tap or Send was drawn for, only while it is still that card: the same identity, the same
+     * generation and still answerable. A tap whose line changed between finger down and up confirms nothing,
+     * so it lands on no card at all.
+     */
+    fun confirm(identity: String, generation: Long): CardItem? =
+        items[identity]?.takeIf { it.generation == generation && it.openable }
 
     fun draft(identity: String): String = items[identity]?.draft.orEmpty()
 
@@ -161,7 +173,8 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
         val since = minOf(was.since, item.since)
         val blocks = was.blocks || item.blocks
         val generation = if (wasChanged(was, item)) was.generation + 1 else was.generation
-        return CardItem(item.identity, source, blocks, since, exact, title, state, draft, pick, generation)
+        // Filed again: the source asks it once more, so a card marked gone comes back answerable.
+        return CardItem(item.identity, source, blocks, since, exact, title, state, draft, pick, generation, gone = false)
     }
 
     /** Puts a new identity in the line, leaving the open card where it is. */
@@ -233,13 +246,14 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
     /** Answers the open card. It waits in [CardState.ANSWERED] for the one Send, and the next card opens. */
     fun answer(identity: String, draft: String = "", pick: String? = null): CardItem? {
         val it = items[identity] ?: return null
+        if (it.gone) return null
         items[identity] = it.copy(state = CardState.ANSWERED, draft = draft.ifEmpty { it.draft }, pick = pick ?: it.pick)
         if (openId == identity) {
             openId = null
             val at = slots.indexOf(identity)
             val next = slots.drop(at + 1).firstOrNull { items[it]?.openable == true }
                 ?: slots.firstOrNull { items[it]?.openable == true && it != identity }
-            return next?.let { items[it].also { open(it) } }
+            return next?.let { id -> items[id].also { open(id) } }
         }
         return it
     }
@@ -259,6 +273,28 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
         arrival.remove(identity)
         skipped.remove(identity)
         if (openId == identity) openId = slots.firstOrNull { items[it]?.openable == true }
+    }
+
+    /**
+     * Its source went away. A card that is not open leaves the line at once; the open one stays visible,
+     * marked [CardItem.gone], so its typed words are still there and nothing can answer it by accident.
+     */
+    fun markGone(identity: String): CardItem? {
+        val it = items[identity] ?: return null
+        if (it.gone) return it
+        if (openId == identity && it.openable) {
+            val gone = it.copy(gone = true)
+            items[identity] = gone
+            return gone
+        }
+        remove(identity)
+        return null
+    }
+
+    /** Takes a gone card off the screen and opens whatever follows it. */
+    fun dismiss(identity: String) {
+        if (items[identity]?.gone != true) return
+        remove(identity)
     }
 
     /** The identities still in the line, display order, for a caller that keeps its own cards. */

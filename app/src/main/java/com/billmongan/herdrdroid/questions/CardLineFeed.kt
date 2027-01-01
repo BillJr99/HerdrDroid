@@ -1,0 +1,158 @@
+package com.billmongan.herdrdroid.questions
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/*
+ * hd-async-questions-1231 part 7: the one [CardLine] per pane, owned here so the card on a pane's chat and
+ * the Waiting-for-you list read and write the same open card.
+ *
+ * The feed is told what each source asks right now: [fileDialog] the live dialog on the pane's screen,
+ * [fileChat] the question in the agent's own message, [fileApprovals] the requests in that pane's server
+ * queue. A source that stops asking withdraws its card. A card that is open while its source goes away stays
+ * visible, marked gone, so its typed words survive and nothing answers it by accident ([CardLine.markGone]).
+ *
+ * Nothing here touches Android or SSH; [tick] is bumped on every change so Compose recomposes, and the rules
+ * are plain Kotlin and tested on their own.
+ */
+
+/** Letters and digits of a question, its tail: the same ask from two sources must land on one identity. */
+internal fun cardQuestionKey(question: String): String = question.filter { it.isLetterOrDigit() }.takeLast(80)
+
+/** One request of a pane's server queue, as the line sees it. */
+internal data class CardApproval(
+    val identity: String,
+    val since: Long,
+    val blocks: Boolean = false,
+    val title: String = "",
+)
+
+/**
+ * The ordered lines, one per pane key ("server|pane"). [tick] changes on every edit, so a reader that
+ * observes it recomposes; the lines themselves are [CardLine], which holds the ordering rules.
+ */
+class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
+    var tick by mutableStateOf(0L)
+        private set
+
+    private val lines = LinkedHashMap<String, CardLine>()
+    private val dialogIds = HashMap<String, String>()
+    private val chatIds = HashMap<String, String>()
+    private val approvals = HashMap<String, MutableSet<String>>()
+
+    /** The pane's line, made on first use. */
+    fun line(key: String): CardLine = lines.getOrPut(key) { CardLine(clock) }
+
+    /** Every pane key with a line, oldest first. */
+    fun keys(): List<String> = lines.keys.toList()
+
+    /**
+     * Files the live dialog [question] of [paneId]. A new question never covers the open card: the old one
+     * stays open (gone, once it left the screen) and the new one takes its place behind it. A null question
+     * withdraws the pane's dialog.
+     */
+    fun fileDialog(lineKey: String, paneId: String, question: String?, since: Long,
+        exact: Boolean = true, title: String = ""): Boolean = changed {
+        val id = question?.let { "$paneId|${cardQuestionKey(it)}" }
+        val was = dialogIds[lineKey]
+        var done = false
+        if (was != null && was != id) done = withdraw(lineKey, was, visible = true) || done
+        if (id == null) {
+            dialogIds.remove(lineKey)
+        } else {
+            dialogIds[lineKey] = id
+            done = line(lineKey).arrive(CardItem(id, CardSource.DIALOG, blocks = true, since = since,
+                exact = exact, title = title.ifEmpty { question })) || done
+        }
+        done
+    }
+
+    /**
+     * Files the question in the agent's own message. It stays in the line until it is answered, you write
+     * something newer in that chat, or the agent settles it; a null question withdraws it. Words already
+     * typed into the card ([draft], [pick]) come with it, so they are not lost to another arrival.
+     */
+    fun fileChat(lineKey: String, paneId: String, question: String?, since: Long,
+        draft: String = "", pick: String? = null): Boolean = changed {
+        val id = question?.let { "$paneId|${cardQuestionKey(it)}" }
+        val was = chatIds[lineKey]
+        var done = false
+        // A newer question leaves the old card on screen, marked gone, so its typed words survive; a chat
+        // with nothing asked any more drops the card outright.
+        if (was != null && was != id) done = withdraw(lineKey, was, visible = id != null) || done
+        if (id == null) {
+            chatIds.remove(lineKey)
+        } else {
+            chatIds[lineKey] = id
+            done = line(lineKey).arrive(CardItem(id, CardSource.CHAT, blocks = false, since = since,
+                title = question.orEmpty(), draft = draft, pick = pick)) || done
+        }
+        done
+    }
+
+    /**
+     * Files the pane's server-queue requests. A request no longer in [rows] leaves the line, unless it is
+     * answered and still waits for its one Send (part 9).
+     */
+    fun fileApprovals(lineKey: String, rows: List<CardApproval>): Boolean = changed {
+        val want = rows.map { it.identity }.toHashSet()
+        val had = approvals.getOrPut(lineKey) { HashSet() }
+        var done = false
+        for (id in had.toList()) {
+            if (id in want) continue
+            // An answered one waits for its one Send, whatever the server's list says now.
+            if (line(lineKey).item(id)?.state == CardState.ANSWERED) continue
+            line(lineKey).remove(id)
+            had -= id
+            done = true
+        }
+        for (row in rows) {
+            if (!had.add(row.identity)) continue
+            done = line(lineKey).arrive(CardItem(row.identity, CardSource.APPROVAL, blocks = row.blocks,
+                since = row.since, title = row.title)) || done
+        }
+        done
+    }
+
+    fun openCard(lineKey: String, identity: String): Boolean = changed { line(lineKey).open(identity) }
+    fun nextCard(lineKey: String): Boolean = changed { line(lineKey).next() != null }
+    fun skipCard(lineKey: String): Boolean = changed { line(lineKey).skip() != null }
+
+    /** Answers [identity] and opens what follows; a card whose line changed under the tap confirms nothing. */
+    fun answer(lineKey: String, identity: String, generation: Long, draft: String = "", pick: String? = null): Boolean =
+        changed { line(lineKey).confirm(identity, generation)?.let { line(lineKey).answer(it.identity, draft, pick) } != null }
+
+    /** Takes a gone card off the screen and opens whatever follows it. */
+    fun dismiss(lineKey: String, identity: String): Boolean = changed { line(lineKey).dismiss(identity); true }
+
+    /** The cards answered and waiting for the one Send (part 9), oldest first. */
+    fun pending(lineKey: String): List<CardItem> = line(lineKey).pending()
+
+    /** Hands the answered cards to one Send and takes them out of the line. */
+    fun sendAll(lineKey: String): List<CardItem> {
+        val sent = line(lineKey).pending()
+        if (sent.isEmpty()) return emptyList()
+        line(lineKey).sendAll()
+        approvals[lineKey]?.removeAll(sent.map { it.identity }.toSet())
+        tick++
+        return sent
+    }
+
+    /**
+     * Takes a source's card out. An answered one waits for its one Send and is never dropped here. A card
+     * the source left while it was open stays on screen, marked gone, so [visible] keeps its typed words.
+     */
+    private fun withdraw(lineKey: String, id: String, visible: Boolean): Boolean {
+        val item = line(lineKey).item(id) ?: return false
+        if (item.state == CardState.ANSWERED) return false
+        if (visible) line(lineKey).markGone(id) else line(lineKey).remove(id)
+        return true
+    }
+
+    private fun changed(block: () -> Boolean): Boolean {
+        val did = block()
+        if (did) tick++
+        return did
+    }
+}
