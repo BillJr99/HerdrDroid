@@ -361,7 +361,9 @@ class QuestionsAggregator internal constructor(
                 } else {
                     lastPrompt[key] = prompt
                     if (wasRetired || (previous != null && !sameQuestion(previous, prompt))) {
-                        QuestionEntry(old.source, EntryState.READY, since = now, prompt = prompt, target = read.target, readAt = now, generation = nextGen())
+                        val redraw = !wasRetired && previous != null && samePermission(previous, prompt)
+                        QuestionEntry(old.source, EntryState.READY, since = if (redraw) old.since else now,
+                            prompt = prompt, target = read.target, readAt = now, generation = nextGen())
                     } else {
                         old.copy(
                             state = EntryState.READY, prompt = prompt, target = read.target, readAt = now,

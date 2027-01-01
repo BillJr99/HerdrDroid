@@ -245,4 +245,68 @@ class QuestionAdvice231UiTest {
         rule.onNodeWithText("Coordinator recommends: Blue").assertExists()
         assertEquals(before, blue.getUnclippedBoundsInRoot())
     }
+
+    @Test fun permissionChecksSlowDownAndStopAfterTenMinutes() {
+        val card = Prompt("Permission required", listOf(Choice("Allow once", "1", false), Choice("Reject", "2", false)),
+            approvalIdentity = "echo sample", openCodePermission = true)
+        var reads = 0
+        val live = QuestionAdviceSource({ null }, { null }, refreshPermission = { reads++ })
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.setContent { live.menu(card) }
+            rule.mainClock.advanceTimeBy(120_500)
+            val early = reads
+            rule.mainClock.advanceTimeBy(480_000)
+            val total = reads
+            rule.mainClock.advanceTimeBy(60_000)
+            assertEquals(listOf(61, 92, 92), listOf(early, total, reads))
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun stoppedPermissionRequestsSkipExtraReads() {
+        val card = Prompt("Permission required", listOf(Choice("Allow once", "1", false), Choice("Reject", "2", false)),
+            approvalIdentity = "echo sample", openCodePermission = true)
+        val note = mutableStateOf(com.billmongan.herdrdroid.questions.NO_COORDINATOR)
+        var reads = 0
+        val live = QuestionAdviceSource({ null }, { null }, { note.value }, refreshPermission = { reads++ })
+        rule.setContent { live.menu(card) }
+        rule.mainClock.advanceTimeBy(2_500)
+        note.value = com.billmongan.herdrdroid.questions.ADVICE_CHAT_ONLY
+        rule.mainClock.advanceTimeBy(2_500)
+        note.value = "The recommendation belongs to another permission request."
+        rule.mainClock.advanceTimeBy(2_500)
+        assertEquals(0, reads)
+    }
+
+    @Test fun permissionSavedAfterAMinuteShowsWithinThreeSeconds() {
+        val card = Prompt("Permission required", listOf(Choice("Allow once", "1", false), Choice("Reject", "2", false)),
+            approvalIdentity = "echo sample", openCodePermission = true)
+        val q = com.billmongan.herdrdroid.questions.adviceForPrompt("server", pane.copy(agent = "opencode", terminalId = "term"),
+            card, instance = "feed:1000:1").single()
+        var saved = ""
+        val live = QuestionAdviceSource({ advice.value }, { null }, refreshPermission = {
+            advice.value = readQuestionHints(saved, listOf(q), "lead")[q]
+        })
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.setContent {
+                live.menu(card)?.let { androidx.compose.material3.Text(it.reason) }
+            }
+            rule.mainClock.advanceTimeBy(65_100)
+            val start = rule.mainClock.currentTime
+            saved = "coordinator/${q.id} 66100 " + JSONObject().put("v", 1).put("id", q.id)
+                .put("digest", q.digest).put("pane", q.pane.id).put("question", q.question)
+                .put("answer", "Allow once").put("reason", reason).put("by", "lead")
+            rule.mainClock.advanceTimeUntil(2_950) { advice.value != null }
+            rule.mainClock.advanceTimeBy(64)
+            rule.onNodeWithText(reason).assertIsDisplayed()
+            val elapsed = rule.mainClock.currentTime - start
+            println("Permission file to visible advice in Compose: $elapsed ms")
+            assertTrue(elapsed < 3_000)
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
 }

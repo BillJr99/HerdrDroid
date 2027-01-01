@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.questions
 
 import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.forPhone
@@ -204,5 +205,85 @@ class AdviceApprovalsTable237Test {
         assertTrue(turns.requested("server", key))
         turns.sent("server", batch)
         assertTrue(!turns.requested("server", key))
+    }
+
+    @Test fun structuredPermissionsIgnoreFramePaddingAcrossAgents() {
+        val checked = mutableListOf<String>()
+        val cases = agents.toList() + ("agy" to "screens/agy/derived-2.2.8-subagent-approval/approval.txt")
+        for ((agent, path) in cases) {
+            val text = checkNotNull(javaClass.getResource("/$path")).readText()
+            val prompt = checkNotNull(detectPrompt(forPhone(text), true, agent))
+            val frame = prompt.approvalIdentity ?: continue
+            if (prompt.parts?.command == null) continue
+            val source = paneFor(agent).copy(terminalId = "term")
+            fun ask(card: Prompt, seq: Long) =
+                adviceForPrompt("server", source.copy(stateChangeSeq = seq), card, instance = "feed:1000:1").firstOrNull()
+            val first = ask(prompt, 1) ?: continue
+            if (!first.boundPermission) continue
+            val padded = prompt.copy(approvalIdentity = frame.lines().joinToString("\n") { "  $it  " })
+            val current = checkNotNull(ask(padded, 2))
+            assertTrue(agent, first.fits(current))
+            assertTrue(agent, first.matches("server", source.id, padded))
+            checked += agent
+        }
+        assertTrue("Expected a structured shell approval, got $checked", "agy" in checked)
+    }
+
+    @Test fun openCodeAdviceFollowsTheOpenCommandAcrossRedraws() {
+        val source = paneFor("opencode").copy(id = "worker", tabId = "t2", terminalId = "term")
+        val words = (1..32).map { "sample-$it" }
+        fun prompt(width: Int, sidebar: Boolean, tail: String = "report") = checkNotNull(detectPrompt(
+            buildString {
+                fun row(text: String, side: String = "") {
+                    appendLine(("  ┃  " + text).padEnd(width) + side)
+                }
+                row("△ Permission required")
+                row("")
+                val lines = (listOf("$", "echo") + words + tail).chunked(if (sidebar) 6 else 9)
+                lines.forEachIndexed { i, line ->
+                    row(line.joinToString(" "), if (sidebar && i == 0) "Files" else "")
+                }
+                row("")
+                row("Allow once   Always allow   Reject   ⇆ select  enter confirm")
+                if (sidebar) row("", "Changes")
+            }, true, "opencode"))
+        val first = prompt(134, true)
+        val redraw = prompt(108, false)
+        fun ask(p: Prompt, seq: Long, instance: String = "feed:1000:1",
+                pane: Pane = source) = adviceForPrompt("server", pane.copy(stateChangeSeq = seq), p, instance = instance).single()
+        val q = ask(first, 10)
+        val file = JSONObject(checkNotNull(questionNotice(target, listOf(q), emptySet())).notice.lines().last())
+            .put("v", 1).put("by", "lead").put("answer", "Allow once").put("reason", "Read only.")
+        val saved = "coordinator/${q.id} 1200 $file"
+        var now = 1000L
+        val feed = QuestionsAggregator { now }
+        val entry = QuestionSource("server", "Server", true, source)
+        feed.update(listOf(entry))
+        feed.applyRead(entry, QuestionRead(first, Any()))
+        now = 1400L
+        assertTrue(feed.changedOnScreen(entry.key, source, redraw))
+        assertNull(feed.entry(entry.key)?.target)
+        feed.applyRead(entry, QuestionRead(redraw, Any()))
+        val updated = checkNotNull(feed.entry(entry.key))
+        val current = ask(redraw, 11, "feed:${updated.since}:${updated.generation}")
+        assertTrue(readQuestionHints(saved, listOf(current), "lead")[current].marks("Allow once"))
+        assertTrue(q.matches("server", "worker", redraw))
+        assertEquals(1000L, updated.since)
+        assertEquals(q.id, current.id)
+        assertEquals(q.digest, current.digest)
+        assertTrue(ask(redraw, 11, "shown").matches("server", "worker", first))
+        assertTrue(q.fits(ask(first, 12)))
+        assertTrue("┃" !in current.question && "Files" !in current.question)
+        for (other in listOf(ask(prompt(108, false, "other"), 11), ask(redraw, 11, "feed:1300:2"),
+            ask(redraw, 11, pane = source.copy(terminalId = "replacement")),
+            ask(redraw, 11, pane = source.copy(agent = "other")))) {
+            assertTrue(readQuestionHints(saved, listOf(other), "lead").isEmpty())
+        }
+        val rejected = mutableListOf<String>()
+        assertTrue(readQuestionHints(saved.replace(" 1200 ", " 900 "), listOf(q), "lead",
+            failed = { _, _, why -> rejected += why }).isEmpty())
+        assertTrue(rejected.single().contains("before"))
+        assertTrue(!ask(redraw.copy(topOffScreen = true), 11).boundPermission)
+        assertTrue(!ask(redraw.copy(approvalIdentity = "[masked]"), 11).boundPermission)
     }
 }

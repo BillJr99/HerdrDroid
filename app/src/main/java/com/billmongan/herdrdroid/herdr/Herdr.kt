@@ -5264,6 +5264,19 @@ internal fun openCodePermissionRan(screen: String): Boolean {
     }
 }
 
+private const val OPEN_CODE_JOINED = "Wrapped lines were joined for display. Check Terminal for exact spacing."
+private const val OPEN_CODE_WRAPPED = "Line breaks follow the terminal display."
+
+/** Keep terminal formatting on the card, but compare the same command across different row counts. */
+internal fun QuestionParts.openCodeAdviceBlocks(): List<QBlock> {
+    val note = blocks.lastOrNull() ?: return blocks
+    if (note.kind != QKind.TEXT || note.text != OPEN_CODE_JOINED && note.text != OPEN_CODE_WRAPPED) return blocks
+    val body = blocks.dropLast(1)
+    val command = body.lastOrNull()?.takeIf { it.kind == QKind.COMMAND } ?: return blocks
+    if (note.text == OPEN_CODE_JOINED) return body
+    return body.dropLast(1) + command.copy(text = joinOpenCodePermissionCommand(command.text.lines()))
+}
+
 private fun joinOpenCodePermissionCommand(lines: List<String>): String = buildString {
     append(lines.first().trimEnd())
     lines.zipWithNext().forEach { (row, next) ->
@@ -5378,8 +5391,7 @@ internal fun detectOpenCodePermission(styled: String, text: String): Prompt? {
         val commandLines = listOf(first.removePrefix(gutter).removePrefix("$ ")) + continuation.map { it.removePrefix(gutter) }
         val joined = commandLines.size >= 4
         val display = if (joined) joinOpenCodePermissionCommand(commandLines) else commandLines.joinToString("\n")
-        val wrapNote = if (joined) "Wrapped lines were joined for display. Check Terminal for exact spacing."
-            else "Line breaks follow the terminal display."
+        val wrapNote = if (joined) OPEN_CODE_JOINED else OPEN_CODE_WRAPPED
         parsed.copy(blocks = parsed.blocks + QBlock(QKind.COMMAND, display) + QBlock(QKind.TEXT, wrapNote))
     } else questionParts((listOf(heading) + body).map { QLine(it) })
     val labels = listOfNotNull(buttons.groups[1]?.value, buttons.groups[2]?.value, buttons.groups[3]?.value)

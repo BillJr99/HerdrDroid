@@ -20,7 +20,8 @@ internal data class AskHint(val digest: String, val approve: Boolean, val by: St
 internal fun hintsCommand(ids: List<String>): String = "sh -c " + shq(
     """cd "${'$'}HOME/.local/share/user-suggestions" 2>/dev/null || exit 0; for id; do for i in "${'$'}id" "coordinator/${'$'}id"; do """ +
         """case "${'$'}i" in coordinator/*) [ ! -L coordinator ] || continue;; esac; [ -f "${'$'}i.json" ] && [ ! -L "${'$'}i.json" ] || continue; """ +
-        """printf '%s ' "${'$'}i"; case "${'$'}i" in coordinator/*) t=$(stat -c %Y "${'$'}i.json" 2>/dev/null || stat -f %m "${'$'}i.json" 2>/dev/null); [ -z "${'$'}t" ] || printf '%s000 ' "${'$'}t";; esac; head -c $HINT_BYTES "${'$'}i.json" | tr -d '\000\r\n'; echo; done; done""",
+        """printf '%s ' "${'$'}i"; case "${'$'}i" in coordinator/*) t=$(LC_ALL=C stat -c %.3Y "${'$'}i.json" 2>/dev/null || stat -f %m "${'$'}i.json" 2>/dev/null); """ +
+        """case "${'$'}t" in *.[0-9][0-9][0-9]) printf '%s%s ' "${'$'}{t%.*}" "${'$'}{t#*.}";; ""|*[!0-9]*) ;; *) printf '%s000 ' "${'$'}t";; esac;; esac; head -c $HINT_BYTES "${'$'}i.json" | tr -d '\000\r\n'; echo; done; done""",
 ) + " suggestions " + ids.joinToString(" ", transform = ::shq)
 
 /** The suggestions in what [hintsCommand] printed, by request. A file that is not exactly as described counts for nothing. */
