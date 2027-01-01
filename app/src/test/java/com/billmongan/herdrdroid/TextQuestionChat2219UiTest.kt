@@ -171,6 +171,69 @@ class TextQuestionChat2219UiTest {
             rule.runOnIdle { assertEquals(null, f.vm.sessions().single().asks) }
         }
 
+    private val adviceNotice = com.billmongan.herdrdroid.questions.ADVICE_FROM + "Recommend only. Never answer a request."
+
+    @Test fun repeatedQuestionAfterAdviceAndCompactionAppearsWithoutLeavingChat() {
+        val question = "Shall I carry on with saving your note and checking the waiting merges?"
+        val earlier = logged("The checks are running.\n\n$question")
+        val first = earlier + UserItem("notice1", adviceNotice)
+        val queued = first + UserItem("notice2", adviceNotice + " Another request.")
+        val summary = UserItem("compact", "This session is being continued from a previous conversation that ran out of context.")
+        val last = TextItem("final", "The first change is ready.\n\nThe second check is running.\n\n$question", ends = true)
+        chat(box, Status.DONE, earlier) { f ->
+            val vm = f.vm
+            fun one() = rule.onAllNodesWithTag("text-question").assertCountEquals(1)
+            one()
+            rule.onNodeWithTag("text-question-text").performTextInput("after the review")
+            rule.mainClock.autoAdvance = false
+            for (log in listOf(first, queued, listOf(summary))) {
+                rule.runOnUiThread { f.status(Status.WORKING); vm.set("transcriptItems", log) }
+                repeat(5) { rule.mainClock.advanceTimeByFrame(); one() }
+            }
+            rule.mainClock.autoAdvance = true
+            // The waiting list has read the finished turn before Chat's stream has refilled after the reset.
+            rule.runOnIdle { vm.set("transcriptItems", emptyList<Item>()); f.status(Status.DONE) }
+            rule.runOnIdle {
+                val server = vm.current!!.id
+                val pane = vm.pane("p1")!!
+                kotlinx.coroutines.runBlocking { vm.prose.logged(server, pane, listOf(summary, last), emptyMap(), 0L) }
+                assertTrue(vm.prose.of(server, pane)?.mark?.endsWith("/final") == true)
+            }
+            one()
+            rule.onNodeWithTag("text-question-text").assert(androidx.compose.ui.test.hasText("after the review", substring = true))
+            rule.runOnIdle { vm.set("transcriptItems", listOf(summary, last)) }
+            one()
+            rule.onNodeWithTag("text-question-text").assert(androidx.compose.ui.test.hasText("after the review", substring = true))
+        }
+    }
+
+    @Test fun aQuestionAfterJustAnAdviceNoticeUsesTheOpenCardWhileChatCatchesUp() {
+        val notice = listOf(UserItem("notice", adviceNotice))
+        chat(box, Status.DONE, notice) { f ->
+            rule.runOnIdle {
+                val vm = f.vm
+                val pane = vm.pane("p1")!!
+                kotlinx.coroutines.runBlocking {
+                    vm.prose.logged(vm.current!!.id, pane, notice + TextItem("new", ask, ends = true), emptyMap(), 0L)
+                }
+                assertTrue(vm.prose.of(vm.current!!.id, pane) != null)
+            }
+            rule.onAllNodesWithTag("text-question").assertCountEquals(1)
+            rule.runOnIdle { f.vm.set("transcriptItems", notice + TextItem("new", ask, ends = true)) }
+            rule.onAllNodesWithTag("text-question").assertCountEquals(1)
+        }
+    }
+
+    @Test fun theSameQuestionAfterMyAnswerIsANewCard() =
+        chat(box, Status.DONE, logged(ask)) { f ->
+            rule.onNodeWithTag("text-question").assertExists()
+            val answered = logged(ask) + UserItem("mine", "Yes")
+            rule.runOnIdle { f.vm.set("transcriptItems", answered) }
+            rule.waitUntil(10_000) { rule.onAllNodesWithTag("text-question").fetchSemanticsNodes().isEmpty() }
+            rule.runOnIdle { f.vm.set("transcriptItems", answered + TextItem("again", ask, ends = true)) }
+            rule.onAllNodesWithTag("text-question").assertCountEquals(1)
+        }
+
     /** 2.3.7: the request for a recommendation, the agent's turn and its repeated question all leave the one card, at every frame. */
     @Test fun theCardStaysWhileTheAgentIsAskedForItsRecommendation() =
         chat("● $ask\n\n$box", Status.IDLE, listOf(UserItem("u", "Run the tests"), TextItem("t", ask))) { f ->
