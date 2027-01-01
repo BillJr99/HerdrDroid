@@ -1469,6 +1469,8 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 **Whole recommendation reasons.** A card cuts a long recommendation to two lines until it is tapped; the tap opens the whole reason, scrolls it in its own box when it is long, and turning the phone keeps it open. A question mark inside a web address is no longer read as a question.
 
+**Run notes go by themselves.** The note that says a command is running leaves the card on its own once the command starts.
+
 **Install plugins without Manage.** The Plugins screen installs the app's own plugins itself. Tap **Install**, then open the plugin from the same screen; there is no Manage folder and no command line step.
 
 **Pace for every agent.** The app now shows how fast each agent is using its plan, not only Claude's. It measures a window only when it knows both ends: the provider's own duration and reset first, then the label (weekly, 5-hour, month), then the cadence seen from earlier resets of that account and window, and finally the agent's own default. Vibe and Kiro report no length, so their default is the calendar month from its first day; when two of their resets turn out to be a week apart, the window turns weekly at once and the month guess goes. A window measured from one of those later sources says "(estimated)", and a provider's real duration or reset always replaces it. A window with no reset or no length keeps its plain figure and says what is missing, such as "no reset known". Nothing is invented for a free route with no plan or for a one-time token pack without expiry.
