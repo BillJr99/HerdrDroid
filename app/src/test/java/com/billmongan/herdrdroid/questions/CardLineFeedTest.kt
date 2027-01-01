@@ -20,11 +20,11 @@ class CardLineFeedTest {
         val feed = feed()
         assertTrue(feed.fileDialog(key, pane, "May I delete the build?", since = 1))
         assertTrue(feed.fileChat(key, pane, "Should I write the README too?", since = 2))
-        assertEquals(listOf("$pane|mayideletethebuild", "$pane|shouldiwrotethereadmetoo"), identities(feed, key))
-        assertEquals("$pane|mayideletethebuild", feed.line(key).openId())
+        assertEquals(listOf("$pane|MayIdeletethebuild", "$pane|ShouldIwritetheREADMEtoo"), identities(feed, key))
+        assertEquals("$pane|MayIdeletethebuild", feed.line(key).openId())
         assertEquals("1 of 2", "${feed.line(key).place(feed.line(key).openId()!!)} of ${feed.line(key).openableCount()}")
         assertTrue(feed.nextCard(key))
-        assertEquals("$pane|shouldiwrotethereadmetoo", feed.line(key).openId())
+        assertEquals("$pane|ShouldIwritetheREADMEtoo", feed.line(key).openId())
     }
 
     @Test fun twoQuestionsThatDifferOnlyInCaseAreNotOneCard() {
@@ -32,7 +32,7 @@ class CardLineFeedTest {
         feed.fileDialog(key, pane, "Use /tmp/Foo?", since = 1)
         feed.fileChat(key, pane, "Use /tmp/foo?", since = 2)
         // The path's case is the whole difference, so the two asks are two cards.
-        assertEquals(listOf("$pane|usetmpFoo", "$pane|usetmpfoo"), identities(feed, key))
+        assertEquals(listOf("$pane|UsetmpFoo", "$pane|Usetmpfoo"), identities(feed, key))
         assertEquals(2, feed.line(key).openableCount())
     }
 
@@ -40,13 +40,13 @@ class CardLineFeedTest {
         val feed = feed()
         feed.fileDialog(key, pane, "Ship it?", since = 1)
         assertFalse(feed.fileChat(key, pane, "Ship it?", since = 2))
-        assertEquals(listOf("$pane|shipit"), identities(feed, key))
+        assertEquals(listOf("$pane|Shipit"), identities(feed, key))
     }
 
     @Test fun aDialogThatLeavesTheScreenKeepsItsWordsAndIsNotAnsweredAgain() {
         val feed = feed()
         feed.fileDialog(key, pane, "Ship it?", since = 1)
-        feed.line(key).setDraft("$pane|shipit", "almost")
+        feed.line(key).setDraft("$pane|Shipit", "almost")
         // The dialog went away while it was the open card.
         assertTrue(feed.fileDialog(key, pane, null, since = 2))
         val open = feed.line(key).open()
@@ -60,28 +60,28 @@ class CardLineFeedTest {
         // A card that follows can be opened by Next.
         feed.fileChat(key, pane, "While I wait, should I commit?", since = 3)
         assertTrue(feed.nextCard(key))
-        assertEquals("$pane|whileiwaitshouldicommit", feed.line(key).openId())
+        assertEquals("$pane|WhileIwaitshouldIcommit", feed.line(key).openId())
     }
 
     @Test fun aNewerQuestionOfTheSamePaneGoesBehindTheOpenOne() {
         val feed = feed()
         feed.fileDialog(key, pane, "First?", since = 1)
-        assertEquals("$pane|first", feed.line(key).openId())
+        assertEquals("$pane|First", feed.line(key).openId())
         feed.fileDialog(key, pane, "Second?", since = 2)
         // The first keeps its place and is marked gone; the second waits.
-        assertEquals(listOf("$pane|first", "$pane|second"), identities(feed, key))
-        assertEquals("$pane|first", feed.line(key).openId())
-        assertTrue(feed.line(key).item("$pane|first")!!.gone)
-        assertEquals("$pane|second", feed.line(key).openable().single().identity)
+        assertEquals(listOf("$pane|First", "$pane|Second"), identities(feed, key))
+        assertEquals("$pane|First", feed.line(key).openId())
+        assertTrue(feed.line(key).item("$pane|First")!!.gone)
+        assertEquals("$pane|Second", feed.line(key).openable().single().identity)
     }
 
     @Test fun aChatQuestionStaysUntilItIsWithdrawn() {
         val feed = feed()
         feed.fileChat(key, pane, "Choose one", since = 1)
-        assertEquals("$pane|chooseone", feed.line(key).openId())
+        assertEquals("$pane|Chooseone", feed.line(key).openId())
         // Nothing newer in that chat, nothing settled: it waits.
         assertFalse(feed.fileChat(key, pane, "Choose one", since = 1))
-        assertEquals("$pane|chooseone", feed.line(key).openId())
+        assertEquals("$pane|Chooseone", feed.line(key).openId())
         // You wrote something newer, so the question left.
         assertTrue(feed.fileChat(key, pane, null, since = 2))
         assertNull(feed.line(key).open())
@@ -92,7 +92,7 @@ class CardLineFeedTest {
         feed.fileApprovals(key, listOf(CardApproval("ask|a1|d1", since = 1), CardApproval("ask|a2|d2", since = 2)))
         assertTrue(feed.fileDialog(key, pane, "Delete everything?", since = 3))
         // The first approval stays open where it is; the blocking dialog waits ahead of the other one.
-        assertEquals(listOf("ask|a1|d1", "$pane|deleteeverything", "ask|a2|d2"), identities(feed, key))
+        assertEquals(listOf("ask|a1|d1", "$pane|Deleteeverything", "ask|a2|d2"), identities(feed, key))
         assertEquals("ask|a1|d1", feed.line(key).openId())
     }
 
@@ -120,7 +120,7 @@ class CardLineFeedTest {
         assertTrue(moved!!.gone)
         assertNull(feed.line(key).confirm(drawn.identity, drawn.generation))
         assertFalse(feed.answer(key, drawn.identity, drawn.generation, pick = "yes"))
-        assertEquals("pickoneagain", feed.line(key).openable().single().identity.substringAfter("|"))
+        assertEquals("Pickoneagain", feed.line(key).openable().single().identity.substringAfter("|"))
     }
 
     @Test fun skippingTheOnlyGoneCardDoesNotLoseItBeforeItIsDismissed() {
