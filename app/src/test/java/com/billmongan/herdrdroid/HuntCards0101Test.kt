@@ -146,7 +146,9 @@ class HuntCards0101Test {
             rig.read()
             val restore = StateRestorationTester(rule)
             restore.setContent { ApprovalForm(rig.vm, "list", rig.vm.waiting.open(), 900.dp) }
+            rule.waitForIdle()
             rule.onNodeWithTag("ask-recommend").performClick()
+            rule.waitForIdle()
             fun lines(): Int {
                 val got = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
                 rule.onNodeWithTag("ask-recommend").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(got)
