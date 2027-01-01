@@ -6,7 +6,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -233,7 +234,7 @@ internal suspend fun readGatewayPrompts(
     var skipped = 0
     publish(bySession.values.flatten())
     sessions.map { session ->
-        launch {
+        async {
             val sid = checkNotNull(session.id)
             var snap: JSONObject? = null
             try {
@@ -262,7 +263,7 @@ internal suspend fun readGatewayPrompts(
                 if (snap != null) withContext(NonCancellable) { detach(gw, sid, snap) }
             }
         }
-    }.joinAll()
+    }.awaitAll()
     bySession.values.flatten()
 }
 
