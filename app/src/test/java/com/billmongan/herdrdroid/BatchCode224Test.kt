@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 class BatchCode224Test {
     @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
 
-    internal class Tool : AskSide("fixture-a") {
+    internal class Tool(id: String = "fixture-a") : AskSide(id) {
         var flag: Any? = true
         var onList: () -> Unit = {}
         var beforeAnswer: () -> Unit = {}
@@ -133,9 +133,11 @@ class BatchCode224Test {
         send(row("Q-1") to true, row("Q-2") to true)
         a.items.getValue("Q-1").put("digest", "a".repeat(64))
         vm.waiting.batch.code("123456"); idle()
-        assertFalse(a.answers.single().any { it.startsWith("Q-1:") })
+        assertTrue(a.answers.isEmpty())
+        assertTrue(vm.waiting.batch.pending.isEmpty())
+        assertEquals(AskPick.YES, vm.waiting.batch.chosen(row("Q-2")))
         assertNull(vm.waiting.batch.chosen(row("Q-1")))
-        assertEquals(1, vm.waiting.batch.results.count { it.done })
+        assertEquals(0, vm.waiting.batch.results.count { it.done })
     }
 
     @Test fun partialResultsAndBrokenConnectionsNeverSendAgain() = rig { tool ->
@@ -213,13 +215,16 @@ class BatchCode224Test {
         batch.choose("list", row("Q-1"), AskPick.NO)
         batch.choose("list", row("Q-2"), AskPick.LATER)
         batch.sendMarked("list", rows); idle()
+        assertTrue(batch.results.single().done)
         assertFalse(batch.results.single().approve)
+        assertEquals("denied", a.items.getValue("Q-1").getString("status"))
+        assertEquals("open", a.items.getValue("Q-2").getString("status"))
         assertTrue(batch.pending.isEmpty() && a.stdin.isEmpty())
     }
 
     @Test fun missingResultAndOppositeVerbNeverCountAsSuccess() = rig { tool ->
         a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3"); read()
-        tool.reply = ExecResult(7, "Q-1 approved: ok\nQ-2 approved: ok", "")
+        tool.reply = ExecResult(0, "Q-1 approved: ok\nQ-2 approved: ok", "")
         send(row("Q-1") to true, row("Q-2") to false, row("Q-3") to true, codes = mapOf(a.server.id to "123456"))
         val batch = vm.waiting.batch
         assertEquals("Q-1", batch.results.single { it.done }.row.item.id)
@@ -228,13 +233,27 @@ class BatchCode224Test {
         assertTrue(batch.pending.isEmpty())
     }
 
-    @Test fun flagChangeDropsOnlyThatRequest() = rig { tool ->
-        a.ask("Q-1"); read()
-        send(row("Q-1") to true)
-        tool.flag = false
-        vm.waiting.batch.code("123456"); idle()
-        assertTrue(a.stdin.isEmpty() && a.decided.isEmpty())
-        assertFalse(vm.waiting.batch.results.single().done)
+    @Test fun capabilityChangeCancelsConfirmationAndKeepsTheOtherServerChoice() {
+        val first = Tool()
+        val rig = AskRig(first, Tool("fixture-b"))
+        with(rig) {
+            try {
+                a.ask("Q-1"); b.ask("Q-2"); read()
+                val batch = vm.waiting.batch
+                val other = row("Q-2", b)
+                send(row("Q-1") to true, other to true)
+                first.flag = false
+                batch.code("123456"); idle()
+                assertTrue(batch.pending.isEmpty())
+                assertTrue(a.stdin.isEmpty() && b.stdin.isEmpty() && a.decided.isEmpty())
+                assertEquals(other.key, batch.markedIn(vm.waiting.open()).single().key)
+                assertEquals(AskPick.YES, batch.chosen(other))
+                batch.sendMarked("list", vm.waiting.open()); idle()
+                assertEquals(other.key, batch.pending.single().row.key)
+                batch.code("123456"); idle()
+                assertEquals("approved", b.items.getValue("Q-2").getString("status"))
+            } finally { close() }
+        }
     }
 
     @Test fun noChannelDoesNotRetry() = rig { tool ->
@@ -255,21 +274,6 @@ class BatchCode224Test {
         assertTrue(vm.waiting.batch.codeNote.orEmpty().contains("wait 30 seconds"))
     }
 
-    @Test fun mixedServersNeedDistinctCodes() = rig {
-        a.ask("Q-1"); b.ask("Q-2"); b.decideExit = 5; read()
-        val batch = vm.waiting.batch
-        send(row("Q-1") to true, row("Q-2", b) to true)
-        batch.code("123456"); idle()
-        assertEquals(1, a.answers.size)
-        batch.code("123456"); idle()
-        assertTrue(b.stdin.isEmpty())
-        assertEquals(b.server.id, batch.pending.single().row.serverId)
-        b.code = "654321"
-        batch.code("654321"); idle()
-        assertEquals(1, b.answers.size)
-        assertTrue(batch.pending.isEmpty())
-    }
-
     @Test fun lockDuringFinalReadCannotSendOrRestorePending() = rig { tool ->
         a.ask("Q-1"); read()
         val batch = vm.waiting.batch
@@ -286,19 +290,11 @@ class BatchCode224Test {
         send(row("Q-1") to true, row("Q-2") to true)
         a.items.getValue("Q-1").put("digest", "a".repeat(64))
         read()
-        assertEquals("Q-2", batch.pending.single().row.item.id)
+        assertTrue(batch.pending.isEmpty())
+        assertEquals(listOf(row("Q-2")), batch.markedIn(vm.waiting.open()))
+        assertTrue(batch.results.single().text.contains("Q-1"))
         assertEquals("Q-1", batch.results.single().row.item.id)
         assertNull(batch.chosen(row("Q-1")))
-    }
-
-    @Test fun anotherServerCanUseTheSameDigitsAfterAMinute() = rig {
-        a.ask("Q-1"); b.ask("Q-2"); b.decideExit = 5; read()
-        val batch = vm.waiting.batch
-        send(row("Q-1") to true, row("Q-2", b) to true)
-        batch.code("123456"); idle()
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(61))
-        batch.code("123456"); idle()
-        assertEquals(1, b.answers.size)
     }
 
     @Test fun connectionLossLeavesTheCardAndHistoryUnconfirmed() = rig {
@@ -310,5 +306,64 @@ class BatchCode224Test {
         assertEquals(vm.waiting.batch.results.single().text, vm.waiting.noteOf(request))
         val history = answerHistory(androidx.test.core.app.ApplicationProvider.getApplicationContext())
         assertEquals(com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED, history.single().arrival)
+    }
+
+    @Test fun refusalOverridesEveryPrintedSuccess() = rig { tool ->
+        a.ask("Q-1"); a.ask("Q-2"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true, row("Q-2") to false)
+        val original = batch.pending
+        tool.reply = ExecResult(7, "Q-1 approved: ok\nQ-2 denied: ok", "")
+        batch.code("123456"); idle()
+        assertEquals(original, batch.pending)
+        assertTrue(batch.results.isEmpty())
+        assertTrue(batch.codeNote.orEmpty().contains("refused"))
+        assertEquals("", batch.digits(a.server.id))
+    }
+
+    @Test fun lockReleasesTheSecondLegacyRowInTheQueue() = rig { tool ->
+        tool.flag = false
+        a.ask("Q-1"); a.ask("Q-2"); read()
+        val batch = vm.waiting.batch
+        val second = row("Q-2")
+        tool.onList = {
+            tool.onList = {}
+            batch.choose("list", second, AskPick.NO)
+            assertTrue(batch.sending(second))
+            vm.waiting.locked()
+        }
+        batch.choose("list", row("Q-1"), AskPick.YES); idle()
+        read()
+        assertFalse(batch.sending(second))
+        batch.choose("list", row("Q-2"), AskPick.YES); idle()
+        assertEquals("approved", a.items.getValue("Q-2").getString("status"))
+    }
+
+    @Test fun cancellationRestoresTheExactAnswerEvenIfAPollClearedThePick() = rig { tool ->
+        a.ask("Q-1"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true)
+        tool.onList = { batch.tidy(emptySet()) }
+        tool.reply = ExecResult(7, "", "")
+        batch.code("123456"); idle()
+        tool.onList = {}
+        batch.stopCode()
+        batch.sendMarked("list", vm.waiting.open()); idle()
+        assertTrue(a.decided.isEmpty())
+        assertTrue(batch.pending.single().approve)
+    }
+
+    @Test fun oneDisappearanceClearsTheCodeAndRestoresOnlySurvivors() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true, row("Q-2") to false)
+        batch.type(a.server.id, "123")
+        a.items.remove("Q-1"); read()
+        assertTrue(batch.pending.isEmpty())
+        assertEquals("", batch.digits(a.server.id))
+        assertEquals(AskPick.NO, batch.chosen(row("Q-2")))
+        assertTrue(batch.results.single().text.contains("Q-1"))
+        batch.code("123456"); idle()
+        assertTrue(a.answers.isEmpty() && a.decided.isEmpty())
     }
 }

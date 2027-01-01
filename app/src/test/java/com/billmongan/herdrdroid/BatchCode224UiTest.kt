@@ -1,5 +1,11 @@
 package com.billmongan.herdrdroid
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import com.billmongan.herdrdroid.ui.PaneAskCards
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -106,6 +112,37 @@ class BatchCode224UiTest {
                 assertEquals("Q-1", batch.pendingAt("list").single().row.item.id)
                 assertEquals(0, rig.a.answers.size + rig.a.decided.size)
             }
+        } finally { rig.close() }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w320dp-h480dp")
+    fun bottomChatKeepsTargetsStillAndCodeReachableAboveTheKeyboard() {
+        val rig = AskRig(BatchCode224Test.Tool())
+        try {
+            val vm = rig.vm
+            vm.screen = Screen.Agent("p1")
+            rig.a.ask("Q-1")
+            rig.read()
+            rule.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                    val keyboard = if (vm.waiting.batch.pending.isEmpty()) 0.dp else 330.dp
+                    Column(Modifier.size(320.dp, 480.dp).windowInsetsPadding(WindowInsets(bottom = keyboard)),
+                        verticalArrangement = Arrangement.Bottom) {
+                        PaneAskCards(vm, "p1", rig.a.pane(), questionOpen = false)
+                    }
+                }
+            }
+            val approve = rule.onNodeWithTag("ask-approve")
+            approve.performScrollTo()
+            rule.mainClock.advanceTimeBy(600)
+            fun bounds() = listOf("ask-approve", "ask-deny").map { rule.onNodeWithTag(it).getUnclippedBoundsInRoot() }
+            val before = bounds()
+            approve.performClick()
+            assertEquals(before, bounds())
+            rule.onNodeWithTag("send-marked").assertIsDisplayed().performClick()
+            rule.onNodeWithTag("code-field").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithTag("code-back").performScrollTo().assertIsDisplayed()
         } finally { rig.close() }
     }
 }
