@@ -2,14 +2,11 @@ package com.billmongan.herdrdroid.ui
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.hasDescendant
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -42,6 +39,16 @@ class AdviceFullText0101UiTest {
 
     private fun label(): String? =
         rule.onNodeWithTag("ask-recommend").fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.label
+
+    /** True when some ancestor of the reason scrolls: the opened box takes the card's scroll upon itself. */
+    private fun scrollsInside(): Boolean {
+        var at: SemanticsNode? = rule.onNodeWithTag("ask-recommend").fetchSemanticsNode()
+        while (at != null) {
+            if (at.config.getOrNull(SemanticsActions.ScrollBy) != null) return true
+            at = at.parent
+        }
+        return false
+    }
 
     @Test fun collapsedReasonOverflowsThenTheTapOpensItForGood() {
         val rig = AskRig()
@@ -80,7 +87,7 @@ class AdviceFullText0101UiTest {
             rig.read()
             val restore = StateRestorationTester(rule)
             restore.setContent {
-                androidx.compose.ui.platform.CompositionLocalProvider(
+                androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, 2f),
                 ) {
                     androidx.compose.foundation.layout.Box(Modifier.width(320.dp).height(640.dp)) {
@@ -96,8 +103,7 @@ class AdviceFullText0101UiTest {
                 .config[androidx.compose.ui.semantics.SemanticsProperties.Text].single().text
             assertTrue("whole reason read out", text.contains(reason.take(40)) && text.endsWith("”"))
             // It scrolls in its own box, and the answers are still there.
-            val scroller = rule.onAllNodes(hasScrollAction() and androidx.compose.ui.test.hasDescendant(hasTestTag("ask-recommend")))
-            assertTrue("a scroll box of its own", scroller.fetchSemanticsNodes().isNotEmpty())
+            assertTrue("a scroll box of its own", scrollsInside())
             rule.onNodeWithTag("ask-approve").assertExists()
             rule.onNodeWithTag("ask-deny").assertExists()
             assertTrue(lines() > 6)
