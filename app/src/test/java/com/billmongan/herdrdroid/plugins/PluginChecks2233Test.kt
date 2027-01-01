@@ -420,7 +420,8 @@ class PluginChecks2233Test {
         check()
         assertEquals(PluginState.Installed("0.1.0", true, own = "/work/mine", newer = PluginSpecs.spec(AppPlugin.APPROVALS.key).version, changed = true), state(AppPlugin.APPROVALS))
         val text = run(AppPlugin.APPROVALS, PluginAct.INSTALL).text
-        assertTrue("$text", text.startsWith("Installed and checked.") && "Turned on" !in text)
+        assertTrue("$text", text.startsWith("Installed and checked.") && "replaced/" in text)
+        assertTrue(told())
         assertEquals(PluginState.Installed(PluginSpecs.spec(AppPlugin.APPROVALS.key).version, true), state(AppPlugin.APPROVALS))
         assertEquals("/work/mine", a.plugins.movedFolder)
     }

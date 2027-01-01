@@ -287,15 +287,19 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
     /** A step after the link: the manifest is given an `initialize` action that fails. */
     @Test fun failedSetupKeepsTheVerifiedInstallationAndAllowsRetry() = on {
         val p = AppPlugin.APPROVAL_CODE
-        val breaks = files(p).mapValues { (n, b) -> if (n == p.manifest) b + "\n[[actions]]\nid = \"initialize\"\ncommand = [\"false\"]\n".toByteArray() else b }
-        val r = install(p, files = breaks) as PluginInstallResult.Failure
+        val bundle = files(p).mapValues { (n, b) -> if (n == p.manifest) b + "\n[[actions]]\nid = \"initialize\"\ncommand = [\"sh\", \"-c\", \"test -f \$HOME/programs/ready\"]\n".toByteArray() else b }
+        val r = install(p, files = bundle) as PluginInstallResult.Failure
         assertEquals("Initializing plugin", r.step)
         assertTrue(r.message, "Installed, first setup did not finish" in r.message)
         assertTrue(at(p, p.manifest).isFile)
         assertTrue((state(p) as PluginState.Installed).enabled)
         val tree = tree()
-        assertEquals("Initializing plugin", (install(p, files = breaks) as PluginInstallResult.Failure).step)
+        assertEquals("Initializing plugin", (install(p, files = bundle) as PluginInstallResult.Failure).step)
+        File(home, "programs/ready").writeText("")
+        install(p, files = bundle).ok()
         assertEquals("a link that was there stays", tree, tree())
+        at(p, p.manifest).appendText("\n# local edit\n")
+        assertTrue(install(p, files = bundle) is PluginInstallResult.Asks)
     }
 
     @Test fun aFailedUpdatePutsTheOldFilesBack() = on {

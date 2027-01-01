@@ -547,7 +547,8 @@ private suspend fun install(
     saw.entries.firstOrNull { it.value == "other" }?.let { return cleanupAndFail("Looking at the server", "${plugin.folder}/${it.key} is not a file. Nothing was changed.") }
     val was = if (plugin.host == PluginHost.HERMES) null
         else herdr.pluginInfo(plugin.id, connection) ?: return cleanupAndFail("Looking at the server", "$NO_LIST Nothing was changed.")
-    val clashes = saw.filter { (name, at) -> at != "-" && !ShippedPlugins.has(plugin, name, at) && !(keepReadme && name == "README.md") }.map { (name, at) ->
+    val toStage = plugin.files.filter { !(keepReadme && it == "README.md") }.associateWith { sha256(files.getValue(it)) }
+    val clashes = saw.filter { (name, at) -> at != "-" && at != toStage[name] && !ShippedPlugins.has(plugin, name, at) && !(keepReadme && name == "README.md") }.map { (name, at) ->
         PluginClash("$name $at", "${plugin.folder}/$name " + (if (at == "link") "is a link of your own" else if (at == "unread") "can't be read" else "was changed, or is not from the app"), "the app's $name", file = name)
     }
     val changed = had?.changed == true && had.own == null
@@ -555,7 +556,6 @@ private suspend fun install(
 
     if (update && was?.installed == true && !was.ours(plugin))
         return cleanupAndFail("Checking plugin", "Use Install to replace an external copy.")
-    val toStage = plugin.files.filter { !(keepReadme && it == "README.md") }.associateWith { sha256(files.getValue(it)) }
     plugin.answersInfo?.let { script ->
         if (!ShippedPlugins.has(plugin, script, toStage.getValue(script)))
             return cleanupAndFail("Checking bundle", PLUGIN_CHANGED)
