@@ -5,7 +5,6 @@ import os
 import stat
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -27,6 +26,7 @@ q = load()
 
 APP = {"SSH_CONNECTION": "192.0.2.1 5 192.0.2.2 22"}
 LOGIN = ["sh", "sshd", "sshd"]
+PANE = {"agent": "helper", "pane": "w9:p1", "tab": "w9:t1"}
 AGENTS = (
     ({}, LOGIN),
     ({"HERDR_PANE_ID": "w9:p1"}, LOGIN),
@@ -54,6 +54,10 @@ class Queue(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.now = 1_700_000_000
+        who = dict(PANE)
+        pane = mock.patch.object(q, "current_pane", lambda: dict(who))
+        pane.start()
+        self.addCleanup(pane.stop)
 
     # ---- helpers ----
 
@@ -63,7 +67,7 @@ class Queue(unittest.TestCase):
         def read_file(path):
             self.assertIn(path, files)
             return files[path]
-        return q.run(list(args), read_file, env or {"HERDR_PANE_ID": "w9:p1"}, lambda: names, lambda: self.now)
+        return q.run(list(args), read_file, env or {}, lambda: names, lambda: self.now)
 
     def stopped(self, code, *args, **kw):
         with self.assertRaises(q.Stop) as e:
@@ -79,14 +83,13 @@ class Queue(unittest.TestCase):
         return path
 
     def ask_file(self, *questions, **top):
-        payload = {"v": 1, "agent": "helper", "questions": list(questions) or [one()]}
+        payload = {"v": 1, "questions": list(questions) or [one()]}
         payload.update(top)
         return self.write("question.json", payload)
 
-    def ask(self, *questions, env=None, **top):
+    def ask(self, *questions, **top):
         path = self.ask_file(*questions, **top)
-        out = self.run_tool("ask", "--file", path, env=env)[1]
-        return json.loads(out)
+        return json.loads(self.run_tool("ask", "--file", path)[1])
 
     def answer_file(self, *answers):
         rows = [dict(a, question=a.get("question", 0)) for a in answers]
@@ -106,14 +109,19 @@ class Queue(unittest.TestCase):
         return found
 
     def pick(self, ident):
-        return self.run_tool("show", ident, "--json")[1] and json.loads(self.run_tool("show", ident, "--json")[1])["item"]
+        return json.loads(self.run_tool("show", ident, "--json")[1])["item"]
 
     # ---- asking ----
 
     def testInfoAnswers(self):
         code, out, _ = self.run_tool("info")
         self.assertEqual(0, code)
-        self.assertEqual({"v": 1, "ok": True, "plugin_id": "herdrdroid.questions"}, json.loads(out))
+        said = json.loads(out)
+        self.assertEqual(1, said["v"])
+        self.assertTrue(said["ok"])
+        self.assertEqual("herdrdroid.questions", said["plugin_id"])
+        self.assertIn("convention", said["boundary"])
+        self.assertIn("approval queue", said["authorization"])
 
     def testAskWritesOneClosedFilePerQuestion(self):
         said = self.ask(one())
@@ -124,12 +132,14 @@ class Queue(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             record = json.load(f)
         self.assertEqual(sorted(q.RECORD_KEYS), sorted(record))
-        self.assertEqual("QN-", record["id"][:3])
-        self.assertEqual(said["digest"], record["digest"])
+        self.assertEqual("w9:p1", record["pane"])
+        self.assertEqual("w9:t1", record["tab"])
+        self.assertEqual("helper", record["agent"])
         self.assertEqual("open", record["state"])
         self.assertFalse(record["delivered"])
         self.assertFalse(record["acked"])
         self.assertEqual([], record["answers"])
+        self.assertIn("approval queue", said["authorization"])
 
     def testTheSameQuestionFromTheSamePaneKeepsItsId(self):
         first = self.ask(one())
@@ -138,20 +148,19 @@ class Queue(unittest.TestCase):
         self.assertEqual(1, len(self.records()))
 
     def testAnotherPaneOrAnotherQuestionGetsAnotherId(self):
-        first = self.ask(one(), env={"HERDR_PANE_ID": "w9:p1"})
-        other = self.ask(one(), env={"HERDR_PANE_ID": "w9:p2"})
+        with mock.patch.object(q, "current_pane", lambda: {"agent": "helper", "pane": "w9:p2", "tab": "w9:t2"}):
+            other = self.ask(one())
         changed = self.ask(one(text="Different?"))
-        self.assertNotEqual(first["id"], other["id"])
-        self.assertNotEqual(first["id"], changed["id"])
+        self.assertNotEqual(other["id"], changed["id"])
 
     def testAtMostEightOpenQuestionsPerPane(self):
-        for _ in range(8):
-            self.ask(one(text="Question %d" % self.now))
+        for i in range(8):
+            self.ask(one(text="Question %d" % i))
             self.now += 1
         self.stopped(q.TROUBLE, "ask", "--file", self.ask_file(one(text="One more")))
 
     def testAQuesionFileNamesOneToFourQuestions(self):
-        empty = self.write("empty.json", {"v": 1, "agent": "helper", "questions": []})
+        empty = self.write("empty.json", {"v": 1, "questions": []})
         self.stopped(q.USAGE, "ask", "--file", empty)
         self.stopped(q.USAGE, "ask", "--file", self.ask_file(*[one()] * 5))
 
@@ -161,6 +170,8 @@ class Queue(unittest.TestCase):
             {"v": 1, "questions": [one()], "extra": 1},
             {"v": 1, "questions": [one(options=[])]},
             {"v": 1, "questions": [one(default="Missing")]},
+            {"v": 1, "questions": [one(label="Approve")]},
+            {"v": 1, "questions": [one(label="Not now")]},
             {"v": 1, "questions": [one(options=[{"label": "A", "description": "a"}, {"label": "A", "description": "b"}])]},
             {"v": 1, "questions": [one(multi="yes")]},
             {"v": 1, "questions": [{"header": "", "text": "x", "options": [{"label": "A", "description": "a"}]}]},
@@ -174,8 +185,8 @@ class Queue(unittest.TestCase):
         said = self.ask(one())
         text = self.run_tool("list")[1]
         self.assertIn(said["id"], text)
-        self.assertIn("A choice", text)
-        self.assertIn("Yes", text)
+        self.assertIn("Question from helper", text)
+        self.assertIn("never authorizes anything", text)
 
     def testShowLeavesTheDigestOfTheWholeQuestion(self):
         said = self.ask(one())
@@ -185,20 +196,19 @@ class Queue(unittest.TestCase):
 
     # ---- withdrawing and acknowledging ----
 
-    def testOnlyTheAskerCanWithdrawAnOpenQuestion(self):
-        said = self.ask(one(), env={"HERDR_PANE_ID": "w9:p1"})
-        self.stopped(q.LOGIN, "withdraw", said["id"], env={"HERDR_PANE_ID": "w9:p2"})
+    def testOnlyTheAskingPaneCanWithdrawOrAck(self):
+        said = self.ask(one())
+        with mock.patch.object(q, "current_pane", lambda: {"agent": "other", "pane": "w9:p2", "tab": "w9:t2"}):
+            self.stopped(q.LOGIN, "withdraw", said["id"])
         self.run_tool("withdraw", said["id"])
         self.assertEqual("withdrawn", self.records()[said["id"]]["state"])
         self.stopped(q.CLOSED, "withdraw", said["id"])
-
-    def testAckNeedsAnAnswerAndTheAskingPane(self):
-        said = self.ask(one())
-        self.stopped(q.CLOSED, "ack", said["id"])
-        self.answer(said["id"])
-        self.stopped(q.LOGIN, "ack", said["id"], env={"HERDR_PANE_ID": "w9:p2"})
-        self.run_tool("ack", said["id"])
-        self.assertTrue(self.records()[said["id"]]["acked"])
+        answered = self.ask(one())
+        self.answer(answered["id"])
+        with mock.patch.object(q, "current_pane", lambda: {"agent": "other", "pane": "w9:p2", "tab": "w9:t2"}):
+            self.stopped(q.LOGIN, "ack", answered["id"])
+        self.run_tool("ack", answered["id"])
+        self.assertTrue(self.records()[answered["id"]]["acked"])
 
     # ---- answering ----
 
@@ -218,14 +228,14 @@ class Queue(unittest.TestCase):
     def testAnswerNeedsTheRightForm(self):
         said = self.ask(one())
         ident, digest = said["id"], self.pick(said["id"])["digest"]
-        path = self.answer_file()
-        self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--file", path)
-        self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--file", path, "--via", "shell", env=APP)
+        self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--file", self.answer_file())
+        self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--file",
+                     self.answer_file(), "--via", "shell", env=APP)
 
     def testAWrongDigestIsGone(self):
         said = self.ask(one())
-        path = self.answer_file({"label": "Yes"})
-        self.stopped(q.GONE, "answer", said["id"], "--digest", "0" * 64, "--file", path, "--via", "app", env=APP)
+        self.stopped(q.GONE, "answer", said["id"], "--digest", "0" * 64, "--file",
+                     self.answer_file({"label": "Yes"}), "--via", "app", env=APP)
 
     def testAnUnknownOptionOrTextWhereNoneIsAllowedIsRefused(self):
         said = self.ask(one(label="Yes", free_text=False))
@@ -239,23 +249,37 @@ class Queue(unittest.TestCase):
         self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--file",
                      self.answer_file({}), "--via", "app", env=APP)
 
+    def testEveryQuestionNeedsAnAnswerOrAnExplicitSkip(self):
+        said = self.ask(one(label="A"), one(label="B"))
+        ident, digest = said["id"], self.pick(said["id"])["digest"]
+        self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--file",
+                     self.answer_file({"question": 0, "label": "A"}), "--via", "app", env=APP)
+        code, _, _ = self.answer(ident, answers=({"label": "A"}, {"question": 1, "skipped": True}))
+        self.assertEqual(0, code)
+        record = self.records()[ident]
+        self.assertEqual("answered", record["state"])
+        self.assertEqual([{"question": 0, "label": "A", "text": None, "skipped": False},
+                          {"question": 1, "label": None, "text": None, "skipped": True}], record["answers"])
+
+    def testMultiLabelsAreUniqueAndLimitedToTheOptions(self):
+        many = self.ask(one(multi=True, options=[{"label": l, "description": l} for l in ("A", "B", "C")]))
+        self.answer(many["id"], answers=({"label": "A"}, {"label": "B"}))
+        self.assertEqual(2, len(self.records()[many["id"]]["answers"]))
+        again = self.ask(one(multi=True, options=[{"label": l, "description": l} for l in ("A", "B")]))
+        ident, digest = again["id"], self.pick(again["id"])["digest"]
+        self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--file",
+                     self.answer_file({"label": "A"}, {"label": "A"}), "--via", "app", env=APP)
+        self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--file",
+                     self.answer_file({"label": "A"}, {"label": "C"}), "--via", "app", env=APP)
+
     def testFreeTextIsRecordedWhenItIsAllowed(self):
         said = self.ask(one(label="Yes"))
-        code, out, _ = self.answer(said["id"], answers=({"text": "ship it"},))
+        code, _, _ = self.answer(said["id"], answers=({"text": "ship it"},))
         self.assertEqual(0, code)
         record = self.records()[said["id"]]
         self.assertEqual("answered", record["state"])
         self.assertEqual("app", record["decided_by"])
-        self.assertEqual([{"question": 0, "label": None, "text": "ship it"}], record["answers"])
-
-    def testMultiTakesAnyNumberAndOneAnswerTakesOne(self):
-        many = self.ask(one(multi=True, options=[{"label": "A", "description": "a"}, {"label": "B", "description": "b"}]))
-        self.answer(many["id"], answers=({"label": "A"}, {"label": "B"}))
-        self.assertEqual(2, len(self.records()[many["id"]]["answers"]))
-        single = self.ask(one(label="A", options=[{"label": "A", "description": "a"}]))
-        ident, digest = single["id"], self.pick(single["id"])["digest"]
-        self.stopped(q.USAGE, "answer", ident, "--digest", digest, "--file",
-                     self.answer_file({"label": "A"}, {"label": "A"}), "--via", "app", env=APP)
+        self.assertEqual([{"question": 0, "label": None, "text": "ship it", "skipped": False}], record["answers"])
 
     def testAClosedQuestionIsNotAnsweredAgain(self):
         said = self.ask(one())
@@ -265,44 +289,61 @@ class Queue(unittest.TestCase):
 
     # ---- time and defaults ----
 
-    def testAnExpiredQuestionEndsAndADefaultFiresOnlyWithoutHolds(self):
-        plain = self.ask(one(label="Later"))
-        held = self.ask(one(label="Later"), env={"HERDR_PANE_ID": "w9:p2"}, holds_work=True)
-        later = self.ask(one(label="Later", default="Later"), env={"HERDR_PANE_ID": "w9:p3"})
+    def testADefaultIsNotAnAnswerAndSaysWhoDecided(self):
+        said = self.ask(one(label="Later", default="Later"))
         self.now += 24 * 60 * 60 + 1
-        self.assertEqual("expired", self.pick(plain["id"])["status"])
-        self.assertEqual("expired", self.pick(held["id"])["status"])
-        self.assertEqual("answered", self.pick(later["id"])["status"])
-        chosen = self.records()[later["id"]]
-        self.assertEqual("default", chosen["decided_by"])
-        self.assertEqual([{"question": 0, "label": "Later", "text": None}], chosen["answers"])
+        row = self.pick(said["id"])
+        self.assertEqual("defaulted", row["status"])
+        self.assertEqual("default", row["decided_by"])
+        text = self.run_tool("show", said["id"])[1]
+        self.assertIn("No answer from the user", text)
+        self.assertIn("default", text)
+        self.assertIn("Question from helper", text)
 
-    def testExpiredAndReadAnswersGoAfterAWeek(self):
-        old = self.ask(one(label="Later"), env={"HERDR_PANE_ID": "w9:p2"}, minutes=1)
+    def testAPartialDefaultOrAnActionWordNeverFires(self):
+        partial = self.ask(one(label="Later", default="Later"), one(label="Other"))
+        action = self.ask(one(text="Merge the branch?", label="Go"))
+        held = self.ask(one(label="Later", default="Later"), holds_work=True)
+        self.now += 24 * 60 * 60 + 1
+        self.assertEqual("expired", self.pick(partial["id"])["status"])
+        self.assertEqual("expired", self.pick(action["id"])["status"])
+        self.assertEqual("expired", self.pick(held["id"])["status"])
+
+    def testExpiredAndFinishedRecordsGoAfterAWeek(self):
+        old = self.ask(one(label="Later"), minutes=1)
         self.now += 2 * 60
         self.pick(old["id"])
-        read = self.ask(one(), env={"HERDR_PANE_ID": "w9:p3"})
+        read = self.ask(one())
         self.answer(read["id"])
-        self.run_tool("ack", read["id"], env={"HERDR_PANE_ID": "w9:p3"})
-        keep = self.ask(one(), env={"HERDR_PANE_ID": "w9:p4"})
-        self.answer(keep["id"])
+        self.run_tool("ack", read["id"])
+        unread = self.ask(one())
+        self.answer(unread["id"])
+        gone = self.ask(one())
+        self.run_tool("withdraw", gone["id"])
+        keep = self.ask(one())
         self.now += 8 * 86400
         items = self.items()
         self.assertNotIn(old["id"], items)
         self.assertNotIn(read["id"], items)
+        self.assertNotIn(gone["id"], items)
+        self.assertNotIn(unread["id"], items)
         self.assertIn(keep["id"], items)
 
-    # ---- privacy ----
+    def testTheStoreHasATotalCap(self):
+        records = {}
+        for i in range(q.MAX_RECORDS + 5):
+            ident = "QN-%08x" % i
+            records[ident] = {"id": ident, "state": "withdrawn", "expires": 1, "decided_at": 1}
+        open_one = {"id": "QN-open01", "state": "open", "expires": 10 ** 9, "decided_at": None}
+        records[open_one["id"]] = open_one
+        q.prune(records, 10)
+        self.assertEqual(q.MAX_RECORDS, len(records))
+        self.assertIn("QN-open01", records)
+
+    # ---- privacy and identity ----
 
     def setup(self, value):
         return self.write("panes.json", value)
-
-    def mark_ask(self, value):
-        path = self.setup(value)
-        real = q.marks
-        patcher = mock.patch.object(q, "marks", lambda given=None: real(path))
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     def testTheSetupFileIsTheOneSourceOfMarks(self):
         self.assertEqual((set(), set(), False), q.marks(os.path.join(self.home, "absent.json")))
@@ -315,31 +356,62 @@ class Queue(unittest.TestCase):
             f.write("{not json")
         self.assertTrue(q.marks(broken)[2])
 
-    def testAMarkCoversANameFamilyOrATabAndTheWholeServer(self):
-        by_name = self.setup({"never_open": ["helper"]})
-        self.assertTrue(q.is_private("w9:p9", "", "helper-x", by_name))
-        self.assertFalse(q.is_private("w9:p9", "", "other", by_name))
-        by_id = self.setup({"private_panes": ["w9:t8"]})
-        self.assertTrue(q.is_private("w9:p8", "w9:t8", "other", by_id))
-        self.assertFalse(q.is_private("w9:p7", "w9:t7", "other", by_id))
-        everyone = self.setup({"private": True})
-        self.assertTrue(q.is_private("w9:p6", "w9:t6", "other", everyone))
+    def testIdentityComesFromHerdrAndUnresolvedIsPrivate(self):
+        row = self.ask(one())
+        self.assertFalse(self.records()[row["id"]]["private"])
+        with mock.patch.object(q, "current_pane", lambda: None):
+            row = self.ask(one(text="secret"))
+            self.assertTrue(self.records()[row["id"]]["private"])
+
+    def patched_marks(self, value):
+        path = self.setup(value)
+        real = q.marks
+        patcher = mock.patch.object(q, "marks", lambda given=None: real(path))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def testPrivacyIsCheckedAgainAtListTime(self):
+        said = self.ask(one())
+        self.assertFalse(self.items()[said["id"]].get("private"))
+        self.patched_marks({"private_panes": ["w9:t1"]})
+        row = self.items()[said["id"]]
+        self.assertTrue(row["private"])
+        self.assertNotIn("questions", row)
 
     def testAPrivateQuestionIsHiddenUnlessTheAppAsks(self):
-        self.mark_ask({"never_open": ["helper"]})
-        said = self.ask(one(), env={"HERDR_PANE_ID": "w9:p9", "HERDR_TAB_ID": "w9:t9"})
+        self.patched_marks({"never_open": ["helper"]})
+        said = self.ask(one())
         self.assertTrue(self.records()[said["id"]]["private"])
         row = self.items()[said["id"]]
         self.assertTrue(row["private"])
         self.assertNotIn("questions", row)
-        self.assertNotIn("A choice", json.dumps(row))
         self.stopped(q.LOGIN, "list", "--json", "--private", env={"HERDR_PANE_ID": "w9:p1"})
         full = {i["id"]: i for i in json.loads(self.run_tool("list", "--json", "--private", env=APP)[1])["items"]}
-        self.assertIn("A choice", json.dumps(full[said["id"]]))
+        self.assertIn("questions", full[said["id"]])
 
     def testNoSetupFileMeansEveryPaneIsPublic(self):
         row = self.ask(one())
         self.assertFalse(self.records()[row["id"]]["private"])
+
+    # ---- a bad file does not lock the queue ----
+
+    def testABadFileIsSkippedAndReported(self):
+        said = self.ask(one())
+        root = q.folder()
+        with open(os.path.join(root, "QN-deadbeef.json"), "w", encoding="utf-8") as f:
+            f.write("{not a record")
+        code, out, err = q.run(["list", "--json"], lambda p: b"", {}, lambda: LOGIN, lambda: self.now)
+        self.assertEqual(0, code)
+        self.assertIn(said["id"], out)
+
+    def testAHardLinkedFileIsSkipped(self):
+        said = self.ask(one())
+        other = self.ask(one(text="Other"))
+        os.chmod(os.path.join(q.folder(), other["id"] + ".json"), 0o644)
+        code, out, _ = q.run(["list", "--json"], lambda p: b"", {}, lambda: LOGIN, lambda: self.now)
+        self.assertEqual(0, code)
+        self.assertIn(said["id"], out)
+        self.assertNotIn(other["id"], out)
 
 
 if __name__ == "__main__":

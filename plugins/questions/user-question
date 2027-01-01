@@ -2,8 +2,9 @@
 """A question queue for HerdrDroid: an agent files a question, Bill answers it in the app, the agent reads the answer.
 
 It runs nothing and types into no pane. One JSON file a question lives in the plugin's state folder, outside its own
-folder. Answering is only over an SSH login from outside Herdr, tmux and screen, so an agent can never answer its own
-question. A choice is recorded; no command is built from it.
+folder. Answering is refused inside Herdr, tmux and screen and outside an SSH login. That is a convention, not a
+protection: every program here runs as the same user, so an agent can edit a question file by hand. A question never
+authorizes anything either; a command still needs its approval in the approval queue.
 """
 import contextlib
 import fcntl
@@ -22,16 +23,22 @@ TROUBLE, USAGE, GONE, CLOSED, LOGIN = 1, 2, 3, 4, 5
 PLUGIN_ID = "herdrdroid.questions"
 WRAPPERS = ("herdr", "tmux", "screen")
 SYSTEM = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"]
-MAX_QUESTIONS, MAX_OPTIONS, MAX_ANSWERS = 4, 8, 4
-MAX_TEXT, MAX_FILE = 2000, 64 * 1024
+MAX_QUESTIONS, MAX_OPTIONS = 4, 8
 MAX_OPEN, LIFE_MINUTES, MOST_MINUTES = 8, 24 * 60, 7 * 24 * 60
-KEEP_SECONDS = 7 * 86400
+KEEP_SECONDS, MAX_RECORDS = 7 * 86400, 400
 ID = re.compile(r"QN-[0-9a-f]{8}")
 LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:/+-]{0,63}")
 CARD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
-CORE_KEYS = ("v", "pane", "agent", "card", "private", "holds_work", "questions")
+FORBIDDEN = {"approve", "deny", "allow", "not now"}
+YES_LIKE = {"yes", "no", "ok", "approve", "deny", "allow", "not now", "go", "go ahead", "proceed"}
+ACTION_WORDS = re.compile(r"(?i)\b(?:run|delete|send|publish|merge|pay|allow|approve|deny|install|reboot)\b")
+CORE_KEYS = ("v", "pane", "tab", "agent", "card", "private", "holds_work", "questions")
 RECORD_KEYS = CORE_KEYS + ("id", "digest", "created", "expires", "state", "answers",
                            "decided_by", "delivered", "acked")
+DEFAULT_NOTE = "No answer from the user. The agent goes on with its default: "
+AUTHORIZATION = "A question never authorizes anything; a command still needs its approval in the approval queue."
+BOUNDARY = ("a convention, not a protection: every program here runs as the same user, "
+            "so an agent can edit a question file by hand")
 
 
 class Stop(Exception):
@@ -65,101 +72,18 @@ def digest(core):
     return hashlib.sha256(canonical(core).encode()).hexdigest()
 
 
-# ---- the queue's files ----
+# ---- who is asking, from herdr ----
 
-def load():
-    records = {}
-    for name in sorted(os.listdir(folder())):
-        if not name.endswith(".json") or not ID.fullmatch(name[:-5]):
-            continue
-        path = os.path.join(folder(), name)
-        try:
-            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), encoding="utf-8") as f:
-                private(os.fstat(f.fileno()), stat.S_ISREG)
-                record = json.load(f)
-        except (OSError, ValueError):
-            raise Stop(TROUBLE, "a question file could not be read")
-        if not isinstance(record, dict) or record.get("id") != name[:-5] or any(k not in record for k in RECORD_KEYS):
-            raise Stop(TROUBLE, "a question file is not a question")
-        records[record["id"]] = record
-    return records
-
-
-def write(record):
-    path = os.path.join(folder(), record["id"] + ".json")
-    temp = path + ".new"
-    with contextlib.suppress(FileNotFoundError):
-        os.unlink(temp)
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+def current_pane():
+    """The calling pane as herdr reports it, or None. Never the environment: an agent can set that."""
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(record, f, indent=2, sort_keys=True)
-            f.write("\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(temp, 0o600)
-        os.replace(temp, path)
-    finally:
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(temp)
+        done = subprocess.run(["herdr", "pane", "current"], capture_output=True, text=True, timeout=10)
+        pane = json.loads(done.stdout)["result"]["pane"]
+        return {"agent": str(pane.get("agent") or ""), "pane": str(pane.get("pane_id") or ""),
+                "tab": str(pane.get("tab_id") or "")}
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        return None
 
-
-@contextlib.contextmanager
-def queue(now):
-    """The questions by id, locked while they are used; each changed file is replaced under the lock."""
-    os.makedirs(os.path.dirname(folder()), exist_ok=True)
-    with contextlib.suppress(FileExistsError):
-        os.mkdir(folder(), 0o700)
-    private(os.lstat(folder()), stat.S_ISDIR)
-    lock = os.open(os.path.join(folder(), "lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-    try:
-        private(os.fstat(lock), stat.S_ISREG)
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        records = load()
-        before = {k: canonical(v) for k, v in records.items()}
-        expire(records, now)
-        yield records
-        for ident in list(before):
-            if ident not in records:
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(os.path.join(folder(), ident + ".json"))
-        for ident, record in records.items():
-            if before.get(ident) != canonical(record):
-                write(record)
-    finally:
-        os.close(lock)
-
-
-def status_of(record, now):
-    return "expired" if record["state"] == "open" and now >= record["expires"] else record["state"]
-
-
-def ended_at(record):
-    return record.get("decided_at") or record["expires"]
-
-
-def expire(records, now):
-    """An open question past its time ends; a named default fires only when it does not hold work."""
-    for record in records.values():
-        if record["state"] != "open" or now < record["expires"]:
-            continue
-        chosen = [{"question": i, "label": q["default"], "text": None}
-                  for i, q in enumerate(record["questions"]) if q.get("default")] if not record["holds_work"] else []
-        if chosen:
-            record.update(state="answered", answers=chosen, decided_by="default", decided_at=int(now))
-        else:
-            record["state"] = "expired"
-
-
-def prune(records, now):
-    """Expired questions and answered ones whose answer was read go after a week."""
-    for ident, record in list(records.items()):
-        if record["state"] == "expired" or (record["state"] == "answered" and record["acked"]):
-            if now - ended_at(record) > KEEP_SECONDS:
-                del records[ident]
-
-
-# ---- who is asking ----
 
 def parents():
     """The names of the programs that this one was started by, nearest first."""
@@ -203,7 +127,7 @@ def marks(path=None):
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), encoding="utf-8") as f:
             info = os.fstat(f.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
-                raise Stop(TROUBLE, "the pane setup file cannot be read")
+                raise ValueError("not our regular file")
             data = json.load(f)
     except FileNotFoundError:
         return set(), set(), False
@@ -217,11 +141,142 @@ def marks(path=None):
 
 
 def is_private(pane, tab, agent, path=None):
+    """A mark covers a name family or a tab id; an unresolved pane is private."""
+    if not pane and not tab:
+        return True
     names, panes, server = marks(path)
     if server or pane in panes or tab in panes:
         return True
     who = agent.lower()
     return any(who == n or who.startswith(n + "-") for n in names if n)
+
+
+# ---- the queue's files ----
+
+def load():
+    """(records, bad files). A file that is not a readable record is skipped and named, never fatal."""
+    records, bad = {}, []
+    for name in sorted(os.listdir(folder())):
+        if not name.endswith(".json") or not ID.fullmatch(name[:-5]):
+            continue
+        path = os.path.join(folder(), name)
+        try:
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), encoding="utf-8") as f:
+                private(os.fstat(f.fileno()), stat.S_ISREG)
+                record = json.load(f)
+            if not isinstance(record, dict) or record.get("id") != name[:-5] \
+                    or any(k not in record for k in RECORD_KEYS):
+                raise ValueError("not a question record")
+            records[record["id"]] = record
+        except Stop as stop:
+            bad.append((name, str(stop)))
+        except (OSError, ValueError, TypeError) as error:
+            bad.append((name, getattr(error, "strerror", None) or type(error).__name__))
+    return records, bad
+
+
+def write(record):
+    path = os.path.join(folder(), record["id"] + ".json")
+    temp = path + ".new"
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(temp)
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(record, f, indent=2, sort_keys=True)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(temp, 0o600)
+        os.replace(temp, path)
+        folder_fd = os.open(folder(), os.O_RDONLY)
+        try:
+            os.fsync(folder_fd)
+        finally:
+            os.close(folder_fd)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temp)
+
+
+@contextlib.contextmanager
+def queue(now, warn=None):
+    """The questions by id, locked while they are used; each changed file is replaced under the lock."""
+    os.makedirs(os.path.dirname(folder()), exist_ok=True)
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(folder(), 0o700)
+    private(os.lstat(folder()), stat.S_ISDIR)
+    lock = os.open(os.path.join(folder(), "lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        private(os.fstat(lock), stat.S_ISREG)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        records, bad = load()
+        for name, why in bad:
+            if warn:
+                warn("skipping %s: %s" % (name, why))
+        before = {k: canonical(v) for k, v in records.items()}
+        expire(records, now)
+        yield records
+        prune(records, now)
+        for ident in list(before):
+            if ident not in records:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(os.path.join(folder(), ident + ".json"))
+        for ident, record in records.items():
+            if before.get(ident) != canonical(record):
+                write(record)
+    finally:
+        os.close(lock)
+
+
+def status_of(record, now):
+    return "expired" if record["state"] == "open" and now >= record["expires"] else record["state"]
+
+
+def ended_at(record):
+    return record.get("decided_at") or record["expires"]
+
+
+def acts(text):
+    return bool(ACTION_WORDS.search(text or ""))
+
+
+def unsafe(record):
+    """A default that reads as permission to do something is never taken for Bill's answer."""
+    for q in record["questions"]:
+        labels = [str(o["label"]) for o in q["options"]]
+        if q.get("default"):
+            labels.append(str(q["default"]))
+        if any(label.lower() in YES_LIKE for label in labels):
+            return True
+        if acts(q["header"]) or acts(q["text"]):
+            return True
+    return False
+
+
+def expire(records, now):
+    """An open question past its time ends. A complete, harmless default becomes its own state, never an answer."""
+    for record in records.values():
+        if record["state"] != "open" or now < record["expires"]:
+            continue
+        chosen = [{"question": i, "label": q["default"], "text": None, "skipped": False}
+                  for i, q in enumerate(record["questions"]) if q.get("default")]
+        if not record["holds_work"] and len(chosen) == len(record["questions"]) and not unsafe(record):
+            record.update(state="defaulted", answers=chosen, decided_by="default", decided_at=int(now))
+        else:
+            record["state"] = "expired"
+
+
+def prune(records, now):
+    """Withdrawn, defaulted and old finished records go after a week, and the store keeps a total cap."""
+    for ident, record in list(records.items()):
+        ended = record["state"] != "open" and now - ended_at(record) > KEEP_SECONDS
+        unread = record["state"] == "answered" and not record["acked"] and now - ended_at(record) > KEEP_SECONDS
+        if ended or unread:
+            del records[ident]
+    ended_rows = sorted((r for r in records.values() if r["state"] != "open"), key=ended_at)
+    while len(records) > MAX_RECORDS and ended_rows:
+        del records[ended_rows.pop(0)["id"]]
 
 
 # ---- what the app sees ----
@@ -238,20 +293,23 @@ def line(text):
 def item(record, now, full):
     """A question for the app; a private one keeps only its place in the list."""
     status = status_of(record, now)
-    if record["private"] and not full:
+    priv = is_private(record["pane"], record["tab"], record["agent"])
+    if priv and not full:
         return {"id": record["id"], "status": status, "private": True}
-    row = {k: record[k] for k in ("id", "pane", "agent", "card", "holds_work", "created", "expires",
+    row = {k: record[k] for k in ("id", "pane", "tab", "agent", "card", "holds_work", "created", "expires",
                                   "state", "questions", "answers", "decided_by", "delivered", "acked")}
-    row.update(status=status, digest=digest({k: record[k] for k in CORE_KEYS}))
+    row.update(status=status, private=priv, digest=digest({k: record[k] for k in CORE_KEYS}))
     return row
 
 
 def told(row, now):
     """A question for a person."""
     if row.get("private"):
-        return "%s  %s  (private)" % (line(row["id"]), line(row["status"]))
-    rows = ["%s  %s  asked by %s" % (line(row["id"]), line(row["status"]), line(row["agent"]) or "an agent")]
-    if row["status"] == "open":
+        return "Question from %s: %s  %s  (private)" % (line(row["agent"]) or "an agent", line(row["id"]), line(row["status"]))
+    rows = ["Question from %s: %s  %s" % (line(row["agent"]) or "an agent", line(row["id"]), line(row["status"]))]
+    if row["status"] == "defaulted":
+        rows.append(DEFAULT_NOTE + "; ".join(line(a["label"]) for a in row["answers"]))
+    elif row["status"] == "open":
         rows.append("  ends in %d min" % (max(0, row["expires"] - int(now)) // 60))
     for i, q in enumerate(row["questions"], 1):
         rows.append("  %d. %s" % (i, line(q["header"])))
@@ -264,16 +322,18 @@ def told(row, now):
             rows.append("     choose any number")
         if q["free_text"]:
             rows.append("     or type an answer")
-    if row["answers"]:
-        rows.append("  answered: " + "; ".join(line(a.get("label") or a.get("text")) for a in row["answers"]))
+    if row["status"] == "answered":
+        rows.append("  answered by %s: %s" % (line(row["decided_by"]),
+                   "; ".join(line(a.get("label") or a.get("text") or "skipped") for a in row["answers"])))
     if row["holds_work"]:
         rows.append("  holds this agent's work")
+    rows.append("  " + AUTHORIZATION)
     return "\n".join(rows)
 
 
 # ---- the question itself ----
 
-def text(value, what, limit=MAX_TEXT):
+def text(value, what, limit=2000):
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise Stop(USAGE, "%s is empty or too long" % what)
     return value
@@ -290,11 +350,12 @@ def question(raw, where):
         if not isinstance(option, dict) or set(option) - {"label", "description"}:
             raise Stop(USAGE, "%s option %d is not an option" % (where, i))
         label = option.get("label")
-        if not isinstance(label, str) or not LABEL.fullmatch(label) or label in seen:
+        if not isinstance(label, str) or not LABEL.fullmatch(label) or label in seen \
+                or label.lower() in FORBIDDEN:
             raise Stop(USAGE, "%s option %d has no usable label" % (where, i))
         seen.add(label)
         description = option.get("description", "")
-        if not isinstance(description, str) or len(description) > MAX_TEXT:
+        if not isinstance(description, str) or len(description) > 2000:
             raise Stop(USAGE, "%s option %d has no usable description" % (where, i))
         picked.append({"label": label, "description": description})
     default = raw.get("default")
@@ -312,16 +373,16 @@ def question(raw, where):
 def question_file(path):
     try:
         with open(path, "rb") as f:
-            data = f.read(MAX_FILE + 1)
+            data = f.read(64 * 1024 + 1)
     except OSError:
         raise Stop(USAGE, "the question file could not be read")
-    if not data or len(data) > MAX_FILE or b"\0" in data:
+    if not data or len(data) > 64 * 1024 or b"\0" in data:
         raise Stop(USAGE, "the question file is empty or too long")
     try:
         raw = json.loads(data.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         raise Stop(USAGE, "the question file is not JSON")
-    if not isinstance(raw, dict) or set(raw) - {"v", "agent", "card", "holds_work", "minutes", "questions"}:
+    if not isinstance(raw, dict) or set(raw) - {"v", "card", "holds_work", "minutes", "questions"}:
         raise Stop(USAGE, "the question file is not a question")
     if raw.get("v") != 1:
         raise Stop(USAGE, "the question file is version %r, not 1" % (raw.get("v"),))
@@ -331,10 +392,10 @@ def question_file(path):
     minutes = raw.get("minutes", LIFE_MINUTES)
     if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= MOST_MINUTES:
         raise Stop(USAGE, "minutes is not between 1 and %d" % MOST_MINUTES)
-    agent, card = raw.get("agent", ""), raw.get("card", "")
-    if not isinstance(agent, str) or len(agent) > 80 or not isinstance(card, str) or (card and not CARD.fullmatch(card)):
-        raise Stop(USAGE, "the agent or card is not usable")
-    return {"agent": agent, "card": card, "holds_work": raw.get("holds_work", False) is True,
+    card = raw.get("card", "")
+    if not isinstance(card, str) or (card and not CARD.fullmatch(card)):
+        raise Stop(USAGE, "the card is not usable")
+    return {"card": card, "holds_work": raw.get("holds_work", False) is True,
             "minutes": minutes, "questions": [question(q, "question %d" % (i + 1)) for i, q in enumerate(questions)]}
 
 
@@ -353,23 +414,32 @@ def options(args, names, flags=()):
     return found
 
 
+def identity_or_private():
+    """(pane, tab, agent, private) from herdr; unresolvable is private."""
+    who = current_pane()
+    if who is None:
+        return "", "", "", True
+    pane, tab, agent = who["pane"], who["tab"], who["agent"]
+    return pane, tab, agent, is_private(pane, tab, agent)
+
+
 def ask(args, read_file, env, now):
     got = options(args, ("--file",))
     if set(got) != {"--file"}:
         raise Stop(USAGE, USAGE_TEXT)
     data = question_file(got["--file"])
-    pane = env.get("HERDR_PANE_ID", "")
-    tab = env.get("HERDR_TAB_ID", "")
-    core = {"v": 1, "pane": pane or tab, "agent": data["agent"], "card": data["card"],
-            "private": is_private(pane, tab, data["agent"]), "holds_work": data["holds_work"],
-            "questions": data["questions"]}
+    pane, tab, agent, priv = identity_or_private()
+    core = {"v": 1, "pane": pane, "tab": tab, "agent": agent, "card": data["card"],
+            "private": priv, "holds_work": data["holds_work"], "questions": data["questions"]}
     given = digest(core)
+    key = pane or tab
     with queue(now) as records:
         prune(records, now)
         for record in records.values():
-            if record["state"] == "open" and record["pane"] == pane and record["digest"] == given:
-                return 0, json.dumps({"v": 1, "id": record["id"], "digest": given, "expires": record["expires"]}), ""
-        if sum(r["state"] == "open" and r["pane"] == pane for r in records.values()) >= MAX_OPEN:
+            if record["state"] == "open" and (record["pane"] or record["tab"]) == key and record["digest"] == given:
+                return 0, json.dumps({"v": 1, "id": record["id"], "digest": given,
+                                      "expires": record["expires"], "authorization": AUTHORIZATION}), ""
+        if sum(r["state"] == "open" and (r["pane"] or r["tab"]) == key for r in records.values()) >= MAX_OPEN:
             raise Stop(TROUBLE, "this pane already has %d open questions" % MAX_OPEN)
         ident = "QN-" + secrets.token_hex(4)
         while ident in records:
@@ -377,10 +447,13 @@ def ask(args, read_file, env, now):
         record = {"id": ident, "digest": given, "created": int(now), "expires": int(now) + 60 * data["minutes"],
                   "state": "open", "answers": [], "decided_by": None, "delivered": False, "acked": False, **core}
         records[ident] = record
-        return 0, json.dumps({"v": 1, "id": ident, "digest": given, "expires": record["expires"]}), ""
+        return 0, json.dumps({"v": 1, "id": ident, "digest": given, "expires": record["expires"],
+                              "authorization": AUTHORIZATION}), ""
 
 
-def listing(now, full):
+def listing(now, full, env, names):
+    if full:
+        refuse_agents(env, names)
     with queue(now) as records:
         prune(records, now)
         items = [item(r, now, full) for r in sorted(records.values(), key=lambda r: r["created"])]
@@ -388,12 +461,9 @@ def listing(now, full):
 
 
 def listing_command(args, env, names, now, verb):
-    flags = ("--json", "--private") if verb == "list" else ("--json", "--private")
-    got = options(args, (), flags)
+    got = options(args, (), ("--json", "--private"))
     full = "--private" in got
-    if full:
-        refuse_agents(env, names)
-    items = listing(now, full)
+    items = listing(now, full, env, names)
     if "--json" in got:
         return 0, json.dumps({"v": 1, "now": int(now), "items": items}), ""
     waiting = [told(i, now) for i in items if i["status"] == "open" and not i.get("private")]
@@ -401,12 +471,12 @@ def listing_command(args, env, names, now, verb):
 
 
 def show(args, env, names, now):
+    if not args or not ID.fullmatch(args[0]):
+        raise Stop(USAGE, USAGE_TEXT)
     got = options(args[1:], ("--digest",), ("--json", "--private"))
     full = "--private" in got
     if full:
         refuse_agents(env, names)
-    if not args or not ID.fullmatch(args[0]):
-        raise Stop(USAGE, USAGE_TEXT)
     with queue(now) as records:
         record = records.get(args[0])
         if record is None:
@@ -420,28 +490,32 @@ def show(args, env, names, now):
 def withdraw(args, env, now):
     if len(args) != 1 or not ID.fullmatch(args[0]):
         raise Stop(USAGE, USAGE_TEXT)
-    pane = env.get("HERDR_PANE_ID", "") or env.get("HERDR_TAB_ID", "")
+    pane, tab, _, _ = identity_or_private()
+    if not pane and not tab:
+        raise Stop(LOGIN, "the asking pane could not be resolved")
     with queue(now) as records:
         record = records.get(args[0])
         if record is None:
             raise Stop(GONE, "there is no such question")
-        if record["pane"] != pane:
+        if (record["pane"] or record["tab"]) != (pane or tab):
             raise Stop(LOGIN, "only the pane that asked can withdraw it")
         if record["state"] != "open":
             raise Stop(CLOSED, "is already %s" % status_of(record, now))
-        record["state"] = "withdrawn"
+        record.update(state="withdrawn", decided_at=int(now))
         return 0, "%s withdrawn" % args[0], ""
 
 
 def ack(args, env, now):
     if len(args) != 1 or not ID.fullmatch(args[0]):
         raise Stop(USAGE, USAGE_TEXT)
-    pane = env.get("HERDR_PANE_ID", "") or env.get("HERDR_TAB_ID", "")
+    pane, tab, _, _ = identity_or_private()
+    if not pane and not tab:
+        raise Stop(LOGIN, "the asking pane could not be resolved")
     with queue(now) as records:
         record = records.get(args[0])
         if record is None:
             raise Stop(GONE, "there is no such question")
-        if record["pane"] != pane:
+        if (record["pane"] or record["tab"]) != (pane or tab):
             raise Stop(LOGIN, "only the pane that asked can acknowledge it")
         if record["state"] != "answered":
             raise Stop(CLOSED, "there is no answer to acknowledge yet")
@@ -450,7 +524,7 @@ def ack(args, env, now):
 
 
 def answer(args, read_file, env, names, now):
-    if len(args) < 4 or not ID.fullmatch(args[0]) or args[1] != "--digest" or args[2] is None:
+    if len(args) < 4 or not ID.fullmatch(args[0]) or args[1] != "--digest":
         raise Stop(USAGE, USAGE_TEXT)
     got = options(args[3:], ("--file", "--via"))
     if set(got) != {"--file", "--via"} or got["--via"] != "app":
@@ -458,7 +532,7 @@ def answer(args, read_file, env, names, now):
     refuse_agents(env, names)
     try:
         with open(got["--file"], "rb") as f:
-            raw = f.read(MAX_FILE + 1)
+            raw = f.read(64 * 1024 + 1)
     except OSError:
         raise Stop(USAGE, "the answer file could not be read")
     try:
@@ -466,7 +540,7 @@ def answer(args, read_file, env, names, now):
     except (ValueError, UnicodeDecodeError):
         raise Stop(USAGE, "the answer file is not JSON")
     if not isinstance(data, dict) or set(data) - {"answers"} or not isinstance(data.get("answers"), list) \
-            or not 1 <= len(data["answers"]) <= MAX_ANSWERS:
+            or not 1 <= len(data["answers"]) <= MAX_QUESTIONS * MAX_OPTIONS:
         raise Stop(USAGE, "the answer file is not an answer")
     with queue(now) as records:
         record = records.get(args[0])
@@ -478,24 +552,37 @@ def answer(args, read_file, env, names, now):
             raise Stop(CLOSED, "is already %s" % status_of(record, now))
         chosen = []
         for i, entry in enumerate(data["answers"]):
-            if not isinstance(entry, dict) or set(entry) - {"question", "label", "text"}:
+            if not isinstance(entry, dict) or set(entry) - {"question", "label", "text", "skipped"}:
                 raise Stop(USAGE, "answer %d is not an answer" % (i + 1))
             at = entry.get("question")
             if not isinstance(at, int) or isinstance(at, bool) or not 0 <= at < len(record["questions"]):
                 raise Stop(USAGE, "answer %d names no such question" % (i + 1))
             q = record["questions"][at]
             label, text = entry.get("label"), entry.get("text")
+            if entry.get("skipped") is True:
+                if label is not None or text is not None:
+                    raise Stop(USAGE, "answer %d skips and answers at once" % (i + 1))
+                chosen.append({"question": at, "label": None, "text": None, "skipped": True})
+                continue
             if label is not None and (not isinstance(label, str) or label not in {o["label"] for o in q["options"]}):
                 raise Stop(USAGE, "answer %d names an option that is not there" % (i + 1))
-            if text is not None and (not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT or not q["free_text"]):
+            if text is not None and (not isinstance(text, str) or not text.strip() or len(text) > 2000 or not q["free_text"]):
                 raise Stop(USAGE, "answer %d has text where none is allowed" % (i + 1))
             if (label is None) == (text is None):
                 raise Stop(USAGE, "answer %d needs one option label or one text" % (i + 1))
-            chosen.append({"question": at, "label": label, "text": text})
-        seen = [c["question"] for c in chosen]
-        for at in seen:
-            if seen.count(at) > 1 and not record["questions"][at]["multi"]:
+            chosen.append({"question": at, "label": label, "text": text, "skipped": False})
+        ats = [c["question"] for c in chosen]
+        if set(ats) != set(range(len(record["questions"]))):
+            raise Stop(USAGE, "every question needs an answer or an explicit skip")
+        for at in set(ats):
+            mine = [c for c in chosen if c["question"] == at]
+            labels = [c["label"] for c in mine if c["label"] is not None]
+            if not record["questions"][at]["multi"] and len(mine) > 1:
                 raise Stop(USAGE, "question %d takes one answer" % (at + 1))
+            if len(labels) != len(set(labels)):
+                raise Stop(USAGE, "question %d repeats an option" % (at + 1))
+            if len(labels) > len(record["questions"][at]["options"]):
+                raise Stop(USAGE, "question %d chooses more than it has" % (at + 1))
         record.update(state="answered", answers=chosen, decided_by="app", decided_at=int(now))
         return 0, "%s answered by app" % args[0], ""
 
@@ -509,7 +596,8 @@ def run(args, read_file, env, names, clock=time.time):
     now = clock()
     verb, rest = (args[0], args[1:]) if args else ("list", [])
     if args == ["info"]:
-        return 0, json.dumps({"v": 1, "ok": True, "plugin_id": PLUGIN_ID}), ""
+        return 0, json.dumps({"v": 1, "ok": True, "plugin_id": PLUGIN_ID, "boundary": BOUNDARY,
+                              "authorization": AUTHORIZATION}), ""
     if verb in ("list", "--json"):
         return listing_command(args[1:] if verb == "list" else args, env, names, now, "list")
     if verb == "show":
@@ -533,7 +621,7 @@ def read_file(path):
 def main():
     os.umask(0o077)
     try:
-        code, out, err = run(sys.argv[1:], read_file, os.environ, parents())
+        code, out, err = run(sys.argv[1:], read_file, os.environ, parents)
     except Stop as stop:
         code, out, err = stop.code, "", "user-question: %s" % stop
     except Exception as error:
