@@ -200,9 +200,13 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     val preview = com.billmongan.herdrdroid.WaitingPreview(vm)
     private var visit = 0L
 
+    /** hd-async-questions-1231 part 7: the one question line per pane, shared with every screen. */
+    internal val cardLine by lazy { CardLineFeed() }
+
     /** Keep just the count for the public notification that replaces the private one. */
     fun locked(): Int {
         val count = vm.openQuestionCount()
+        questionRows.retain(vm, emptySet())
         code.locked()
         vm.questionsFeed.hide(forget = true)
         visit++
@@ -222,6 +226,9 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     val chat = QueueCards(vm, this)
     /** The answers marked in the list, and what came of them. */
     val batch = ApprovalBatch(vm, this)
+
+    /** hd-async-questions-1231 part 4: the server question queue, read in the same round as the approval queue. */
+    val questionRows = com.billmongan.herdrdroid.questions.QuestionRows()
     /** What the tools are called on each server, and the key behind the codes. */
     val code = ApprovalCode(vm)
     private var rows by mutableStateOf<Map<String, List<AskRow>>>(emptyMap())
@@ -296,7 +303,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         job = vm.viewModelScope.launch {
             val reading = mutableSetOf<String>()
             while (isActive) {
-                val woken = withTimeoutOrNull(if (vm.inFront || vm.watching) OPEN_MS else QUIET_MS) { wake.receive() } != null
+                val woken = withTimeoutOrNull(if (shown && vm.inFront) 2_000L else if (vm.inFront || vm.watching) OPEN_MS else QUIET_MS) { wake.receive() } != null
                 if (vm.locked) chat.closeTerminal()
                 if (if (vm.locked) vm.watching else vm.inFront || vm.watching) {
                     val all = woken || shown
@@ -320,10 +327,11 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         com.billmongan.herdrdroid.store.KeyWorker.off { com.billmongan.herdrdroid.store.Vaults.locked() }
         // An offline server's rows stay for its chats, where a tap waits for the connection; [open] leaves them out.
         rows = rows.filterKeys { id -> servers.any { it.id == id } }
+        questionRows.retain(vm, servers.map { it.id }.toSet())
+        val selected = servers.filter { only == null || it.id == only }
+        for (s in selected) questionRows.poll(vm, s.id, s.label)
         coroutineScope {
-            servers.filter { only == null || it.id == only }.map { s ->
-                async { read(s.id, s.label, all, withHints = true) }
-            }.awaitAll()
+            for (s in selected) launch { read(s.id, s.label, all, withHints = true) }
         }
         val keys = rows.values.flatten().map { it.key }.toSet()
         batch.tidy(keys)
@@ -653,7 +661,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     }
 
     /** The queue tool of [serverId] may have come or gone: it is asked anew. */
-    fun forget(serverId: String) { reads.remove(serverId); rows = rows - serverId; wantsCode.remove(serverId); elsewhereDecided.keys.removeAll { it.first == serverId }; poke() }
+    fun forget(serverId: String) { questionRows.clear(vm, serverId); reads.remove(serverId); rows = rows - serverId; wantsCode.remove(serverId); elsewhereDecided.keys.removeAll { it.first == serverId }; poke() }
 
     /** Why [row] can't be approved now, or null. [row] is what was on screen at the tap. */
     fun refusal(row: AskRow, approve: Boolean): String? {

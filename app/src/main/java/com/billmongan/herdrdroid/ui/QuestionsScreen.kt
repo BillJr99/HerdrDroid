@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.reminderQuestion
 import com.billmongan.herdrdroid.TickDisplay
 import com.billmongan.herdrdroid.tickDisplay
 import com.billmongan.herdrdroid.wholeQuestionFor
+import com.billmongan.herdrdroid.cardLineKey
 import com.billmongan.herdrdroid.scanTallClaudeAskForQuestion
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -88,6 +89,8 @@ import com.billmongan.herdrdroid.heldCard
 import com.billmongan.herdrdroid.questions.HermesPromptCard
 import com.billmongan.herdrdroid.questions.QuestionEntry
 import com.billmongan.herdrdroid.questions.waitingOrder
+import com.billmongan.herdrdroid.questions.CardApproval
+import com.billmongan.herdrdroid.fileCardApprovals
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.StuckMessage
 import com.billmongan.herdrdroid.questions.Waiting
@@ -218,6 +221,15 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
     val held = vm.waiting.chat.allHeld().map { it.row }.filter { h -> h.noteKey !in openKeys }
     // Also those that are gone, for as long as the page says what came of them.
     val asks = (listed.filterNot { r -> held.any { it.noteKey == r.noteKey } } + held).let { it + vm.waiting.batch.leftOver(place, it) }
+    // hd-async-questions-1231 part 7: the Waiting page files its requests into the same lines a pane's chat
+    // uses, so a card open here is the one open there and the same Next and Skip move both.
+    LaunchedEffect(asks) {
+        asks.groupBy { it.serverId to it.item.pane }.forEach { (where, rows) ->
+            vm.fileCardApprovals(where.first, where.second, rows.map {
+                CardApproval("ask|${it.item.id}|${it.item.digest}", it.since, blocks = false, title = it.item.summary)
+            })
+        }
+    }
     DisposableEffect(Unit) { vm.waiting.batch.enter(place); onDispose { vm.waiting.batch.exit(place) } }
     // What the chat shows itself is left to the chat.
     val leftOut: ((String, String, String?) -> Boolean)? = own?.let { o -> { server, pane, ask -> ask?.let { it in o.asks } ?: o.pane(server, pane) } }
@@ -239,6 +251,8 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         }
     }
     val boards by vm.boardStore.state.collectAsState()
+    // hd-async-questions-1231 part 4: the queue's own cards, above the approval list.
+    QuestionDeck(vm)
     Box(Modifier.weight(1f)) { QuestionsList(
         vm = vm,
         onStepNote = { e, msg -> feed.note(e.key, msg) },
@@ -343,9 +357,18 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         asks = asks,
         askCard = { row ->
             val pane = vm.waiting.chat.paneFor(row)
+            vm.waiting.cardLine.tick
             Box(Modifier.padding(horizontal = 12.dp)) {
-                AskCard(vm, place, row, open = row in open, now = now,
-                    onOpen = pane?.let { p -> { vm.openFromWaiting(row.serverId, p.id) } })
+                Column(Modifier.fillMaxWidth()) {
+                    // hd-async-questions-1231 part 7: the bar sits on the one row the line shows, so the
+                    // Waiting page and the pane's chat show the same card and the same Next and Skip.
+                    if (vm.waiting.cardLine.line(cardLineKey(row.serverId, row.item.pane)).shown()?.identity ==
+                        "ask|${row.item.id}|${row.item.digest}") {
+                        CardLineBar(vm, row.serverId, row.item.pane)
+                    }
+                    AskCard(vm, place, row, open = row in open, now = now,
+                        onOpen = pane?.let { p -> { vm.openFromWaiting(row.serverId, p.id) } })
+                }
             }
         },
         askOffer = {

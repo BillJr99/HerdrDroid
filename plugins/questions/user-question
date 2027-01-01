@@ -670,15 +670,20 @@ def ack(args, env, now):
 def answer(args, read_file, env, names, now):
     if len(args) < 4 or not ID.fullmatch(args[0]) or args[1] != "--digest":
         raise Stop(USAGE, USAGE_TEXT)
-    got = options(args[3:], ("--file", "--via"))
-    if set(got) != {"--file", "--via"} or got["--via"] != "app":
+    got = options(args[3:], ("--file", "--via"), ("--stdin",))
+    if got.get("--via") != "app" or ("--file" in got) == ("--stdin" in got):
         raise Stop(USAGE, USAGE_TEXT)
     refuse_agents(env, names)
     try:
-        with open(got["--file"], "rb") as f:
-            raw = f.read(64 * 1024 + 1)
+        if "--stdin" in got:
+            raw = sys.stdin.buffer.read(65537)
+        else:
+            with open(got["--file"], "rb") as f:
+                raw = f.read(65537)
     except OSError:
-        raise Stop(USAGE, "the answer file could not be read")
+        raise Stop(USAGE, "the answers could not be read")
+    if not raw or len(raw) > 65536:
+        raise Stop(USAGE, "the answers are empty or too long")
     try:
         data = json.loads(raw.decode("utf-8")) if raw else None
     except (ValueError, UnicodeDecodeError):
@@ -734,7 +739,7 @@ def answer(args, read_file, env, names, now):
 
 
 USAGE_TEXT = ("usage: user-question ask --file F | list [--json] [--private] | show ID [--json] [--private]"
-              " | withdraw ID | ack ID | answer ID --digest D --file F --via app | info")
+              " | withdraw ID | ack ID | answer ID --digest D (--file F | --stdin) --via app | info")
 
 
 def run(args, read_file, env, names, clock=time.time):
@@ -743,7 +748,7 @@ def run(args, read_file, env, names, clock=time.time):
     verb, rest = (args[0], args[1:]) if args else ("list", [])
     if args == ["info"]:
         return 0, json.dumps({"v": 1, "ok": True, "plugin_id": PLUGIN_ID, "boundary": BOUNDARY,
-                              "authorization": AUTHORIZATION}), ""
+                              "answer_stdin": True, "authorization": AUTHORIZATION}), ""
     if verb in ("list", "--json"):
         return listing_command(args[1:] if verb == "list" else args, env, names, now, "list")
     if verb == "show":
