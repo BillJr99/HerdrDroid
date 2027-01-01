@@ -21,7 +21,7 @@ import androidx.compose.runtime.setValue
 internal fun cardQuestionKey(question: String): String = question.filter { it.isLetterOrDigit() }.takeLast(80)
 
 /** One request of a pane's server queue, as the line sees it. */
-internal data class CardApproval(
+data class CardApproval(
     val identity: String,
     val since: Long,
     val blocks: Boolean = false,

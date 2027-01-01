@@ -599,7 +599,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     LaunchedEffect(paneId, vm.current?.id, questionCard?.question) {
         vm.fileCardDialog(paneId, questionCard?.question, System.currentTimeMillis())
     }
-    val proseWait = pane?.let { vm.prose.of(vm.current?.id, it) }
+    val proseWait = pane?.let { vm.prose.of(vm.current?.id.orEmpty(), it) }
     LaunchedEffect(paneId, vm.current?.id, proseWait?.question?.words) {
         vm.fileCardChat(paneId, proseWait?.question?.words, proseWait?.since ?: System.currentTimeMillis(),
             proseWait?.draft.orEmpty(), proseWait?.pick?.send)
@@ -820,9 +820,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
               QuestionCardBlock(vm, paneId, pane, p, instant, shownTarget,
                   preview = openingPreview != null || (instant != null && p.claudeAsk &&
                       vm.paneTextPane == paneId && liveScreenText.isBlank()), screenText,
-                  answerDraft?.text, { setAnswerDraft(it) }) { hermesLive = false; fullTerminal = true; termFollow = true },
-                  cardIdentity = drawnIdentity, cardGeneration = drawnGeneration, confirmTap = cardTapConfirmed,
-              )
+                  answerDraft?.text, { setAnswerDraft(it) },
+                  onShowTerminal = { hermesLive = false; fullTerminal = true; termFollow = true },
+                  cardIdentity = drawnIdentity, cardGeneration = drawnGeneration, confirmTap = cardTapConfirmed)
           }
         } ?: vm.heldCard(vm.current?.id, paneId)?.let { HeldAnswerRow(it) } ?: if (backgroundDrawer) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
