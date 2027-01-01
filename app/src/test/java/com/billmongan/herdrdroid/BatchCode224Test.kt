@@ -53,7 +53,7 @@ class BatchCode224Test {
         batch.choose("list", row("Q-3"), AskPick.YES)
         idle()
         assertTrue(a.decided.isEmpty() && batch.pending.isEmpty())
-        batch.sendMarked("list", rows); idle()
+        batch.sendMarked("list", rows, batch.selection(rows)); idle()
         assertEquals(3, batch.pending.size)
         assertTrue(a.answers.isEmpty() && a.decided.isEmpty())
         batch.code("123456"); idle()
@@ -96,7 +96,7 @@ class BatchCode224Test {
         val batch = vm.waiting.batch
         batch.choose("list", rows.single(), AskPick.NO)
         assertTrue(a.decided.isEmpty())
-        batch.sendMarked("list", rows); idle()
+        batch.sendMarked("list", rows, batch.selection(rows)); idle()
         assertEquals(1, a.decided.size)
         assertTrue(batch.pending.isEmpty() && a.stdin.isEmpty())
     }
@@ -183,7 +183,7 @@ class BatchCode224Test {
         batch.stopCode()
         assertEquals(row("Q-1").key, batch.markedIn(rows).single().key)
         assertEquals(AskPick.YES, batch.chosen(row("Q-1")))
-        batch.sendMarked("list", rows); idle()
+        batch.sendMarked("list", rows, batch.selection(rows)); idle()
         batch.type(a.server.id, "123")
         vm.waiting.locked()
         assertTrue(batch.pending.isEmpty() && batch.markedIn(rows).isEmpty())
@@ -214,7 +214,7 @@ class BatchCode224Test {
         rows.forEach { batch.choose("list", it, AskPick.YES) }
         batch.choose("list", row("Q-1"), AskPick.NO)
         batch.choose("list", row("Q-2"), AskPick.LATER)
-        batch.sendMarked("list", rows); idle()
+        batch.sendMarked("list", rows, batch.selection(rows)); idle()
         assertTrue(batch.results.single().done)
         assertFalse(batch.results.single().approve)
         assertEquals("denied", a.items.getValue("Q-1").getString("status"))
@@ -249,7 +249,7 @@ class BatchCode224Test {
                 assertTrue(a.stdin.isEmpty() && b.stdin.isEmpty() && a.decided.isEmpty())
                 assertEquals(other.key, batch.markedIn(vm.waiting.open()).single().key)
                 assertEquals(AskPick.YES, batch.chosen(other))
-                batch.sendMarked("list", vm.waiting.open()); idle()
+                batch.sendMarked("list", vm.waiting.open(), batch.selection(vm.waiting.open())); idle()
                 assertEquals(other.key, batch.pending.single().row.key)
                 batch.code("123456"); idle()
                 assertEquals("approved", b.items.getValue("Q-2").getString("status"))
@@ -346,19 +346,22 @@ class BatchCode224Test {
         a.ask("Q-1"); read()
         val batch = vm.waiting.batch
         send(row("Q-1") to true)
-        tool.onList = { batch.tidy(emptySet()) }
+        tool.beforeAnswer = {
+            assertTrue(batch.busy)
+            batch.tidy(emptySet())
+        }
         tool.reply = ExecResult(7, "", "")
         batch.code("123456"); idle()
-        tool.onList = {}
+        tool.beforeAnswer = {}
         tool.reply = null
-        assertTrue("refusal keeps choices", batch.pending.single().approve)
+        assertEquals("refusal keeps choices", listOf(true), batch.pending.map { it.approve })
         assertNull(batch.chosen(row("Q-1")))
         batch.stopCode()
         assertTrue(batch.pending.isEmpty())
         assertFalse(batch.frozen)
         assertEquals(AskPick.YES, batch.chosen(row("Q-1")))
         assertEquals(row("Q-1").key, batch.markedIn(vm.waiting.open()).single().key)
-        batch.sendMarked("list", vm.waiting.open()); idle()
+        batch.sendMarked("list", vm.waiting.open(), batch.selection(vm.waiting.open())); idle()
         assertTrue(batch.pending.single().approve)
         batch.code("123456"); idle()
         assertEquals("approved", a.items.getValue("Q-1").getString("status"))
@@ -413,7 +416,8 @@ class BatchCode224Test {
         val batch = vm.waiting.batch
         batch.choose("list", row("Q-1"), AskPick.YES)
         batch.choose("list", row("Q-2"), AskPick.NO)
-        val tap = { batch.sendMarked("list", rows) }
+        val shown = batch.selection(rows)
+        val tap = { batch.sendMarked("list", rows, shown) }
         tap(); idle()
         assertEquals(2, batch.pending.size)
         a.items.remove("Q-1"); read()
@@ -421,7 +425,7 @@ class BatchCode224Test {
         tap(); idle()
         assertTrue(a.decided.isEmpty())
         assertEquals(AskPick.NO, batch.chosen(row("Q-2")))
-        batch.sendMarked("list", vm.waiting.open()); idle()
+        batch.sendMarked("list", vm.waiting.open(), batch.selection(vm.waiting.open())); idle()
         assertEquals("denied", a.items.getValue("Q-2").getString("status"))
     }
 
@@ -429,7 +433,8 @@ class BatchCode224Test {
         a.ask("Q-1"); val rows = read()
         val batch = vm.waiting.batch
         batch.choose("list", rows.single(), AskPick.YES)
-        val tap = { batch.sendMarked("list", rows) }
+        val shown = batch.selection(rows)
+        val tap = { batch.sendMarked("list", rows, shown) }
         tap(); idle()
         batch.stopCode()
         tap(); idle()

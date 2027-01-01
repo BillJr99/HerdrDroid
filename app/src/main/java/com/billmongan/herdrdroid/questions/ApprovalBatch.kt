@@ -63,15 +63,20 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     private val picks = mutableStateMapOf<String, AskPick>()
     // A batch mark is the explicit answer itself. A missing pick never implies a denial.
     fun markedIn(rows: List<AskRow>) = rows.filter { it.batchCode && it.key in picks && !onItsWay(it) }
-    fun sendMarked(place: String, rows: List<AskRow>) {
-        if (busy || pending.isNotEmpty()) return
-        send(place, markedIn(rows).mapNotNull { row ->
-            when (picks[row.key]) {
-                AskPick.YES -> AskAnswer(row, true)
-                AskPick.NO -> AskAnswer(row, false)
-                else -> null
-            }
-        })
+    // An old footer must not submit choices restored after cancellation, even if all answers match.
+    internal data class Selection(val generation: Long, val answers: List<AskAnswer>)
+    private var generation by mutableStateOf(0L)
+    fun selection(rows: List<AskRow>) = Selection(generation, markedIn(rows).mapNotNull { row ->
+        when (picks[row.key]) {
+            AskPick.YES -> AskAnswer(row, true)
+            AskPick.NO -> AskAnswer(row, false)
+            else -> null
+        }
+    })
+
+    fun sendMarked(place: String, rows: List<AskRow>, shown: Selection) {
+        if (busy || pending.isNotEmpty() || shown != selection(rows)) return
+        send(place, shown.answers)
     }
 
     /** Put off with Not now: one line until the page is opened again. */
@@ -109,6 +114,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         sending.clear()
         takeBack(pending.map { it.row })
         ends.clear()
+        generation++
         picks.clear()
         results.clear()
         codeNote = null
@@ -157,6 +163,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** One tap on an answer of [row]'s card at [place]: it goes at once, or with the code of its server. */
     fun choose(place: String, row: AskRow, pick: AskPick) {
         if (frozen || row.noteKey in sending || pick == AskPick.YES && waiting.hidden(row)) return
+        if (row.batchCode) generation++
         if (row.batchCode && pick != AskPick.LATER) {
             takeBack(listOf(row))
             results.removeAll { it.row.noteKey == row.noteKey }
@@ -253,6 +260,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         val go = answers.filter { it.row.noteKey !in sending }
         if (go.isEmpty()) return
         if (go.any { it.row.batchCode } && (pending.isNotEmpty() || busy)) return
+        generation++
         from = place
         go.forEach { sending[it.row.noteKey] = true; picks[it.row.key] = if (it.approve) AskPick.YES else AskPick.NO }
         // Answering a request again takes the place of what was said of it before.
@@ -324,6 +332,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     }
 
     private fun restore(answers: List<AskAnswer>) {
+        generation++
         answers.forEach { picks[it.row.key] = if (it.approve) AskPick.YES else AskPick.NO }
     }
 

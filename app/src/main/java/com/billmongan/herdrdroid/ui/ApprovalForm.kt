@@ -128,14 +128,15 @@ internal fun ApprovalControls(vm: AppViewModel, place: String, rows: List<AskRow
             }
         }
     } else if (first == null && rows.any { it.batchCode }) {
-        val count = batch.markedIn(rows).size
+        val shown = batch.selection(rows)
+        val count = shown.answers.size
         val label = if (count == 1) "Send 1 answer" else "Send $count answers"
         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             // Measure the button at this width and font scale even before the first tap.
             Button({}, Modifier.fillMaxWidth().alpha(0f).clearAndSetSemantics {}, enabled = false) {
                 Text("Send ${rows.size.coerceAtLeast(2)} answers")
             }
-            if (count > 0) Button(onClick = { batch.sendMarked(place, rows) }, enabled = !batch.busy,
+            if (count > 0) Button(onClick = { batch.sendMarked(place, rows, shown) }, enabled = !batch.busy,
                 modifier = Modifier.fillMaxWidth().testTag("send-marked")) { Text(label) }
         }
     }
