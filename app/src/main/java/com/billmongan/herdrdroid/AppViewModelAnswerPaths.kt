@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.cardScreenDigest
+import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.herdr.openCodeQuestionEditing
 
 /** 2.3.24: the first look after a key goes at once, then about 50, 100, 200, 300 ms. */
@@ -18,7 +19,7 @@ internal fun lookBackoff(attempt: Int): Long = when (attempt) {
     else -> 300L
 }
 
-internal fun AppViewModel.cancelOmpAsk(target: CardTarget?, prompt: Prompt, choice: Choice, feedback: ((String) -> Unit)?) {
+internal fun AppViewModel.cancelOmpAsk(target: AppViewModel.CardTarget?, prompt: Prompt, choice: Choice, feedback: ((String) -> Unit)?) {
         val asked = prompt.ompAsk ?: return
         fun same(a: Prompt, b: Prompt) = b.ompAsk?.questions == asked.questions && !b.terminalReview
         var guard: CardGuard? = null
