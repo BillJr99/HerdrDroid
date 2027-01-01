@@ -47,7 +47,7 @@ class QuotaPaceTest {
         assertNull(paceStatus(listOf(QuotaItem("Claude weekly", 35.0, null, durationSeconds = 604_800L)), now.toEpochMilli()))
         assertNull(paceStatus(listOf(QuotaItem("Unknown", 35.0, now.plusSeconds(100).toString())), now.toEpochMilli()))
         // Only the figure, no pace word.
-        assertEquals("35% used", status(listOf(QuotaItem("Claude weekly", 35.0, null, durationSeconds = 604_800L))))
+        assertEquals("35% used · no reset known", status(listOf(QuotaItem("Claude weekly", 35.0, null, durationSeconds = 604_800L))))
     }
 
     @Test fun earlyWindowHasPaceButPassedResetIsLeftOut() {
