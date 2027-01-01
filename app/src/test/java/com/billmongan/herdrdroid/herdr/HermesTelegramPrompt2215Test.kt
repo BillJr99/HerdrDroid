@@ -90,13 +90,27 @@ class HermesTelegramPrompt2215Test {
         assertEquals(listOf("/approve 3 once", "/deny 3"), c.choices.map { it.keys })
     }
 
-    @Test fun anythingAfterTheBlockEndsTheCard() {
-        // Hermes went on after the approval: the block is no longer the newest thing on the screen.
-        assertNull(card(screen("captured-2.2.12-render/stream-60.txt")))
-        val pending = screen("captured-2.2.12-render/pending-134.txt")
-        // Text typed on the input line, an answer's receipt, a message: no card.
-        for (tail in listOf("Lab phone chat about> /deny", "approval answered: once", "hermes> done", "Sent (started)"))
-            assertNull(tail, card(pending.trimEnd().removeSuffix("Lab phone chat about>") + tail))
+    @Test fun theNewestUnsettledBlockSurvivesOutputAtBothWidths() {
+        fun approval(n: Int) = "== approval #$n ==\ncommand (redacted by Hermes, shown in full):\n" +
+            "  | echo $n\n-- end of command #$n --\nchoices: once, deny   (/approve $n CHOICE, /deny $n)"
+        for (width in listOf(40, 80)) {
+            val both = approval(7) + "\n" + approval(8)
+            fun read(tail: String) = card(hardWrap("$both\n$tail", width))
+            assertEquals("/deny 8", read("hermes> working")!!.choices.last().keys)
+            for (note in listOf("(prompt #8 settled)", "approval #8 answered: deny", "clarify #8 skipped", "#8 was already settled; nothing was sent.")) {
+                val open = checkNotNull(read("$note\nhermes> done\n  [tool] later\n  | not a command"))
+                assertEquals("echo 7", open.shownParts().command)
+                assertEquals(listOf("/approve 7 once", "/deny 7"), open.choices.map { it.keys })
+                assertNull(read("$note\n(prompt #7 settled)"))
+            }
+            assertNull(read("(a pending prompt was settled)"))
+            assertNull(read("approval answered: once"))
+            assertNull(read("Lab> /deny"))
+            assertNull(card(hardWrap("hermes> " + approval(8).replace("approval #", "approval No. "), width)))
+        }
+    }
+
+    @Test fun anIdlePaneHasNoCard() {
         // The live idle pane, its session list under the bare prompt: no card.
         assertNull(card(screen("captured-2.2.15/idle-list.txt")))
         assertNull(detectPrompt(screen("captured-2.2.15/idle-list.txt"), blocked = false, agent = null))
