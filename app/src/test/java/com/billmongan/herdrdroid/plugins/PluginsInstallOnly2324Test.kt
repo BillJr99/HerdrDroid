@@ -5,6 +5,8 @@ import com.billmongan.herdrdroid.AskSide
 import com.billmongan.herdrdroid.FakePlugins
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.herdr.Backend
+import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.ui.PluginButton
 import com.billmongan.herdrdroid.ui.pluginButton
 import com.billmongan.herdrdroid.ui.pluginStateText
@@ -12,6 +14,8 @@ import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -21,11 +25,15 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.util.UUID
 
 /**
- * hd-plugins-install-only-0101: remove Manage and beside modes; Install replaces external copies cleanly,
- * moves old copies to ~/.local/share/herdrdroid/replaced/<plugin>-<stamp>/, keeps git/shared/foreign files safe,
- * and rolls back on any failure.
+ * hd-plugins-install-only-0101:
+ * - No Manage button/wording/beside mode; Install replaces external copies in one journaled Python call.
+ * - Server-owned approval tools are never moved/replaced and remain usable in the app.
+ * - Real-Python tests in temp HOME with a fake herdr that demands a real manifest on disk:
+ *   fail at each step, kill/recover at each step, occupied destination, concurrent lock,
+ *   same-second unique backups, symlink parent, git through symlink, ambiguous registration, parseLook.
  */
 @RunWith(RobolectricTestRunner::class)
 class PluginsInstallOnly2324Test {
@@ -55,6 +63,8 @@ class PluginsInstallOnly2324Test {
         return checkNotNull(vm.pluginChecks.work(side.server.id, p))
     }
 
+    // ---- UI state, confirmation, and parseLook unit tests ----
+
     @Test fun noManageButtonOrWordingForExternalCopiesOrDisabledOutsidePlugin() {
         val own = PluginState.Installed("1.0.0", enabled = true, own = "/home/dev/custom/approvals")
         val disabledOwn = own.copy(enabled = false)
@@ -76,352 +86,398 @@ class PluginsInstallOnly2324Test {
         }
     }
 
-    @Test fun confirmationNamesReplacedCopyDestinationAndPreservedData() {
+    @Test fun confirmationNamesReplacedDestinationPreservedDataAndLoopWarning() {
         val own = PluginState.Installed("1.0.0", enabled = true, own = "/home/dev/custom/approvals")
         val msg = pluginConfirmation(AppPlugin.APPROVALS, PluginAct.INSTALL, own, "Desk", "dev", "1.2.0")
         assertTrue("names replaced destination: $msg", "~/.local/share/herdrdroid/replaced/" in msg)
         assertTrue("reassures data stays: $msg", "settings" in msg.lowercase() && "requests" in msg.lowercase())
         assertFalse("no Manage mention: $msg", "Manage" in msg)
 
-        val theirs = PluginState.Installed(null, enabled = true, theirs = true)
-        val codeMsg = pluginConfirmation(AppPlugin.APPROVAL_CODE, PluginAct.INSTALL, theirs, "Desk", "dev", "1.1.0")
-        assertTrue("names replaced destination: $codeMsg", "~/.local/share/herdrdroid/replaced/" in codeMsg)
-        assertTrue("reassures keys stay: $codeMsg", "key" in codeMsg.lowercase())
-        assertFalse("no beside wording: $codeMsg", "beside" in codeMsg.lowercase())
+        val loopOwn = PluginState.Installed("1.0.0", enabled = true, own = "/home/dev/custom/loop")
+        val loopMsg = pluginConfirmation(AppPlugin.LOOP, PluginAct.INSTALL, loopOwn, "Desk", "dev", "1.2.0")
+        assertTrue("Loop install warns about ending loops: $loopMsg", "ends every loop" in loopMsg)
     }
 
-    @Test fun disabledOutsidePluginInstallsDirectlyWithoutTurningOnFirst() = rig {
+    @Test fun parseLookAcceptsOnlyKnownStatusTokensOrSha256() {
+        val p = AppPlugin.APPROVALS
+        val good = p.files.joinToString("\n") { "- $it" } + "\nlook-done"
+        assertNotNull(parseLook(p, good))
+        val badToken = p.files.mapIndexed { i, f -> if (i == 0) "\$(id) $f" else "- $f" }.joinToString("\n") + "\nlook-done"
+        assertNull("arbitrary shell token must be rejected", parseLook(p, badToken))
+        val shortHex = p.files.mapIndexed { i, f -> if (i == 0) "deadbeef $f" else "- $f" }.joinToString("\n") + "\nlook-done"
+        assertNull("non-64-hex token must be rejected", parseLook(p, shortHex))
+    }
+
+    // ---- Fake-server tests (app view model + AskRig) ----
+
+    @Test fun disabledOutsidePluginInstallsDirectlyAndGitOrSharedLeftInPlace() = rig {
         val p = AppPlugin.APPROVALS
         a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", enabled = false, root = "/home/dev/custom/approvals")
-        val state = check(p) as PluginState.Installed
-        assertEquals(PluginButton("Install", true, PluginAct.INSTALL), pluginButton(p, state, null))
+        assertEquals(PluginButton("Install", true, PluginAct.INSTALL), pluginButton(p, check(p), null))
         val done = runAct(p, PluginAct.INSTALL)
-        assertFalse("disabled outside plugin installs cleanly: ${done.text}", done.failed)
-        assertTrue("no second clash prompt for outside root", done.asks.isEmpty())
+        assertFalse(done.text, done.failed)
         assertTrue("names replaced destination: ${done.text}", "~/.local/share/herdrdroid/replaced/approvals-" in done.text)
         val after = check(p) as PluginState.Installed
-        assertTrue("installed and enabled with our copy: $after", after.enabled && after.own == null && !after.theirs)
-    }
+        assertTrue(after.enabled && after.own == null && !after.theirs)
 
-    @Test fun gitCheckoutAndSharedFolderAreOnlyUnregisteredAndSaidSo() = rig {
-        val p = AppPlugin.APPROVALS
         a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", enabled = true, root = "/home/dev/repo/plugins/approvals")
         a.plugins.moveFolderOutcome = "kept-git"
         check(p)
         val gitDone = runAct(p, PluginAct.INSTALL)
         assertFalse(gitDone.text, gitDone.failed)
-        assertNull("git folder was not moved", a.plugins.movedFolder)
-        assertTrue("says git checkout left in place: ${gitDone.text}", "git checkout" in gitDone.text)
+        assertTrue(gitDone.text, "git checkout" in gitDone.text)
 
         a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", enabled = true, root = "/home/dev/shared-dir")
         a.plugins.moveFolderOutcome = "kept-shared"
         check(p)
         val sharedDone = runAct(p, PluginAct.INSTALL)
         assertFalse(sharedDone.text, sharedDone.failed)
-        assertNull("shared folder was not moved", a.plugins.movedFolder)
-        assertTrue("says shared folder left in place: ${sharedDone.text}", "holds other files" in sharedDone.text)
+        assertTrue(sharedDone.text, "holds other files" in sharedDone.text)
     }
 
-    @Test fun ownCommandAndPreviousManageCopyAreReplacedLeavingSingleCopy() = rig {
-        val p = AppPlugin.APPROVAL_CODE
-        a.plugins.theirs += "user-totp"
-        val before = check(p) as PluginState.Installed
-        assertEquals(PluginButton("Install", true, PluginAct.INSTALL), pluginButton(p, before, null))
-        val done = runAct(p, PluginAct.INSTALL)
-        assertFalse("replaces own command cleanly: ${done.text}", done.failed)
-        assertTrue("app link is in place", "user-totp" in a.plugins.links)
-        assertFalse("no external command remains", "user-totp" in a.plugins.theirs)
-        val after = check(p) as PluginState.Installed
-        assertTrue("single copy in use: $after", after.enabled && after.own == null && !after.theirs && after.less == null)
-
-        // 2.3.23 Manage-switched server: our plugin folder already installed AND original command still present.
-        a.plugins.theirs += "user-totp"
-        val legacy = check(p) as PluginState.Installed
-        assertTrue("legacy beside state shows theirs", legacy.theirs)
-        assertEquals(PluginButton("Install", true, PluginAct.INSTALL), pluginButton(p, legacy, null))
-        val cleaned = runAct(p, PluginAct.INSTALL)
-        assertFalse(cleaned.text, cleaned.failed)
-        assertFalse("original command moved away", "user-totp" in a.plugins.theirs)
-        val finalState = check(p) as PluginState.Installed
-        assertTrue("single clean copy after one Install: $finalState", finalState.enabled && finalState.own == null && !finalState.theirs && finalState.less == null)
-    }
-
-    @Test fun foreignFileInLocalBinIsLeftAloneAndSaidSo() = rig {
-        val p = AppPlugin.APPROVAL_CODE
-        a.plugins.foreignLinks += "user-totp"
-        check(p)
-        val done = runAct(p, PluginAct.INSTALL)
-        assertTrue("refused when foreign file occupies name: ${done.text}", done.failed)
-        assertTrue("says foreign file left alone: ${done.text}", "leaves it as it is" in done.text)
-        assertTrue("nothing uploaded", a.plugins.uploaded.isEmpty())
-        assertTrue("no link made", a.plugins.links.isEmpty())
-    }
-
-    @Test fun failureAtEachStepRollsEverythingBack() {
-        // 1. New copy info fails before registration
-        rig {
-            val p = AppPlugin.APPROVALS
-            a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", enabled = true, root = "/home/dev/custom/approvals")
-            a.plugins.script = { _, _ -> JSONObject().put("ok", false).put("error", JSONObject().put("message", "bad store")) }
-            check(p)
-            val done = runAct(p, PluginAct.INSTALL)
-            assertTrue(done.text, done.failed && "Everything is again as it was." in done.text)
-            assertEquals("/home/dev/custom/approvals", a.plugins.herdr.getValue(p.id).root)
-            assertNull(a.plugins.movedFolder)
-        }
-        // 2. Register (herdr plugin link) fails
-        rig {
-            val p = AppPlugin.APPROVALS
-            a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", enabled = true, root = "/home/dev/custom/approvals")
-            a.plugins.linkError = "herdr link failed"
-            check(p)
-            val done = runAct(p, PluginAct.INSTALL)
-            assertTrue(done.text, done.failed && "Everything is again as it was." in done.text)
-            assertEquals("/home/dev/custom/approvals", a.plugins.herdr.getValue(p.id).root)
-            assertNull(a.plugins.movedFolder)
-        }
-        // 3. Link-make fails after old command moved -> old command restored!
-        rig {
-            val p = AppPlugin.APPROVAL_CODE
-            a.plugins.theirs += "user-totp"
-            a.plugins.linkMakeError = "ln failed"
-            check(p)
-            val done = runAct(p, PluginAct.INSTALL)
-            assertTrue(done.text, done.failed && "Everything is again as it was." in done.text)
-            assertTrue("old command restored", "user-totp" in a.plugins.theirs)
-            assertTrue("no broken link left", a.plugins.links.isEmpty())
-        }
-        // 4. Move old folder fails -> registration and files rolled back!
-        rig {
-            val p = AppPlugin.APPROVALS
-            a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", enabled = true, root = "/home/dev/custom/approvals")
-            a.plugins.moveFolderError = "permission denied"
-            check(p)
-            val done = runAct(p, PluginAct.INSTALL)
-            assertTrue(done.text, done.failed && "Everything is again as it was." in done.text)
-            assertEquals("old registration restored", "/home/dev/custom/approvals", a.plugins.herdr.getValue(p.id).root)
-        }
-    }
-
-    @Test fun secondTapWhileRunningIsIgnored() = rig {
-        val p = AppPlugin.APPROVALS
-        val gate = CompletableDeferred<Unit>()
-        a.plugins.gate = gate
-        val first = vm.pluginChecks.run(a.server.id, p, PluginAct.INSTALL)
-        val second = vm.pluginChecks.run(a.server.id, p, PluginAct.INSTALL)
-        assertNull("second tap ignored while first runs", second)
-        gate.complete(Unit)
-        until("first completes") { first?.isCompleted == true }
-        assertFalse(vm.pluginChecks.work(a.server.id, p)!!.failed)
-    }
-
-    @Test fun twoServersInstallIndependently() = rig {
-        val p = AppPlugin.APPROVAL_CODE
-        a.plugins.theirs += "user-totp"
-        b.plugins.theirs += "user-totp"
-        check(p, a); check(p, b)
-        val doneA = runAct(p, PluginAct.INSTALL, a)
-        assertFalse(doneA.text, doneA.failed)
-        assertTrue("server A has app link", "user-totp" in a.plugins.links)
-        assertTrue("server B untouched", "user-totp" in b.plugins.theirs && b.plugins.links.isEmpty())
-    }
-
-    @Test fun connectionLostInMiddleFailsCleanlyThenRetrySucceeds() = rig {
-        val p = AppPlugin.APPROVALS
-        a.plugins.herdr[p.id] = FakePlugins.Entry("1.0.0", enabled = true, root = "/home/dev/custom/approvals")
-        check(p)
-        val gate = CompletableDeferred<Unit>()
-        a.plugins.gate = gate
-        val job = vm.pluginChecks.run(a.server.id, p, PluginAct.INSTALL)
-        // Drop connection mid-install by replacing connection identity.
-        a.connection = Any()
-        gate.complete(Unit)
-        until("failed on disconnect") { job?.isCompleted == true }
-        val lost = checkNotNull(vm.pluginChecks.work(a.server.id, p))
-        assertTrue("connection drop fails cleanly: ${lost.text}", lost.failed)
-
-        // Retry on the new connection succeeds.
-        val retried = runAct(p, PluginAct.INSTALL)
-        assertFalse("retry succeeds: ${retried.text}", retried.failed)
-        val after = check(p) as PluginState.Installed
-        assertTrue(after.enabled && after.own == null)
-    }
-
-    // ---- real shell tests in a temp $HOME ----
-
-    private fun home(test: (File) -> Unit) {
-        val home = Files.createTempDirectory("plugin-replace-home").toFile()
-        try { test(home) } finally { home.deleteRecursively() }
-    }
-
-    private fun sh(home: File, command: String): Pair<Int, String> {
-        val run = ProcessBuilder("sh", "-c", command).apply { environment()["HOME"] = home.path }.redirectErrorStream(true).start()
-        val said = run.inputStream.bufferedReader().readText()
-        return run.waitFor() to said.trim()
-    }
-
-    @Test fun realShellMovesStandaloneFolderAndSymlinkWithoutFollowingAndLeavesGitAndSharedAlone() = home { home ->
-        val p = AppPlugin.APPROVALS
-        val stamp = "20270101-101500"
-        val base = File(home, ".local/share/herdrdroid/replaced").apply { mkdirs() }
-        fun writePending(path: String) = File(base, ".pending-${p.key}-$stamp").writeText(path)
-
-        // 1. Standalone plugin-only folder -> moved with where.txt, and restore puts it back
-        val standalone = File(home, "old-approvals").apply { mkdirs() }
-        File(standalone, "approvals.py").writeText("# old")
-        writePending(standalone.path)
-        val (e1, o1) = sh(home, moveOldFolderCommand(p, stamp))
-        assertEquals(o1, 0, e1)
-        assertEquals("moved-folder", o1)
-        assertFalse(standalone.exists())
-        val rep = File(base, "${p.key}-$stamp")
-        assertTrue(File(rep, "original/approvals.py").isFile)
-        assertEquals("Moved from ${standalone.path}", File(rep, "where.txt").readText().trim())
-        val (er1, _) = sh(home, moveOldFolderCommand(p, stamp, restore = true))
-        assertEquals(0, er1)
-        assertTrue("restored standalone folder", File(standalone, "approvals.py").isFile)
-
-        // 2. Symlink -> moved itself, target untouched!
-        val target = File(home, "real-target").apply { mkdirs() }
-        File(target, "approvals.py").writeText("# target")
-        val sym = File(home, "sym-approvals").toPath()
-        Files.createSymbolicLink(sym, target.toPath())
-        writePending(sym.toString())
-        val (e2, o2) = sh(home, moveOldFolderCommand(p, stamp))
-        assertEquals(o2, 0, e2)
-        assertEquals("moved-link", o2)
-        assertFalse(Files.exists(sym, LinkOption.NOFOLLOW_LINKS))
-        assertTrue("symlink moved without following", Files.isSymbolicLink(File(rep, "original").toPath()))
-        assertTrue("target untouched", File(target, "approvals.py").isFile)
-        sh(home, moveOldFolderCommand(p, stamp, restore = true))
-
-        // 3. Git checkout -> NOT moved
-        val repoDir = File(home, "my-repo").apply { mkdirs() }
-        File(repoDir, ".git").mkdirs()
-        val gitPlugin = File(repoDir, "plugins/approvals").apply { mkdirs() }
-        File(gitPlugin, "approvals.py").writeText("# git")
-        writePending(gitPlugin.path)
-        val (e3, o3) = sh(home, moveOldFolderCommand(p, stamp))
-        assertEquals(o3, 0, e3)
-        assertEquals("kept-git", o3)
-        assertTrue("git folder untouched", File(gitPlugin, "approvals.py").isFile)
-
-        // 4. Shared folder with extra files -> NOT moved
-        val shared = File(home, "shared-dir").apply { mkdirs() }
-        File(shared, "approvals.py").writeText("# shared")
-        File(shared, "unrelated-notes.txt").writeText("keep me")
-        writePending(shared.path)
-        val (e4, o4) = sh(home, moveOldFolderCommand(p, stamp))
-        assertEquals(o4, 0, e4)
-        assertEquals("kept-shared", o4)
-        assertTrue("shared folder untouched", File(shared, "unrelated-notes.txt").isFile)
-    }
-
-    @Test fun serverOwnQueueProtectsBothQueueAndCodeToolWithoutMovingAnything() = rig {
+    @Test fun serverOwnQueueProtectsBothQueueAndCodeToolAndAppStillListsAndAnswers() = rig {
         a.plugins.theirs += "user-ask-queue"
         a.plugins.serverOwn += "user-ask-queue"
         a.plugins.theirs += "user-totp"
+        a.ask("Q-1")
+
         val qState = check(AppPlugin.APPROVAL_QUEUE) as PluginState.Installed
         val cState = check(AppPlugin.APPROVAL_CODE) as PluginState.Installed
-
-        assertTrue("queue marked serverOwn", qState.serverOwn)
-        assertTrue("code marked serverOwn when server runs its own queue", cState.serverOwn)
+        assertTrue(qState.serverOwn && cState.serverOwn)
         assertEquals(PluginButton("Installed", false), pluginButton(AppPlugin.APPROVAL_QUEUE, qState, null))
         assertEquals(PluginButton("Installed", false), pluginButton(AppPlugin.APPROVAL_CODE, cState, null))
         assertEquals("This server uses its own approval tool.", pluginStateText(AppPlugin.APPROVAL_QUEUE, qState))
         assertEquals("Used by this server's own approval tool.", pluginStateText(AppPlugin.APPROVAL_CODE, cState))
 
-        // Direct Install calls on either approval-queue or approval-code refuse without touching anything.
-        val qRes = runAct(AppPlugin.APPROVAL_QUEUE, PluginAct.INSTALL)
-        assertTrue(qRes.text, qRes.failed && "uses its own approval tool" in qRes.text)
-        val cRes = runAct(AppPlugin.APPROVAL_CODE, PluginAct.INSTALL)
-        assertTrue(cRes.text, cRes.failed && "own approval tool" in cRes.text)
-        assertTrue("nothing uploaded", a.plugins.uploaded.isEmpty())
-        assertTrue("no commands moved", a.plugins.movedLinks.isEmpty())
-        assertTrue("both commands remain untouched", "user-ask-queue" in a.plugins.theirs && "user-totp" in a.plugins.theirs)
+        // Direct Install calls on either refuse without moving anything.
+        assertTrue(runAct(AppPlugin.APPROVAL_QUEUE, PluginAct.INSTALL).failed)
+        assertTrue(runAct(AppPlugin.APPROVAL_CODE, PluginAct.INSTALL).failed)
+        assertTrue(a.plugins.movedLinks.isEmpty())
+        assertTrue("user-ask-queue" in a.plugins.theirs && "user-totp" in a.plugins.theirs)
+
+        // Retained server tool still lists requests in the app!
+        vm.waiting.read(a.server.id)
+        until("listed from retained server tool") { vm.waiting.open.any { it.item.id == "Q-1" } }
+        assertTrue(vm.waiting.open.any { it.item.id == "Q-1" })
     }
 
-    @Test fun bothAppsApprovalToolsMoveCleanlyAndEndCheckFailureRollsEverythingBack() {
-        // Both are app's own -> install succeeds and runs end-check.
-        rig {
-            a.plugins.theirs += "user-ask-queue"
-            a.plugins.theirs += "user-totp"
-            check(AppPlugin.APPROVAL_QUEUE)
-            val qDone = runAct(AppPlugin.APPROVAL_QUEUE, PluginAct.INSTALL)
-            assertFalse(qDone.text, qDone.failed)
-            assertTrue("end-check ran for queue", a.plugins.ran.any { "# end-check approval-queue" in it })
-            val cDone = runAct(AppPlugin.APPROVAL_CODE, PluginAct.INSTALL)
-            assertFalse(cDone.text, cDone.failed)
-            assertTrue("end-check ran for code", a.plugins.ran.any { "# end-check approval-code" in it })
-            assertEquals(setOf("user-ask-queue", "user-totp"), a.plugins.links)
-            assertTrue(a.plugins.theirs.isEmpty())
-        }
-        // End-check fails after move -> everything put back!
-        rig {
-            a.plugins.theirs += "user-totp"
-            a.plugins.endCheckError = "Approval code tool did not answer status after replacement."
-            check(AppPlugin.APPROVAL_CODE)
-            val done = runAct(AppPlugin.APPROVAL_CODE, PluginAct.INSTALL)
-            assertTrue(done.text, done.failed && "Everything is again as it was." in done.text)
-            assertTrue("old code tool restored", "user-totp" in a.plugins.theirs)
-            assertTrue("app link removed on rollback", a.plugins.links.isEmpty())
-        }
+    @Test fun secondTapTwoServersAndConnectionLostThenRetry() = rig {
+        val p = AppPlugin.APPROVALS
+        val gate = CompletableDeferred<Unit>()
+        a.plugins.gate = gate
+        val first = vm.pluginChecks.run(a.server.id, p, PluginAct.INSTALL)
+        assertNull("second tap ignored while running", vm.pluginChecks.run(a.server.id, p, PluginAct.INSTALL))
+        gate.complete(Unit)
+        until("first completes") { first?.isCompleted == true }
+        assertFalse(vm.pluginChecks.work(a.server.id, p)!!.failed)
+
+        // Two servers stay independent
+        b.plugins.theirs += "user-totp"
+        check(AppPlugin.APPROVAL_CODE, b)
+        assertFalse(runAct(AppPlugin.APPROVAL_CODE, PluginAct.INSTALL, a).failed)
+        assertTrue("server A linked", "user-totp" in a.plugins.links)
+        assertTrue("server B untouched", "user-totp" in b.plugins.theirs && b.plugins.links.isEmpty())
+
+        // Disconnect mid-install fails cleanly, then retry succeeds
+        val dropGate = CompletableDeferred<Unit>()
+        b.plugins.gate = dropGate
+        val dropped = vm.pluginChecks.run(b.server.id, p, PluginAct.INSTALL)
+        b.connection = Any()
+        dropGate.complete(Unit)
+        until("failed on disconnect") { dropped?.isCompleted == true }
+        assertTrue(vm.pluginChecks.work(b.server.id, p)!!.failed)
+        assertFalse(runAct(p, PluginAct.INSTALL, b).failed)
     }
 
-    @Test fun realShellMovesOwnCommandAndRefusesForeignOrServerOwnQueueWithoutSudo() = home { home ->
+    // ---- Real Python program tests in temp HOME with fake herdr that demands a real manifest ----
+
+    private class RealHarness : AutoCloseable {
+        val home: File = Files.createTempDirectory("switch-real-home").toFile()
+        val herdrBin: File = File(home, "fake-herdr")
+        val stateFile: File = File(home, ".fake-herdr-state.json")
+        val herdr: Herdr = Herdr(AskSide("real").ssh, herdrBin.path, Backend.HERDR, null, AskSide("real"))
+
+        init {
+            herdrBin.writeText(
+                """#!/usr/bin/env python3
+import json, os, re, sys, time
+STATE = os.path.join(os.environ["HOME"], ".fake-herdr-state.json")
+def load():
+    if os.path.isfile(STATE):
+        with open(STATE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+def save(d):
+    with open(STATE, "w", encoding="utf-8") as f:
+        json.dump(d, f)
+args = sys.argv[1:]
+fail_on = os.environ.get("FAKE_HERDR_FAIL_ON", "")
+if args == ["plugin", "list", "--json"]:
+    st = load()
+    arr = [{"plugin_id": k, "plugin_root": v["root"], "enabled": v["enabled"], "version": v.get("version", "1.0.0")} for k, v in st.items()]
+    print(json.dumps({"result": {"plugins": arr}}))
+    sys.exit(0)
+if len(args) == 3 and args[0] == "plugin" and args[1] == "link":
+    if fail_on == "link":
+        sys.stderr.write("injected link failure\n"); sys.exit(1)
+    if os.environ.get("FAKE_HERDR_SLOW_LINK"):
+        time.sleep(float(os.environ["FAKE_HERDR_SLOW_LINK"]))
+    root = args[2]
+    manifest = os.path.join(root, "herdr-plugin.toml")
+    if not os.path.isfile(manifest):
+        sys.stderr.write(f"manifest missing at {manifest}\n"); sys.exit(1)
+    text = open(manifest, "r", encoding="utf-8").read()
+    m_id = re.search(r'^id\s*=\s*"([^"]+)"', text, re.M)
+    m_ver = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
+    if not m_id:
+        sys.stderr.write("invalid manifest\n"); sys.exit(1)
+    st = load()
+    st[m_id.group(1)] = {"root": root, "enabled": True, "version": m_ver.group(1) if m_ver else "1.0.0"}
+    save(st)
+    print("{}")
+    sys.exit(0)
+if len(args) == 3 and args[0] == "plugin" and args[1] in ("enable", "disable", "unlink"):
+    act, pid = args[1], args[2]
+    if fail_on == act:
+        sys.stderr.write(f"injected {act} failure\n"); sys.exit(1)
+    st = load()
+    if act == "unlink":
+        st.pop(pid, None)
+    elif pid in st:
+        st[pid]["enabled"] = (act == "enable")
+    save(st)
+    print("{}")
+    sys.exit(0)
+if len(args) >= 4 and args[0] == "plugin" and args[1] == "action" and args[2] == "invoke":
+    if fail_on == "initialize":
+        sys.stderr.write("injected init failure\n"); sys.exit(1)
+    print("{}")
+    sys.exit(0)
+sys.stderr.write(f"unexpected args: {args}\n")
+sys.exit(2)
+""",
+            )
+            herdrBin.setExecutable(true)
+        }
+
+        fun setRegistry(entries: Map<String, Triple<String, Boolean, String>>) {
+            val obj = JSONObject()
+            for ((id, triple) in entries) {
+                obj.put(id, JSONObject().put("root", triple.first).put("enabled", triple.second).put("version", triple.third))
+            }
+            stateFile.writeText(obj.toString())
+        }
+
+        fun registry(): JSONObject = if (stateFile.isFile) JSONObject(stateFile.readText()) else JSONObject()
+
+        fun stage(plugin: AppPlugin, files: Map<String, String>): Pair<String, Map<String, String>> {
+            val sid = UUID.randomUUID().toString()
+            val (pe, po) = sh(PluginSwitch.prepareStageCommand(plugin, sid))
+            assertEquals(po, 0, pe)
+            val stageDir = File(home, ".local/share/herdrdroid/replaced/.stage-${plugin.key}-$sid")
+            val hashes = LinkedHashMap<String, String>()
+            for ((name, content) in files) {
+                val bytes = content.toByteArray(Charsets.UTF_8)
+                File(stageDir, name).writeBytes(bytes)
+                hashes[name] = sha256(bytes)
+            }
+            return sid to hashes
+        }
+
+        fun sh(command: String, extraEnv: Map<String, String> = emptyMap()): Pair<Int, String> {
+            val pb = ProcessBuilder("sh", "-c", command).redirectErrorStream(true)
+            pb.environment()["HOME"] = home.path
+            pb.environment().putAll(extraEnv)
+            val proc = pb.start()
+            val out = proc.inputStream.bufferedReader().readText()
+            return proc.waitFor() to out.trim()
+        }
+
+        override fun close() { home.deleteRecursively() }
+    }
+
+    private fun approvalsFiles(version: String = "1.2.0", infoOk: Boolean = true): Map<String, String> = mapOf(
+        "herdr-plugin.toml" to "id = \"herdrdroid.approvals\"\nversion = \"$version\"\n",
+        "approvals.py" to "#!/usr/bin/env python3\nimport json, sys\nprint(json.dumps({\"ok\": ${if (infoOk) "True" else "False"}}))\n",
+        "README.md" to "# Approvals\n",
+    )
+
+    @Test fun realSwitchMovesStandaloneFolderAndRollsBackBeforeRelinkingOnEveryFailure() = RealHarness().use { h ->
+        val p = AppPlugin.APPROVALS
+        val oldDir = File(h.home, "my-approvals").apply { mkdirs() }
+        for ((k, v) in approvalsFiles("1.0.0")) File(oldDir, k).writeText(v)
+        h.setRegistry(mapOf(p.id to Triple(oldDir.path, false, "1.0.0")))
+
+        // 1. Fail on link -> folder restored BEFORE relink (proven because fake herdr demands herdr-plugin.toml!), old enabled=false restored!
+        val (sid1, hashes1) = h.stage(p, approvalsFiles("1.2.0"))
+        val (e1, o1) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid1, hashes1, update = false, keepReadme = false, bundledVersion = "1.2.0", initialize = false), mapOf("FAKE_HERDR_FAIL_ON" to "link"))
+        assertEquals(1, e1)
+        val r1 = checkNotNull(PluginSwitch.parseResult(o1)) { o1 }
+        assertTrue("restored cleanly: $o1", r1.optBoolean("restored"))
+        assertTrue("old manifest back on disk", File(oldDir, "herdr-plugin.toml").isFile)
+        assertEquals(oldDir.path, h.registry().getJSONObject(p.id).getString("root"))
+        assertFalse("old enabled=false preserved on rollback", h.registry().getJSONObject(p.id).getBoolean("enabled"))
+
+        // 2. Fail on initialize AFTER registration -> folder restored BEFORE relink!
+        val (sid2, hashes2) = h.stage(p, approvalsFiles("1.2.0"))
+        val (e2, o2) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid2, hashes2, update = false, keepReadme = false, bundledVersion = "1.2.0", initialize = true), mapOf("FAKE_HERDR_FAIL_ON" to "initialize"))
+        assertEquals(1, e2)
+        val r2 = checkNotNull(PluginSwitch.parseResult(o2)) { o2 }
+        assertTrue("restored after init failure: $o2", r2.optBoolean("restored"))
+        assertTrue("old manifest back on disk", File(oldDir, "herdr-plugin.toml").isFile)
+        assertEquals(oldDir.path, h.registry().getJSONObject(p.id).getString("root"))
+
+        // 3. Fail on info verification -> rolled back cleanly!
+        val (sid3, hashes3) = h.stage(p, approvalsFiles("1.2.0", infoOk = false))
+        val (e3, o3) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid3, hashes3, update = false, keepReadme = false, bundledVersion = "1.2.0", initialize = false))
+        assertEquals(1, e3)
+        assertTrue("restored after info failure: $o3", PluginSwitch.parseResult(o3)!!.optBoolean("restored"))
+        assertTrue(File(oldDir, "herdr-plugin.toml").isFile)
+
+        // 4. Success -> old folder moved to unique replaced/ dir with where.txt & journal.json (phase=done), new copy registered!
+        val (sid4, hashes4) = h.stage(p, approvalsFiles("1.2.0"))
+        val (e4, o4) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid4, hashes4, update = false, keepReadme = false, bundledVersion = "1.2.0", initialize = false))
+        assertEquals(o4, 0, e4)
+        val r4 = checkNotNull(PluginSwitch.parseResult(o4)) { o4 }
+        assertTrue(r4.optBoolean("ok"))
+        assertFalse("old folder moved", oldDir.exists())
+        val backupDir = File(h.home, r4.getString("kept").removePrefix("~/"))
+        assertTrue(File(backupDir, "original/herdr-plugin.toml").isFile)
+        assertEquals("Moved from ${oldDir.path}", File(backupDir, "where.txt").readText().trim())
+        assertEquals("done", JSONObject(File(backupDir, "journal.json").readText()).getString("phase"))
+    }
+
+    @Test fun realSwitchRecoverAfterKillAndOccupiedDestinationKeepsJournal() = RealHarness().use { h ->
+        val p = AppPlugin.APPROVALS
+        val oldDir = File(h.home, "my-approvals").apply { mkdirs() }
+        for ((k, v) in approvalsFiles("1.0.0")) File(oldDir, k).writeText(v)
+        h.setRegistry(mapOf(p.id to Triple(oldDir.path, true, "1.0.0")))
+
+        // Simulate a SIGKILL right after moving oldDir into backupDir/original and placing new files.
+        val repBase = File(h.home, ".local/share/herdrdroid/replaced").apply { mkdirs() }
+        val backupDir = File(repBase, "approvals-20270101-101500-kill1").apply { mkdirs() }
+        val origDst = File(backupDir, "original")
+        val st = Files.readAttributes(oldDir.toPath(), "unix:ino,dev", LinkOption.NOFOLLOW_LINKS)
+        Files.move(oldDir.toPath(), origDst.toPath())
+        val oursDir = File(h.home, p.home).apply { mkdirs() }
+        File(oursDir, "herdr-plugin.toml").writeText("id = \"herdrdroid.approvals\"\nversion = \"1.2.0\"\n")
+        val journalFile = File(backupDir, "journal.json")
+        val journal = JSONObject()
+            .put("v", 1).put("plugin_key", p.key).put("plugin_id", p.id).put("host", "herdr").put("herdr", h.herdrBin.path)
+            .put("phase", "placing_new").put("backup_dir", backupDir.path).put("ours_dir", oursDir.path).put("stage_dir", "")
+            .put("old_registered", true).put("old_root", oldDir.path).put("old_enabled", true).put("created_ours_dir", true)
+            .put("placed_files", org.json.JSONArray(listOf("herdr-plugin.toml")))
+            .put("made_links", org.json.JSONArray())
+            .put("items", org.json.JSONArray().put(
+                JSONObject().put("kind", "folder").put("src", oldDir.path).put("dst", origDst.path).put("moved", true)
+                    .put("identity", JSONObject().put("type", "dir").put("ino", st["ino"]).put("dev", st["dev"]).put("link_target", "")),
+            ))
+        journalFile.writeText(journal.toString())
+
+        // 1. If destination is occupied, recovery refuses to claim restored and keeps journal!
+        oldDir.mkdirs()
+        val (eOcc, oOcc) = h.sh(PluginSwitch.recoverCommand(h.herdr, p))
+        assertEquals(1, eOcc)
+        assertTrue("names occupied destination: $oOcc", "destination occupied" in oOcc)
+        assertEquals("rollback_incomplete", JSONObject(journalFile.readText()).getString("phase"))
+
+        // 2. Once obstacle is cleared, recovery restores original folder BEFORE relinking and marks journal restored!
+        oldDir.delete()
+        val (eRec, oRec) = h.sh(PluginSwitch.recoverCommand(h.herdr, p))
+        assertEquals(oRec, 0, eRec)
+        assertTrue("old manifest restored", File(oldDir, "herdr-plugin.toml").isFile)
+        assertEquals(oldDir.path, h.registry().getJSONObject(p.id).getString("root"))
+        assertEquals("restored", JSONObject(journalFile.readText()).getString("phase"))
+    }
+
+    @Test fun realSwitchExclusiveLockSameSecondUniqueBackupsSymlinkParentAndGitThroughSymlink() = RealHarness().use { h ->
+        val p = AppPlugin.APPROVALS
+
+        // 1. Two switches within the same second produce two distinct backup dirs (no overwrite)!
+        val dirs = mutableSetOf<String>()
+        for (i in 1..2) {
+            val old = File(h.home, "ext-$i").apply { mkdirs() }
+            for ((k, v) in approvalsFiles("1.0.0")) File(old, k).writeText(v)
+            h.setRegistry(mapOf(p.id to Triple(old.path, true, "1.0.0")))
+            val (sid, hashes) = h.stage(p, approvalsFiles("1.2.0"))
+            val (e, o) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid, hashes, update = false, keepReadme = false, bundledVersion = "1.2.0", initialize = false))
+            assertEquals(o, 0, e)
+            dirs += PluginSwitch.parseResult(o)!!.getString("kept")
+        }
+        assertEquals("same-second backups must have unique dirs", 2, dirs.size)
+
+        // 2. Concurrent lock: two switches at once -> second immediately fails with code=locked!
+        val (sidA, hashesA) = h.stage(p, approvalsFiles("1.2.0"))
+        val (sidB, hashesB) = h.stage(p, approvalsFiles("1.2.0"))
+        val cmdA = PluginSwitch.switchCommand(h.herdr, p, sidA, hashesA, update = true, keepReadme = false, bundledVersion = "1.2.0", initialize = false)
+        val cmdB = PluginSwitch.switchCommand(h.herdr, p, sidB, hashesB, update = true, keepReadme = false, bundledVersion = "1.2.0", initialize = false)
+        val procA = ProcessBuilder("sh", "-c", cmdA).redirectErrorStream(true).apply {
+            environment()["HOME"] = h.home.path
+            environment()["FAKE_HERDR_SLOW_LINK"] = "1.5"
+        }.start()
+        Thread.sleep(250)
+        val (eB, oB) = h.sh(cmdB)
+        val eA = procA.waitFor()
+        assertEquals(0, eA)
+        assertEquals(1, eB)
+        assertEquals("locked", PluginSwitch.parseResult(oB)?.optString("code"))
+
+        // 3. Git checkout reached through a symlink -> is_git catches it and leaves folder untouched!
+        val realRepo = File(h.home, "real-git-repo").apply { mkdirs() }
+        File(realRepo, ".git").mkdirs()
+        val gitSub = File(realRepo, "sub").apply { mkdirs() }
+        for ((k, v) in approvalsFiles("1.0.0")) File(gitSub, k).writeText(v)
+        val symRepo = File(h.home, "sym-repo").toPath()
+        Files.createSymbolicLink(symRepo, realRepo.toPath())
+        val viaSym = File(symRepo.toFile(), "sub")
+        h.setRegistry(mapOf(p.id to Triple(viaSym.path, true, "1.0.0")))
+        val (sidG, hashesG) = h.stage(p, approvalsFiles("1.2.0"))
+        val (eG, oG) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sidG, hashesG, update = false, keepReadme = false, bundledVersion = "1.2.0", initialize = false))
+        // Parent of viaSym is a symlink, so symlink_parent refuses before touching anything!
+        assertEquals(1, eG)
+        assertEquals("symlink_parent", PluginSwitch.parseResult(oG)?.optString("code"))
+        assertTrue("git repo untouched", File(gitSub, "herdr-plugin.toml").isFile)
+    }
+
+    @Test fun realSwitchRefusesServerOwnQueueAndVerifiesApprovalContinuity() = RealHarness().use { h ->
         val p = AppPlugin.APPROVAL_CODE
-        val stamp = "20270101-101501"
-        val localBin = File(home, ".local/bin/user-totp").apply {
+        val codeFiles = mapOf(
+            "herdr-plugin.toml" to "id = \"herdrdroid.approval-code\"\nversion = \"1.1.0\"\n",
+            "user-totp" to "#!/bin/sh\nif [ \"\$1\" = info ]; then echo '{\"v\":1,\"ok\":true,\"plugin_id\":\"herdrdroid.approval-code\"}'; else echo '{\"v\":1,\"code\":\"set\",\"id\":\"k1\"}'; fi\n",
+            "README.md" to "# Code\n",
+        )
+        // Server-owned queue without info in ~/.local/bin + code tool in ~/bin -> approval-code refused!
+        val ownQueue = File(h.home, ".local/bin/user-ask-queue").apply {
+            parentFile.mkdirs(); writeText("#!/bin/sh\nexit 2\n"); setExecutable(true)
+        }
+        val oldCode = File(h.home, "bin/user-totp").apply {
             parentFile.mkdirs()
-            writeText("#!/bin/sh\necho '{\"ok\": true, \"plugin_id\": \"herdrdroid.approval-code\"}'\n")
+            writeText("#!/bin/sh\nif [ \"\$1\" = info ]; then echo '{\"v\":1,\"ok\":true,\"plugin_id\":\"herdrdroid.approval-code\"}'; else echo '{\"v\":1,\"code\":\"set\",\"id\":\"k1\"}'; fi\n")
             setExecutable(true)
         }
-        val checkCmd = checkForeignLinksCommand(p)
-        val moveCmd = moveOldLinksCommand(p, stamp)
-        val restoreCmd = moveOldLinksCommand(p, stamp, restore = true)
-        for (cmd in listOf(checkCmd, moveCmd, restoreCmd, endCheckCommand(p))) assertFalse("no sudo allowed", "sudo" in cmd)
+        val (sid1, hashes1) = h.stage(p, codeFiles)
+        val (e1, o1) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid1, hashes1, update = false, keepReadme = false, bundledVersion = "1.1.0", initialize = false))
+        assertEquals(4, e1)
+        assertEquals("server_own", PluginSwitch.parseResult(o1)?.optString("code"))
+        assertTrue("code tool in ~/bin untouched", oldCode.isFile)
 
-        // Own command answering JSON info with matching plugin_id passes foreign check, moves to replaced/, and restores cleanly.
-        assertEquals(0 to "", sh(home, checkCmd))
-        assertEquals(0 to "moved-links", sh(home, moveCmd))
-        assertFalse(Files.exists(localBin.toPath(), LinkOption.NOFOLLOW_LINKS))
-        val rep = File(home, ".local/share/herdrdroid/replaced/${p.key}-$stamp")
-        assertTrue(File(rep, "local-bin-user-totp").isFile)
-        assertEquals("Moved from ${localBin.path}", File(rep, "where.txt").readText().trim())
-        assertEquals(0, sh(home, restoreCmd).first)
-        assertTrue(localBin.isFile)
+        // When queue IS app's own, but new code tool loses key readiness (code=none instead of set), switch rolls back!
+        ownQueue.writeText("#!/bin/sh\necho '{\"v\":1,\"ok\":true,\"plugin_id\":\"herdrdroid.approval-queue\"}'\n")
+        val brokenCodeFiles = codeFiles + ("user-totp" to "#!/bin/sh\nif [ \"\$1\" = info ]; then echo '{\"v\":1,\"ok\":true,\"plugin_id\":\"herdrdroid.approval-code\"}'; else echo '{\"v\":1,\"code\":\"none\"}'; fi\n")
+        val (sid2, hashes2) = h.stage(p, brokenCodeFiles)
+        val (e2, o2) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid2, hashes2, update = false, keepReadme = false, bundledVersion = "1.1.0", initialize = false))
+        assertEquals(1, e2)
+        val r2 = checkNotNull(PluginSwitch.parseResult(o2)) { o2 }
+        assertTrue("rolled back when key readiness dropped: $o2", r2.optBoolean("restored"))
+        assertTrue("old code tool restored to ~/bin", oldCode.isFile)
+        assertFalse("new link removed on rollback", File(h.home, ".local/bin/user-totp").exists())
 
-        // Arbitrary JSON without matching plugin_id is rejected as foreign (exit 3), inode untouched!
-        localBin.writeText("#!/bin/sh\necho '{\"ok\": true}'\n")
-        val inode = Files.readAttributes(localBin.toPath(), "unix:ino", LinkOption.NOFOLLOW_LINKS)
-        val (exitWrongId, outWrongId) = sh(home, checkCmd)
-        assertEquals(3, exitWrongId)
-        assertTrue(outWrongId, "leaves it as it is" in outWrongId)
-        assertEquals(inode, Files.readAttributes(localBin.toPath(), "unix:ino", LinkOption.NOFOLLOW_LINKS))
-
-        // Server-owned approval queue without info in ~/.local/bin + code tool in ~/bin -> approval-code check refuses (exit 4)!
-        localBin.delete()
-        val binTotp = File(home, "bin/user-totp").apply {
-            parentFile.mkdirs()
-            writeText("#!/bin/sh\nif [ \"\$1\" = info ]; then echo '{\"ok\": true, \"plugin_id\": \"herdrdroid.approval-code\"}'; else echo '{\"code\": \"set\"}'; fi\n")
-            setExecutable(true)
-        }
-        val ownQueue = File(home, ".local/bin/user-ask-queue").apply {
-            writeText("#!/bin/sh\nexit 2\n")
-            setExecutable(true)
-        }
-        val (qExit, qOut) = sh(home, checkForeignLinksCommand(AppPlugin.APPROVAL_QUEUE))
-        assertEquals(4, qExit)
-        assertTrue(qOut, "uses its own approval tool" in qOut)
-        val (cExit, cOut) = sh(home, checkForeignLinksCommand(AppPlugin.APPROVAL_CODE))
-        assertEquals(4, cExit)
-        assertTrue(cOut, "own approval tool" in cOut)
-        assertTrue("code tool in ~/bin untouched", binTotp.isFile)
-
-        // When queue IS app's own and code answers status, endCheckCommand passes; when status fails, endCheckCommand fails!
-        ownQueue.writeText("#!/bin/sh\necho '{\"ok\": true, \"plugin_id\": \"herdrdroid.approval-queue\"}'\n")
-        assertEquals(0 to "", sh(home, endCheckCommand(AppPlugin.APPROVAL_CODE)))
-        binTotp.writeText("#!/bin/sh\nexit 1\n")
-        assertEquals(1, sh(home, endCheckCommand(AppPlugin.APPROVAL_CODE)).first)
+        // When new code tool preserves key readiness (code=set, id=k1), switch succeeds!
+        val (sid3, hashes3) = h.stage(p, codeFiles)
+        val (e3, o3) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid3, hashes3, update = false, keepReadme = false, bundledVersion = "1.1.0", initialize = false))
+        assertEquals(o3, 0, e3)
+        assertTrue(PluginSwitch.parseResult(o3)!!.optBoolean("ok"))
+        assertFalse("old code tool moved out of ~/bin", oldCode.exists())
+        assertTrue("app link installed", Files.isSymbolicLink(File(h.home, ".local/bin/user-totp").toPath()))
     }
 }

@@ -59,7 +59,7 @@ class ToolPlugin231Test {
     @Test fun aRemoveTakesTheLinkFirstAndSaysThatTheKeyStays() = rig {
         assertFalse(run(PluginAct.INSTALL).failed)
         assertEquals(setOf("user-totp"), a.plugins.links)
-        assertEquals("the link is made last", true, "# end-check" in a.plugins.ran.last() && a.plugins.ran.any { "# link-make" in it })
+        assertEquals("the switch ran", true, a.plugins.ran.any { "# plugin-switch approval-code" in it })
         a.plugins.ran.clear()
         assertEquals("Removed. The key for your codes is still on the server.", run(PluginAct.REMOVE).text)
         assertEquals(emptySet<String>(), a.plugins.links)
@@ -219,7 +219,7 @@ class ToolPlugin231Test {
     @Test fun theLinkIsMadeOnceAndTakenAway() = home { home ->
         install(home)
         assertEquals(0 to "", sh(home, linkProbe(p)).let { it.first * 0 to it.second })
-        for (said in listOf("link-made", "")) { assertEquals(0 to "", sh(home, checkForeignLinksCommand(p))); assertEquals(0 to said, sh(home, linkCommand(p))) }
+        for (said in listOf("link-made", "")) { assertEquals(0 to said, sh(home, linkCommand(p))) }
         assertEquals(File(home, p.home + "/user-totp").path, Files.readSymbolicLink(link(home).toPath()).toString())
         assertEquals("link-user-totp", sh(home, linkProbe(p)).second)
         assertEquals("starting it for the check saves nothing", false, File(home, ".local/state").exists())
@@ -233,7 +233,6 @@ class ToolPlugin231Test {
         install(home)
         fun kept(what: String, probe: String) {
             val before = Files.readAttributes(link(home).toPath(), "unix:ino", java.nio.file.LinkOption.NOFOLLOW_LINKS)
-            assertEquals(what, 3, sh(home, checkForeignLinksCommand(p)).first)
             assertEquals(what, 1, sh(home, linkCommand(p)).first)
             assertEquals(what, 0, sh(home, unlinkCommand(p)).first)
             assertEquals(what, before, Files.readAttributes(link(home).toPath(), "unix:ino", java.nio.file.LinkOption.NOFOLLOW_LINKS))
