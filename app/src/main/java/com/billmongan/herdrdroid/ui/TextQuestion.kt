@@ -1,11 +1,15 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,13 +89,20 @@ internal data class TextQuestion(val message: String, val question: String, val 
     /** 2.2.33: the label of the answer the message says it recommends, or null. It is only marked, never sent by itself. */
     val recommended: String? = null,
     /** 2.3.5: read from a screen whose first row is in the middle of its paragraph, so there may be more in front of it. */
-    val clipped: Boolean = false) {
+    val clipped: Boolean = false,
+    /** 2.3.24: numbered items from the summary referenced by the question (e.g. "1 through 6", "1 to 3 and 5"). */
+    val items: List<NumberedItem> = emptyList(),
+    /** 2.3.24: markdown tables before the question, kept readable on the card. */
+    val tables: List<String> = emptyList()) {
     fun sameAsk(now: TextQuestion): Boolean = !clipped && !now.clipped && !now.forAgent &&
         questions.size == now.questions.size && questions.zip(now.questions).all { (a, b) -> sameWords(a, b) } &&
         sameChoices(this, now)
 
     /** [full]: the label with the rows that go on under it in the message. */
     data class Choice(val label: String, val send: String, val full: String = label)
+
+    /** One numbered item referenced by a closing question, selectable with a checkbox. */
+    data class NumberedItem(val number: Int, val text: String)
 
     /** 2.3.5: its list is there from the first answer on: a list whose top is off the screen starts with a later number. */
     val wholeList: Boolean get() = choices.firstOrNull()?.let { it.send == it.label || it.send.startsWith("1.") || it.send.startsWith("a.", true) } == true
@@ -146,7 +158,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
         private fun neverQuestion(message: String): Boolean {
             val lines = message.replace("\r", "").lines().filter { it.isNotBlank() }
             val first = lines.firstOrNull()?.trim() ?: return true
-            if (first.startsWith("$ ") || first.startsWith(">")) return true
+            if (first.startsWith("$ ")) return true
             if (first.startsWith("●") || first.startsWith("⏺")) return true
             return WORKING_ROW.containsMatchIn(lines.lastOrNull()?.trim().orEmpty())
         }
@@ -196,7 +208,9 @@ internal data class TextQuestion(val message: String, val question: String, val 
             val asked = all.take(end + 1).takeLastWhile { it.said.endsWith("?") && !isTalk(it.said) }
             val ask = asked.lastOrNull() ?: return null
             val above = blocks.getOrNull(blocks.size - 2)?.options?.takeIf { it.size in 2..9 }
-            val yesNo = (YES_NO.containsMatchIn(ask.said) || VERB_FIRST.containsMatchIn(ask.said)) && !EITHER_OR.containsMatchIn(ask.said)
+            val headBeforeColon = ask.said.substringBefore(':', "")
+            val yesNoHead = ':' in ask.said && YES_NO.containsMatchIn(headBeforeColon) && !EITHER_OR.containsMatchIn(headBeforeColon)
+            val yesNo = yesNoHead || (YES_NO.containsMatchIn(ask.said) || VERB_FIRST.containsMatchIn(ask.said)) && !EITHER_OR.containsMatchIn(ask.said)
             val questions = earlier(blocks.dropLast(1)) + asked.map { it.text }
             // 2.2.33: a list above answers the question only when the words point at it, or it is numbered and they offer no "or".
             // What was done stands above "What next?", so [NEXT] does not count here.
@@ -209,8 +223,15 @@ internal data class TextQuestion(val message: String, val question: String, val 
                 listed -> above!!
                 else -> eitherOr(ask)
             }
-            val said = blocks.getOrNull(blocks.size - 2)?.takeIf { it.options == null }?.text.orEmpty() + " " + last.text
-            return TextQuestion(message, ask.text, choices, questions, recommended = if (choices == YES_OR_NO) recommendation(said, ask.said) else null)
+            val intro = when {
+                blocks.getOrNull(blocks.size - 2)?.options == null -> blocks.getOrNull(blocks.size - 2)?.text.orEmpty()
+                else -> blocks.getOrNull(blocks.size - 3)?.takeIf { it.options == null }?.text.orEmpty()
+            }
+            val pickedItems = if (questions.size == 1) itemsFor(message, ask.text) else emptyList()
+            val tables = if (questions.size == 1) tablesOf(message) else emptyList()
+            return TextQuestion(message, ask.text, choices, questions,
+                recommended = if (choices == YES_OR_NO) recommendation(intro, ask.said) ?: recommendation(last.text, ask.said) else null,
+                items = pickedItems, tables = tables)
         }
 
         /** 2.2.33: questions in their own paragraphs right before the last one, oldest first. */
@@ -238,7 +259,115 @@ internal data class TextQuestion(val message: String, val question: String, val 
                 else -> "Yes".takeIf { Regex("\\b" + word.removeSuffix("ing") + "e?\\b", RegexOption.IGNORE_CASE).containsMatchIn(ask) }
             }
         }
-        private val RECOMMENDS = Regex("""^(?:i recommend (?:saying )?|i(?:'d| would) say |my recommendation is |recommended: )(yes|no|approving|allowing|merging|pushing)(?: it| this| that)?[.!]?$""", RegexOption.IGNORE_CASE)
+        private val RECOMMENDS = Regex("""^(?:i recommend (?:saying )?|i(?:'d| would) say |my recommendation is |recommended: )(yes|no|approving|allowing|merging|pushing)(?: (?:it|this|that|(?:to|on|for) [^?.!:]{1,60}))?[.!:]?$""", RegexOption.IGNORE_CASE)
+
+        private val NUMBER_SPAN = Regex(
+            """(?<![.\d:/-])#?(\d{1,2})\s*(?:through|thru|to|[-\u2013])\s*#?(\d{1,2})(?![.\d/%-]|:(?=\d)|(?:\s*(?:dp|px|sp|ms|sec|min|hr|gb|mb|kb)\b))((?:\s*(?:,\s*(?:and\s+)?|\band\s+)#?\d{1,2}(?![.\d/%-]|:(?=\d)))*)""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val NUMBER_LIST = Regex(
+            """(?<![.\d:/-])#?(\d{1,2})(?![.\d/%-]|:(?=\d))((?:\s*,\s*#?\d{1,2}(?![.\d/%-]|:(?=\d)))*\s*(?:,\s*and|\band)\s+#?(\d{1,2})(?![.\d/%-]|:(?=\d)))""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val SMALL_INT = Regex("""#?(\d{1,2})""")
+        private val NUMERIC_LINE = Regex("""^\s{0,3}(?:[-*•]\s+)?\*{0,2}(\d{1,2})[.)]\*{0,2}\s+(\S.*)$""")
+        private val TABLE_SEP = Regex("""^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$""")
+
+        /** Numbers named by a closing question ("1 through 6", "1 to 3 and 5", "1, 2, and 5"), in ascending order. */
+        internal fun referencedNumbers(text: String): List<Int> {
+            val out = LinkedHashSet<Int>()
+            for (m in NUMBER_SPAN.findAll(text)) {
+                val a = m.groupValues[1].toIntOrNull() ?: continue
+                val b = m.groupValues[2].toIntOrNull() ?: continue
+                if (a in 1..30 && b in (a + 1)..30) {
+                    for (n in a..b) out += n
+                    for (extra in SMALL_INT.findAll(m.groupValues[3])) {
+                        extra.groupValues[1].toIntOrNull()?.takeIf { it in 1..30 }?.let { out += it }
+                    }
+                }
+            }
+            if (out.isEmpty()) {
+                for (m in NUMBER_LIST.findAll(text)) {
+                    val nums = SMALL_INT.findAll(m.value).mapNotNull { it.groupValues[1].toIntOrNull() }.filter { it in 1..30 }.toList()
+                    if (nums.size >= 2) out.addAll(nums)
+                }
+            }
+            return out.sorted()
+        }
+
+        /** All numbered items in [message], outside fenced code and blockquotes. */
+        private fun numberedItemsOf(message: String): List<NumberedItem> {
+            val out = mutableListOf<NumberedItem>()
+            var fence = false
+            var inItem = false
+            for (line in message.replace("\r", "").lines()) {
+                val trimmed = line.trimStart()
+                if (trimmed.startsWith("```")) { fence = !fence; inItem = false; continue }
+                if (fence || trimmed.startsWith(">")) { inItem = false; continue }
+                val m = NUMERIC_LINE.matchEntire(line)
+                when {
+                    m != null -> {
+                        val num = m.groupValues[1].toIntOrNull() ?: continue
+                        val body = m.groupValues[2].replace("**", "").replace("`", "").trim()
+                        out += NumberedItem(num, body)
+                        inItem = true
+                    }
+                    inItem && line.startsWith("  ") && line.isNotBlank() -> {
+                        val last = out.last()
+                        out[out.lastIndex] = last.copy(text = last.text + " " + line.replace("**", "").replace("`", "").trim())
+                    }
+                    else -> inItem = false
+                }
+            }
+            return out
+        }
+
+        /** Numbered items from [message] matching the numbers named in [question]. */
+        internal fun itemsFor(message: String, question: String): List<NumberedItem> {
+            val refs = referencedNumbers(question)
+            if (refs.isEmpty()) return emptyList()
+            val byNum = LinkedHashMap<Int, NumberedItem>()
+            for (item in numberedItemsOf(message)) byNum[item.number] = item
+            return refs.mapNotNull { byNum[it] }
+        }
+
+        /** Markdown pipe tables in [message] outside fenced code blocks. */
+        internal fun tablesOf(message: String): List<String> {
+            val out = mutableListOf<String>()
+            val cur = mutableListOf<String>()
+            var fence = false
+            fun flush() {
+                if (cur.size >= 3 && cur.any { TABLE_SEP.matches(it) }) out += cur.joinToString("\n")
+                cur.clear()
+            }
+            for (line in message.replace("\r", "").lines()) {
+                val t = line.trim()
+                if (t.startsWith("```")) { fence = !fence; flush(); continue }
+                if (fence) continue
+                if (t.startsWith("|") && t.count { it == '|' } >= 2) cur += t else flush()
+            }
+            flush()
+            return out
+        }
+
+        /** Plain-text reply stating which numbered items are yes and which are no. */
+        internal fun itemReply(items: List<NumberedItem>, ticked: Set<Int>): String {
+            val yes = items.filter { it.number in ticked }.map { it.number }
+            val no = items.filter { it.number !in ticked }.map { it.number }
+            return when {
+                yes.isEmpty() -> "No to ${formatNumbers(no)}."
+                no.isEmpty() -> "Yes to ${formatNumbers(yes)}."
+                else -> "Yes to ${formatNumbers(yes)}; no to ${formatNumbers(no)}."
+            }
+        }
+
+        private fun formatNumbers(nums: List<Int>): String = when (nums.size) {
+            0 -> ""
+            1 -> nums[0].toString()
+            2 -> "${nums[0]} and ${nums[1]}"
+            else -> if (nums.last() - nums.first() + 1 == nums.size) "${nums.first()} through ${nums.last()}"
+                else nums.dropLast(1).joinToString(", ") + ", and ${nums.last()}"
+        }
 
         /** 2.2.33: "Reply yes to push it.": no question mark, but it waits for that word. */
         private fun replyWord(message: String, all: List<Sentence>): TextQuestion? {
@@ -366,10 +495,29 @@ internal data class TextQuestion(val message: String, val question: String, val 
             return out
         }
 
+        /** Fill in numbered items or tables from an earlier message in the same session when a later turn repeats the question. */
+        private fun enrichFromLog(q: TextQuestion, log: List<Item>, beforeIndex: Int): TextQuestion {
+            val needItems = q.items.isEmpty() && referencedNumbers(q.question).isNotEmpty()
+            val needTables = q.tables.isEmpty() && needItems
+            if (!needItems && !needTables) return q
+            var items = q.items
+            var tables = q.tables
+            for (i in (beforeIndex - 1) downTo 0) {
+                val text = (log[i] as? TextItem)?.text ?: continue
+                if (items.isEmpty()) items = itemsFor(text, q.question)
+                if (tables.isEmpty() && items.isNotEmpty()) tables = tablesOf(text)
+                if (items.isNotEmpty()) break
+            }
+            return if (items === q.items && tables === q.tables) q else q.copy(items = items, tables = tables)
+        }
+
         /** The agent's newest message in its log, when nothing came after it (your reply, a tool call). */
         fun inLog(items: List<Item>, agent: String? = null): TextQuestion? =
-            items.thisSession().dropLastWhile { it is NoteItem || it is ThinkItem }.let { messageAt(it, it.lastIndex) }.takeIf(String::isNotBlank)?.let { of(it, agent) }
-                ?.copy(forAgent = agentsOnly(items))
+            items.thisSession().dropLastWhile { it is NoteItem || it is ThinkItem }.let { log ->
+                messageAt(log, log.lastIndex).takeIf(String::isNotBlank)?.let { of(it, agent) }
+                    ?.let { enrichFromLog(it, log, log.lastIndex) }
+                    ?.copy(forAgent = agentsOnly(items))
+            }
 
         /** The whole message whose last text is at [end]: the texts right before it belong to it, up to one that ended a turn. */
         private fun messageAt(log: List<Item>, end: Int): String {
@@ -378,9 +526,13 @@ internal data class TextQuestion(val message: String, val question: String, val 
             return log.subList(from, end + 1).joinToString("\n\n") { (it as TextItem).text }
         }
 
+        private val CONTINUED = Regex("""^\s*This session is being continued from a previous conversation\b""")
+
         /** Other agents have written in this session, as far as [items] go, and you have not. */
-        private fun agentsOnly(items: List<Item>): Boolean = items.thisSession().let { log ->
-            log.any { it is UserItem && AGENT_MAIL.containsMatchIn(it.text) } && log.none(::saidByYou)
+        internal fun agentsOnly(items: List<Item>): Boolean = items.thisSession().let { log ->
+            log.any { it is UserItem && AGENT_MAIL.containsMatchIn(it.text) } &&
+                log.none(::saidByYou) &&
+                log.none { it is UserItem && CONTINUED.containsMatchIn(it.text) }
         }
 
         /** A message you wrote: no agent's mail, no notice, no "!" command. */
@@ -396,12 +548,13 @@ internal data class TextQuestion(val message: String, val question: String, val 
          */
         internal fun openInLog(items: List<Item>, over: Boolean, agent: String? = null): Open? {
             if (agentsOnly(items)) return null
-            val log = items.thisSession().let { it.drop(it.indexOfLast(::saidByYou) + 1) }.filterNot { it is NoteItem || it is ThinkItem }
+            val session = items.thisSession()
+            val log = session.let { it.drop(it.indexOfLast(::saidByYou) + 1) }.filterNot { it is NoteItem || it is ThinkItem }
             for (end in log.indices.reversed()) {
                 val text = log[end] as? TextItem ?: continue
                 val next = log.getOrNull(end + 1)
                 if (!(text.ends || next is UserItem || next == null && over)) continue
-                val q = of(messageAt(log, end), agent) ?: continue
+                val q = of(messageAt(log, end), agent)?.let { enrichFromLog(it, log, end) } ?: continue
                 if (q.waits) return Open(q, text.key, moved = next != null || !over)
             }
             return null
@@ -411,7 +564,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
         fun onScreen(screen: String, agent: String?): TextQuestion? {
             if (isOpenCode(agent) && detectOpenCodePermission(screen, stripAnsi(screen)) != null) return null
             val segs = Reflow.parse(endedMessage(screen, agent), agent == "agy", agent == "grok", agent, false).dropLastWhile { it is Seg.Footer }
-            val own = segs.takeLastWhile { it is Seg.Para || it is Seg.Code || it is Seg.Gap }.filterNot { it is Seg.Para && it.detail } // quiet rows ("Worked for 7m")
+            val own = segs.takeLastWhile { it is Seg.Para || it is Seg.Code || it is Seg.Gap || it is Seg.Rule }.filterNot { it is Seg.Para && it.detail } // quiet rows ("Worked for 7m")
             // From the newest message's own mark on.
             val last = own.drop(own.indexOfLast { it is Seg.Para && it.indent == 0 && it.mark in MESSAGE_MARKS }.coerceAtLeast(0))
             return last.joinToString("\n") { s ->
@@ -423,13 +576,14 @@ internal data class TextQuestion(val message: String, val question: String, val 
                         // 2.2.33: rows with no blank one between them are one paragraph, as in the log: a long word leaves a short row.
                         else -> s.text
                     }
-                    is Seg.Gap -> ""
+                    is Seg.Gap, is Seg.Rule -> ""
                     else -> "\n```\n```\n"
                 }
             }.trim().takeIf(String::isNotBlank)?.let { of(it, agent) }?.let { q ->
                 val typed = stripAnsi(withoutInputBox(screen, agent)).lines().filter { SAID_BY_YOU.containsMatchIn(it) }
                 val top = stripAnsi(withoutInputBox(screen, agent)).lineSequence().first().trim()
-                q.copy(forAgent = typed.isNotEmpty() && typed.all { MAIL_BY_YOU.containsMatchIn(it) },
+                val reminder = STILL_OPEN.containsMatchIn(q.message) || referencedNumbers(q.question).isNotEmpty()
+                q.copy(forAgent = !reminder && typed.isNotEmpty() && typed.all { MAIL_BY_YOU.containsMatchIn(it) },
                     clipped = key(top).isNotEmpty() && top.take(1) !in MESSAGE_MARKS && key(paragraphOf(q)).startsWith(key(top)))
             }
         }
@@ -466,8 +620,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
         private val TURN_ENDED = Regex("""^\s*[✻✽✶✳✢·*] \p{Lu}\p{L}+ for (?:\d+[dhms]\s?)+(?:· .*)?$""")
         private val SAID_BY_YOU = Regex("""^\s{0,3}(?:[┃│▌]\s*)?[❯›>]\s+\S""")
         private val MAIL_BY_YOU = Regex("""^\s{0,3}(?:[┃│▌]\s*)?[❯›>]\s+\[(?:FROM|TO):""")
-        /** Another agent's message, a notice, a slash or "!" command. */
-        private val NOT_AN_ANSWER = Regex("""^\s{0,3}(?:[┃│▌]\s*)?[❯›>]\s+(?:\[(?:FROM|TO|SYSTEM NOTIFICATION|budget notice)\b|HerdrDroid notice, for|Answer this first, before you go on with your work|From the user's HerdrDroid app,|Recommend only\. Never|<[a-z]+-|[/!])""")
+        /** Another agent's message, a notice, a hook message, a slash or "!" command. */
+        private val NOT_AN_ANSWER = Regex("""^\s{0,3}(?:[┃│▌]\s*)?[❯›>]\s+(?:\[(?:FROM|TO|SYSTEM NOTIFICATION|budget notice)\b|HerdrDroid notice, for|Answer this first, before you go on with your work|From the user's HerdrDroid app,|Recommend only\. Never|(?:Stop|SubagentStop|SessionStart|UserPromptSubmit|PreToolUse|PostToolUse|PreCompact) hook\b|<[a-z]+-|[/!])""")
         private const val WORDS_MAX = 90
         private val SAID_AFTER = Regex("""^\s*[●⏺❯]""")
 
@@ -862,7 +1016,59 @@ private fun ProseAnswer(q: TextQuestion, sending: Boolean, onSend: (String) -> U
             Button(enabled = answers.any { it.isNotBlank() } && !sending, onClick = { onSend(TextQuestion.reply(q.questions, answers.toList())) },
                 modifier = Modifier.testTag("text-question-send")) { Text("Send answers") }
         } else {
+            q.tables.forEachIndexed { i, table ->
+                Surface(shape = RoundedCornerShape(10.dp), color = Palette.Ground, border = BorderStroke(1.dp, Palette.Line), modifier = Modifier.fillMaxWidth().testTag("text-question-table-$i")) {
+                    Text(
+                        table,
+                        color = Palette.Ink,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(10.dp),
+                    )
+                }
+            }
             Box(Modifier.testTag("text-question-title")) { asked(q.question) }
+            if (q.items.isNotEmpty()) {
+                var ticked by rememberSaveable(TextQuestion.key(q.question)) { mutableStateOf(intArrayOf()) }
+                Column(Modifier.fillMaxWidth().testTag("text-question-items"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    q.items.forEach { item ->
+                        key(item.number) {
+                            val checked = item.number in ticked
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = !sending) {
+                                        ticked = if (checked) ticked.filterNot { it == item.number }.toIntArray()
+                                            else (ticked.toSet() + item.number).toIntArray()
+                                    }
+                                    .testTag("text-question-item-${item.number}"),
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    enabled = !sending,
+                                    onCheckedChange = { on ->
+                                        ticked = if (on) (ticked.toSet() + item.number).toIntArray()
+                                            else ticked.filterNot { it == item.number }.toIntArray()
+                                    },
+                                    modifier = Modifier.testTag("text-question-item-box-${item.number}"),
+                                )
+                                Text(
+                                    "${item.number}. ${item.text}",
+                                    color = Palette.Ink,
+                                    fontSize = 13.5.sp,
+                                    modifier = Modifier.weight(1f).padding(top = 10.dp),
+                                )
+                            }
+                        }
+                    }
+                    Button(
+                        enabled = ticked.isNotEmpty() && !sending,
+                        onClick = { onSend(TextQuestion.itemReply(q.items, ticked.toSet())) },
+                        modifier = Modifier.testTag("text-question-send-items"),
+                    ) { Text("Send selection") }
+                }
+            }
             q.choices.forEachIndexed { i, c ->
                 OutlinedButton(enabled = !sending, onClick = { onPick(c) }, modifier = Modifier.fillMaxWidth().testTag("text-question-choice-$i")
                     .adviceMark(advice, c.label, RoundedCornerShape(50))) {
@@ -907,7 +1113,7 @@ internal fun ProseCard(w: com.billmongan.herdrdroid.ProseWait, now: Long, onOpen
             failed?.let { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, color = Palette.OrangeInk, fontSize = 12.5.sp, modifier = Modifier.testTag("prose-failed")) } }
             val advice = LocalQuestionAdvice.current?.prose(w.question)
             // 2.3.5: "Should I proceed?" says nothing without the words before it.
-            TextQuestion.aboutOf(w.question)?.let { Text(it, color = Palette.Ink, fontSize = 13.5.sp, maxLines = 6, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.testTag("prose-about")) }
+            TextQuestion.aboutOf(w.question)?.let { Text(it, color = Palette.Ink, fontSize = 13.5.sp, modifier = Modifier.testTag("prose-about")) }
             androidx.compose.runtime.key(TextQuestion.key(w.question.question)) { ProseAnswer(w.question, false, onSend, onPick, advice, w.draft) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onOpen, modifier = Modifier.testTag("prose-open")) { Text("Open chat") }

@@ -349,14 +349,22 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         val mark = if (item == null && same != null) same.mark else read
         if (repliedTo(key, mark, askedAt)) return
         // 2.3.5: the difference between the clocks is measured anew with each read. A few ms made two cards change places in the list.
-        val since = same?.since?.takeIf { askedAt == null || kotlin.math.abs(askedAt - it) < SAME_TIME_MS } ?: askedAt ?: System.currentTimeMillis()
+        val since = same?.since?.takeIf { askedAt == null || kotlin.math.abs(askedAt - it) < SAME_TIME_MS || (same.mark != read && same.question.sameAsk(q)) } ?: askedAt ?: System.currentTimeMillis()
         // 2.3.5: "Should I proceed?" again, about something else, is not the same. A screen may show less of what is known.
-        val kept = same?.question?.takeIf { TextQuestion.sameChoices(it, q) && TextQuestion.showsPartOf(it, q) } ?: q
+        val kept = when {
+            same != null && TextQuestion.sameChoices(same.question, q) && TextQuestion.showsPartOf(same.question, q) -> same.question
+            same != null && same.question.sameAsk(q) -> q.copy(
+                items = q.items.ifEmpty { same.question.items },
+                tables = q.tables.ifEmpty { same.question.tables },
+                recommended = q.recommended ?: same.question.recommended,
+            )
+            else -> q
+        }
         if (same != null && same.mark == mark && same.pane == p && same.moved == moved && same.since == since && kept === same.question) return
         val label = (vm.servers + listOfNotNull(vm.current)).firstOrNull { it.id == serverId }?.label ?: return
         if (same == null) failures.remove(key)
         held[key] = ProseWait(serverId, label, p, kept, mark, since, moved,
-            draft = same?.takeIf { it.mark == mark && it.pane.sameCardOccupant(p) }?.draft.orEmpty())
+            draft = same?.takeIf { (it.mark == mark || it.question.sameAsk(q)) && it.pane.sameCardOccupant(p) }?.draft.orEmpty())
         if (same == null) vm.refreshWaitingSummaryAndTile()
     }
 
@@ -576,7 +584,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             val drawn = TextQuestion.onScreen(text, agent)
             if (items.isNullOrEmpty()) return drawn to null
             // The log goes further back than the screen: you may have written in this session.
-            val yours = drawn?.let { q -> if (q.forAgent && items.any(TextQuestion::saidByYou)) q.copy(forAgent = false) else q }
+            val yours = drawn?.let { q -> if (q.forAgent && !TextQuestion.agentsOnly(items)) q.copy(forAgent = false) else q }
             val logged = TextQuestion.inLog(items, agent)
             if (logged != null) {
                 // The kept log of a pane that was not open may be old: its question counts while the screen has it.
