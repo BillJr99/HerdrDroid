@@ -17,6 +17,7 @@ import com.billmongan.herdrdroid.herdr.isOmpCut
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.herdr.loggedAskOf
 import com.billmongan.herdrdroid.herdr.ompFromLog
+import com.billmongan.herdrdroid.herdr.openCodeAdviceBlocks
 import com.billmongan.herdrdroid.herdr.redactCommandText
 import com.billmongan.herdrdroid.herdr.sameOccupant
 import com.billmongan.herdrdroid.herdr.sha256Hex
@@ -46,7 +47,8 @@ internal data class AdviceQuestion(
     val isProse get() = prose != null
 
     fun matches(serverId: String, paneId: String, prompt: Prompt) =
-        this.serverId == serverId && pane.id == paneId && card != null && (card == prompt.copy(selected = null) || sameCard(card, prompt))
+        this.serverId == serverId && pane.id == paneId && card != null &&
+            (if (permission) samePermission(card, prompt) else card == prompt.copy(selected = null) || sameCard(card, prompt))
 
     /** The same card as [other], for an answer asked on one reading and a later one of the same open prompt. */
     internal fun fits(other: AdviceQuestion): Boolean {
@@ -163,9 +165,25 @@ private fun Prompt.currentStep(): Int? = ompAsk?.openAt ?: compactAsk?.index ?: 
 private val hash = Regex("[0-9a-f]{64}")
 
 /** All that a permission asks to allow, or null when its card does not say it. */
-private fun permissionText(p: Prompt): String? =
-    (askRows(p) + listOfNotNull(p.parts?.command, p.approvalIdentity?.takeUnless(hash::matches))).map { it.trim() }
+private fun permissionText(p: Prompt): String? {
+    val parts = p.parts
+    if (parts?.command != null) {
+        // The parser already removed borders and the sidebar. Keep every command block and its context.
+        val blocks = if (p.openCodePermission) parts.openCodeAdviceBlocks() else parts.blocks
+        return blocks.filterNot { it.kind == QKind.HEADING && it.text == p.question }
+            .joinToString("\n") { it.text.trim() }.ifBlank { null }
+    }
+    return (askRows(p) + listOfNotNull(p.approvalIdentity?.takeUnless(hash::matches))).map { it.trim() }
         .filter { it.isNotEmpty() && it.words() != p.question.words() }.distinct().joinToString("\n").ifBlank { null }
+}
+
+/** Only for displaying advice. A redraw still invalidates the old answer target. */
+internal fun samePermission(a: Prompt, b: Prompt): Boolean =
+    asksPermission(a) && asksPermission(b) && !partlyRead(a) && !partlyRead(b) &&
+        !unsafe(a.approvalIdentity.orEmpty()) && !unsafe(b.approvalIdentity.orEmpty()) &&
+        a.question == b.question && a.ompCallId == b.ompCallId &&
+        a.choices.map { it.label to it.keys } == b.choices.map { it.label to it.keys } &&
+        permissionText(a)?.let { it == permissionText(b) } == true
 
 /** What a masked or secret-holding command says instead of its text, on both ask paths. */
 internal const val MASKED_COMMAND = "the command is masked"
@@ -192,17 +210,18 @@ internal fun adviceForPrompt(
         // Secret words never travel: the masked form says what happened instead of the text.
         val hidden = unsafe(raw) || unsafe(p.approvalIdentity.orEmpty()) || p.parts?.blocks?.any { unsafe(it.text) } == true
         val asked = if (hidden) MASKED_COMMAND else raw
-        val occurrence = p.ompCallId?.takeIf { it.isNotBlank() }
-            ?: pane.stateChangeSeq?.takeIf { pane.terminalId != null && instance.isNotBlank() }?.let { "server:$it" } ?: instance
+        // A redraw can change both the pane sequence and the list generation.
+        val opened = instance.removePrefix("feed:").substringBefore(':').toLongOrNull() ?: 0L
+        val occurrence = p.ompCallId?.takeIf { it.isNotBlank() } ?: if (opened > 0) "feed:$opened" else instance
         val bound = occurrence.isNotBlank() && !pane.agent.isNullOrBlank() &&
             (!pane.terminalId.isNullOrBlank() || !pane.namedSession.isNullOrBlank()) &&
             !hidden && !partlyRead(p) && (!isOmpCut(p) || p.ompFromLog) && !asked.contains('…') && !asked.contains("...")
         // Keep a diagnostic description for cards that cannot receive advice.
         val incomplete = if (partlyRead(p)) " (the command is not complete on screen)" else ""
-        val identity = hashFields(listOf(pane.agent.orEmpty(), occurrence, if (hidden) "" else p.approvalIdentity.orEmpty()))
+        val identity = hashFields(listOf(pane.agent.orEmpty(), occurrence))
         return listOf(candidate(server, pane, "permission:$identity", 0, "${p.question}\n$asked$incomplete",
             shownChoices(p.choices, p.copilotAsk).map { it.label }.filterNot(::isTypedAnswerChoice), "", card = p, boundPermission = bound)
-            .copy(openedMs = instance.removePrefix("feed:").substringBefore(':').toLongOrNull() ?: 0L))
+            .copy(openedMs = opened))
     }
     if (unsafe(p.question) || unsafe(p.approvalIdentity.orEmpty()) ||
         p.parts?.blocks?.any { unsafe(it.text) } == true || p.choices.any { unsafe(it.label) || unsafe(it.description.orEmpty()) }) return emptyList()

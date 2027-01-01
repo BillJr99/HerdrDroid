@@ -21,6 +21,42 @@ import org.robolectric.Shadows.shadowOf
 class HermesTelegramCard2215Test {
     @get:Rule val idleMainLooper = IdleMainLooperRule()
 
+    @Test fun pendingApprovalsReachChatAndWaitingAtBothWidths() {
+        val header = "== approval #7 ==\n"
+        val full = "command (redacted by Hermes, shown in full):\n"
+        val body = "  | echo hello\n-- end of command #7 --\n"
+        val end = "choices: once, session, always, deny   (/approve 7 CHOICE, /deny 7)"
+        val tail = "\nhermes> working\n  [tool] progress\nSent (queued)\nLab>"
+        for (width in listOf(40, 80)) for ((block, keys) in listOf(
+            header + full + body + end to listOf("/approve 7 once", "/deny 7"),
+            header + full + body.replace("hello", "x".repeat(125)) + end to listOf("/deny 7"),
+            header + "command: (cannot show verbatim; deny only)  echo sample\nchoices: deny   (/approve 7 CHOICE, /deny 7)" to listOf("/deny 7"),
+            body + end to emptyList(),
+            full + body + end to emptyList(),
+            header + body + end to emptyList(),
+        )) {
+            val screen = (block + tail).lines().flatMap { it.chunked(width) }.joinToString("\n")
+            fixture(screen) {
+                status(Status.UNKNOWN)
+                repeat(2) { readSelectedPane() }
+                val chat = checkNotNull(vm.questionCardFor("p1", vm.cardParse("p1", vm.paneText), "Hermes Telegram")) { screen }
+                val pane = com.billmongan.herdrdroid.herdr.markScreenNeedsYou(listOf(checkNotNull(vm.pane("p1"))), mapOf("p1" to screen)).single()
+                assertEquals(screen, Status.NEEDS_YOU, pane.status)
+                vm.screen = Screen.Questions
+                val source = com.billmongan.herdrdroid.questions.QuestionSource(vm.current!!.id, "Server", true, pane)
+                val agg = vm.questionsFeed.aggregator
+                agg.update(listOf(source))
+                agg.applyRead(source, com.billmongan.herdrdroid.questions.QuestionRead(shown(), checkNotNull(vm.questionsCardTarget("p1"))))
+                for (card in listOf(chat, checkNotNull(agg.entries().single().prompt))) {
+                    assertEquals(screen, keys, card.choices.map { it.keys })
+                    assertEquals(screen, keys.isEmpty(), card.terminalReview)
+                    assertFalse(card.question.contains("progress"))
+                }
+                assertTrue(sent.isEmpty())
+            }
+        }
+    }
+
     private fun pending() =
         checkNotNull(javaClass.getResource("/screens/hermes-telegram/captured-2.2.12-render/pending-134.txt")).readText()
 

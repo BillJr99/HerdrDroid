@@ -35,6 +35,12 @@ internal fun supportsAutoAnswer(info: JSONObject): Boolean {
     return major.toInt() > 1 || major.toInt() == 1 && minor.toInt() >= 5
 }
 
+/** Worker-side permission notices and named reasons came with plugin 1.7.0. */
+internal fun supportsWorkerPermissions(info: JSONObject): Boolean {
+    val (major, minor) = Regex("""(\d{1,4})\.(\d{1,4})\.\d{1,4}""").matchEntire(info.optString("version"))?.destructured ?: return false
+    return major.toInt() > 1 || major.toInt() == 1 && minor.toInt() >= 7
+}
+
 internal fun adviceActive(info: JSONObject, now: Long) =
     info.opt("ok") == true && info.opt("id") == AppPlugin.ADVICE.id && info.opt("interface") == 1 &&
         info.opt("running") == true && now - info.optLong("last_round", 0) in -15L..90L
@@ -140,6 +146,18 @@ internal class ServerAdvice(private val vm: AppViewModel) {
     }
     /** The installed plugin was read and is older than recommendations on approvals. */
     fun outdated(server: String) = status(server)?.info?.let { !supportsPermissions(it) } == true
+    /** The installed plugin was read and handles permission dialogs itself (1.7.0+). */
+    fun workerPermissions(server: String): Boolean {
+        val check = status(server) ?: return false
+        return server !in errors && check.info?.let(::supportsWorkerPermissions) == true
+    }
+
+    /** True when the active worker already tracks this pane+question so the phone will not send a second notice. */
+    fun hasKey(server: String, source: String): Boolean {
+        val info = status(server)?.info ?: return false
+        return info.optJSONObject("keys")?.has(adviceHash(source)) == true
+    }
+
     /** The installed plugin was read and takes the automatic-answer settings. Unknown until read, like permissions. */
     fun autoAnswerSupported(server: String): Boolean {
         val check = status(server) ?: return false
@@ -270,8 +288,22 @@ internal class ServerAdvice(private val vm: AppViewModel) {
         val info = status(server)?.info ?: return null
         val id = key(info, source)
         if (info.optJSONObject("chat_only")?.has(id) == true) return com.billmongan.herdrdroid.questions.ADVICE_CHAT_ONLY
+        val code = info.optJSONObject("reasons")?.optString(id).orEmpty()
+        if (code.isNotBlank() && !code.startsWith("sent ")) return adviceReasonLine(code)
         val t = info.optJSONObject("times")?.optJSONArray(id) ?: return null
-        return adviceProgress(t.optLong(1), System.currentTimeMillis() / 1000)
+        val askedBy = info.optJSONObject("asked_by")?.optString(id).orEmpty()
+        return adviceProgress(t.optLong(1), System.currentTimeMillis() / 1000, askedBy)
+    }
+
+    /** hd-advice-coverage-1231: named reason for a skipped, rejected, or waiting item (never the question's words). */
+    fun reason(server: String, source: String, paneId: String? = null): String? {
+        val info = status(server)?.info ?: return null
+        val reasons = info.optJSONObject("reasons") ?: return null
+        val id = if (source.isNotBlank()) key(info, source) else ""
+        val code = (if (id.isNotBlank()) reasons.optString(id) else "")
+            .ifBlank { if (!paneId.isNullOrBlank()) reasons.optString(adviceHash(paneId)) else "" }
+        if (code.isBlank() || code.startsWith("sent ")) return null
+        return adviceReasonLine(code)
     }
 
     /** hd-waiting-speed-1231: the plugin says when no coordinator could take the notice, and for how long. */
@@ -488,9 +520,30 @@ internal class ServerAdvice(private val vm: AppViewModel) {
 
 internal fun adviceHash(value: String) = com.billmongan.herdrdroid.herdr.sha256Hex(value.toByteArray())
 
-internal fun adviceProgress(asked: Long, now: Long): String =
-    if (asked <= 0) com.billmongan.herdrdroid.questions.ADVICE_SOON
-    else "Recommendation on its way (coordinator asked ${(now - asked).coerceAtLeast(0)} s ago)"
+internal fun adviceProgress(asked: Long, now: Long, askedBy: String = ""): String {
+    if (asked <= 0) return com.billmongan.herdrdroid.questions.ADVICE_SOON
+    val who = askedBy.takeIf { it.isNotBlank() } ?: "coordinator"
+    return "Recommendation on its way ($who asked ${(now - asked).coerceAtLeast(0)} s ago)"
+}
+
+/** hd-advice-coverage-1231: plain-English card note for each fixed plugin reason code. */
+internal fun adviceReasonLine(code: String): String = when {
+    code == "private pane" -> com.billmongan.herdrdroid.questions.ADVICE_PRIVATE
+    code == "secret in the text" -> "Not sent to the coordinator: the text looks private or secret."
+    code == "too long" -> "Not sent to the coordinator: the question is too long."
+    code == "no options" -> "Not sent to the coordinator: no choices are in view."
+    code == "cut" -> "Not sent to the coordinator: part of the prompt is cut off."
+    code == "waiting for coordinator" -> "Waiting for an eligible coordinator."
+    code == "dialog changed" -> "Waiting: the prompt changed on screen."
+    code == "covered by approval request" -> "Covered by the open approval request."
+    code == "file rejected (too long reason)" -> "The coordinator's recommendation reason was too long; asked to shorten it."
+    code == "file rejected (wrong digest)" -> "The coordinator's recommendation did not match this prompt; asked to fix it."
+    code == "file rejected (wrong option)" -> "The coordinator's recommendation did not match a valid choice; asked to fix it."
+    code == "file rejected (wrong version)" -> "The coordinator's recommendation used the wrong format; asked to fix it."
+    code.startsWith("file rejected") -> "The coordinator's recommendation file was rejected; asked to fix it."
+    code.startsWith("sent ") -> "Recommendation on its way (coordinator $code)"
+    else -> "Not sent to the coordinator: $code."
+}
 
 /** hd-waiting-speed-1231: the stall row is the plugin's own reason and elapsed seconds, never the item's text. */
 internal fun stalledLine(row: JSONObject, now: Long): String {

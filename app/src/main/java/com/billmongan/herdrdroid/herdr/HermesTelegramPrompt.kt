@@ -17,9 +17,8 @@ package com.billmongan.herdrdroid.herdr
  *       #2 dev
  *     (/answer @2 TEXT or #K, /skip @2)
  *
- * The newest block on the screen is the card when nothing but the pane's empty input line ("> " or the session
- * title cut to 20 characters and "> ") follows it, or nothing at all (a block printed in the background lands after
- * the prompt, on the prompt's own row). Each button types that block's own command, naming the block's number
+ * The newest unanswered block stays open across ordinary output. A legacy receipt without a number
+ * retires every earlier block. Each button types that block's own command, naming the block's number
  * ("/approve 3 once", "/deny 3", "/answer @2 #1", "/skip @2"), then Enter, through the same screen check as every
  * card. The pane never gives a settled number to another prompt, so a late tap can only reach the prompt it names.
  * "session" and "always" ask for a typed confirmation in the pane, and a block the pane marks as Telegram-only or
@@ -43,17 +42,11 @@ internal object HermesTelegramPrompt {
     private fun isInputPromptRow(row: String): Boolean =
         PROMPT_ROW.matches(row) && !isBotHeader(row)
 
-    /**
-     * The pane's turn headers. A header ends the pending block, so this is a name list rather than
-     * the row's shape: the plugin prints status and note rows that also end in ">", and treating
-     * those as headers drops a live card. Cheap review of 7ccbfcfdc82c.
-     */
+    /** Message headers cannot introduce an actionable prompt. */
     private fun isBotHeader(row: String): Boolean = row.trimEnd() in BOT_HEADERS
 
-    /**
-     * Live read-only notes printed by hermes_telegram.py immediately under a still-pending prompt. This is the
-     * plugin's current wording; a note it does not list ends the card (fail closed, no false question).
-     */
+    /** Known notes withhold answers. An unknown note ends note collection and leaves the card open.
+     * Only a matching receipt or an older unnumbered receipt settles the request. */
     private fun isLivePromptNote(note: String): Boolean {
         val s = squash(note).lowercase()
         return "onlybeansweredintelegram" in s ||
@@ -97,13 +90,55 @@ internal object HermesTelegramPrompt {
      */
     fun forPane(p: Prompt?, pane: Pane): Prompt? = p?.takeIf { !it.hermesTelegram || HermesTelegramScreen.identified(pane) }
 
-    /** The card for [text], the pane's screen (styles allowed), or null when no live prompt block ends it. */
+    private val INPUT_PREFIX = Regex("""^[^>]{0,20}> """)
+    private val RECEIPT = Regex("""^\(?(?:(?:prompt|approval|clarify|question) )?#(\d+) (?:was )?(?:already )?(?:settled|answered|skipped|replaced)\b""")
+    private val LEGACY = Regex("""^(?:\(a pending prompt was settled\)|\(already answered elsewhere|(?:approval|clarify) answered:|No pending approvals or questions\.|--- (?:attached|detached)\b|connected$)""")
+    private val END_COMMAND = Regex("""^-- end of command #(\d+) --$""")
+
+    /** Search backwards so a receipt for a newer card can uncover an older pending request. */
     fun detect(text: String): Prompt? {
         val rows = stripAnsi(text).lines().map { it.replace("\r", "").trimEnd() }
-        // No other screen has this block: a header, then the pane's exact hint naming the same number ([APPROVAL_END],
-        // [ANSWER_END]), checked below.
-        val header = rows.indexOfLast { HEADER.matches(it) }
-        if (header < 0) return null
+        val settled = mutableSetOf<String>()
+        var limit = rows.size
+        var clipped: String? = null
+        for (i in rows.indices.reversed()) {
+            val r = rows[i]
+            val header = HEADER.matchEntire(r)
+            if (header != null) {
+                val number = header.groupValues[3]
+                if (number !in settled && !isBotHeader(header.groupValues[1].trim() + ">")) {
+                    return block(rows.subList(0, limit), i)
+                }
+                limit = i
+                clipped = null
+                continue
+            }
+            if (r.startsWith("hermes>") || r.startsWith("user>")) continue
+            val line = r.replaceFirst(INPUT_PREFIX, "")
+            if (LEGACY.containsMatchIn(line) || line == "(a pending prompt" && rows.getOrNull(i + 1) == "was settled)") break
+            RECEIPT.find(line)?.let { settled += it.groupValues[1] }
+            if (line != r && line.startsWith("/") && i == rows.indexOfLast { it.isNotBlank() }) return null
+            // A clipped approval needs two independent matching marks. A transcript's escaped
+            // header must never turn into a card, even when it prints a copy of the hints.
+            if (r.startsWith("choices:")) {
+                val hint = joinWrapped(rows, i, APPROVAL_END)?.first ?: continue
+                val n = hint.groupValues[2]
+                if (n == hint.groupValues[3] && n !in settled) clipped = n
+            }
+            if (clipped != null && END_COMMAND.matchEntire(r)?.groupValues?.get(1) == clipped) {
+                if (rows.subList(0, i).none { HEADER.matches(it) || "== approval No. " in it }) return clippedApproval(clipped)
+            }
+        }
+        return null
+    }
+
+    private fun clippedApproval(number: String): Prompt {
+        val heading = "Hermes Telegram approval #$number"
+        val why = "Scroll up or open Terminal to review the full approval."
+        return finish("$heading. $why", emptyList(), listOf(QBlock(QKind.HEADING, heading), QBlock(QKind.TEXT, why)), why)
+    }
+
+    private fun block(rows: List<String>, header: Int): Prompt? {
         val h = HEADER.matchEntire(rows[header])!!
         // The pane also prints transcript turns as "user> " and "hermes> ".
         if (h.groupValues[1].trim() + ">" in BOT_HEADERS) return null
@@ -128,6 +163,7 @@ internal object HermesTelegramPrompt {
         }
         if (end < 0) return null
         val width = rows.maxOf { it.length }
+        val commandWidth = rows.subList(0, end + 1).maxOf { it.length }
         val body = rows.subList(header + 1, endStart)
         var after = rows.drop(end + 1).dropLastWhile { it.isBlank() }
         // The pane's own read-only notes under a live block (Telegram only, or why it can't answer now);
@@ -152,13 +188,13 @@ internal object HermesTelegramPrompt {
                 after = after.drop(refusal.second)
             }
         }
-        // Only the empty input line may follow. Any other row (an answer's receipt, a settled note, a message
-        // including bare "user>"/"hermes>", a command or typed text on the input line) means the block is no
-        // longer the newest live prompt on the screen: no card.
-        if (after.any { it.isNotBlank() && !isInputPromptRow(it) }) return null
+        if (kind == "approval" && body.none { it.startsWith("command: ") } &&
+            (1..minOf(2, body.size)).none { squash(body.take(it).joinToString("")) == squash(WHOLE) }) {
+            return clippedApproval(number)
+        }
         val note = notes.firstOrNull()
         val heading = (if (kind == "approval") "Hermes Telegram approval #" else "Hermes Telegram question #") + number
-        return if (kind == "approval") approval(heading, number, body, endRow, note, width) else question(heading, number, body, note, width)
+        return if (kind == "approval") approval(heading, number, body, endRow, note, commandWidth) else question(heading, number, body, note, width)
     }
 
     /**

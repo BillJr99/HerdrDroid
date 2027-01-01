@@ -3,11 +3,14 @@ package com.billmongan.herdrdroid
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Pane
@@ -69,23 +72,29 @@ class BangCard2215UiTest {
             BangCommandCard(c, BangRun(if (sending.value) BangState.SENDING else BangState.READY),
                 onRun = { runs++; sending.value = true }, onCopy = {}, onDismiss = {})
         }
-        rule.onNodeWithTag("bang-run").performClick()
-        assertEquals(1, runs)
-        // The view model marks the card sending; the button goes off and a second tap is ignored.
-        rule.runOnIdle { }
-        rule.onNodeWithTag("bang-run").assertIsNotEnabled()
-        rule.onNodeWithTag("bang-run").performClick()
-        assertEquals(1, runs)
+        val run = rule.onNodeWithTag("bang-run")
+        val position = run.fetchSemanticsNode().boundsInRoot.center
+        run.performClick()
+        rule.onNodeWithTag("bang-run").assertDoesNotExist()
+        rule.onNodeWithTag("bang-pending").assertIsDisplayed()
+        rule.onNodeWithTag("bang-state").assertTextEquals("Sending…")
+        rule.onNodeWithTag("bang-stop").assertIsDisplayed().assertIsNotEnabled()
+        rule.onRoot().performTouchInput { click(position) }
+        rule.runOnIdle { assertEquals(1, runs) }
     }
 
-    @Test fun whileRunningRunIsOffAndDismissStillCloses() {
+    @Test fun queuedCommandShowsCancelInsteadOfRunAndDismiss() {
         val c = card("`! make test`")
-        var dismissed = 0
-        rule.setContent { BangCommandCard(c, BangRun(BangState.SENDING), onRun = {}, onCopy = {}, onDismiss = { dismissed++ }) }
-        rule.onNodeWithTag("bang-run").assertIsNotEnabled()
-        rule.onNodeWithTag("bang-state").assertTextEquals("Running…")
-        rule.onNodeWithTag("bang-dismiss").performClick()
-        assertEquals(1, dismissed)
+        var cancelled = 0
+        rule.setContent {
+            BangCommandCard(c, BangRun(BangState.QUEUED), onRun = {}, onCopy = {}, onDismiss = {},
+                onStop = { cancelled++ })
+        }
+        rule.onNodeWithTag("bang-run").assertDoesNotExist()
+        rule.onNodeWithTag("bang-dismiss").assertDoesNotExist()
+        rule.onNodeWithTag("bang-pending").assertIsDisplayed()
+        rule.onNodeWithTag("bang-stop").assertTextEquals("Cancel").performClick()
+        rule.runOnIdle { assertEquals(1, cancelled) }
     }
 
     @Test fun anAgentWithNoShellModeAndAScriptRunInACommandTab() {

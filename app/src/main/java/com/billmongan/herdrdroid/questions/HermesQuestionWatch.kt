@@ -6,7 +6,10 @@ import com.billmongan.herdrdroid.hermes.HermesNativePrompt
 import com.billmongan.herdrdroid.hermes.HermesNativePromptKind
 import com.billmongan.herdrdroid.hermes.HermesSession
 import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
+import com.billmongan.herdrdroid.hermes.gatewayStep
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
@@ -126,8 +129,12 @@ internal class HermesPromptOpenTokens(
  * frame consumer: it cannot mistake an incoming approval, clarification or secret request for
  * an operator's decision.
  */
-internal class HermesQuestionWatch(private val gateway: HermesGatewayPort) {
+internal class HermesQuestionWatch(
+    private val gateway: HermesGatewayPort,
+    private var previous: List<GatewayPrompt> = emptyList(),
+) {
     private val lane = Mutex()
+    private val resumes = com.billmongan.herdrdroid.hermes.GatewayResumes(gateway)
     @Volatile private var closed = false
 
     data class Snapshot(val states: List<HermesLiveState>, val prompts: List<GatewayPrompt>)
@@ -135,24 +142,33 @@ internal class HermesQuestionWatch(private val gateway: HermesGatewayPort) {
     suspend fun read(skip: Set<String>): List<GatewayPrompt>? = readState(skip)?.prompts
 
     suspend fun readState(skip: Set<String>): Snapshot? = observe {
-        val active = gateway.request("session.active_list", timeoutMs = 5_000)
-        Snapshot(HermesLiveState.fromResult(active), listGatewayQuestions(gateway, skip, active))
+        val active = gatewayStep("watch list") { gateway.request("session.active_list", timeoutMs = 15_000) }
+        checkNotNull(active.optJSONArray("sessions"))
+        val prompts = listGatewayQuestions(gateway, skip, active, previous, resumes)
+        if (prompts.size != previous.size) com.billmongan.herdrdroid.diag.DiagLog.log("hermes", "watch prompts=${prompts.size}")
+        previous = prompts
+        Snapshot(HermesLiveState.fromResult(active), prompts)
     }
 
     suspend fun contains(session: HermesSession, key: GatewayPromptKey): Boolean =
-        observe { readGatewayQuestions(gateway, session).any { it.key == key } } == true
+        observe { readGatewayQuestions(gateway, session, resumes).any { it.key == key } } == true
 
     private suspend fun <T> observe(read: suspend () -> T): T? = lane.withLock {
         if (closed) return@withLock null
         try {
-            if (!gateway.open) gateway.connect()
+            if (!gateway.open) try {
+                gateway.connect()
+            } catch (e: CancellationException) {
+                gateway.close()
+                throw e
+            }
             if (closed) {
                 gateway.close()
                 return@withLock null
             }
             read()
         } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
-            gateway.close()
+            currentCoroutineContext().ensureActive()
             null
         } catch (c: CancellationException) {
             throw c
@@ -164,6 +180,7 @@ internal class HermesQuestionWatch(private val gateway: HermesGatewayPort) {
 
     fun close() {
         closed = true
+        resumes.close()
         gateway.close()
     }
 }

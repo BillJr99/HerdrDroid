@@ -410,6 +410,10 @@ class HermesChat internal constructor(
     private var storedId: String? = null
     private var listen: Job? = null
     private var liveText: String? = null
+    /** Reply text was streamed since the last tool or note, so the closing message must not repeat it. */
+    private var textShown = false
+    /** The last whole text shown before the reply: a note, or the end of a loaded chat still running. */
+    private var noteText: String? = null
     private var liveThink: String? = null
     private var seq = 0
 
@@ -633,6 +637,8 @@ class HermesChat internal constructor(
         itemTimes = emptyMap()
         running = false
         liveText = null
+        textShown = false
+        noteText = null
         liveThink = null
         asks = emptyList()
         problem = null
@@ -1074,6 +1080,8 @@ class HermesChat internal constructor(
             itemTimes = times
             running = r.optBoolean("running")
             liveText = null
+            textShown = false
+            noteText = if (running) (items.lastOrNull() as? TextItem)?.text else null
             liveThink = null
             asks = emptyList()
             phase = HermesPhase.CHAT
@@ -1359,10 +1367,14 @@ class HermesChat internal constructor(
             "message.interim" -> {
                 if (!payload.optBoolean("already_streamed")) appendText(payload.optString("text"))
                 liveText = null
+                textShown = false
+                noteText = (items.lastOrNull() as? TextItem)?.text
             }
             "reasoning.delta", "thinking.delta" -> appendThink(payload.optString("text"))
             "tool.start" -> {
                 liveText = null
+                textShown = false
+                noteText = null
                 liveThink = null
                 val id = payload.optString("tool_id")
                 val name = payload.optString("name")
@@ -1394,14 +1406,16 @@ class HermesChat internal constructor(
             "message.complete" -> {
                 val text = payload.optString("text")
                 val reused = payload.optBoolean("response_reused")
-                if (liveText == null && text.isNotBlank() && !reused && items.lastOrNull() !is TextItem) {
+                if (!textShown && text.isNotBlank() && !reused && noteText?.trim() != text.trim()) {
                     appendLive(TextItem("a${seq++}", text))
                 }
-                if (payload.optString("status") == "error" && text.isNotBlank() && liveText != null) {
+                if (payload.optString("status") == "error" && text.isNotBlank() && textShown) {
                     appendLive(NoteItem("n${seq++}", text))
                 }
                 payload.optString("warning").takeIf { it.isNotBlank() }?.let { appendLive(NoteItem("n${seq++}", it)) }
                 liveText = null
+                textShown = false
+                noteText = null
                 liveThink = null
                 running = false
                 status = ""
@@ -1422,6 +1436,7 @@ class HermesChat internal constructor(
     private fun appendText(delta: String) {
         if (delta.isEmpty()) return
         liveThink = null
+        textShown = true
         val key = liveText
         if (key == null) {
             val k = "a${seq++}"
