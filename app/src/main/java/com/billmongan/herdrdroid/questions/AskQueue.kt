@@ -32,7 +32,7 @@ internal data class AskDecided(val status: String, val by: String) {
 }
 
 /** A read of the queue: its open requests, how the others ended, and the server's clock (seconds). */
-internal data class AskList(val now: Long, val items: List<AskItem>, val decided: Map<String, AskDecided> = emptyMap())
+internal data class AskList(val now: Long, val items: List<AskItem>, val decided: Map<String, AskDecided> = emptyMap(), val batchCode: Boolean = false)
 
 private val ASK_ID = Regex("""[A-Za-z0-9][A-Za-z0-9._-]{0,63}""")
 private val ASK_DIGEST = Regex("""[0-9a-fA-F]{16,128}""")
@@ -60,7 +60,8 @@ internal fun parseAskList(json: String): AskList? = runCatching {
     val items = o.getJSONArray("items")
     val all = (0 until items.length()).mapNotNull(items::optJSONObject)
     if (o.optInt("v") != 1) null else AskList(o.getLong("now"), all.mapNotNull(::askItem).distinctBy { it.id },
-        all.filter { it.text("status") !in setOf("", "open", "expired") }.associate { it.text("id") to AskDecided(it.text("status"), it.text("decided_by")) })
+        all.filter { it.text("status") !in setOf("", "open", "expired") }.associate { it.text("id") to AskDecided(it.text("status"), it.text("decided_by")) },
+        batchCode = o.opt("batch_code") == true)
 }.getOrNull()
 
 /** One request with its whole command, or null when the answer is not that. */
@@ -125,7 +126,11 @@ internal suspend fun Herdr.askQueueAnswer(connection: Any, picks: List<Pair<AskI
     fun part(word: String, yes: Boolean) = picks.filter { it.second == yes }.map { "${it.first.id}:${it.first.digest}" }.let { if (it.isEmpty()) it else listOf(word) + it }
     val command = askQueueCommand("answer", "-", *(part("yes", true) + part("no", false)).toTypedArray())
     val typed = "$code\n".toByteArray()
-    return withContext(WriteCommand.MARK) { commands?.input(command, typed, connection) ?: ssh.execInputNow(command, typed, ASK_SECONDS, connection) }
+    return try {
+        withContext(WriteCommand.MARK) { commands?.input(command, typed, connection) ?: ssh.execInputNow(command, typed, ASK_SECONDS, connection) }
+    } finally {
+        typed.fill(0)
+    }
 }
 
 /**

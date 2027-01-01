@@ -386,6 +386,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         freshServer = { vm.waiting.fresh(it) },
     ) }
     // Under the list, where it is in view whichever answer was tapped and moves no card.
+    SendMarked(vm, place, open)
     if (vm.waiting.batch.pendingAt(place).isNotEmpty()) {
         Box(Modifier.heightIn(max = formRoom() / 2).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
             AskCode(vm, place, open)
