@@ -1,6 +1,6 @@
 id = "herdrdroid.hermes-telegram"
 name = "Hermes Telegram"
-version = "1.0.2"
+version = "1.0.3"
 runs = "herdr"
 description = "Adds a herdr tab where you read and answer Hermes's Telegram conversations."
 min_herdr_version = "0.9.5"
@@ -17,7 +17,7 @@ check = "info"
 
 [[files]]
 path = "hermes_telegram.py"
-sha256 = "07249e24348c38988d30e8478572f7c06d60b1b9e5a7a2e6f4aa2d3ea89a3022"
+sha256 = "baf11caf968e49194f8efae5d04e3228eb9b84176002aeb3f211fd50942337ce"
 
 [[files]]
 path = "wsclient.py"
@@ -25,11 +25,11 @@ sha256 = "5c444b0a5744c84684c03ba2b4f75f4ca23139b55e2b7f8d85dcc479eb94a1ed"
 
 [[files]]
 path = "herdr-plugin.toml"
-sha256 = "567d3471fa30ad12204226cf0dc4d6deffbda48dc887309d28ef91fbc7579f8b"
+sha256 = "ab21833a8bace72870d8ac8c6a37bd281867bffd989206a42c74a65b82e78065"
 
 [[files]]
 path = "README.md"
-sha256 = "8a76eff9d2b36e1a9a31f82817e70ddb147b6bfcb54de531009346dd731ca8b4"
+sha256 = "3e0b269c5c959f79cfa66febf3c697da79022f0939fc0e1ab4e82e1f45d6466d"
 
 [[leaves]]
 path = ".local/share/herdrdroid/plugins/hermes-telegram"
