@@ -1,18 +1,17 @@
 package com.billmongan.herdrdroid.ui
 
 import android.app.Application
-import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.AppViewModel
-import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.IdleMainLooperRule
+import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.clearForTest
 import org.junit.After
 import org.junit.Rule
@@ -30,25 +29,29 @@ class RunNoteDismiss0101UiTest {
 
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val made = mutableListOf<AppViewModel>()
-    private var notice by mutableStateOf<String?>(null)
 
     @After fun close() = rule.runOnUiThread { made.forEach { it.clearForTest() } }
 
     private val commandSent = "Command sent to Claude. Check the chat for the result."
     private val nearMiss = "Could not send. Claude ran the command: no"
 
+    /** [OverChat] takes no height of its own, so it is drawn over a sized frame as the app draws it. */
+    private fun showOverChat(notice: String) {
+        rule.setContent {
+            Box(Modifier.size(360.dp, 640.dp)) {
+                OverChat(notice, onDismiss = {})
+            }
+        }
+    }
+
     @Test fun overChatDrawsARunNoteWithNoDismissButton() {
-        rule.setContent { OverChat(notice, onDismiss = {}) }
-        rule.runOnUiThread { notice = commandSent }
-        rule.waitForIdle()
+        showOverChat(commandSent)
         rule.onNodeWithText(commandSent).assertIsDisplayed()
         rule.onNodeWithText("Dismiss").assertDoesNotExist()
     }
 
     @Test fun overChatKeepsTheDismissButtonForANearMiss() {
-        rule.setContent { OverChat(notice, onDismiss = {}) }
-        rule.runOnUiThread { notice = nearMiss }
-        rule.waitForIdle()
+        showOverChat(nearMiss)
         rule.onNodeWithText(nearMiss).assertIsDisplayed()
         rule.onNodeWithText("Dismiss").assertIsDisplayed()
     }

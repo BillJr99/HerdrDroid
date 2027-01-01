@@ -56,9 +56,10 @@ internal fun isRunNote(text: String): Boolean {
     if (text.startsWith("Command sent to ") && text.endsWith(". Check the chat for the result.") &&
         text.length > "Command sent to . Check the chat for the result.".length
     ) return true
-    if (text.startsWith("Running in Command tab ") && text.endsWith(".") &&
-        text.length > "Running in Command tab .".length
-    ) return true
+    if (text.startsWith("Running in Command tab ")) {
+        val tab = text.removePrefix("Running in Command tab ")
+        if (tab.length > 1 && tab.endsWith(".") && tab.indexOf('.') == tab.length - 1) return true
+    }
     val at = text.indexOf(" ran the command")
     if (at <= 0) return false
     val agent = text.substring(0, at)
