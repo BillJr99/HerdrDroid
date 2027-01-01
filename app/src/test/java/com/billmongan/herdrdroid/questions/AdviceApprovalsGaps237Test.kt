@@ -44,27 +44,30 @@ class AdviceApprovalsGaps237Test {
         assertTrue("says the command is not complete", "not complete" in got.single().question)
     }
 
-    // Gap 2: a command with a secret word is asked masked, never the text.
+    // Gap 2 (2.3.24): only the secret value is masked, and the rest of the command still travels.
     @Test fun `a secret command is asked masked`() {
         val got = adviceForPrompt("server", pane(), permission(command = "login --password hunter2"))
         assertEquals("secret command is asked masked, not dropped", 1, got.size)
-        assertTrue("says the command is masked", "masked" in got.single().question)
+        assertTrue("value is masked", "•••" in got.single().question)
+        assertTrue("rest of the command stays", "login --password" in got.single().question)
         assertTrue("secret never reaches the notice", "hunter2" !in got.single().question)
     }
 
-    // Gap 2, queue side: masked and secret commands arrive as "the command is masked".
-    @Test fun `masked queue text is replaced`() {
+    // Gap 2, queue side: only the value is masked; a server-masked row travels as it came.
+    @Test fun `masked queue text keeps the rest`() {
         val batch = checkNotNull(requestNotice(pane(), listOf(row("q1", "deploy --token s3cret", masked = true))))
         val line = batch.notice.lines().single { it.startsWith("{") }
-        assertTrue("masked command replaced", "the command is masked" in line)
+        assertTrue("masked command value is hidden", "deploy --token •••" in line)
         assertTrue("secret never reaches the notice", "s3cret" !in line)
+        assertTrue("masked flag stays true", "\"masked\":true" in line)
     }
 
-    @Test fun `secret queue text is replaced`() {
+    @Test fun `secret queue text keeps the rest`() {
         val batch = checkNotNull(requestNotice(pane(), listOf(row("q1", "login --password hunter2"))))
         val line = batch.notice.lines().single { it.startsWith("{") }
-        assertTrue("secret command replaced", "the command is masked" in line)
+        assertTrue("secret command value is hidden", "login --password •••" in line)
         assertTrue("secret never reaches the notice", "hunter2" !in line)
+        assertTrue("masked flag is set", "\"masked\":true" in line)
     }
 
     // Gap 3: a command over 8192 characters is sent with its start and cut true.
