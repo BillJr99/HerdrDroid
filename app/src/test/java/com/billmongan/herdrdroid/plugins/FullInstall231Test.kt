@@ -99,6 +99,36 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
         assertEquals(setOf("hermes plugins list", "hermes plugins validate", "hermes plugins enable"), seen.toSet())
     }
 
+    @Test fun questionsInstallUpdatePowerAndRemoveUseOnlyTheTemporaryHome() = on {
+        val p = AppPlugin.QUESTIONS
+        val settings = File(home, ".claude/settings.json")
+        fun active() = settings.readText().contains("AskUserQuestion")
+        install(p).ok()
+        assertTrue(active())
+        assertTrue((state(p) as PluginState.Installed).queueing.orEmpty().startsWith("on"))
+        assertNull(switchPlugin(p, PluginAct.DISABLE, herdr, connection))
+        assertFalse(active())
+        assertNull(switchPlugin(p, PluginAct.ENABLE, herdr, connection))
+        assertTrue(active())
+        settings.writeText("{}")
+        val bundle = files(p)
+        installPlugin(p, herdr, connection, bundle, manifestVersion(bundle.getValue(p.manifest).toString(Charsets.UTF_8)),
+            { true }, {}, state(p) as PluginState.Installed, emptySet(), update = true).ok()
+        assertTrue(active())
+        assertNull(switchPlugin(p, PluginAct.REMOVE, herdr, connection))
+        assertFalse(active())
+    }
+
+    @Test fun brokenQuestionSettingsNeverReachThePhone() = on {
+        val settings = File(home, ".claude/settings.json")
+        settings.parentFile!!.mkdirs()
+        settings.writeText("{invalid-example")
+        val r = install(AppPlugin.QUESTIONS) as PluginInstallResult.Failure
+        assertEquals("{invalid-example", settings.readText())
+        assertTrue("PreToolUse" in r.message)
+        assertFalse("invalid-example" in r.message)
+    }
+
     @Test fun eachInstallsFromNothingTwiceTheSameAndRemovesItsFiles() {
         for (p in all) on {
             assertTrue("${p.key} ${state(p)}", state(p) == PluginState.Absent(less = (state(p) as PluginState.Absent).less))
@@ -107,7 +137,7 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
             assertTrue("${p.key} $state", state.enabled && state.own == null && !state.theirs)
             val tree = tree()
             for (name in p.files) assertEquals(p.key, sha256(files(p).getValue(name)), tree["${p.home}/$name"])
-            assertEquals(p.key, p.files.size + p.links.size, tree.size)
+            assertEquals(p.key, p.files.size + p.links.size + (if (p == AppPlugin.QUESTIONS) 1 else 0), tree.size)
             val times = p.files.associateWith { at(p, it).lastModified() }
             Thread.sleep(20)
             install(p).ok()
@@ -119,7 +149,11 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
             val kept = setOf(key.relativeTo(home).path)
             val expected = if (p == AppPlugin.ADVICE) kept + ".local/state/herdr-advice/lock" else kept
             val remaining = if (p == AppPlugin.LOOP) expected + setOf("loop-state/lock", "loop-state/state.lock", "loop-state/shutdown.json") else expected
-            assertEquals("${p.key}: only data is left", remaining, tree().keys)
+            if (p == AppPlugin.QUESTIONS) {
+                val backup = tree().keys.single { it.startsWith(".claude/settings.json.questions-") && it.endsWith(".bak") }
+                assertEquals(remaining + setOf(".claude/settings.json", backup), tree().keys)
+                assertFalse(File(home, ".claude/settings.json").readText().contains("AskUserQuestion"))
+            } else assertEquals("${p.key}: only data is left", remaining, tree().keys)
             assertTrue(key.exists() && !at(p, "").exists())
             if (p == AppPlugin.HERMES_TELEGRAM) assertEquals("its tab is closed", 0, state().getJSONArray("panes").length())
             assertTrue(p.key, state(p) is PluginState.Absent || !(state(p) as PluginState.Installed).enabled)

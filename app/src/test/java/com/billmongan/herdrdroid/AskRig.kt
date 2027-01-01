@@ -313,6 +313,7 @@ internal class FakePlugins {
     var onNeeds: () -> Unit = { there = there + "python3"; lacks = emptySet() }
     val needsRan = mutableListOf<String>()
     var listWorks = false
+    var questionsOn = false
     /** The app's own commands in ~/.local/bin, and the names that a program of the user's own has. */
     val links = mutableSetOf<String>()
     val theirs = mutableSetOf<String>()
@@ -375,6 +376,13 @@ internal class FakePlugins {
         real?.invoke(command, ByteArray(0))?.let { return it }
         raw?.invoke(command.substringAfterLast(' '), JSONObject())?.let { return ExecResult(0, it, "") }
         return when {
+        "# question-hooks " in command -> {
+            when (command.substringAfterLast(' ')) {
+                "on" -> questionsOn = true
+                "off" -> questionsOn = false
+            }
+            ExecResult(0, if (questionsOn) "already" else if (command.endsWith(" status")) "off" else "ok", "")
+        }
         "# needs-look" in command -> ExecResult(0, needsLook, "")
         "# needs-install" in command -> {
             needsRan += command

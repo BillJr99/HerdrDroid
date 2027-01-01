@@ -23,7 +23,8 @@ internal fun outdated(state: PluginState): Boolean =
 
 /** One line of the prompt. */
 internal fun updateLine(plugin: AppPlugin, server: String, state: PluginState.Installed): String = "${plugin.label} on $server: " +
-    if (state.version != null && state.newer != null && state.version != state.newer) "${state.version} to ${state.newer}" else "newer copy of ${state.newer}"
+    (if (state.version != null && state.newer != null && state.version != state.newer) "${state.version} to ${state.newer}" else "newer copy of ${state.newer}") +
+    if (plugin == AppPlugin.QUESTIONS && state.enabled) "\n$QUESTION_HOOK_NOTICE" else ""
 
 /** 2.3.2: the plugins that are older on a server than in this app, found once for each server while the app runs. It only asks. */
 internal class PluginUpdates(private val vm: AppViewModel, private val checks: PluginChecks) {

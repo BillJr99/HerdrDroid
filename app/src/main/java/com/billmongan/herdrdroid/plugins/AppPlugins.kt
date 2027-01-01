@@ -210,6 +210,7 @@ internal object PluginSpecs {
 }
 
 internal object ShippedPlugins {
+    lateinit var questionHooks: () -> String
     lateinit var loop: () -> ByteArray
     @Volatile var read: () -> String = { "" }
     private val lines by lazy { read().lines() }
@@ -276,7 +277,7 @@ internal sealed interface PluginState {
         /** The server has a program of this kind that the app did not put there. */
         val theirs: Boolean = false,
         /** The server runs its own non-app approval tool (or a code tool used by it): never moved or replaced. */
-        val serverOwn: Boolean = false) : PluginState
+        val serverOwn: Boolean = false, val queueing: String? = null) : PluginState
 }
 
 private const val PROBE_END = "probe-done"
@@ -432,9 +433,12 @@ internal suspend fun Herdr.readPlugins(connection: Any, bundled: Map<AppPlugin, 
         (if (p.host == PluginHost.HERMES) p.folder else list.await()?.let { parsePluginInfo(it, p.id) }?.root)?.let { p to it }
     }.toMap()
     val hashes = if (roots.isEmpty() || bundled.isEmpty()) emptyMap() else part { parseHashes(now(pluginHashCommand(roots), connection).out) }.orEmpty()
+    val questions = found[AppPlugin.QUESTIONS] as? PluginState.Installed
+    val queueing = if (questions != null && questions.own == null && !questions.theirs)
+        questionHook("status", connection) else null
     found.mapValues { (p, state) ->
         if (state is PluginState.Installed && state.theirs) state
-        else if (state is PluginState.Installed) judged(state, compareFiles(hashes[p].orEmpty(), bundled[p]), bundled[p]) else state
+        else if (state is PluginState.Installed) judged(if (p == AppPlugin.QUESTIONS) state.copy(queueing = queueing) else state, compareFiles(hashes[p].orEmpty(), bundled[p]), bundled[p]) else state
     }
 }
 
@@ -608,6 +612,10 @@ private suspend fun install(
         root = res.optString("root").ifBlank { null },
         version = res.optString("version").ifBlank { bundledVersion },
     )
+    if (plugin == AppPlugin.QUESTIONS && info.enabled) {
+        val issue = herdr.questionHook("on", connection)
+        if (issue != null) return PluginInstallResult.Failure("Questions installed", issue)
+    }
     return PluginInstallResult.Success(info, res.optBoolean("initialized"), movedKept, note)
 }
 
@@ -651,6 +659,10 @@ internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herd
         stopLoops(herdr, connection, current)?.let { return it }
     }
     if (!current()) return LOOP_LEFT
+    if (plugin == AppPlugin.QUESTIONS && act in setOf(PluginAct.DISABLE, PluginAct.REMOVE)) {
+        if (info == null) return "Could not check which copy of Questions is installed."
+        if (info.ours(plugin)) herdr.questionHook("off", connection)?.let { return it }
+    }
     if (act == PluginAct.REMOVE && plugin.links.isNotEmpty()) herdr.now(unlinkCommand(plugin), connection).let {
         if (it.exit != 0) return it.said("Nothing was removed. The command in ~/.local/bin could not be deleted")
     }
@@ -659,6 +671,7 @@ internal suspend fun switchPlugin(plugin: AppPlugin, act: PluginAct, herdr: Herd
     } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     if (!current()) return LOOP_LEFT
     herdr.now(switchCommand(herdr, plugin, act), connection, 40).let { if (it.exit != 0) return it.said("${act.label} didn't work") }
+    if (plugin == AppPlugin.QUESTIONS && act == PluginAct.ENABLE) return herdr.questionHook("on", connection)
     if (act != PluginAct.REMOVE || plugin.host == PluginHost.HERDR && info?.ours(plugin) != true) return null
     val looked = herdr.now(lookCommand(plugin), connection).out
     val ours = parseLook(plugin, looked).orEmpty().filter { (name, at) -> ShippedPlugins.has(plugin, name, at) }
@@ -752,7 +765,13 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
     val hermes = plugin.host == PluginHost.HERMES
     val program = if (hermes) "Hermes" else "herdr"
     val command = if (hermes) "hermes plugins" else "herdr plugin"
-    val restart = if (plugin == AppPlugin.LOOP && (act in setOf(PluginAct.DISABLE, PluginAct.REMOVE, PluginAct.UPDATE) || state is PluginState.Installed))
+    val restart = if (plugin == AppPlugin.QUESTIONS) {
+        when {
+            act == PluginAct.DISABLE || act == PluginAct.REMOVE -> "\n\nOnly the Questions hook added by this app is removed from ~/.claude/settings.json."
+            act == PluginAct.UPDATE && state is PluginState.Installed && !state.enabled -> "\n\nQuestions stays off. No agent settings change."
+            else -> "\n\n$QUESTION_HOOK_NOTICE"
+        }
+    } else if (plugin == AppPlugin.LOOP && (act in setOf(PluginAct.DISABLE, PluginAct.REMOVE, PluginAct.UPDATE) || state is PluginState.Installed))
         "\n\nThis ends every loop on $server. A prompt already sent cannot be recalled."
     else if (hermes) "\n\nHermes loads the change the next time its gateway restarts. The app does not restart it." else ""
     return when (act) {
@@ -776,11 +795,13 @@ internal fun pluginConfirmation(plugin: AppPlugin, act: PluginAct, state: Plugin
                 "If you set a coordinator, the app asks it about approval requests and open questions by default. You can turn this off for each server under Coordinator recommendations.".takeIf { PluginSetting.COORDINATOR_ADVICE in plugin.settings },
                 turnsOn(plugin, server).takeIf { act == PluginAct.INSTALL },
                 "Then it opens the Hermes Telegram tab in herdr.".takeIf { plugin == AppPlugin.HERMES_TELEGRAM && act == PluginAct.INSTALL },
-                "If something of your own is in the way, the app asks you before it writes anything. If a step fails, it takes the steps before it back.",
+                if (plugin == AppPlugin.QUESTIONS) "If the app cannot add the hook, Questions stays installed. You can set up the hook by hand."
+                else "If something of your own is in the way, the app asks you before it writes anything. If a step fails, it takes the steps before it back.",
                 "The plugin's own install uses no sudo and deletes nothing of yours.",
             ).joinToString("\n\n") + restart
         }
         PluginAct.DISABLE -> when (plugin) {
+            AppPlugin.QUESTIONS -> "Turn off Questions on $server?" + restart
             AppPlugin.APPROVAL_CODE -> "The app will stop generating approval codes for $server. Your key stays on the server."
             AppPlugin.APPROVAL_QUEUE -> "The app will stop showing approval requests from $server. Your requests stay on the server."
             else -> "Turn off ${plugin.label} on $server? Its files and settings stay on the server." + restart
