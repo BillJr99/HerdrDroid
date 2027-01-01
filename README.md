@@ -879,9 +879,11 @@ The app compares program files against shipped versions and ignores README edits
 
 Tap **Install** to replace an older copy of a plugin. Check the server name and the folder in the confirmation. The app keeps the original files in a dated folder under `~/.local/share/herdrdroid/replaced/`. If the old folder is a Git checkout or contains other files, the app leaves that folder in place and changes the registration. An update keeps a plugin that you turned off disabled.
 
-If the connection drops, reconnect and refresh the Plugins page. The server finishes the switch or restores the previous copy. If a file has changed in the meantime, the app leaves it alone and reports the conflict. Keep the backup until you resolve it.
+If the connection drops, reconnect and refresh the Plugins page. The server finishes the switch or restores the previous copy. If a file has changed in the meantime, the app lists the conflict for that plugin. When **Restore previous copy** appears, check the paths. Tap **Back up and restore** to save the listed items in the same backup folder and restore the original. Other plugins remain available.
 
-The app runs a plugin's script only when the file is one of those versions. It checks the very bytes that it runs, each time, because it runs them over your own login. A changed file is not run, and the app says so. This does not protect a server account that somebody else controls: programs under the same account can change more than the plugins. New files replace the old ones only after all of them have arrived whole.
+The server saves the installation before it runs first setup. If setup fails, tap **Install** again to retry.
+
+The app runs a plugin's script only when the file is one of those versions. A changed file is not run, and the app says so. This does not protect a server account that somebody else controls: programs under the same account can change more than the plugins. New files replace the old ones only after all of them have arrived whole.
 
 In 2.3.6, open a plugin’s page to change its settings. The app keeps your saved choices. You can choose when to ask for recommendations even before you install the worker. **Private panes** appears on servers where the worker plugin is enabled. **Approval code** also lists servers with an existing code tool or **Run as me** enabled. To resume paused messages, open **Coordinator**.
 

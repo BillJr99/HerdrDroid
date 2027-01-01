@@ -167,8 +167,7 @@ internal fun parsePluginInfo(response: JSONObject, id: String): PluginInfo? {
     val matches = (0 until plugins.length()).mapNotNull { plugins.optJSONObject(it) }.filter { it.opt("plugin_id") == id }
     val entry = matches.singleOrNull() ?: return PluginInfo(installed = matches.isNotEmpty(), enabled = false, root = null, version = null)
     val version = (entry.opt("version") as? String)?.trim()?.ifBlank { null }
-    // Version 1.0.0 predates the enabled flag. A newer incomplete reply cannot establish the user's choice.
-    val enabled = entry.opt("enabled") as? Boolean ?: if (!entry.has("enabled") && version == "1.0.0") true else return null
+    val enabled = entry.opt("enabled") as? Boolean ?: return null
     val actions = entry.optJSONArray("actions") ?: JSONArray()
     return PluginInfo(
         installed = true,
@@ -261,7 +260,7 @@ internal suspend fun Herdr.callPlugin(root: String, script: String, command: Str
 internal sealed interface PluginState {
     data object Checking : PluginState
     /** The check did not go through: this says nothing about whether the plugin is there. */
-    data class Unknown(val why: String) : PluginState
+    data class Unknown(val why: String, val recoveryToken: String? = null) : PluginState
     /**
      * [missing]: why it can't be installed there. [less]: what it does there, when that is not all. [lacks]: what is
      * missing, when the server's package manager can bring all of it.
@@ -375,9 +374,22 @@ internal suspend fun Herdr.readPlugins(connection: Any, bundled: Map<AppPlugin, 
     suspend fun <T> part(block: suspend () -> T?): T? = try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     // Recover any unfinished switch journal before reporting plugin states.
     val recovery = part { now(PluginSwitch.recoverCommand(this@readPlugins), connection, 60) }
+    val blocked = mutableMapOf<String, PluginState.Unknown>()
     if (recovery != null && recovery.exit != 0 && recovery.exit != 127) {
-        val message = PluginSwitch.parseResult(recovery.out)?.optString("message").orEmpty()
-        return@coroutineScope AppPlugin.entries.associateWith { PluginState.Unknown(message.ifBlank { "Could not check for an interrupted install." }) }
+        val result = PluginSwitch.parseResult(recovery.out)
+        val failures = result?.optJSONArray("failed") ?: JSONArray()
+        for (i in 0 until failures.length()) {
+            val failure = failures.optJSONObject(i) ?: continue
+            val key = failure.optString("key")
+            val left = failure.optJSONArray("left") ?: continue
+            val paths = (0 until left.length()).joinToString("\n") { left.optString(it) }
+            val token = failure.optString("token").takeIf { it.matches(Regex("[a-f0-9]{64}")) }
+            blocked.putIfAbsent(key, PluginState.Unknown(paths, token))
+        }
+        if (blocked.isEmpty()) {
+            val message = result?.optString("message").orEmpty()
+            return@coroutineScope AppPlugin.entries.associateWith { PluginState.Unknown(message.ifBlank { "Could not check for an interrupted install." }) }
+        }
     }
     val list = async { part { pluginList(connection) } }
     val hermes = async { part { now("$HERMES plugins list --json --user", connection).takeIf { it.exit == 0 }?.let { JSONArray(it.out.trim()) } } }
@@ -414,7 +426,7 @@ internal suspend fun Herdr.readPlugins(connection: Any, bundled: Map<AppPlugin, 
                 }
             }
         }
-    }.mapValues { (p, state) -> withLinks(p, state, there) }
+    }.mapValues { (p, state) -> blocked[p.key] ?: withLinks(p, state, there) }
     val roots = found.filterValues { it is PluginState.Installed }.keys.mapNotNull { p ->
         (if (p.host == PluginHost.HERMES) p.folder else list.await()?.let { parsePluginInfo(it, p.id) }?.root)?.let { p to it }
     }.toMap()
@@ -527,7 +539,7 @@ private suspend fun install(
 
     onProgress("Looking at what is there...")
     val looked = herdr.now(lookCommand(plugin), connection).out
-    val movingBridge = plugin == AppPlugin.HERDR_BRIDGE && "dir-link" in looked
+    val movingBridge = plugin == AppPlugin.HERDR_BRIDGE && had?.own == plugin.folder && "dir-link" in looked
     if (!movingBridge && "dir-link" in looked) return cleanupAndFail("Looking at the server", "${plugin.folder} is a link to another folder, which the app leaves alone. Nothing was changed.")
     val saw = if (movingBridge) plugin.files.associateWith { "-" } else parseLook(plugin, looked) ?: return cleanupAndFail("Looking at the server", "${plugin.folder} could not be read. Nothing was changed.")
     if ("dir-other" in looked) return cleanupAndFail("Looking at the server", "${plugin.folder} is not a folder. Nothing was changed.")
@@ -552,7 +564,7 @@ private suspend fun install(
         val clash = PluginClash("root $root", root, plugin.folder, root = root)
         if (clash.id !in agreed) return PluginInstallResult.Asks(listOf(clash))
     }
-    val restartLoop = plugin == AppPlugin.LOOP && was?.installed == true
+    val restartLoop = plugin == AppPlugin.LOOP && was?.installed == true && (update || !was.ours(plugin) || toStage.any { (name, hash) -> saw[name] != hash })
     if (restartLoop) {
         stopLoops(herdr, connection, stillCurrent)?.let { return cleanupAndFail("Stopping loops", it) }
         if (!stillCurrent()) return disconnected()

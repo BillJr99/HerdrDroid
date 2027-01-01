@@ -28,7 +28,7 @@ import java.util.UUID
 
 /**
  * hd-plugins-install-only-0101:
- * - No Manage button/wording/beside mode; Install replaces external copies in one journaled Python call.
+ * - Install replaces external copies in one journaled Python call.
  * - Server-owned approval tools are never moved/replaced and remain usable in the app.
  * - Real-Python tests in temp HOME with a fake herdr that demands a real manifest on disk:
  *   fail at each step, kill/recover at each step, occupied destination, concurrent lock,
@@ -246,7 +246,7 @@ if len(args) == 3 and args[0] == "plugin" and args[1] in ("enable", "disable", "
     save(st)
     print("{}")
     sys.exit(0)
-if len(args) >= 4 and args[0] == "plugin" and args[1] == "action" and args[2] == "invoke":
+if len(args) == 6 and args[:5] == ["plugin", "action", "invoke", "initialize", "--plugin"]:
     if fail_on == "initialize":
         sys.stderr.write("injected init failure\n"); sys.exit(1)
     print("{}")
@@ -316,23 +316,14 @@ sys.exit(2)
         assertEquals(oldDir.path, h.registry().getJSONObject(p.id).getString("root"))
         assertFalse("old enabled=false preserved on rollback", h.registry().getJSONObject(p.id).getBoolean("enabled"))
 
-        // 2. Fail on initialize AFTER registration -> folder restored BEFORE relink!
-        val (sid2, hashes2) = h.stage(p, approvalsFiles("1.2.0"))
-        val (e2, o2) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid2, hashes2, update = false, keepReadme = false, bundledVersion = "1.2.0", initialize = true), mapOf("FAKE_HERDR_FAIL_ON" to "initialize"))
-        assertEquals(1, e2)
-        val r2 = checkNotNull(PluginSwitch.parseResult(o2)) { o2 }
-        assertTrue("restored after init failure: $o2", r2.optBoolean("restored"))
-        assertTrue("old manifest back on disk", File(oldDir, "herdr-plugin.toml").isFile)
-        assertEquals(oldDir.path, h.registry().getJSONObject(p.id).getString("root"))
-
-        // 3. Fail on info verification -> rolled back cleanly!
+        // Fail on info verification -> rolled back cleanly!
         val (sid3, hashes3) = h.stage(p, approvalsFiles("1.2.0", infoOk = false))
         val (e3, o3) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid3, hashes3, update = false, keepReadme = false, bundledVersion = "1.2.0", initialize = false))
         assertEquals(1, e3)
         assertTrue("restored after info failure: $o3", PluginSwitch.parseResult(o3)!!.optBoolean("restored"))
         assertTrue(File(oldDir, "herdr-plugin.toml").isFile)
 
-        // 4. Success -> old folder moved to unique replaced/ dir with where.txt & journal.json (phase=done), new copy registered!
+        // Success -> old folder moved to unique replaced/ dir with where.txt & journal.json (phase=done), new copy registered!
         val (sid4, hashes4) = h.stage(p, approvalsFiles("1.2.0"))
         val (e4, o4) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid4, hashes4, update = false, keepReadme = false, bundledVersion = "1.2.0", initialize = false))
         assertEquals(o4, 0, e4)
@@ -362,6 +353,8 @@ sys.exit(2)
         val (eOcc, oOcc) = h.sh(PluginSwitch.recoverCommand(h.herdr, p))
         assertEquals(1, eOcc)
         assertTrue("names occupied destination: $oOcc", "destination occupied" in oOcc)
+        assertTrue(File(h.home, p.home + "/herdr-plugin.toml").isFile)
+        assertEquals(File(h.home, p.home).path, h.registry().getJSONObject(p.id).getString("root"))
         assertEquals("rollback_incomplete", JSONObject(journalFile.readText()).getString("phase"))
 
         // 2. Once obstacle is cleared, recovery restores original folder BEFORE relinking and marks journal restored!
@@ -371,8 +364,10 @@ sys.exit(2)
         assertEquals(1, h.sh(race).first)
         assertTrue(oldDir.isDirectory && oldDir.list()!!.isEmpty())
         assertTrue(File(journalFile.parentFile, "original/herdr-plugin.toml").isFile)
-        oldDir.delete()
-        val (eRec, oRec) = h.sh(PluginSwitch.recoverCommand(h.herdr, p))
+        val pending = h.sh(recovery).second
+        val token = PluginSwitch.parseResult(pending)!!.getJSONArray("failed").getJSONObject(0).getString("token")
+        val (eRec, oRec) = h.sh(PluginSwitch.recoverCommand(h.herdr, p, token))
+        assertTrue(journalFile.parentFile!!.listFiles()!!.any { it.name.startsWith("conflict-") })
         assertEquals(oRec, 0, eRec)
         assertTrue("old manifest restored", File(oldDir, "herdr-plugin.toml").isFile)
         assertEquals(oldDir.path, h.registry().getJSONObject(p.id).getString("root"))
@@ -448,6 +443,7 @@ sys.exit(2)
         }
         val (sid1, hashes1) = h.stage(p, codeFiles)
         val (e1, o1) = h.sh(PluginSwitch.switchCommand(h.herdr, p, sid1, hashes1, update = false, keepReadme = false, bundledVersion = "1.1.0", initialize = false))
+        assertFalse(File(h.home, ".local/share/herdrdroid/replaced/.stage-${p.key}-$sid1").exists())
         assertEquals(4, e1)
         assertEquals("server_own", PluginSwitch.parseResult(o1)?.optString("code"))
         assertTrue("code tool in ~/bin untouched", oldCode.isFile)
@@ -492,6 +488,34 @@ sys.exit(2)
                 }
             }
         }
+    }
+
+    @Test fun recoveryIsScopedAndSetupRunsAfterDurableCommit() = RealHarness().use { h ->
+        val p = AppPlugin.APPROVALS
+        val (sid, hashes) = h.stage(p, approvalsFiles())
+        val base = File(h.home, ".local/share/herdrdroid/replaced")
+        File(base, "loop-broken/journal.json").apply { parentFile.mkdirs(); writeText("[]") }
+        val failed = h.sh(PluginSwitch.recoverCommand(h.herdr)).second
+        assertFalse("Traceback" in failed)
+        assertEquals("loop", PluginSwitch.parseResult(failed)!!.getJSONArray("failed").getJSONObject(0).getString("key"))
+        val command = PluginSwitch.switchCommand(h.herdr, p, sid, hashes, false, false, "1.2.0", true)
+        val trace = """
+sync = os.fsync
+def traced(fd):
+    with open(os.path.join(HOME, "sync"), "a") as log:
+        print(os.readlink("/proc/self/fd/" + str(fd)), file=log)
+    sync(fd)
+os.fsync = traced
+"""
+        val (_, output) = h.sh(command.replace("def do_switch(cfg):", trace + "\ndef do_switch(cfg):"),
+            mapOf("FAKE_HERDR_FAIL_ON" to "initialize"))
+        assertTrue(output, "Installed, first setup did not finish" in output)
+        assertTrue(File(h.home, p.home + "/herdr-plugin.toml").isFile)
+        val journal = base.walkTopDown().single { it.name == "journal.json" && it.parentFile.name.startsWith("approvals-") }
+        assertEquals("done", JSONObject(journal.readText()).getString("phase"))
+        val synced = File(h.home, "sync").readLines()
+        assertTrue(base.path in synced && File(h.home, p.home).path in synced)
+        assertTrue(synced.any { it.endsWith("/approvals.py") })
     }
 
     @Test fun editedReplacementSurvivesRepeatedRecovery() = RealHarness().use { h ->

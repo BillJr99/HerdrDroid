@@ -135,7 +135,13 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
             val asks = (install(p) as PluginInstallResult.Asks).clashes
             assertEquals(p.key, listOf(name), asks.map { it.file })
             assertEquals("${p.key}: nothing is written before the answer", tree, tree())
-            val done = install(p, asks.map { it.id }.toSet()); done.ok()
+            val done = install(p, asks.map { it.id }.toSet())
+            if (p in listOf(AppPlugin.APPROVAL_CODE, AppPlugin.APPROVAL_QUEUE) && p.links.any { it.file == name }) {
+                assertTrue(done is PluginInstallResult.Failure)
+                assertEquals(tree, tree())
+                return@on
+            }
+            done.ok()
             val kept = File(home, (done as PluginInstallResult.Success).kept!!.removePrefix("~/"))
             assertEquals(mine, File(kept, name).readText())
             assertEquals(sha256(files(p).getValue(name)), sha256(at(p, name).readBytes()))
@@ -279,14 +285,14 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
     }
 
     /** A step after the link: the manifest is given an `initialize` action that fails. */
-    @Test fun aStepThatFailsAfterTheLinkTakesTheLinkBackOnlyWhenItWasMadeThen() = on {
+    @Test fun failedSetupKeepsTheVerifiedInstallationAndAllowsRetry() = on {
         val p = AppPlugin.APPROVAL_CODE
         val breaks = files(p).mapValues { (n, b) -> if (n == p.manifest) b + "\n[[actions]]\nid = \"initialize\"\ncommand = [\"false\"]\n".toByteArray() else b }
         val r = install(p, files = breaks) as PluginInstallResult.Failure
         assertEquals("Initializing plugin", r.step)
-        assertTrue(r.message, "again as it was" in r.message)
-        assertEquals("no dead link", emptyMap<String, String>(), tree())
-        install(p).ok()
+        assertTrue(r.message, "Installed, first setup did not finish" in r.message)
+        assertTrue(at(p, p.manifest).isFile)
+        assertTrue((state(p) as PluginState.Installed).enabled)
         val tree = tree()
         assertEquals("Initializing plugin", (install(p, files = breaks) as PluginInstallResult.Failure).step)
         assertEquals("a link that was there stays", tree, tree())

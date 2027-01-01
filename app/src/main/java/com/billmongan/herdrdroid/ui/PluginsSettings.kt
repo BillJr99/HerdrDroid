@@ -86,7 +86,7 @@ internal fun pluginButton(plugin: AppPlugin, state: PluginState, work: PluginWor
     state is PluginState.Unknown -> PluginButton("Retry", true)
     state is PluginState.Absent -> PluginButton("Install", state.missing == null || state.lacks.isNotEmpty(), PluginAct.INSTALL)
     state is PluginState.Installed && state.serverOwn -> PluginButton("Installed", false)
-    state is PluginState.Installed && (state.theirs || state.own != null) -> PluginButton("Install", true, PluginAct.INSTALL)
+    state is PluginState.Installed && (work?.retrySetup == true || state.theirs || state.own != null) -> PluginButton("Install", true, PluginAct.INSTALL)
     state is PluginState.Installed && !state.changed && replaceable(state) -> PluginButton(updateButton(state), true, PluginAct.UPDATE)
     state is PluginState.Installed && !state.enabled -> PluginButton("Turn on", true, PluginAct.ENABLE)
     state is PluginState.Installed -> PluginButton("Installed", false)
@@ -354,6 +354,7 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin, c
     val button = if (signIn) PluginButton("Sign in", true) else if (away) PluginButton("Retry", true) else pluginButton(plugin, state, work)
     val setup = if (plugin == AppPlugin.BOARD && button.enabled && (button.act == PluginAct.INSTALL || button.act == PluginAct.ENABLE)) vm.boardSetupRow(server) else null
     var asking by remember(server, plugin, state, away) { mutableStateOf<PluginAct?>(null) }
+    var restore by remember(server, plugin, state, away) { mutableStateOf(false) }
     var askingLeftovers by remember { mutableStateOf(false) }
     var wasRunning by remember { mutableStateOf(false) }
     LaunchedEffect(status?.running) { if (status?.running == true) wasRunning = true else if (wasRunning) { wasRunning = false; checks.check(server.id) } }
@@ -416,6 +417,12 @@ internal fun ServerPlugin(vm: AppViewModel, server: Server, plugin: AppPlugin, c
                 TextButton(onClick = { askingLeftovers = true }, modifier = Modifier.testTag("plugin-leftovers-$row")
                     .semantics { contentDescription = "Remove leftovers: ${plugin.label} on ${server.label}" }) { Text("Remove leftovers…") }
         }
+    }
+    if (!away && state is PluginState.Unknown && work?.running != true) state.recoveryToken?.let { token ->
+        TextButton(onClick = { restore = true }, modifier = Modifier.testTag("plugin-restore-$row")) { Text("Restore previous copy") }
+        if (restore) PluginConfirm(checks.turns, "Restore ${plugin.label} on ${server.label}?", "Back up and restore",
+            "The app will move these items into the same backup folder under ~/.local/share/herdrdroid/replaced/ and restore the previous installation.\n\n${state.why}",
+            onConfirm = { restore = false; checks.recover(server.id, plugin, token) }, onDismiss = { restore = false })
     }
     if (askingLeftovers) PluginConfirm(checks.turns, "Remove leftovers: ${plugin.label} on ${server.label}", "Remove leftovers",
         "This deletes only these files and folders on ${server.label}:\n" +

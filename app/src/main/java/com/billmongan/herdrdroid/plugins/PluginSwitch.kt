@@ -79,8 +79,9 @@ if home and os.path.realpath(stage) == stage and os.path.isdir(stage):
      * Called at the start of Install, Update, and refresh. When [plugin] is non-null, recovers
      * only that plugin's unfinished journals; when null, recovers all plugins.
      */
-    fun recoverCommand(herdr: Herdr, plugin: AppPlugin? = null): String {
-        val targetKey = plugin?.key.orEmpty()
+    fun recoverCommand(herdr: Herdr, plugin: AppPlugin? = null, token: String? = null): String {
+        require(token == null || (plugin != null && SHA_RE.matches(token)))
+        val targetKey = plugin?.key.orEmpty() + (token?.let { ":$it" } ?: "")
         return "python3 -I -c ${shq(PYTHON_PROGRAM)} recover ${herdr.herdr} ${shq(catalog())} ${shq(targetKey)} # switch-recover"
     }
 
@@ -200,14 +201,11 @@ def move_exclusive(src, dst):
         os.close(a)
 
 def fsync_dir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        fd = os.open(path, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-    except OSError:
-        pass
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 def write_json_atomic(path, obj):
     parent = os.path.dirname(path)
@@ -318,7 +316,7 @@ def herdr_reg(herdr_path, pid):
     root = m.get("plugin_root") or ""
     if not os.path.isabs(root) or os.path.normpath(root) != root or root == "/" or root != root.strip() or any(ord(c) < 32 for c in root):
         return None, f"Registration for {pid} has no folder path."
-    enabled = m.get("enabled", True if m.get("version") == "1.0.0" else None)
+    enabled = m.get("enabled")
     if not isinstance(enabled, bool):
         return None, "Cannot tell whether the plugin is enabled."
     return {
@@ -450,23 +448,85 @@ def valid_journal(jp, j):
             return False
     return True
 
-def rollback(journal_path, j, reason):
+def preflight(j, confirmed):
+    ours = j["ours_dir"]
+    originals = {it["src"]: it for it in j["items"]}
+    planned = {os.path.join(ours, n): ident for n, ident in j["planned_files"].items()}
+    planned.update({lk["path"]: lk["identity"] for lk in j["planned_links"]})
+    problems, conflicts = [], {}
+    # A bridge link already restored must never be followed into its target.
+    if os.path.islink(ours):
+        if ours not in originals or not same_identity(ours, originals[ours]["identity"]):
+            return [ours + ": folder is a link"]
+        planned = {path: ident for path, ident in planned.items() if os.path.dirname(path) != ours}
+    for src, it in originals.items():
+        if same_identity(src, it["identity"]):
+            continue
+        if not same_identity(it["dst"], it["identity"]):
+            problems.append(it["dst"] + ": original missing or changed")
+    for path in sorted(set(originals) | set(planned)):
+        if check_no_symlink_parents(path):
+            problems.append(path + ": parent is a link")
+            continue
+        if not os.path.lexists(path):
+            continue
+        if path in originals and same_identity(path, originals[path]["identity"]):
+            continue
+        ident = planned.get(path)
+        if ident and same_identity(path, ident) and ("sha" not in ident or file_token(path) == ident["sha"]):
+            continue
+        if path == ours and j["created_ours_dir"] and os.path.isdir(path) and not os.path.islink(path):
+            continue
+        conflicts[path] = item_identity(path)
+    if j["created_ours_dir"] and os.path.isdir(ours) and not os.path.islink(ours):
+        for name in os.listdir(ours):
+            path = os.path.join(ours, name)
+            if path not in planned:
+                conflicts[path] = item_identity(path)
+    j.pop("token", None)
+    if conflicts:
+        # Only a digest goes back into a command. Recheck each identity under the lock.
+        token = hashlib.sha256(json.dumps([j["backup_dir"], conflicts], sort_keys=True).encode()).hexdigest()
+        if not problems and j["plugin_key"] not in ("approval-code", "approval-queue"):
+            j["token"] = token
+        if not confirmed or confirmed != j.get("token"):
+            return problems + [p + ": destination occupied" for p in conflicts]
+        for path, ident in conflicts.items():
+            if check_no_symlink_parents(path) or not same_identity(path, ident):
+                return [path + ": changed during recovery"]
+            dest = "conflict-" + os.urandom(8).hex() + "-" + os.path.basename(path)
+            move_exclusive(path, os.path.join(j["backup_dir"], dest))
+    return problems
+
+def rollback(journal_path, j, reason, confirmed=""):
     if not valid_journal(journal_path, j):
-        return False, ["The recovery record could not be verified."]
-    unrestored = []
-    # A fresh registration still needs its manifest when Herdr processes unlink.
-    if j["host"] == "herdr" and not j["old_registered"]:
+        return False, ["The recovery record or its paths could not be verified: " + journal_path]
+    unrestored = preflight(j, confirmed)
+    if unrestored:
+        j.update(phase="rollback_incomplete", left=unrestored)
+        write_json_atomic(journal_path, j)
+        return False, unrestored
+    # Unlink before removing the manifest, including a return to an external folder.
+    if j["host"] == "herdr" and j["old_root"] != j["ours_dir"]:
         pid = j["plugin_id"]
         cur, err = herdr_reg(HERDR, pid)
         if err:
             return False, [err]
-        if cur["installed"]:
+        if cur["installed"] and cur["root"] != j["old_root"]:
             if cur["root"] != j["ours_dir"]:
                 return False, ["The plugin registration changed during recovery."]
             run_argv([HERDR, "plugin", "unlink", pid])
             cur, err = herdr_reg(HERDR, pid)
             if err or cur["installed"]:
                 return False, ["Could not unregister the new plugin."]
+    if j["host"] == "hermes" and not j["old_enabled"]:
+        cur, err = hermes_reg(j["plugin_id"])
+        if err:
+            return False, [err]
+        if cur["enabled"]:
+            r = run_argv([hermes_bin(), "plugins", "disable", j["plugin_id"]])
+            if r.returncode:
+                return False, ["Could not disable the new plugin."]
     # Remove only links created by this transaction.
     for lk in j["planned_links"]:
         p, tgt = lk["path"], lk["target"]
@@ -544,14 +604,8 @@ def rollback(journal_path, j, reason):
             if err or not cur or not cur["installed"] or os.path.normpath(cur["root"]) != os.path.normpath(old_root) or cur["enabled"] != old_en:
                 unrestored.append(f"registration verify failed for {pid}")
     else:
-        if old_reg:
-            if old_en:
-                run_argv([hermes_bin(), "plugins", "enable", "--no-allow-tool-override", pid])
-            else:
-                run_argv([hermes_bin(), "plugins", "disable", pid])
-        else:
-            run_argv([hermes_bin(), "plugins", "disable", pid])
-
+        if old_reg and old_en:
+            run_argv([hermes_bin(), "plugins", "enable", "--no-allow-tool-override", pid])
         cur, err = hermes_reg(pid)
         if err or not cur or cur["installed"] != old_reg or cur["enabled"] != old_en:
             unrestored.append("Hermes registration could not be verified")
@@ -587,10 +641,11 @@ def acquire_lock():
     except OSError as e:
         os.close(fd)
         if e.errno in (errno.EAGAIN, errno.EACCES):
-            return None, "Another install of this plugin is already running on this server."
+            return None, "Another install is already running on this server."
         return None, f"Could not lock plugin: {e}"
 
 def recover_pending(herdr_path, target_key):
+    target_key, _, confirmed = target_key.partition(":")
     if not os.path.isdir(REPLACED_BASE) or os.path.islink(REPLACED_BASE):
         return True, [], []
     recovered = []
@@ -600,31 +655,35 @@ def recover_pending(herdr_path, target_key):
         if not os.path.isdir(d) or os.path.islink(d):
             continue
         jp = os.path.join(d, "journal.json")
+        key = next((k for k in sorted(CATALOG, key=len, reverse=True) if entry.startswith(k + "-")), "")
+        if not key or (target_key and key != target_key):
+            continue
+        record = {"key": key, "journal": jp}
         if os.path.islink(jp):
-            failed.append({"journal": jp, "left": ["The recovery record is a link."]})
+            failed.append(dict(record, left=[jp + ": recovery record is a link"]))
             continue
         if not os.path.isfile(jp):
             continue
         try:
             with open(jp, "r", encoding="utf-8") as f:
                 j = json.load(f)
+            if not isinstance(j, dict) or j.get("plugin_key") != key:
+                raise ValueError()
         except Exception:
-            failed.append({"journal": jp, "left": ["Unreadable recovery record."]})
+            failed.append(dict(record, left=[jp + ": unreadable recovery record"]))
             continue
-        phase = j.get("phase")
-        if phase in ("done", "restored"):
-            continue
-        key = j.get("plugin_key", "")
-        if target_key and key != target_key:
+        if j.get("phase") in ("done", "restored"):
             continue
         try:
-            ok, left = rollback(jp, j, "Recovered interrupted install.")
+            ok, left = rollback(jp, j, "Recovered interrupted install.", confirmed)
+            if not ok and j.get("token"):
+                record["token"] = j["token"]
         except Exception:
             ok, left = False, ["Could not verify recovery for " + jp]
         if ok:
             recovered.append(jp)
         else:
-            failed.append({"journal": jp, "left": left})
+            failed.append(dict(record, left=left))
     return len(failed) == 0, recovered, failed
 
 def do_recover(herdr_path, target_key):
@@ -671,7 +730,7 @@ def do_switch(cfg):
 
     try:
         # Step 0: Recover any unfinished journal for this plugin first.
-        ok_rec, _, fail_rec = recover_pending(herdr_path, "")
+        ok_rec, _, fail_rec = recover_pending(herdr_path, key)
         if not ok_rec:
             emit({"ok": False, "code": "incomplete_recovery", "failed": fail_rec,
                   "message": "An interrupted install could not be fully restored: " + "; ".join(", ".join(x["left"]) for x in fail_rec)}, 1)
@@ -692,8 +751,9 @@ def do_switch(cfg):
             sp = os.path.join(stage_dir, fname)
             if not os.path.isfile(sp) or os.path.islink(sp):
                 emit({"ok": False, "code": "stage_missing", "message": f"Staged file {fname} is missing."}, 1)
-            with open(sp, "rb") as f:
+            with os.fdopen(os.open(sp, os.O_RDONLY | os.O_NOFOLLOW), "rb") as f:
                 got = hashlib.sha256(f.read()).hexdigest()
+                os.fsync(f.fileno())
             if got != expected_sha:
                 emit({"ok": False, "code": "stage_corrupt", "message": f"Staged file {fname} checksum mismatch."}, 1)
 
@@ -835,6 +895,7 @@ def do_switch(cfg):
         stamp = time.strftime("%Y%m%d-%H%M%S")
         backup_dir = tempfile.mkdtemp(prefix=f"{key}-{stamp}-", dir=REPLACED_BASE)
         os.chmod(backup_dir, 0o700)
+        fsync_dir(REPLACED_BASE)
         journal_path = os.path.join(backup_dir, "journal.json")
 
         items = []
@@ -899,6 +960,7 @@ def do_switch(cfg):
         }
         if not valid_journal(journal_path, journal):
             emit({"ok": False, "message": "The plugin paths could not be verified."}, 1)
+        fsync_dir(stage_dir)
         write_json_atomic(journal_path, journal)
 
         def fail(step, msg):
@@ -935,6 +997,7 @@ def do_switch(cfg):
                 moved_external = True
             write_json_atomic(journal_path, journal)
 
+        fsync_dir(backup_dir)
         # ---- Phase 2: Place new files ----
         journal["phase"] = "placing_new"
         write_json_atomic(journal_path, journal)
@@ -955,6 +1018,9 @@ def do_switch(cfg):
                 os.chmod(dst, 0o755)
             write_json_atomic(journal_path, journal)
 
+        fsync_dir(ours_dir)
+        fsync_dir(os.path.dirname(ours_dir))
+        fsync_dir(stage_dir)
         # ---- Phase 3: Link commands in ~/.local/bin ----
         if link_specs:
             journal["phase"] = "linking_commands"
@@ -974,6 +1040,8 @@ def do_switch(cfg):
                     fail("Adding command", f"Could not link {lp}: {e}")
                 write_json_atomic(journal_path, journal)
 
+            fsync_dir(lbin)
+            fsync_dir(os.path.dirname(lbin))
         # ---- Phase 4: Register & restore enabled flag ----
         journal["phase"] = "registering"
         write_json_atomic(journal_path, journal)
@@ -1052,16 +1120,19 @@ def do_switch(cfg):
                     if new_cs.get("code") != "set" or (old_code_status.get("id") and new_cs.get("id") != old_code_status.get("id")):
                         fail("Checking approval tools", "Approval code key readiness changed after switch.")
 
-        if host == "herdr" and want_init and cur.get("initialize"):
-            r = run_argv([herdr_path, "plugin", "action", "invoke", "initialize", "--plugin", pid])
-            if r.returncode != 0:
-                fail("Initializing plugin", r.stderr.decode("utf-8", "replace").strip() or "Could not run initialize action.")
-
         # ---- Phase 6: Done ----
         if os.path.isdir(stage_dir) and not os.path.islink(stage_dir):
             shutil.rmtree(stage_dir, ignore_errors=True)
         journal["phase"] = "done"
         write_json_atomic(journal_path, journal)
+        if host == "herdr" and want_init and cur.get("initialize"):
+            try:
+                r = run_argv([herdr_path, "plugin", "action", "invoke", "initialize", "--plugin", pid])
+                ready = r.returncode == 0
+            except Exception:
+                ready = False
+            if not ready:
+                emit({"ok": False, "step": "Initializing plugin", "message": "Installed, first setup did not finish. Tap Install again."}, 1)
         kept_dir = backup_dir if moved_external else os.path.join(backup_dir, "ours-prev")
         rel_backup = "~/" + os.path.relpath(kept_dir, HOME) if items else ""
         emit({
@@ -1085,7 +1156,13 @@ mode = sys.argv[1]
 if mode == "recover":
     do_recover(HERDR, sys.argv[4])
 elif mode == "switch":
-    do_switch(json.loads(sys.argv[4]))
+    cfg = json.loads(sys.argv[4])
+    stage = os.path.join(REPLACED_BASE, ".stage-" + cfg["key"] + "-" + cfg["stage_id"])
+    try:
+        do_switch(cfg)
+    finally:
+        if os.path.isdir(stage) and not check_no_symlink_parents(stage, True):
+            shutil.rmtree(stage, ignore_errors=True)
 else:
     emit({"ok": False, "message": f"Unknown mode: {mode}"}, 1)
 """
