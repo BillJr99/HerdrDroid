@@ -130,31 +130,130 @@ class HermesQuestionWatch2212Test {
         assertFalse(gateway.open)
     }
 
+    @Test fun aSlowListDoesNotReconnectTheWatcher() = kotlinx.coroutines.test.runTest {
+        val gateway = Gateway().apply { slowList = true }
+        val watch = HermesQuestionWatch(gateway)
+        watch.read(emptySet())
+        assertTrue(gateway.open)
+        gateway.slowList = false
+        assertEquals(2, checkNotNull(watch.read(emptySet())).size)
+        assertEquals(1, gateway.connects)
+        watch.close()
+    }
+
+    @Test fun aHungMiddleConversationDoesNotDropEitherNeighbour() = kotlinx.coroutines.test.runTest {
+        val gateway = Gateway().apply { slowMiddle = true }
+        val watch = HermesQuestionWatch(gateway)
+        val cards = checkNotNull(watch.read(emptySet()))
+        assertEquals(listOf("tg-one", "tg-three"), cards.map { it.key.sessionId })
+        assertTrue(gateway.open)
+        assertTrue(testScheduler.currentTime <= 10_000L)
+        assertEquals(2, gateway.calls.count { it.first == "session.detach" })
+        watch.close()
+    }
+
+    @Test fun fastWatchLogsOnlyCountChanges() = kotlinx.coroutines.test.runTest {
+        val watch = HermesQuestionWatch(Gateway())
+        val log = com.billmongan.herdrdroid.diag.DiagLog
+        log.clear()
+        watch.read(emptySet())
+        val before = log.text()
+        assertTrue(before.contains("watch prompts=2"))
+        repeat(100) { watch.read(emptySet()) }
+        assertEquals(before, log.text())
+        watch.read(setOf("tg-two"))
+        assertTrue(log.text().contains("watch prompts=1"))
+        watch.close()
+    }
+
+    @Test fun aLateConversationKeepsItsAlertAndDetachesOnce() = kotlinx.coroutines.test.runTest {
+        val gateway = Gateway()
+        val watch = HermesQuestionWatch(gateway)
+        var known = emptySet<String>()
+        var sounds = 0
+        suspend fun poll() {
+            val prompts = checkNotNull(watch.read(emptySet())).filter { it.key.sessionId == "tg-two" }
+            val cards = mergeHermesPromptCards("server", prompts, null, emptyList(), emptyList(), 1)
+            sounds += hermesPromptAlerts(known, cards).added.size
+            known = cards.map { it.id }.toSet()
+        }
+        poll()
+        gateway.slowMiddle = true
+        poll()
+        poll()
+        fun count(method: String) = gateway.calls.count { it.first == method && it.second.optString("session_id") == "tg-two" }
+        assertEquals(2, count("session.resume"))
+        testScheduler.advanceTimeBy(25_001 - testScheduler.currentTime)
+        assertEquals(2, count("session.detach"))
+        gateway.slowMiddle = false
+        poll()
+        assertEquals(1, sounds)
+        watch.close()
+    }
+
+    @Test fun aFailedDetachDoesNotWithdrawTheNotificationSnapshot() = kotlinx.coroutines.test.runTest {
+        val gateway = Gateway().apply { failDetach = true }
+        val watch = HermesQuestionWatch(gateway)
+        val cards = checkNotNull(watch.read(setOf("tg-two")))
+        assertEquals("tg-one", cards.single().key.sessionId)
+        assertFalse(gateway.open)
+        watch.close()
+    }
+
+    @Test fun replacementWatchPreservesAlertsOnItsFirstFailure() = kotlinx.coroutines.test.runTest {
+        val first = HermesQuestionWatch(Gateway())
+        val previous = checkNotNull(first.read(emptySet()))
+        first.close()
+        val watch = HermesQuestionWatch(Gateway().apply { slowMiddle = true }, previous)
+        val next = checkNotNull(watch.read(emptySet()))
+        assertTrue(next.containsAll(previous))
+        watch.close()
+    }
+
+    @Test fun transientFailureDoesNotWithdrawAnAlert() = kotlinx.coroutines.test.runTest {
+        val gateway = Gateway()
+        val watch = HermesQuestionWatch(gateway)
+        val first = checkNotNull(watch.read(emptySet())).map { it.key }
+        gateway.slowMiddle = true
+        val next = checkNotNull(watch.read(emptySet())).map { it.key }
+        assertTrue(next.containsAll(first))
+        watch.close()
+    }
+
     private class Gateway : HermesGatewayPort {
         override var open = false
         override val frames = MutableSharedFlow<JSONObject>()
         val calls = mutableListOf<Pair<String, JSONObject>>()
         val declines = mutableListOf<Pair<Any, String>>()
+        var failDetach = false
         var failList = false
-        override suspend fun connect() { open = true }
+        var slowList = false
+        var slowMiddle = false
+        var connects = 0
+        override suspend fun connect() { connects++; open = true }
         override fun close() { open = false }
         override fun respond(id: Any, result: JSONObject) = error("Read-only observer answered the gateway")
         override fun decline(id: Any, method: String) { declines += id to method }
 
         override suspend fun request(method: String, params: JSONObject, timeoutMs: Long): JSONObject {
             calls += method to params
+            if (slowList && method == "session.active_list") kotlinx.coroutines.withTimeout(timeoutMs) { kotlinx.coroutines.delay(6_000) }
+            if (slowMiddle && method == "session.resume" && params.optString("session_id") == "tg-two") {
+                kotlinx.coroutines.withTimeout(timeoutMs) { kotlinx.coroutines.delay(25_000) }
+            }
             return when (method) {
                 "session.active_list" -> {
                     if (failList) error("gateway not answering")
                     JSONObject().put("sessions", JSONArray()
                         .put(JSONObject().put("id", "tg-one").put("source", "telegram").put("status", "waiting"))
-                        .put(JSONObject().put("id", "tg-two").put("source", "telegram").put("status", "waiting")))
+                        .put(JSONObject().put("id", "tg-two").put("source", "telegram").put("status", "waiting"))
+                        .put(JSONObject().put("id", "tg-three").put("source", "telegram").put("status", if (slowMiddle) "waiting" else "idle")))
                 }
                 "session.resume" -> JSONObject().put("session_id", params.getString("session_id"))
                     .put("subscription_id", "sub").put("execution_generation", 2)
                     .put("prompts", JSONArray().put(JSONObject().put("kind", "approval").put("prompt_id", "p")
                         .put("execution_generation", 2)))
-                "session.detach" -> JSONObject()
+                "session.detach" -> if (failDetach) error("detach failed") else JSONObject()
                 else -> error("Unexpected request: $method")
             }
         }
