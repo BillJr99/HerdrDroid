@@ -35,6 +35,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Show Hermes replies that arrive whole in message.complete without earlier deltas."),
             WhatsNewItem("Ask for a recommendation again until a usable answer comes.", WhatsNewTarget.ADVICE),
             WhatsNewItem("See a working pace for every agent by month, not only Claude and Codex.", WhatsNewTarget.USAGE),
+            WhatsNewItem("Install the app's plugins from the Plugins screen, with no Manage step.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("Keep usage readings with relative reset labels merged under one account.", WhatsNewTarget.USAGE),
             WhatsNewItem("Stop Kiro's working line and Oh My Pi's shake meter suggestion from reading as drafts in the pane."),
             WhatsNewItem("Copy the text on the Draft in the pane card to the clipboard."),
