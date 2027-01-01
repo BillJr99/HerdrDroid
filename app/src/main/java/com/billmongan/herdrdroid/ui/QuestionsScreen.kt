@@ -355,6 +355,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         asks = asks,
         askCard = { row ->
             val pane = vm.waiting.chat.paneFor(row)
+            vm.cardLine.tick
             Box(Modifier.padding(horizontal = 12.dp)) {
                 Column(Modifier.fillMaxWidth()) {
                     // hd-async-questions-1231 part 7: the bar sits on the one row the line has open, so the
