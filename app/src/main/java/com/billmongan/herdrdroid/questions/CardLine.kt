@@ -247,15 +247,15 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
     fun answer(identity: String, draft: String = "", pick: String? = null): CardItem? {
         val it = items[identity] ?: return null
         if (it.gone) return null
-        items[identity] = it.copy(state = CardState.ANSWERED, draft = draft.ifEmpty { it.draft }, pick = pick ?: it.pick)
-        if (openId == identity) {
-            openId = null
-            val at = slots.indexOf(identity)
-            val next = slots.drop(at + 1).firstOrNull { items[it]?.openable == true }
-                ?: slots.firstOrNull { items[it]?.openable == true && it != identity }
-            return next?.let { id -> items[id].also { open(id) } }
-        }
-        return it
+        val answered = it.copy(state = CardState.ANSWERED, draft = draft.ifEmpty { it.draft }, pick = pick ?: it.pick)
+        items[identity] = answered
+        if (openId != identity) return answered
+        openId = null
+        val at = slots.indexOf(identity)
+        val next = slots.drop(at + 1).firstOrNull { items[it]?.openable == true }
+            ?: slots.firstOrNull { items[it]?.openable == true && it != identity }
+        // Answered even with nothing after it: the caller needs the card to hand to its one Send.
+        return next?.let { id -> items[id].also { open(id) } } ?: answered
     }
 
     /** Hands every answered card to one Send (part 9) and takes them out of the line. */

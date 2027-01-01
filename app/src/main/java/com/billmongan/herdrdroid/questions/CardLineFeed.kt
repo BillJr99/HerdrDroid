@@ -17,8 +17,12 @@ import androidx.compose.runtime.setValue
  * are plain Kotlin and tested on their own.
  */
 
-/** Letters and digits of a question, its tail: the same ask from two sources must land on one identity. */
-internal fun cardQuestionKey(question: String): String = question.filter { it.isLetterOrDigit() }.takeLast(80)
+/**
+ * Lower-case letters and digits of a question, its tail: the same ask from two sources must land on one
+ * identity, whatever casing each source used.
+ */
+internal fun cardQuestionKey(question: String): String =
+    question.filter { it.isLetterOrDigit() }.lowercase().takeLast(80)
 
 /** One request of a pane's server queue, as the line sees it. */
 data class CardApproval(

@@ -71,12 +71,13 @@ class CardLineFeedTest {
         assertNull(feed.line(key).open())
     }
 
-    @Test fun anApprovalJoinsTheSameLineAndSortsBehindABlockingDialog() {
+    @Test fun aBlockingDialogNeverCoversTheOpenCardAndWaitsAheadOfTheOthers() {
         val feed = feed()
         feed.fileApprovals(key, listOf(CardApproval("ask|a1|d1", since = 1), CardApproval("ask|a2|d2", since = 2)))
-        feed.fileDialog(key, pane, "Delete everything?", since = 3)
-        assertEquals(listOf("$pane|deleteeverything", "ask|a1|d1", "ask|a2|d2"), identities(feed, key))
-        assertEquals("$pane|deleteeverything", feed.line(key).openId())
+        assertTrue(feed.fileDialog(key, pane, "Delete everything?", since = 3))
+        // The first approval stays open where it is; the blocking dialog waits ahead of the other one.
+        assertEquals(listOf("ask|a1|d1", "$pane|deleteeverything", "ask|a2|d2"), identities(feed, key))
+        assertEquals("ask|a1|d1", feed.line(key).openId())
     }
 
     @Test fun anAnsweredApprovalWaitsForOneSendAndLeavesWithIt() {
