@@ -827,6 +827,8 @@ The open chat, watcher and server list share one SSH connection per saved login.
 
 A plugin is a small program that runs on your server and adds something to the app. Every plugin is optional, and the app never installs or updates one by itself. This repository has ten plugins.
 
+If the connection changes while you open Plugins, the app checks the list once more over the new connection. If the connection changes again, tap **Retry**. The app repeats only the check. It never repeats an install, update or removal.
+
 | Plugin | What it does | What it needs | In the app, and its settings | [By hand](#install-by-hand) |
 |---|---|---|---|---|
 | **Board** ([README](plugins/board/README.md)) | Keeps the server's task board, with its history, and lets the app show and edit it | herdr, Python 3.12 or newer, Git | Its own page links to **Open Board** when a board is available. | `install_plugin board && herdr plugin action invoke initialize --plugin herdrdroid.board` |
@@ -1452,7 +1454,15 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 ### 2.3.23
 
-A key or paste pressed while the Terminal view draws kept rows waits for the live screen, and goes when neither screen shows a question or both show the same one. If the screen changed, the line names the key and offers a Send button.
+**Waiting on you** shows the agent’s suggested choice while you wait for the coordinator’s recommendation. When you tap an answer, the card shows **Sending** right away. The next question can appear as soon as the screen changes. If the same question stays open for about two seconds, check it before tapping **Retry**.
+
+When an agent asks several questions on one card, the recommendations plugin requests advice for each unanswered question it can read. It groups those requests into one notice for the adviser. If the plugin can only read the screen, it saves each question as you reach it. If it skips a question, you can see why in **Waiting on you**.
+
+Tap **Run** to close the command card in Chat and **Waiting on you**. If the command has to wait, Chat shows why and offers **Cancel**. For a list of commands, **Cancel** stops the remaining commands. A command already on its way may still run.
+
+When you return to the app, pending Hermes cards show **Checking…** until Hermes confirms they still need an answer. You can answer a confirmed request while another conversation loads. In Hermes Telegram, later messages and tool output no longer hide the latest open request.
+
+Terminal waits for the live screen before sending a key or paste. If the question changes, review your input and tap **Send**. Hermes can accept a message while it works, even when an earlier message looks like a draft.
 
 ### 2.3.22
 
