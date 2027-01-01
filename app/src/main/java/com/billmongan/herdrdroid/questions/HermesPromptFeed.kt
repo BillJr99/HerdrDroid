@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.questions
 
+import com.billmongan.herdrdroid.hermes.GatewayResumes
 import com.billmongan.herdrdroid.hermes.HermesGatewayPort
 import com.billmongan.herdrdroid.hermes.HermesSession
 import com.billmongan.herdrdroid.hermes.hermesSessionSourceLabel
@@ -7,6 +8,11 @@ import com.billmongan.herdrdroid.hermes.hermesClarifyLabelIsUnchanged
 import com.billmongan.herdrdroid.hermes.isHermesMessagingSource
 import com.billmongan.herdrdroid.hermes.visibleHermesCommand
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.TimeoutCancellationException
 import org.json.JSONObject
 
@@ -38,11 +44,13 @@ internal suspend fun listGatewayQuestions(
     gateway: HermesGatewayPort,
     skip: Set<String> = emptySet(),
     active: JSONObject? = null,
+    previous: List<GatewayPrompt> = emptyList(),
+    resumes: GatewayResumes = GatewayResumes(gateway),
 ): List<GatewayPrompt> {
     val connection = gateway.connectionIdentity ?: return emptyList()
-    val rows = (active ?: gateway.request("session.active_list", timeoutMs = 5_000)).optJSONArray("sessions")
+    val rows = (active ?: gateway.request("session.active_list", timeoutMs = 15_000)).optJSONArray("sessions")
         ?: return emptyList()
-    val prompts = mutableListOf<GatewayPrompt>()
+    val sessions = mutableListOf<HermesSession>()
     for (i in 0 until rows.length()) {
         val row = rows.optJSONObject(i) ?: continue
         if (row.optString("status") != "waiting") continue
@@ -51,71 +59,46 @@ internal suspend fun listGatewayQuestions(
         val id = (row.opt("id") as? String)?.takeIf(String::isNotBlank) ?: continue
         if (id in skip) continue
         // Keep the source only. The native title and preview may carry gateway routing metadata.
-        val session = HermesSession(id, "${hermesSessionSourceLabel(source)} conversation", "", 0.0, source, true, null)
-        try {
-            prompts += readGatewayQuestions(gateway, session)
-        } catch (_: TimeoutCancellationException) {
-            // One slow conversation must not discard prompts already read from the others.
-        } catch (c: CancellationException) {
-            throw c
-        } catch (_: Exception) {
-            // The conversation may have closed after active_list.
-        }
-        if (gateway.connectionIdentity !== connection) return emptyList()
+        sessions += HermesSession(id, "${hermesSessionSourceLabel(source)} conversation", "", 0.0, source, true, null)
     }
-    return prompts
+    resumes.retainSessions(sessions.map { it.id }.toSet())
+    val prompts = coroutineScope {
+        sessions.distinctBy { it.id }.map { session ->
+            async {
+                try {
+                    readGatewayQuestions(gateway, session, resumes)
+                } catch (e: Exception) {
+                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                    currentCoroutineContext().ensureActive()
+                    previous.filter { it.key.sessionId == session.id }
+                }
+            }
+        }.awaitAll().flatten()
+    }
+    return if (gateway.connectionIdentity == null || gateway.connectionIdentity === connection) prompts else previous.filter { old -> sessions.any { it.id == old.key.sessionId } }
 }
 
 /** A fresh, transcript-free snapshot. Detach the observer without ending or resetting the session. */
-internal suspend fun readGatewayQuestions(gateway: HermesGatewayPort, session: HermesSession): List<GatewayPrompt> {
-    val connection = gateway.connectionIdentity ?: return emptyList()
-    val snapshot = try {
-        gateway.request("session.resume", JSONObject().put("session_id", session.id)
-            .put("omit_messages", true), timeoutMs = 5_000)
-    } catch (c: CancellationException) {
-        // If resume reached Hermes, closing frees a viewer whose subscription never arrived.
-        if (gateway.connectionIdentity === connection) gateway.close()
-        throw c
-    }
-    val id = snapshot.opt("session_id") as? String
-    val subscription = snapshot.opt("subscription_id") as? String
-    if (id.isNullOrBlank() || subscription.isNullOrBlank()) {
-        // Without a handle, closing this read-only observer is the only way to release it.
-        if (gateway.connectionIdentity === connection) gateway.close()
-        return emptyList()
-    }
-    try {
-        if (id != session.id || gateway.connectionIdentity !== connection) return emptyList()
-        val generation = generationOf(snapshot) ?: return emptyList()
-        val native = snapshot.optJSONArray("prompts") ?: return emptyList()
-        return (0 until native.length()).mapNotNull { i ->
-            val row = native.optJSONObject(i) ?: return@mapNotNull null
-            val key = (row.opt("prompt_id") as? String)?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val pendingGeneration = generationOf(row)
-            if (pendingGeneration != generation) return@mapNotNull null
-            val approval = when (row.optString("kind")) {
-                "approval" -> true
-                "clarify" -> false
-                else -> return@mapNotNull null
-            }
-            val preview = if (session.source == "telegram" && generation > 0) telegramPreview(row, approval) else null
-            GatewayPrompt(GatewayPromptKey(session.id, key, generation), session, approval, preview)
-        }.groupBy { it.key }.values.mapNotNull { it.distinct().singleOrNull() }
-    } finally {
-        if (gateway.connectionIdentity === connection) {
-            try {
-                gateway.request("session.detach", JSONObject().put("session_id", id)
-                    .put("subscription_id", subscription), timeoutMs = 3_000)
-            } catch (_: TimeoutCancellationException) {
-                gateway.close()
-            } catch (c: CancellationException) {
-                gateway.close()
-                throw c
-            } catch (_: Exception) {
-                gateway.close()
-            }
+internal suspend fun readGatewayQuestions(
+    gateway: HermesGatewayPort, session: HermesSession, resumes: GatewayResumes = GatewayResumes(gateway),
+): List<GatewayPrompt> {
+    val snapshot = resumes.snapshot(session.id)
+    val id = session.id
+    val generation = generationOf(snapshot) ?: return emptyList()
+    val native = snapshot.optJSONArray("prompts") ?: return emptyList()
+    return (0 until native.length()).mapNotNull { i ->
+        val row = native.optJSONObject(i) ?: return@mapNotNull null
+        val key = (row.opt("prompt_id") as? String)?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+        val pendingGeneration = generationOf(row)
+        if (pendingGeneration != generation) return@mapNotNull null
+        val approval = when (row.optString("kind")) {
+            "approval" -> true
+            "clarify" -> false
+            else -> return@mapNotNull null
         }
-    }
+        val preview = if (session.source == "telegram" && generation > 0) telegramPreview(row, approval) else null
+        GatewayPrompt(GatewayPromptKey(session.id, key, generation), session, approval, preview)
+    }.groupBy { it.key }.values.mapNotNull { it.distinct().singleOrNull() }
 }
 
 private fun generationOf(row: JSONObject): Long? = when (val raw = row.opt("execution_generation")) {
