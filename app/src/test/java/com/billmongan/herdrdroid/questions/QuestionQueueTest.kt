@@ -41,8 +41,9 @@ class QuestionQueueTest {
     }
 
     @Test fun anAnswerTheUserGaveIsMarkedAndCarriesDelivery() {
-        val json = item().replace("\"state\":\"open\"",
-            "\"state\":\"answered\",\"decided_by\":\"app\",\"is_user_answer\":true,\"delivery\":\"sent\",\"delivery_note\":\"to the pane\"")
+        val json = item().replace("\"state\":\"open\"", "\"state\":\"answered\"")
+            .replace("\"decided_by\":null",
+                "\"decided_by\":\"app\",\"is_user_answer\":true,\"delivery\":\"sent\",\"delivery_note\":\"to the pane\"")
         val q = parseQuestionList(json)!!.items.single()
         assertTrue(q.isUserAnswer)
         assertEquals("sent", q.delivery)
