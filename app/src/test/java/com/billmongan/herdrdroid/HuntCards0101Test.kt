@@ -13,13 +13,18 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.plugins.AppPlugin
+import com.billmongan.herdrdroid.plugins.PluginChecks
+import com.billmongan.herdrdroid.plugins.PluginState
+import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ui.ApprovalForm
 import com.billmongan.herdrdroid.ui.PaneAskCards
+import com.billmongan.herdrdroid.ui.QuestionDeck
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -34,6 +39,30 @@ class HuntCards0101Test {
     @get:Rule val rule = createComposeRule()
 
     private var question = false
+
+    private class QTool(id: String) : AskSide(id) {
+        var page = ""
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            if (" question-queue " !in command) return super.immediate(command, timeoutSeconds, expectedConnection)
+            if ("'info'" in command) return ExecResult(0, """{"v":1,"ok":true,"plugin_id":"herdrdroid.questions","answer_stdin":true}""", "")
+            if ("'list'" in command) return ExecResult(0, page, "")
+            return ExecResult(2, "", "usage")
+        }
+        override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
+            if (" question-queue " !in command) return super.input(command, input, expectedConnection)
+            return ExecResult(0, "QN-00000001 answered by app", "")
+        }
+        fun item(n: Int) = """{"id":"QN-0000000$n","digest":"${"a".repeat(64)}","state":"open","created":$n,"expires":200,
+            |"pane":"p1","private":false,"questions":[{"header":"H","text":"Pick one","options":[{"label":"A"},{"label":"B"}],"free_text":true}]}""".trimMargin()
+        fun list(vararg items: String) = """{"v":1,"now":100,"items":[${items.joinToString()}]}"""
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun AskRig.enableQuestions(tool: QTool) {
+        val field = PluginChecks::class.java.getDeclaredField("states").apply { isAccessible = true }
+        val states = field.get(vm.pluginChecks) as MutableMap<String, Map<AppPlugin, PluginState>>
+        states[tool.server.id] = mapOf(AppPlugin.QUESTIONS to PluginState.Installed("1.0.0", true))
+    }
 
     @Test fun rotationKeepsTheCardsPlacedUnderAQuestion() {
         val rig = AskRig()
@@ -73,29 +102,22 @@ class HuntCards0101Test {
     }
 
     @Test
-    @Config(sdk = [34], qualifiers = "w320dp-h480dp")
-    fun theOpenBatchRowFitsANarrowPhoneWithLargeText() {
-        val rig = AskRig(BatchCode224Test.Tool())
+    @Config(sdk = [34], qualifiers = "w320dp-h640dp")
+    fun questionCardButtonsFitANarrowPhoneWithLargeText() {
+        val tool = QTool("fixture-a")
+        val rig = AskRig(tool)
         try {
-            val vm = rig.vm
-            val batch = vm.waiting.batch
-            val first = "${rig.a.server.id}|p1"
-            val other = "${rig.a.server.id}|p2"
-            rig.a.ask("Q-1")
-            rig.a.ask("Q-2", tab = "other")
-            rig.read()
-            rig.send(rig.row("Q-1") to true, place = first)
-            batch.leave(first)
-            vm.screen = Screen.Agent("p2")
-            batch.enter(other)
+            rig.enableQuestions(tool)
+            tool.page = tool.list(tool.item(1), tool.item(2))
+            runBlocking { rig.vm.waiting.questionRows.round(rig.vm, tool.server.id, tool.server.label) }
             rule.setContent {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
-                    Box(Modifier.size(320.dp, 480.dp)) { ApprovalForm(vm, other, emptyList(), 480.dp) }
+                    Box(Modifier.size(320.dp, 640.dp)) { QuestionDeck(rig.vm) }
                 }
             }
-            for (text in listOf("Open batch", "Do not send")) {
-                val b = rule.onNodeWithText(text).getUnclippedBoundsInRoot()
-                assertTrue("$text $b", b.left >= 0.dp && b.right <= 320.dp && b.bottom - b.top >= 40.dp)
+            for (tag in listOf("question-answer-QN-00000001", "question-later-QN-00000001")) {
+                val b = rule.onNodeWithTag(tag).performScrollTo().getUnclippedBoundsInRoot()
+                assertTrue("$tag $b", b.left >= 0.dp && b.right <= 320.dp && b.bottom - b.top >= 40.dp)
             }
         } finally { rig.close() }
     }
