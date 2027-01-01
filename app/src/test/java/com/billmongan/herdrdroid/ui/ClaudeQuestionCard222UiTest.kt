@@ -28,6 +28,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.TickDisplay
+import com.billmongan.herdrdroid.TickEdit
+import com.billmongan.herdrdroid.TickQueue
+import com.billmongan.herdrdroid.isTickSubmit
+import com.billmongan.herdrdroid.tickState
+import com.billmongan.herdrdroid.herdr.displayChoiceLabel
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
 import com.billmongan.herdrdroid.herdr.QBlock
@@ -130,7 +135,8 @@ class ClaudeQuestionCard222UiTest {
         rule.onNodeWithText("Option 4.2").assertIsEnabled()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unchecked, sending"))
             .performScrollTo().performClick()
-        rule.onNodeWithText("Withdraw Submit").assertIsEnabled().performScrollTo().performClick()
+        rule.onNodeWithText("Submit").assertIsEnabled().performScrollTo().performClick()
+        rule.onNodeWithText("Withdraw Submit").assertDoesNotExist()
         assertEquals(listOf(option, submit), picked)
         rule.runOnIdle { ticks.value = TickDisplay(emptyMap(), emptySet(), null, "Could not confirm Option 4.2") }
         rule.onNodeWithText("Could not confirm Option 4.2").assertExists()
@@ -149,6 +155,51 @@ class ClaudeQuestionCard222UiTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Checked, sending"))
         rule.onNodeWithText("Blue").assertIsEnabled()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Checked"))
+    }
+
+    /** 2.3.24: Next and Submit keep their names before, while and after their ticks are sent, and a second tap sends one. */
+    @Test fun nextKeepsItsNameAndATapTwiceSendsOnce() {
+        assertNextOrSubmitKeepsItsName("/screens/claude/sim/multiselect-q1.ansi", "Next")
+    }
+
+    @Test fun submitOnTheLastTabKeepsItsNameAndATapTwiceSendsOnce() {
+        assertNextOrSubmitKeepsItsName("/screens/claude/captured-2.1.332-four-questions/q4-toggled.txt", "Submit")
+    }
+
+    private fun assertNextOrSubmitKeepsItsName(path: String, action: String) {
+        val screen = requireNotNull(javaClass.getResource(path)).readText()
+        val p = requireNotNull(detectPrompt(screen, true, "claude"))
+        val submit = p.answerRows().single { p.isTickSubmit(it) }
+        assertEquals(action, p.displayChoiceLabel(submit))
+        val sends = mutableListOf<String>()
+        val ticks = mutableStateOf(TickDisplay(emptyMap(), emptySet(), null, null))
+        lateinit var queue: TickQueue<Choice>
+        queue = TickQueue(p.tickState(), { 0L }, changed = {
+            ticks.value = TickDisplay(queue.wanted.ticks, queue.pending.mapTo(mutableSetOf()) { it.key },
+                queue.pending.firstOrNull { it.submit }?.key, null)
+        }) { edit, expected, write -> if (write()) sends += edit.key; expected }
+        rule.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PromptCard(p, agent = "Claude", onChoice = { c ->
+                    queue.add(TickEdit(c.keys, c, submit = p.isTickSubmit(c)))
+                }, onKey = {}, onTypeAnswer = {}, ticks = ticks.value)
+            }
+        }
+        rule.onAllNodesWithText("Withdraw $action").assertCountEquals(0)
+        rule.onNodeWithText(action).assertIsEnabled().performScrollTo().performClick()
+        rule.onNodeWithText(action).assertIsEnabled().performClick()
+        assertEquals(1, queue.pending.count { it.submit })
+        rule.onAllNodesWithText("Withdraw $action").assertCountEquals(0)
+        rule.onNodeWithText(action).assertExists()
+        // While the submit is on its way the label still stands.
+        rule.runOnIdle { ticks.value = TickDisplay(queue.wanted.ticks, setOf(submit.keys), submit.keys, null) }
+        rule.onNodeWithText(action).assertExists()
+        rule.onAllNodesWithText("Withdraw $action").assertCountEquals(0)
+        // After it went the label is unchanged.
+        rule.runOnIdle { ticks.value = TickDisplay(queue.wanted.ticks, emptySet(), null, null) }
+        rule.onNodeWithText(action).assertExists()
+        kotlinx.coroutines.runBlocking { queue.drain() }
+        assertEquals(listOf(submit.keys), sends)
     }
 
     @Test fun aCommandInTheQuestionTextShowsAsItsOwnMonospaceBlock() {

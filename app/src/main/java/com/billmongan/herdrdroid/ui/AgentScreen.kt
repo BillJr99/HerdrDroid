@@ -3200,10 +3200,8 @@ internal fun PromptCard(
                         val row = shownLabel.trimStart()
                         !row.startsWith("[ ]") && row.first() !in "☐◻□"
                     } else null
-                    val withdraw = ticks?.submit == c.keys
-                    val pending = withdraw || ticks?.sending?.contains(c.keys) == true
+                    val pending = ticks?.sending?.contains(c.keys) == true
                     val label = when {
-                        withdraw -> "Withdraw $displayLabel"
                         nativeBox -> option.trimStart().let { it.drop(if (it.startsWith("[")) 3 else 1).trimStart() }
                         else -> option
                     }
