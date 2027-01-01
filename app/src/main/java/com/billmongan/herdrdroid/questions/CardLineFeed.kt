@@ -18,11 +18,11 @@ import androidx.compose.runtime.setValue
  */
 
 /**
- * Lower-case letters and digits of a question, its tail: the same ask from two sources must land on one
- * identity, whatever casing each source used.
+ * Letters and digits of a question, its tail: the same ask from two sources must land on one identity. Case
+ * is kept, because two different questions can differ only in the case of an option or a path.
  */
 internal fun cardQuestionKey(question: String): String =
-    question.filter { it.isLetterOrDigit() }.lowercase().takeLast(80)
+    question.filter { it.isLetterOrDigit() }.takeLast(80)
 
 /** One request of a pane's server queue, as the line sees it. */
 data class CardApproval(

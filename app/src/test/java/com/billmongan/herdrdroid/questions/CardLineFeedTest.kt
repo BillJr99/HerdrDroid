@@ -27,6 +27,22 @@ class CardLineFeedTest {
         assertEquals("$pane|shouldiwrotethereadmetoo", feed.line(key).openId())
     }
 
+    @Test fun twoQuestionsThatDifferOnlyInCaseAreNotOneCard() {
+        val feed = feed()
+        feed.fileDialog(key, pane, "Use /tmp/Foo?", since = 1)
+        feed.fileChat(key, pane, "Use /tmp/foo?", since = 2)
+        // The path's case is the whole difference, so the two asks are two cards.
+        assertEquals(listOf("$pane|usetmpFoo", "$pane|usetmpfoo"), identities(feed, key))
+        assertEquals(2, feed.line(key).openableCount())
+    }
+
+    @Test fun theSameQuestionFromTwoSourcesIsOneCard() {
+        val feed = feed()
+        feed.fileDialog(key, pane, "Ship it?", since = 1)
+        assertFalse(feed.fileChat(key, pane, "Ship it?", since = 2))
+        assertEquals(listOf("$pane|shipit"), identities(feed, key))
+    }
+
     @Test fun aDialogThatLeavesTheScreenKeepsItsWordsAndIsNotAnsweredAgain() {
         val feed = feed()
         feed.fileDialog(key, pane, "Ship it?", since = 1)
