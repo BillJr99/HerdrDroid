@@ -1,7 +1,7 @@
 # Questions
 
 A queue for questions an agent files while it keeps working. The agent writes a question file, gets an id at once,
-and goes on. The app shows the question in Waiting for you. Bill answers there, and the answer is written back into
+and goes on. The app shows the question in Waiting for you. the user answers there, and the answer is written back into
 the question's file. An agent can read the answer with `show`, and acknowledge that it arrived with `ack`.
 
 The tool runs nothing and types into no pane. A choice is recorded; no command is built from it. Answering is refused

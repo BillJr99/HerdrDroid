@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""A question queue for HerdrDroid: an agent files a question, Bill answers it in the app, the agent reads the answer.
+"""A question queue for HerdrDroid: an agent files a question, the user answers it in the app, the agent reads the answer.
 
 It runs nothing and types into no pane. One JSON file a question lives in the plugin's state folder, outside its own
 folder. Answering is refused inside Herdr, tmux and screen and outside an SSH login. That is a convention, not a
@@ -242,7 +242,7 @@ def acts(text):
 
 
 def unsafe(record):
-    """A default that reads as permission to do something is never taken for Bill's answer."""
+    """A default that reads as permission to do something is never taken for the user's answer."""
     for q in record["questions"]:
         labels = [str(o["label"]) for o in q["options"]]
         if q.get("default"):
