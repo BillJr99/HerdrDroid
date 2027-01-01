@@ -47,6 +47,7 @@ import com.billmongan.herdrdroid.herdr.approveAllAsk
 import com.billmongan.herdrdroid.herdr.cardChoiceBlockedReason
 import com.billmongan.herdrdroid.herdr.isTypedAnswerChoice
 import com.billmongan.herdrdroid.questions.ADVICE_BUSY
+import com.billmongan.herdrdroid.questions.ADVICE_LATE
 import com.billmongan.herdrdroid.questions.ADVICE_SOON
 import com.billmongan.herdrdroid.questions.ADVICE_WAITING
 import com.billmongan.herdrdroid.questions.ADVICE_OFF
@@ -77,10 +78,21 @@ internal class QuestionAdviceSource(
     @Composable fun menu(p: Prompt): QuestionAdvice? {
         val advice = prompt(p) ?: pickerAdvice(p)
         if (advice == null && refreshPermission != null && com.billmongan.herdrdroid.asksPermission(p)) {
-            LaunchedEffect(this, p) {
-                while (true) {
-                    refreshPermission.invoke(p)
-                    kotlinx.coroutines.delay(1_000)
+            val status = note(p)
+            if (status == null || status == ADVICE_LATE || status.startsWith("No recommendation yet:") ||
+                (status != ADVICE_BUSY && status.adviceClockRuns())) {
+                LaunchedEffect(this, p) {
+                    // Check promptly for two minutes, then leave late replies to the regular sync after ten.
+                    kotlinx.coroutines.withTimeoutOrNull(600_000L) {
+                        repeat(60) {
+                            refreshPermission.invoke(p)
+                            kotlinx.coroutines.delay(2_000)
+                        }
+                        repeat(32) {
+                            refreshPermission.invoke(p)
+                            kotlinx.coroutines.delay(15_000)
+                        }
+                    }
                 }
             }
         }
