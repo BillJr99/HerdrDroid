@@ -578,10 +578,6 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
     fun lineOf(serverId: String, pane: Pane, panes: List<Pane>): String? = rows[serverId].orEmpty().let { all ->
         if (vm.locked || all.isEmpty() || !fresh(serverId)) null else askLine(all.filterNot(::busy), pane, panes, System.currentTimeMillis())
     }
-    /** The requests that the queue took an answer of ours for, until the form has asked. */
-    private val taken = HashSet<String>()
-    fun took(row: AskRow): Boolean = taken.remove(row.noteKey)
-
     /** Reads all of a shortened command, for exactly the request that is on screen. */
     fun openWhole(row: AskRow) {
         if (vm.locked || !row.item.cut || row.key in whole || busy(row)) return
@@ -612,7 +608,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
      * Returns what came of each row, by its key; none when another send is on its way or [code] is no code; null when the server's
      * tool does not know such an answer, so that nothing was decided.
      */
-    suspend fun answerWithCode(serverId: String, picks: List<Pair<AskRow, Boolean>>, code: String): Map<String, String>? {
+    suspend fun answerWithCode(serverId: String, picks: List<Pair<AskRow, Boolean>>, code: String, onTaken: (String) -> Unit = {}): Map<String, String>? {
         if (coding[serverId] == true || picks.isEmpty() || !Regex("[0-9]{6}").matches(code)) return emptyMap()
         val stopped = picks.mapNotNull { (row, yes) -> (refusal(row, yes) ?: "It is being answered already.".takeIf { busy(row) })?.let { note(row, it); row.key to it } }.toMap()
         val client = vm.clientFor(serverId)
@@ -650,7 +646,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             val ends = go.map { (row, yes) -> r?.let { answeredExit(it, row.item.id, yes) } }
             return when {
                 ends.any { it != null } -> stopped + go.zip(ends).associate { (pick, exit) ->
-                    pick.first.key to outcome(pick.first, pick.second, exit, client, connection, words = if (batchCode) null else r?.let { answeredText(it, pick.first.item.id) }) }
+                    pick.first.key to outcome(pick.first, pick.second, exit, client, connection, words = if (batchCode) null else r?.let { answeredText(it, pick.first.item.id) }) { onTaken(pick.first.key) } }
                 r?.exit == NO_CHANNEL -> all(ASK_NO_PLACE)
                 r == null || r.exit < 0 -> all("The code was sent, but no answer to it came back. The list is read again. Use a new code for what is still here.", uncertain = true)
                 batchCode -> all(ASK_UNSURE, uncertain = true)
@@ -695,7 +691,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
      * Sends one decision, once. 2.3.4: when the computer says that the request changed, nothing was decided: the list is
      * read again, and the same request goes with its new digest, at most [RESENDS] times. What came of it, or null when one is already on its way.
      */
-    suspend fun settle(row: AskRow, approve: Boolean, hold: Int? = null): String? {
+    suspend fun settle(row: AskRow, approve: Boolean, hold: Int? = null, onTaken: () -> Unit = {}): String? {
         if (busy(row)) return null
         if (row.batchCode && approve) return ASK_CODE
         refusal(row, approve)?.let {
@@ -723,18 +719,18 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             // 2.3.4: with no free channel nothing was sent, so that is no try.
             if (hold != null && r?.exit == NO_CHANNEL) { chat.hold(row, approve, hold); null }
             else if (hold != null && (r == null || r.exit < 0) && hold + 1 < TRIES) { chat.hold(row, approve, hold + 1); null }
-            else outcome(row, approve, r?.exit, client, connection, again = (hold ?: 0) > 0)
+            else outcome(row, approve, r?.exit, client, connection, again = (hold ?: 0) > 0, onTaken = onTaken)
         }
     }
 
     /** What the tool's answer to a decision means for [row]. [again]: an earlier try may have arrived. [words]: the tool's own. */
-    suspend fun outcome(row: AskRow, approve: Boolean, exit: Int?, client: com.billmongan.herdrdroid.herdr.Herdr, connection: Any, again: Boolean = false, words: String? = null): String {
+    suspend fun outcome(row: AskRow, approve: Boolean, exit: Int?, client: com.billmongan.herdrdroid.herdr.Herdr, connection: Any, again: Boolean = false, words: String? = null, onTaken: () -> Unit = {}): String {
         // A list read that began before this may still have the row.
         decided(row.serverId)
         val by = if (exit != ALREADY_EXIT) null else
             try { parseAskList(client.askQueueList(connection).out)?.decided?.get(row.item.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         val mine = exit == 0 || again && by?.by == "app" && by.approved == approve
-        if (mine) taken += row.noteKey
+        if (mine) onTaken()
         val text = when {
             mine -> words ?: if (approve) APPROVED else DENIED
             exit == CHANGED_EXIT -> changed(row)

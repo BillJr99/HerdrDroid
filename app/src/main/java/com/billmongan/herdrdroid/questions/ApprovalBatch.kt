@@ -26,6 +26,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -312,14 +313,18 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
             if (!frozen) transition(without(some.filter { s -> go.none { it.row.noteKey == s.row.noteKey } }))
             if (go.isEmpty()) return@sendCode
             // Null only when the queue's own tool knows no such answer; an empty map when nothing was sent.
-            val came = waiting.answerWithCode(server, go.map { it.row to it.approve }, checked) ?: throughPlugin(server, go, checked)
+            // Receipts belong only to this call. Lock or cancellation discards them with its coroutine.
+            val accepted = mutableSetOf<String>()
+            val came = waiting.answerWithCode(server, go.map { it.row to it.approve }, checked) { accepted += it }
+                ?: throughPlugin(server, go, checked) { accepted += it }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val refused = came.values.firstOrNull { CODE_REFUSED in it }
             if (refused != null) codeNote = if (go.first().row.batchCode) "Code refused. Nothing sent.$KEPT" else refused.removeSuffix(KEPT) + KEPT
             // 2.3.5: the code never left the phone, so the answers still wait for one, and its box stays open.
             else if (go.all { came[it.row.key] in NOT_SENT }) codeNote = CODE_NOT_SENT
             else {
                 transition(without(go))
-                keep(go.map { AskResult(it.row, it.approve, came[it.row.key] ?: ASK_ON_ITS_WAY, waiting.took(it.row)) })
+                keep(go.map { AskResult(it.row, it.approve, came[it.row.key] ?: ASK_ON_ITS_WAY, it.row.key in accepted) })
             }
         }
     }
@@ -419,10 +424,11 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         val batchCode = answers.any { it.row.batchCode }
         if (batchCode && answers.any { it.approve }) return emptyList()
         if (batchCode || !waiting.needsCode(server)) for (a in answers) {
-            val said = waiting.chat.settle(a.row, a.approve)
+            var done = false
+            val said = waiting.chat.settle(a.row, a.approve) { done = true }
             // The computer takes none of them without a code, so the others are not even tried.
             if (!batchCode && said == ASK_CODE) return out
-            out += AskResult(a.row, a.approve, said ?: if (waiting.chat.heldFor(a.row) != null) ASK_KEPT else ASK_ON_ITS_WAY, waiting.took(a.row))
+            out += AskResult(a.row, a.approve, said ?: if (waiting.chat.heldFor(a.row) != null) ASK_KEPT else ASK_ON_ITS_WAY, done)
         }
         return out
     }
@@ -431,7 +437,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
      * The same answers and code through the Approvals plugin, where the app can't give the queue a code itself: the
      * plugin's own settings say what the tool is called there. What came of each, by row key.
      */
-    private suspend fun throughPlugin(server: String, answers: List<AskAnswer>, code: String): Map<String, String> {
+    private suspend fun throughPlugin(server: String, answers: List<AskAnswer>, code: String, onTaken: (String) -> Unit): Map<String, String> {
         val stopped = answers.mapNotNull { a -> (if (waiting.busy(a.row)) ASK_ON_ITS_WAY else waiting.refusal(a.row, a.approve))?.let { a.row.key to it } }.toMap()
         val go = answers.filter { it.row.key !in stopped }
         if (go.isEmpty()) return stopped
@@ -450,7 +456,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
             stopped + go.associate { a ->
                 val o = by[a.row.item.id]
                 a.row.key to when (o?.optString("outcome")) {
-                    if (a.approve) "approved" else "denied" -> waiting.outcome(a.row, a.approve, 0, client, connection)
+                    if (a.approve) "approved" else "denied" -> waiting.outcome(a.row, a.approve, 0, client, connection) { onTaken(a.row.key) }
                     "refused" -> ("It was not answered. The computer says: " + inertLine(o.optString("text"))).also { waiting.note(a.row, it) }
                     else -> ASK_UNSURE.also { waiting.note(a.row, it) }
                 }
