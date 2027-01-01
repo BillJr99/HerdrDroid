@@ -23,6 +23,7 @@ import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginChecks
 import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.pluginChecks
+import com.billmongan.herdrdroid.questions.QuestionAnswer
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ui.ApprovalForm
 import com.billmongan.herdrdroid.ui.PaneAskCards
@@ -122,6 +123,39 @@ class HuntCards0101Test {
                 val b = rule.onNodeWithTag(tag).performScrollTo().getUnclippedBoundsInRoot()
                 assertTrue("$tag $b", b.left >= 0.dp && b.right <= 320.dp && b.bottom - b.top >= 40.dp)
             }
+        } finally { rig.close() }
+    }
+
+    @Test fun oneBadQuestionDoesNotDropTheGoodOnes() {
+        val tool = QTool("fixture-a")
+        val rig = AskRig(tool)
+        try {
+            rig.enableQuestions(tool)
+            tool.page = tool.list(tool.item(1), """{"id":"QN-00000002","digest":"${"a".repeat(64)}","state":"open","created":2,
+                |"expires":200,"pane":"p1","private":false,"questions":[]}""".trimMargin())
+            runBlocking { rig.vm.waiting.questionRows.round(rig.vm, tool.server.id, tool.server.label) }
+            assertTrue(rig.vm.waiting.questionRows.visible().isNotEmpty())
+        } finally { rig.close() }
+    }
+
+    @Test fun answeringOnOneServerMovesTheDeckToTheOther() {
+        val first = QTool("fixture-a")
+        val second = QTool("fixture-b")
+        val rig = AskRig(first, second)
+        try {
+            rig.enableQuestions(first)
+            rig.enableQuestions(second)
+            first.page = first.list(first.item(1))
+            second.page = second.list(second.item(2))
+            runBlocking {
+                rig.vm.waiting.questionRows.round(rig.vm, first.server.id, first.server.label)
+                rig.vm.waiting.questionRows.round(rig.vm, second.server.id, second.server.label)
+            }
+            val deck = rig.vm.waiting.questionRows
+            assertEquals(2, deck.visible().size)
+            val shown = deck.shown(deck.visible())!!
+            runBlocking { rig.vm.sendQuestionAnswer(shown.serverId, shown.item, listOf(QuestionAnswer(0, "A", null))) }
+            assertEquals(1, deck.visible().size)
         } finally { rig.close() }
     }
 
