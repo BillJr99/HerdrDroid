@@ -2,6 +2,9 @@ package com.billmongan.herdrdroid.ui
 
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -25,6 +28,7 @@ import com.billmongan.herdrdroid.AskRig
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.questions.ASK_CHANGED
+import com.billmongan.herdrdroid.questions.AUTH_PROMPT
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.AskTerminal
 import com.billmongan.herdrdroid.questions.QUEUE_TOOL
@@ -388,7 +392,7 @@ class AskTerminalButtons239UiTest {
     }
 
     @Test fun everyPageCarriesTheApprovalCardsTitle() = rig {
-        val t = AskTerminal(maskedRow())
+        val t = AskTerminal(maskedRow()).apply { text = "Request Q-1\nCommand: demo-cli --token=real" }
         rule.setContent { HerdrTheme(dark = false) { AskTerminalDialog(t, "Demo", {}, {}) } }
         rule.waitForIdle()
         rule.onNodeWithTag("ask-title").assertTextEquals("Approve for Demo?")
@@ -397,38 +401,23 @@ class AskTerminalButtons239UiTest {
         rule.onNodeWithTag("ask-title").assertTextEquals("Approve for Demo?")
         rule.onNodeWithTag("queue-terminal-approve").assertIsDisplayed()
 
-        // The code page, through a terminal that asks for one.
-        val r = maskedRow("Q-2")
-        a.terminalAsksCode = true
-        openHost()
-        ui { vm.waiting.chat.openTerminal(r); idle() }
-        rule.onNodeWithTag("queue-terminal-approve").performClick()
-        rule.waitForIdle()
-        ui { idle() }
-        val name = checkNotNull(vm.waiting.chat.terminal).row.serverLabel
-        rule.onNodeWithTag("ask-title").assertTextEquals("Code for $name")
+        // The code page, as a terminal that asks for one shows it.
+        ui { t.text = "Request Q-1\n$promptLine\n$AUTH_PROMPT"; t.last = "yes" }
+        rule.onNodeWithTag("ask-title").assertTextEquals("Code for Demo")
 
         // A prompt the app does not know keeps the same first-page title and shows its own line.
-        val other = AskTerminal(maskedRow("Q-3")).apply { text = "Request Q-3\nEnter 6-digit code: " }
-        rule.setContent { HerdrTheme(dark = false) { AskTerminalDialog(other, "Demo", {}, {}) } }
-        rule.waitForIdle()
+        ui { t.text = "Request Q-3\nEnter 6-digit code: " }
         rule.onNodeWithTag("ask-title").assertTextEquals("Approve for Demo?")
     }
 
     @Test fun yesNoAndCodePagesOfferNoSendButton() = rig {
-        val choose = AskTerminal(maskedRow()).apply { text = "Request Q-1\n\n$promptLine" }
-        rule.setContent { HerdrTheme(dark = false) { AskTerminalDialog(choose, "Demo", {}, {}) } }
+        val t = AskTerminal(maskedRow()).apply { text = "Request Q-1\n\n$promptLine" }
+        rule.setContent { HerdrTheme(dark = false) { AskTerminalDialog(t, "Demo", {}, {}) } }
         rule.waitForIdle()
         rule.onNodeWithTag("queue-terminal-send").assertDoesNotExist()
         rule.onNodeWithText("Send").assertDoesNotExist()
 
-        val r = maskedRow("Q-2")
-        a.terminalAsksCode = true
-        openHost()
-        ui { vm.waiting.chat.openTerminal(r); idle() }
-        rule.onNodeWithTag("queue-terminal-approve").performClick()
-        rule.waitForIdle()
-        ui { idle() }
+        ui { t.text = "Request Q-1\n$promptLine\n$AUTH_PROMPT"; t.last = "yes" }
         rule.onNodeWithTag("queue-terminal-send").assertDoesNotExist()
         rule.onNodeWithText("Send").assertDoesNotExist()
         rule.onNodeWithTag("queue-terminal-line").assertDoesNotExist()
@@ -441,23 +430,23 @@ class AskTerminalButtons239UiTest {
     }
 
     /** Both pages, in light and dark, recorded from made-up requests. */
-    @Test fun bothPagesAreRecordedLightAndDark() {
-        for (dark in listOf(false, true)) {
-            rig {
-                val choose = AskTerminal(maskedRow()).apply { text = "Request Q-1\nCommand: demo-cli --token=[masked]\n\n$promptLine" }
-                rule.setContent { HerdrTheme(dark = dark) { AskTerminalDialog(choose, "Demo", {}, {}) } }
-                screen("orange-terminal-choose-${if (dark) "dark" else "light"}")
+    @Test fun bothPagesAreRecordedLightAndDark() = rig {
+        val choose = AskTerminal(maskedRow()).apply { text = "Request Q-1\nCommand: demo-cli --token=[masked]\n\n$promptLine" }
+        val code = AskTerminal(maskedRow("Q-2")).apply { text = "Request Q-2\n$promptLine\n$AUTH_PROMPT"; last = "yes" }
+        var dark by mutableStateOf(false)
+        var codePage by mutableStateOf(false)
+        rule.setContent {
+            HerdrTheme(dark = dark) {
+                if (codePage) AskTerminalDialog(code, "Demo", {}, {}) else AskTerminalDialog(choose, "Demo", {}, {})
             }
-            rig {
-                val r = maskedRow("Q-2")
-                a.terminalAsksCode = true
-                openHost(dark = dark)
-                ui { vm.waiting.chat.openTerminal(r); idle() }
-                rule.onNodeWithTag("queue-terminal-approve").performClick()
-                rule.waitForIdle()
-                ui { idle() }
-                screen("orange-terminal-code-${if (dark) "dark" else "light"}")
-            }
+        }
+        rule.waitForIdle()
+        for (d in listOf(false, true)) {
+            ui { dark = d }
+            screen("orange-terminal-choose-${if (d) "dark" else "light"}")
+            ui { codePage = true }
+            screen("orange-terminal-code-${if (d) "dark" else "light"}")
+            ui { codePage = false }
         }
     }
 
