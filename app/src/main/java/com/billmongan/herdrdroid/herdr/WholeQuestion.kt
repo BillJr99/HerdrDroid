@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.ui.QuestionText
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -90,3 +91,42 @@ private fun showsPartOf(rows: List<String>, q: LoggedQuestion): Boolean {
 private const val MIN_WORDS = 15
 private const val HEAD = 20
 private const val TAIL = 40
+
+/**
+ * The text the card really draws for [this] prompt: its question (the log's wording when the card carries it), the step
+ * titles, every block, and each choice's label and note ([PromptQuestion] and [PromptCard]). White space and line wraps
+ * are ignored by [drawsWholeQuestion], so only words that never appear count as missing.
+ */
+private fun Prompt.drawnText(): String = buildString {
+    append(displayQuestion())
+    val parts = displayParts()
+    parts.tabs.forEach { append('\n').append(QuestionText.title(it.title)) }
+    parts.blocks.forEach { append('\n').append(it.text) }
+    choices.forEach { c ->
+        append('\n').append(displayChoiceLabel(c))
+        displayChoiceNote(c)?.let { append('\n').append(it) }
+    }
+}
+
+/**
+ * hd-question-twice-0101: whether the card already draws all of [q]: its question, every label and every non-blank
+ * description. The whole-question box is only needed when something is missing or clipped.
+ */
+/**
+ * hd-question-twice-0101: the logged question the card does not already draw, or null when it has all of it. Used where
+ * no screen proof is wanted (the entry card and the chat both draw this one card).
+ */
+internal fun wholeMissingFrom(card: Prompt?, ask: LoggedAsk): LoggedQuestion? {
+    val q = ask.questions.singleOrNull() ?: return null
+    return q.takeUnless { card?.drawsWholeQuestion(q) == true }
+}
+
+internal fun Prompt.drawsWholeQuestion(q: LoggedQuestion): Boolean {
+    val text = flat(drawnText())
+    if (flat(q.question) !in text) return false
+    q.labels.indices.forEach { i ->
+        if (flat(q.labels[i]) !in text) return false
+        q.descriptions.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { if (flat(it) !in text) return false }
+    }
+    return true
+}
