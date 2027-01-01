@@ -121,12 +121,15 @@ internal fun parseQuestionList(json: String): QuestionList? = runCatching {
     val parsed = all.mapNotNull { row ->
         val id = row.text("id").takeIf { QUESTION_ID.matches(it) } ?: return@mapNotNull null
         val digest = row.text("digest").takeIf { QUESTION_DIGEST.matches(it) } ?: return@mapNotNull null
-        val prompts = row.optJSONArray("questions")?.let { arr -> (0 until arr.length()).mapNotNull { prompt(arr.optJSONObject(it)) } }
-        if (prompts.isNullOrEmpty() || prompts.size != row.optJSONArray("questions")?.length()) return@mapNotNull null
+        val promptsJson = row.optJSONArray("questions")
+        val prompts = promptsJson?.let { arr -> (0 until arr.length()).mapNotNull { prompt(arr.optJSONObject(it)) } }
+        if (prompts.isNullOrEmpty() || prompts.size != promptsJson.length()) return@mapNotNull null
+        val answersJson = row.optJSONArray("answers")
+        val answers = answersJson?.let { arr -> (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i) }.map(::answer) }.orEmpty()
         QuestionItem(
             id, digest, row.text("pane"), row.text("tab"), row.text("agent"), row.text("card"),
             row.optBoolean("holds_work", false), row.optLong("created"), row.optLong("expires"), row.text("state"),
-            prompts, row.optJSONArray("answers")?.let { arr -> (0 until arr.length()).mapNotNull { answer(it.let { i -> arr.optJSONObject(i) }) }.orEmpty(),
+            prompts, answers,
             row.text("decided_by").ifEmpty { null }, row.optBoolean("delivered", false), row.optBoolean("acked", false),
             row.optBoolean("private", false),
         )

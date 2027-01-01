@@ -130,7 +130,7 @@ internal fun QuestionField(index: Int, q: QuestionPrompt, draft: QuestionDraft, 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("question-field-$index")) {
         Text(q.header, color = Palette.Ink, fontSize = 14.sp)
         Text(q.text, color = Palette.Muted, fontSize = 13.sp)
-        q.options.forEach { option ->
+        q.options.forEach { option -> key(option.label) {
             Row(modifier = Modifier.fillMaxWidth()) {
                 if (q.multi) {
                     Checkbox(checked = option.label in draft.picks[index].orEmpty(),
@@ -146,7 +146,7 @@ internal fun QuestionField(index: Int, q: QuestionPrompt, draft: QuestionDraft, 
                     color = Palette.Ink, fontSize = 13.sp)
                 if (option.description.isNotBlank()) Text(" - " + option.description, color = Palette.Muted, fontSize = 12.sp)
             }
-        }
+        } }
         if (q.freeText) OutlinedTextField(value = draft.texts[index].orEmpty(), onValueChange = { change(draft.copy(texts = draft.texts + (index to it))) },
             label = { Text("Or type an answer") }, modifier = Modifier.fillMaxWidth().testTag("question-text-$index"))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
