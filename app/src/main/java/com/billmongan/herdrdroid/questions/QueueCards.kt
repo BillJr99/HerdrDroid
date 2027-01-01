@@ -52,7 +52,7 @@ internal class AskTerminal(val row: AskRow, val connection: Any? = null) {
         if (!running || codeSent) return TerminalStep.WAIT
         if (askTerminalPromptReady(text)) return if (last.isEmpty()) TerminalStep.CHOOSE else TerminalStep.WAIT
         val tail = text.substringAfterLast('\n').trimEnd()
-        if (tail == AUTH_PROMPT || last.isNotEmpty() && tail.endsWith(AUTH_PROMPT)) return if (last.isEmpty()) TerminalStep.WAIT else TerminalStep.CODE
+        if (tail.endsWith(AUTH_PROMPT)) return if (last.isEmpty()) TerminalStep.WAIT else TerminalStep.CODE
         if (tail.isBlank() || ASK_TERMINAL_PROMPT.startsWith(tail) || AUTH_PROMPT.startsWith(tail) ||
             tail.startsWith(ASK_TERMINAL_PROMPT)) return TerminalStep.WAIT
         return TerminalStep.OTHER
@@ -71,7 +71,10 @@ internal class AskTerminal(val row: AskRow, val connection: Any? = null) {
                 if (word.length != 6 || word.any { it !in '0'..'9' }) return
                 codeSent = true
             }
-            TerminalStep.OTHER -> if (last.isEmpty() && word in listOf("yes", "no")) last = word
+            TerminalStep.OTHER -> {
+                if (last.isEmpty() && word.lowercase() in listOf("yes", "no")) last = word.lowercase()
+                if (word.length == 6 && word.all { it in '0'..'9' }) codeSent = true
+            }
         }
         line = ""
         write(word)

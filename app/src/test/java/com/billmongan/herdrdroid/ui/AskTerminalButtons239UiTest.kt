@@ -149,7 +149,9 @@ class AskTerminalButtons239UiTest {
         val no = "no: demo-tool decide Q-1 deny"
         val hint = "To answer, with the code from your authenticator: demo-tool answer CODE yes 1"
         val request = "Request Q-1\n$yes\nCommand:\n    $yes\n    $no\n    $hint"
-        assertEquals(request, com.billmongan.herdrdroid.questions.terminalRequest("$request\n$yes\n$no\n$hint\n\n$promptLine", "demo-tool"))
+        val shown = "$request\n$yes\n$no\n$hint\n\n$promptLine"
+        assertEquals(request, com.billmongan.herdrdroid.questions.terminalRequest(shown, "demo-tool"))
+        assertEquals("$request\nOther prompt:", com.billmongan.herdrdroid.questions.terminalRequest(shown + "\nOther prompt: ", "demo-tool"))
     }
 
     @Test fun wrongCodeStartsFreshWithoutReusingIt() = rig {
@@ -164,6 +166,7 @@ class AskTerminalButtons239UiTest {
         rule.onNodeWithTag("queue-terminal-code").performTextInput("123456")
         rule.onNodeWithTag("queue-terminal-confirm").performClick()
         ui { idle() }
+        rule.onNodeWithTag("queue-terminal-error").assertTextEquals("Nothing was approved. The code was wrong, expired or already used. Try again with a new code.")
         rule.onNodeWithTag("queue-terminal-retry").performClick()
         ui { idle() }
         assertEquals(2, a.terminals.size)

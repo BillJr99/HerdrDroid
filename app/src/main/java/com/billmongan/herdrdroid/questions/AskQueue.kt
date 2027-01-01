@@ -190,9 +190,12 @@ internal fun terminalRequest(text: String, tool: String = QUEUE_TOOL): String {
     val name = Regex.escape(tool)
     val decision = Regex(""" {0,3}(yes|no): +$name decide [\w.-]+ (approve|deny)(?: --digest [\da-fA-F]+)? *""")
     val answer = Regex(""" {0,3}To answer, with the code[^:\n]*: +$name answer CODE yes \d+ *""")
-    return text.substring(0, split).lines().dropLastWhile { line ->
+    val request = text.substring(0, split).lines().dropLastWhile { line ->
         line.isBlank() || decision.matches(line) || answer.matches(line)
     }.joinToString("\n")
+    val rest = text.substring(split + 1 + ASK_TERMINAL_PROMPT.length).trim()
+    return if (rest.isEmpty() || rest == "yes" || rest == "no" || rest.endsWith(AUTH_PROMPT)) request
+    else "$request\n$rest"
 }
 
 /**
