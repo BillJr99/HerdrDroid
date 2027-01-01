@@ -62,6 +62,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.billmongan.herdrdroid.Screen
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.questions.ASK_MASKED
@@ -77,7 +80,7 @@ import com.billmongan.herdrdroid.questions.inertLine
 
 /*
  * 2.2.33: the approval queue's requests as questions with choices, the same in a chat and on the questions page. 2.3.0:
- * each is a card of its own, all of them are there at once, and a tap on an answer sends it. Everything on a card comes
+ * each is a card of its own. A tap selects an answer for batch servers and sends it on older ones. Everything on a card comes
  * from the queue's own list and is drawn as plain characters ([inert]).
  */
 
@@ -87,14 +90,55 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, m
     val batch = vm.waiting.batch
     val cards = (rows + batch.leftOver(place, rows)).sortedBy { it.item.created }
     val coding = batch.pendingAt(place).isNotEmpty()
-    if (cards.isEmpty() && !coding) return
-    // The box for the code is under what scrolls, so it is in view whichever card was tapped.
-    val room = if (coding) maxHeight / 2 else maxHeight
-    Column(Modifier.testTag("ask-form")) {
-        Column(Modifier.heightIn(max = room).verticalScroll(rememberScrollState()).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (cards.isEmpty() && !coding && !batch.frozen) return
+    // Measure the controls first. Only the cards take the remaining height above the keyboard.
+    Column(Modifier.heightIn(max = maxHeight).testTag("ask-form")) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             cards.forEach { r -> key(r.key) { AskCard(vm, place, r, open = r in rows) } }
         }
-        if (coding) Box(Modifier.heightIn(max = room).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) { AskCode(vm, place, rows) }
+        ApprovalControls(vm, place, rows, maxHeight)
+    }
+}
+
+/** The same controls in a chat, the sheet over it and Waiting on you. */
+@Composable
+internal fun ApprovalControls(vm: AppViewModel, place: String, rows: List<AskRow>, room: Dp) {
+    val batch = vm.waiting.batch
+    if (vm.locked) return
+    val first = batch.pending.firstOrNull()?.row
+    val local = batch.pendingAt(place).isNotEmpty()
+    if (first != null && (local || batch.frozen)) {
+        Box(Modifier.heightIn(max = room / 2).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
+            if (local) AskCode(vm, place, rows)
+            else {
+                val pane = vm.waiting.chat.paneFor(first)?.takeIf {
+                    vm.current?.id == first.serverId && batch.pendingAt("${first.serverId}|${it.id}").isNotEmpty()
+                }
+                val name = pane?.let { inertLine(it.tabName) } ?: "Waiting on you"
+                Column {
+                    Text("A batch waits for your code in $name.", color = Palette.Ink, modifier = Modifier.polite())
+                    Row(Modifier.fillMaxWidth()) {
+                        TextButton({ vm.waitingSheet = false; vm.screen = pane?.let { Screen.Agent(it.id) } ?: Screen.Questions }, Modifier.weight(1f)) {
+                            Text("Open batch")
+                        }
+                        TextButton(batch::stopCode, Modifier.weight(1f), enabled = !batch.busy) { Text("Do not send") }
+                    }
+                }
+            }
+        }
+    } else if (first == null && rows.any { it.batchCode }) {
+        val shown = batch.selection(rows)
+        val count = shown.answers.size
+        val label = if (count == 1) "Send 1 answer" else "Send $count answers"
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            // Measure the button at this width and font scale even before the first tap.
+            Button({}, Modifier.fillMaxWidth().alpha(0f).clearAndSetSemantics {}, enabled = false) {
+                Text("Send ${rows.size.coerceAtLeast(2)} answers")
+            }
+            if (count > 0) Button(onClick = { batch.sendMarked(place, rows, shown) }, enabled = !batch.busy,
+                modifier = Modifier.fillMaxWidth().testTag("send-marked")) { Text(label) }
+        }
     }
 }
 
@@ -139,8 +183,18 @@ internal fun AskCode(vm: AppViewModel, place: String, rows: List<AskRow>) {
     val coding = batch.pendingAt(place)
     val server = coding.firstOrNull()?.row ?: return
     val more = coding.map { it.row.serverId to it.row.serverLabel }.distinct().drop(1).map { it.second }
-    val others = rows.any { it.serverId == server.serverId && !batch.onItsWay(it) && !batch.putOff(it) && vm.waiting.chat.heldFor(it) == null }
-    key(server.serverId) { FormCard("code") { CodePage(server.serverLabel, coding.count { it.row.serverId == server.serverId }, more, others, batch.busy, batch.codeNote,
+    val answers = coding.filter { it.row.serverId == server.serverId }
+    val others = !batch.frozen && !server.batchCode && rows.any { it.serverId == server.serverId && !batch.onItsWay(it) && !batch.putOff(it) && vm.waiting.chat.heldFor(it) == null }
+    key(server.serverId) { FormCard(answers) {
+        if (batch.frozen) {
+            val approvals = answers.count { it.approve }
+            Title("Approve $approvals, deny ${answers.size - approvals}")
+            answers.forEach {
+                val verb = if (it.approve) "Approve" else "Deny"
+                Text("$verb: ${inertLine(it.row.item.summary)}", color = Palette.Ink, fontSize = 14.sp)
+            }
+        }
+        CodePage(server.serverLabel, answers.size, more, others, batch.busy, batch.codeNote,
         batch.digits(server.serverId), { batch.type(server.serverId, it) }, batch::stopCode) } }
 }
 
@@ -174,6 +228,7 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, now: Lo
     val whole = waiting.wholeOf(row)
     val batch = waiting.batch
     val busy = batch.sending(row) || waiting.busy(row)
+    val enabled = !busy && !batch.frozen
     // What is only recommended has its mark and its outline, and no tick: that is for what you chose.
     val pick = batch.chosen(row)
     val private = item.command.isBlank()
@@ -235,17 +290,17 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, now: Lo
         val no = suggested.takeIf { hint?.approve == false }
         val who = "$name on ${row.serverLabel}"
         // A choice that waits for its code says how far it is.
-        fun under(answer: AskPick, does: String) = if (pick != answer || failed != null) does else if (busy) "Sending…" else if (batch.onItsWay(row)) "It goes out with the code" else "Nothing is sent yet. Tap to send"
-        if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, !busy, "ask-terminal", "answer 1 of 3. Approve in a terminal for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { waiting.chat.openTerminal(row) }
-        else AskChoice("Approve", under(AskPick.YES, "It may run this once"), pick == AskPick.YES, !busy, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { onPick(AskPick.YES) }
-        AskChoice("Deny", under(AskPick.NO, "It is not run"), pick == AskPick.NO, !busy, "ask-deny", "answer 2 of 3. Deny for $who", no, mark.takeIf { no != null }, lead && no != null) { onPick(AskPick.NO) }
-        AskChoice("Not now", "Nothing is sent. It asks again later", false, !busy, "ask-later", "answer 3 of 3. Not now for $who") { onPick(AskPick.LATER) }
+        fun under(answer: AskPick, does: String) = if (pick != answer || failed != null) does else if (busy) "Sending…" else if (batch.onItsWay(row)) "It goes out with the code" else if (row.batchCode) "Selected. Tap Send to confirm." else "Nothing is sent yet. Tap to send"
+        if (terminal) AskChoice("Approve in a terminal", "It may run this once", false, enabled, "ask-terminal", "answer 1 of 3. Approve in a terminal for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { waiting.chat.openTerminal(row) }
+        else AskChoice("Approve", under(AskPick.YES, "It may run this once"), pick == AskPick.YES, enabled, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { onPick(AskPick.YES) }
+        AskChoice("Deny", under(AskPick.NO, "It is not run"), pick == AskPick.NO, enabled, "ask-deny", "answer 2 of 3. Deny for $who", no, mark.takeIf { no != null }, lead && no != null) { onPick(AskPick.NO) }
+        AskChoice("Not now", "Nothing is sent. It asks again later", false, enabled, "ask-later", "answer 3 of 3. Not now for $who") { onPick(AskPick.LATER) }
     }
     // 2.3.4: its room is there from the start, so the button moves nothing when the advice comes.
     val recommended = hint?.takeIf { it.coordinator && !it.odd && !(it.approve && terminal) }
-    if (recommended != null) SendRecommended(if (recommended.approve) "Approve" else "Deny", !busy && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
+    if (recommended != null && !row.batchCode) SendRecommended(if (recommended.approve) "Approve" else "Deny", enabled && !batch.onItsWay(row), recommended) { onPick(if (recommended.approve) AskPick.YES else AskPick.NO) }
     // 2.3.5: grey and not empty, and only while advice is on its way.
-    else if (hint == null && (advice?.startsWith(ADVICE_WAITING) == true || advice == ADVICE_SOON)) Button(onClick = {}, enabled = false, shape = RoundedCornerShape(14.dp),
+    else if (!row.batchCode && hint == null && (advice?.startsWith(ADVICE_WAITING) == true || advice == ADVICE_SOON)) Button(onClick = {}, enabled = false, shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("recommended-soon")) { Text("Send recommended: none yet", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
 }
 
@@ -333,6 +388,7 @@ private fun CodePage(server: String, answers: Int, more: List<String>, others: B
     val (value, change) = atEnd(digits, onDigits)
     BasicTextField(
         value, change,
+        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
         enabled = !busy, singleLine = true, cursorBrush = SolidColor(Color.Transparent),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
         modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { password(); contentDescription = "6-digit code for $server, ${digits.length} of 6 typed" }.testTag("code-field"),
@@ -342,7 +398,7 @@ private fun CodePage(server: String, answers: Int, more: List<String>, others: B
                     val next = i == digits.length && !busy
                     Box(Modifier.weight(1f).heightIn(min = 52.dp).background(Palette.Code, RoundedCornerShape(10.dp))
                         .border(if (next) 2.dp else 1.dp, if (next) Palette.Blue else Palette.Line, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                        Text(digits.getOrNull(i)?.toString().orEmpty(), color = Palette.Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(if (i < digits.length) "•" else "", color = Palette.Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
             }

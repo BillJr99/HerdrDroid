@@ -46,6 +46,8 @@ import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.adviceLead
 import com.billmongan.herdrdroid.questions.adviceQuestions
 import com.billmongan.herdrdroid.questions.answerRecommended
+import com.billmongan.herdrdroid.questions.hintTime
+import com.billmongan.herdrdroid.questions.hintsCommand
 import com.billmongan.herdrdroid.questions.questionAdvice
 import com.billmongan.herdrdroid.questions.questionNote
 import com.billmongan.herdrdroid.questions.recommendations
@@ -555,6 +557,17 @@ class Advice234Test {
         vm.questionsFeed.reread(entry(a).key)
         look()
         assertNull(vm.questionAdvice(a.server.id, "p1", checkNotNull(entry(a).prompt)))
+    }
+
+    @Test fun exactPermissionReadKeepsMillisecondsWithinTheOpeningSecond() = adviceRig {
+        val id = "a".repeat(32)
+        val file = java.io.File(a.hints, "coordinator/$id.json")
+        file.parentFile!!.mkdirs()
+        file.writeText("{}")
+        val saved = 1_700_000_000_789L
+        assertTrue(file.setLastModified(saved))
+        val result = runBlocking { a.immediate(hintsCommand(listOf(id)), 5L, null) }
+        assertEquals(saved, result.out.trim().hintTime())
     }
 
     @Test fun museStageAdviceIsVisibleOutsideTheBatchAndExpiresWithTheStage() = adviceRig {

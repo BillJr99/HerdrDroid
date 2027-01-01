@@ -124,6 +124,37 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
         done
     }
 
+    /**
+     * Files the pane's server question-queue rows. A row no longer in [rows] leaves the line unless it was answered.
+     * The same words from a chat or a dialog already share the identity, so they stay one card.
+     */
+    fun fileQueue(lineKey: String, rows: List<CardQueue>): Boolean = changed {
+        var done = false
+        val want = rows.map { it.identity }.toHashSet()
+        for (id in line(lineKey).identities().toList()) {
+            val item = line(lineKey).item(id) ?: continue
+            if (item.source != CardSource.QUEUE || id in want || item.state == CardState.ANSWERED) continue
+            line(lineKey).remove(id)
+            done = true
+        }
+        for (row in rows) {
+            done = line(lineKey).arrive(CardItem(row.identity, CardSource.QUEUE, blocks = row.blocks, since = row.since,
+                exact = true, title = row.title)) || done
+        }
+        done
+    }
+
+    fun dismissQueue(lineKey: String, identities: List<String>): Boolean = changed {
+        var done = false
+        for (id in identities) {
+            val item = line(lineKey).item(id) ?: continue
+            if (item.source != CardSource.QUEUE || item.state == CardState.ANSWERED) continue
+            line(lineKey).remove(id)
+            done = true
+        }
+        done
+    }
+
     fun openCard(lineKey: String, identity: String): Boolean = changed { line(lineKey).open(identity) }
     fun nextCard(lineKey: String): Boolean = changed { line(lineKey).next() != null }
     fun skipCard(lineKey: String): Boolean = changed { line(lineKey).skip() != null }

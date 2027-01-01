@@ -199,7 +199,9 @@ class PluginList2233Test {
     @Test fun everyPluginThatTheAppCallsRunsThroughTheCheck() {
         for (p in AppPlugin.entries) p.answersInfo?.let { script ->
             val text = File(repo, "${p.source}/$script").readBytes()
-            assertTrue(script, sha256(text) in ShippedPlugins.of(script))
+            val digest = sha256(text)
+            assertTrue(script, ShippedPlugins.has(p, script, digest))
+            assertTrue(script, digest in ShippedPlugins.of(script))
             val (_, said) = run("python3", "-I", "-B", "-c", pluginLauncher(ShippedPlugins.of(script)), File(repo, "${p.source}/$script").path, "no-such-command", input = "{}")
             assertFalse("$script: $said", PLUGIN_CHANGED in said || "Traceback" in said)
         }

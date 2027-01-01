@@ -1,6 +1,12 @@
 package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.questions.CardApproval
+import com.billmongan.herdrdroid.questions.CardQueue
+import com.billmongan.herdrdroid.questions.QuestionAnswer
+import com.billmongan.herdrdroid.questions.QuestionItem
+import com.billmongan.herdrdroid.questions.QuestionSaid
+import com.billmongan.herdrdroid.questions.questionAnswer
+import com.billmongan.herdrdroid.questions.questionSaid
 
 /*
  * hd-async-questions-1231 part 7: the one question line's app-side door. [WaitingOnYou.cardLine] owns the
@@ -35,6 +41,39 @@ internal fun AppViewModel.fileCardChat(paneId: String, question: String?, since:
 /** Files one pane's server-queue requests, so approvals stand in the same line as its chat and dialog questions. */
 internal fun AppViewModel.fileCardApprovals(serverId: String, paneId: String, rows: List<CardApproval>): Boolean =
     waiting.cardLine.fileApprovals(cardLineKey(serverId, paneId), rows)
+
+/** Files one pane's question-queue rows into the same one line. */
+internal fun AppViewModel.fileCardQueue(serverId: String, paneId: String, rows: List<CardQueue>): Boolean =
+    waiting.cardLine.fileQueue(cardLineKey(serverId, paneId), rows)
+
+/** Takes question cards that the queue no longer holds off the line. */
+internal fun AppViewModel.dismissCardQueue(serverId: String, paneId: String, identities: List<String>): Boolean =
+    waiting.cardLine.dismissQueue(cardLineKey(serverId, paneId), identities)
+
+/**
+ * Sends one answer for [item], once. Success only after the tool confirms it; a refusal names a closed or changed
+ * question. No code and nothing that reads like an approval of a command.
+ */
+internal suspend fun AppViewModel.sendQuestionAnswer(serverId: String, item: QuestionItem, answers: List<QuestionAnswer>): QuestionSaid {
+    val queue = waiting.questionRows
+    if (!queue.start(serverId, item)) return QuestionSaid.Refused("check the current card")
+    try {
+        val client = clientFor(serverId)
+        val connection = client?.connectionIdentity
+        val reply = try {
+            if (connection == null) null else client.questionAnswer(connection, item, answers)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        val said = reply?.let { questionSaid(it, item.id) }
+        if (said == QuestionSaid.Accepted) queue.accepted(this, serverId, item)
+        else {
+            queue.unconfirmed[com.billmongan.herdrdroid.questions.questionIdentity(serverId, item)] = true
+            queue.round(this, serverId, servers.firstOrNull { it.id == serverId }?.label ?: serverId)
+        }
+        return said ?: QuestionSaid.Refused("the connection ended before confirmation")
+    } finally {
+        queue.finish(serverId, item)
+    }
+}
 
 /**
  * The card a tap was drawn for, only while it is still that card. A tap carries the identity and the

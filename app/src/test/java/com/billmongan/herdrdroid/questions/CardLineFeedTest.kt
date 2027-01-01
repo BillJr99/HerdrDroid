@@ -142,4 +142,34 @@ class CardLineFeedTest {
         feed.fileChat(key, pane, "Two?", since = 2)
         assertTrue(feed.tick > afterOne)
     }
+
+    @Test fun aQueueRowJoinsTheSameLineAndMergesWithTheSameWordsFromChat() {
+        val feed = feed()
+        assertTrue(feed.fileChat(key, pane, "Ship it?", since = 1))
+        assertFalse(feed.fileQueue(key, listOf(CardQueue("$pane|Shipit", since = 2, blocks = false, title = "Ship it?"))))
+        assertEquals(listOf("$pane|Shipit"), identities(feed, key))
+        // The first exact source keeps the card; the queue did not open a second one.
+        assertEquals(CardSource.CHAT, feed.line(key).open()!!.source)
+    }
+
+    @Test fun aHoldsWorkQueueCardSortsFirstAndAPrivateOneHasNoWordsInItsIdentity() {
+        val feed = feed()
+        feed.fileQueue(key, listOf(
+            CardQueue("$pane|Later", since = 2, blocks = false, title = "Later?"),
+            CardQueue("qn|QN-00000001", since = 3, blocks = true, title = "")))
+        // The first arrival stays open where it is; the blocking card waits behind it, ahead of nothing older.
+        assertEquals(listOf("$pane|Later", "qn|QN-00000001"), identities(feed, key))
+    }
+
+    @Test fun aQueueCardLeavesWhenTheQueueDropsItUnlessItWaitsForItsSend() {
+        val feed = feed()
+        feed.fileQueue(key, listOf(CardQueue("$pane|Shipit", since = 1, blocks = false, title = "Ship it?")))
+        val item = feed.line(key).open()!!
+        assertTrue(feed.answer(key, item.identity, item.generation, pick = "yes"))
+        // Answered: the queue dropping it changes nothing until its one Send goes out.
+        assertFalse(feed.fileQueue(key, emptyList()))
+        assertEquals(listOf("$pane|Shipit"), feed.pending(key).map { it.identity })
+        assertEquals(listOf("$pane|Shipit"), feed.sendAll(key).map { it.identity })
+        assertTrue(identities(feed, key).isEmpty())
+    }
 }

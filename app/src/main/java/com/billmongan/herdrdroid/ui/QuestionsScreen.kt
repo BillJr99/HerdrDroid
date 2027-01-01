@@ -251,6 +251,8 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         }
     }
     val boards by vm.boardStore.state.collectAsState()
+    // hd-async-questions-1231 part 4: the queue's own cards, above the approval list.
+    QuestionDeck(vm)
     Box(Modifier.weight(1f)) { QuestionsList(
         vm = vm,
         onStepNote = { e, msg -> feed.note(e.key, msg) },
@@ -407,11 +409,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         freshServer = { vm.waiting.fresh(it) },
     ) }
     // Under the list, where it is in view whichever answer was tapped and moves no card.
-    if (vm.waiting.batch.pendingAt(place).isNotEmpty()) {
-        Box(Modifier.heightIn(max = formRoom() / 2).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
-            AskCode(vm, place, open)
-        }
-    }
+    ApprovalControls(vm, place, open, formRoom())
     // Over a chat too: PaneAskCards leaves it to the sheet.
     AskTerminalHost(vm)
     vm.approveAllPending?.takeIf {
