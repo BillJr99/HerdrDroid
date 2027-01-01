@@ -17,13 +17,13 @@ import kotlinx.coroutines.launch
 /** An older copy of [plugin] on the server [server]. */
 internal data class PluginUpdate(val server: String, val plugin: AppPlugin)
 
-/** The app may offer to update it: a copy that the app put there, is turned on, and that nobody changed, or an older tool of the server's own. */
+/** The app may offer to update it: a copy that the app put there, is turned on, and that nobody changed. */
 internal fun outdated(state: PluginState): Boolean =
-    state is PluginState.Installed && state.newer != null && state.enabled && state.own == null && !state.changed
+    state is PluginState.Installed && state.newer != null && state.enabled && state.own == null && !state.theirs && !state.changed
 
 /** One line of the prompt. */
 internal fun updateLine(plugin: AppPlugin, server: String, state: PluginState.Installed): String = "${plugin.label} on $server: " +
-    if (state.theirs) "this server has an older code tool" else if (state.version != null && state.version != state.newer) "${state.version} to ${state.newer}" else "newer copy of ${state.newer}"
+    if (state.version != null && state.newer != null && state.version != state.newer) "${state.version} to ${state.newer}" else "newer copy of ${state.newer}"
 
 /** 2.3.2: the plugins that are older on a server than in this app, found once for each server while the app runs. It only asks. */
 internal class PluginUpdates(private val vm: AppViewModel, private val checks: PluginChecks) {

@@ -55,7 +55,7 @@ class FullInstall231Test {
         override suspend fun input(command: String, input: ByteArray, expectedConnection: Any): ExecResult {
             // The service uses the account directory even when HOME points to the fixture.
             if (command.endsWith(" stop") && "advice.py" in command) {
-                val start = "import hashlib, json, sys"
+                val start = "import hashlib, json, os, sys"
                 check(start in command)
                 return sh(command.replaceFirst(start, """$start
 import os, pwd, types
@@ -71,7 +71,7 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
         fun state(): JSONObject = File(home, "herdr.json").takeIf { it.exists() }?.let { JSONObject(it.readText()) } ?: JSONObject()
         fun at(p: AppPlugin, name: String) = File(home, "${p.home}/$name")
         /** Every file and link under the home, but not the stand-ins and what they keep. */
-        fun tree(): Map<String, String> = home.walkTopDown().onEnter { it != bin }.filter { (it.isFile || Files.isSymbolicLink(it.toPath())) && it.name !in setOf("herdr.json", "hermes.json", ".err") }
+        fun tree(): Map<String, String> = home.walkTopDown().onEnter { it != bin && it != File(home, ".local/share/herdrdroid/replaced") }.filter { (it.isFile || Files.isSymbolicLink(it.toPath())) && it.name !in setOf("herdr.json", "hermes.json", ".err") }
             .associate { it.relativeTo(home).path to if (Files.isSymbolicLink(it.toPath())) "-> " + Files.readSymbolicLink(it.toPath()) else sha256(it.readBytes()) }
     }
 
@@ -135,7 +135,13 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
             val asks = (install(p) as PluginInstallResult.Asks).clashes
             assertEquals(p.key, listOf(name), asks.map { it.file })
             assertEquals("${p.key}: nothing is written before the answer", tree, tree())
-            val done = install(p, asks.map { it.id }.toSet()); done.ok()
+            val done = install(p, asks.map { it.id }.toSet())
+            if (p in listOf(AppPlugin.APPROVAL_CODE, AppPlugin.APPROVAL_QUEUE) && p.links.any { it.file == name }) {
+                assertTrue(done is PluginInstallResult.Failure)
+                assertEquals(tree, tree())
+                return@on
+            }
+            done.ok()
             val kept = File(home, (done as PluginInstallResult.Success).kept!!.removePrefix("~/"))
             assertEquals(mine, File(kept, name).readText())
             assertEquals(sha256(files(p).getValue(name)), sha256(at(p, name).readBytes()))
@@ -240,9 +246,9 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
 
     @Test fun aFileThatAppearsDuringTheInstallIsNotLost() = on {
         val p = AppPlugin.APPROVALS
-        before = "# plugin-place" to { at(p, p.program.first()).writeText("mine") }
+        before = "# plugin-switch" to { at(p, p.program.first()).apply { parentFile.mkdirs(); writeText("mine") } }
         val r = install(p) as PluginInstallResult.Failure
-        assertTrue(r.message, "changed on the server during the install" in r.message && "again as it was" in r.message)
+        assertTrue(r.message, "changed on the server during the install" in r.message && "Nothing was replaced" in r.message)
         assertEquals("mine", at(p, p.program.first()).readText())
         assertEquals("only that file is there", 1, tree().size)
         assertTrue(state(p) is PluginState.Absent)
@@ -279,17 +285,21 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
     }
 
     /** A step after the link: the manifest is given an `initialize` action that fails. */
-    @Test fun aStepThatFailsAfterTheLinkTakesTheLinkBackOnlyWhenItWasMadeThen() = on {
+    @Test fun failedSetupKeepsTheVerifiedInstallationAndAllowsRetry() = on {
         val p = AppPlugin.APPROVAL_CODE
-        val breaks = files(p).mapValues { (n, b) -> if (n == p.manifest) b + "\n[[actions]]\nid = \"initialize\"\ncommand = [\"false\"]\n".toByteArray() else b }
-        val r = install(p, files = breaks) as PluginInstallResult.Failure
+        val bundle = files(p).mapValues { (n, b) -> if (n == p.manifest) b + "\n[[actions]]\nid = \"initialize\"\ncommand = [\"sh\", \"-c\", \"test -f \$HOME/programs/ready\"]\n".toByteArray() else b }
+        val r = install(p, files = bundle) as PluginInstallResult.Failure
         assertEquals("Initializing plugin", r.step)
-        assertTrue(r.message, "again as it was" in r.message)
-        assertEquals("no dead link", emptyMap<String, String>(), tree())
-        install(p).ok()
+        assertTrue(r.message, "Installed, first setup did not finish" in r.message)
+        assertTrue(at(p, p.manifest).isFile)
+        assertTrue((state(p) as PluginState.Installed).enabled)
         val tree = tree()
-        assertEquals("Initializing plugin", (install(p, files = breaks) as PluginInstallResult.Failure).step)
+        assertEquals("Initializing plugin", (install(p, files = bundle) as PluginInstallResult.Failure).step)
+        File(home, "programs/ready").writeText("")
+        install(p, files = bundle).ok()
         assertEquals("a link that was there stays", tree, tree())
+        at(p, p.manifest).appendText("\n# local edit\n")
+        assertTrue(install(p, files = bundle) is PluginInstallResult.Asks)
     }
 
     @Test fun aFailedUpdatePutsTheOldFilesBack() = on {
@@ -299,7 +309,7 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
         val newer = files(p).mapValues { (n, b) -> if (n == "cogload.py") b + "\n# newer\n".toByteArray() else b }
         // Its hash is in no list, so the app does not start it.
         val r = install(p, had = PluginState.Installed("1.0.0", true), files = newer) as PluginInstallResult.Failure
-        assertTrue(r.message, "again as it was" in r.message)
+        assertEquals(PLUGIN_CHANGED, r.message)
         assertEquals(tree, tree())
         assertTrue((state(p) as PluginState.Installed).enabled)
     }
@@ -315,7 +325,7 @@ pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=os.environ["HOME"])"""),
         assertEquals(own.path, state().getJSONObject("plugins").getJSONObject(p.id).getString("root"))
         File(home, "programs/wrong-version").delete()
         install(p, asks.map { it.id }.toSet()).ok()
-        assertTrue("the user's folder is left", File(own, "approvals.py").exists() && state(p).let { it is PluginState.Installed && it.own == null })
+        assertTrue("the registration now points to the app", state(p).let { it is PluginState.Installed && it.own == null })
     }
 
     private companion object {

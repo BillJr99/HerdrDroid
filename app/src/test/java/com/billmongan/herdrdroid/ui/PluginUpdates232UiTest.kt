@@ -85,16 +85,12 @@ class PluginUpdates232UiTest {
         assertEquals("after an update of the app", 1, next())
     }
 
-    @Test fun anOlderCodeToolIsPromptedOnceInPlainWords() = rig {
+    @Test fun externalCodeToolIsNotAutoPromptedAsUpdate() = rig {
         a.plugins.herdr.clear(); b.plugins.herdr.clear()
-        a.plugins.theirs += "user-totp"; a.plugins.older += "user-totp"
-        open(); rule.waitUntil(10_000) { shown() }
-        line(AppPlugin.APPROVAL_CODE, a).assertExists(); line(AppPlugin.APPROVAL_CODE, b).assertDoesNotExist()
-        rule.onNodeWithText(com.billmongan.herdrdroid.plugins.OLDER_STAYS).assertExists()
-        assertEquals("nothing by itself", emptyList<String>(), a.plugins.ran)
-        rule.onNodeWithTag("plugin-updates-not-now").performClick(); rule.waitForIdle()
-        rule.runOnIdle { vm.viewModelScope.launch { vm.pluginChecks.updates.look(a.server.id) } }; rule.waitForIdle()
+        a.plugins.theirs += "user-totp"
+        open(); rule.waitForIdle()
         assertFalse(shown())
+        assertEquals("nothing by itself", emptyList<String>(), a.plugins.ran)
     }
 
     @Test fun chooseOpensThePluginsScreen() = rig {
@@ -141,10 +137,8 @@ class PluginUpdates232UiTest {
     @Test fun onlyTheAppsOwnUnchangedCopiesAreOffered() {
         val old = PluginState.Installed("1.0.0", true, newer = "1.1.0")
         assertTrue(outdated(old))
-        for (s in listOf(old.copy(newer = null), old.copy(enabled = false), old.copy(own = "/work/mine"), old.copy(changed = true), old.copy(theirs = true, newer = null),
+        for (s in listOf(old.copy(newer = null), old.copy(enabled = false), old.copy(own = "/work/mine"), old.copy(changed = true), old.copy(theirs = true),
             PluginState.Absent(), PluginState.Unknown("why"), PluginState.Checking)) assertFalse("$s", outdated(s))
-        assertTrue(outdated(old.copy(version = null, theirs = true)))
-        assertEquals("Approval code on Desk: this server has an older code tool", updateLine(AppPlugin.APPROVAL_CODE, "Desk", old.copy(version = null, theirs = true)))
         assertEquals("Board on Desk: 1.0.0 to 1.1.0", updateLine(AppPlugin.BOARD, "Desk", old))
         assertEquals("Board on Desk: newer copy of 1.1.0", updateLine(AppPlugin.BOARD, "Desk", old.copy(version = "1.1.0")))
     }

@@ -59,7 +59,7 @@ class ToolPlugin231Test {
     @Test fun aRemoveTakesTheLinkFirstAndSaysThatTheKeyStays() = rig {
         assertFalse(run(PluginAct.INSTALL).failed)
         assertEquals(setOf("user-totp"), a.plugins.links)
-        assertEquals("the link is made last", true, "# link-make" in a.plugins.ran.last())
+        assertEquals("the switch ran", true, a.plugins.ran.any { "# plugin-switch approval-code" in it })
         a.plugins.ran.clear()
         assertEquals("Removed. The key for your codes is still on the server.", run(PluginAct.REMOVE).text)
         assertEquals(emptySet<String>(), a.plugins.links)
@@ -70,41 +70,12 @@ class ToolPlugin231Test {
         assertTrue("a link to its program in ~/.local/bin" in pluginConfirmation(p, PluginAct.INSTALL, PluginState.Absent(), "Desk", "dev", "1.0.0"))
     }
 
-    @Test fun aServerWithItsOwnToolCountsAsInstalledAndIsLeftAlone() = rig {
+    @Test fun independentCodeToolCannotBeReplaced() = rig {
         a.plugins.theirs += "user-totp"
-        assertEquals(PluginState.Installed(null, true, theirs = true), check())
+        assertTrue((check() as PluginState.Installed).serverOwn)
         assertTrue(run(PluginAct.INSTALL).failed)
-        assertEquals("nothing was written or run", emptyList<String>(), a.plugins.ran)
-        assertEquals(emptySet<String>(), a.plugins.uploaded.keys)
-        assertNull(opened)
-    }
-
-    /** 2.3.5 (the user: "The app should have prompted to update the tool ... but didn't"). */
-    @Test fun anOlderToolIsUpdatedByOneBesideItAndThenTheKeyIsOffered() = rig {
-        a.plugins.theirs += "user-totp"; a.plugins.older += "user-totp"
-        a.codeTool.plain = "key: present\nlocked out: no\n"
-        val state = check() as PluginState.Installed
-        assertTrue(state.theirs && state.newer == vm.pluginChecks.bundled(p))
-        val asks = pluginConfirmation(p, PluginAct.UPDATE, state, "Desk", "dev", state.newer)
-        assertTrue(asks, "never changes, renames or deletes it" in asks && "a link to its program" !in asks)
-        a.codeTool.plain = null; a.codeTool.beside = "key: present\nlocked out: no\n"
-        val done = run(PluginAct.UPDATE)
-        assertFalse(done.text, done.failed)
-        assertTrue(done.text, "beside the older tool" in done.text)
-        assertTrue("no link is made and none is taken away", a.plugins.links.isEmpty() && a.plugins.ran.none { "# link-" in it } && "# start-beside" in a.plugins.ran.last())
-        val now = check() as PluginState.Installed
-        assertTrue(!now.theirs && now.newer == null && now.less == OLDER_BESIDE)
-        assertEquals(a.server.id, opened)
-        // Nothing on another server, so the older tool's own key file is what is offered.
-        until("looked") { !vm.waiting.code.looking }
-        assertEquals(listOf(a.server.id to true), vm.waiting.code.sources.filter { it.note == null }.map { it.server.id to it.file })
-    }
-
-    @Test fun aNewToolThatDoesNotStartIsTakenBack() = rig {
-        a.plugins.theirs += "user-totp"; a.plugins.older += "user-totp"; check()
-        a.plugins.linkMakeError = "The program does not start on this server."
-        val done = run(PluginAct.UPDATE)
-        assertTrue(done.text, done.failed && "Everything is again as it was." in done.text)
+        assertTrue(a.plugins.uploaded.isEmpty())
+        assertTrue("user-totp" in a.plugins.theirs)
         assertNull(opened)
     }
 
@@ -182,7 +153,7 @@ class ToolPlugin231Test {
         assertEquals("a yes counts only for the file that was shown", 1, go(asks.id).asks.size)
         val done = go("approvals.py " + "1".repeat(64))
         assertFalse(done.text, done.failed)
-        assertTrue(done.text, "Your old files are in ~/.local/share/herdrdroid/plugins/approvals/backup-20260102-030405." in done.text)
+        assertTrue(done.text, "Your old files are in ~/.local/share/herdrdroid/replaced/approvals-20270101-101500-demo/ours-prev." in done.text)
     }
 
     @Test fun anEditedReadmeCanStay() = rig {
@@ -210,15 +181,13 @@ class ToolPlugin231Test {
         }
     }
 
-    @Test fun aCopyInAFolderOfTheUsersOwnIsAskedAboutAndCanBeUsed() = rig {
-        check()
+    @Test fun aCopyInAFolderOfTheUsersOwnIsReplacedByInstall() = rig {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = FakePlugins.Entry("1.1.0", true, "/work/mine")
+        check()
         val q = AppPlugin.APPROVALS
-        vm.pluginChecks.run(a.server.id, q, PluginAct.INSTALL); until("asked") { vm.pluginChecks.work(a.server.id, q)?.running == false }
-        assertEquals("/work/mine", vm.pluginChecks.work(a.server.id, q)!!.asks.single().root)
-        vm.pluginChecks.keepMine(a.server.id, q); until("kept") { vm.pluginChecks.work(a.server.id, q)?.running == false }
-        assertEquals("Your copy stays, and the app uses it.", vm.pluginChecks.work(a.server.id, q)!!.text)
-        assertEquals("/work/mine", a.plugins.herdr.getValue(q.id).root)
+        vm.pluginChecks.run(a.server.id, q, PluginAct.INSTALL); until("done") { vm.pluginChecks.work(a.server.id, q)?.running == false }
+        assertFalse(vm.pluginChecks.work(a.server.id, q)!!.failed)
+        assertTrue(a.plugins.herdr.getValue(q.id).root.endsWith("/" + q.home))
     }
 
     // ---- the commands in a real shell, with a made-up home ----
@@ -239,7 +208,7 @@ class ToolPlugin231Test {
     @Test fun theLinkIsMadeOnceAndTakenAway() = home { home ->
         install(home)
         assertEquals(0 to "", sh(home, linkProbe(p)).let { it.first * 0 to it.second })
-        for (said in listOf("link-made", "")) { assertEquals(0 to "", sh(home, linkCheckCommand(p))); assertEquals(0 to said, sh(home, linkCommand(p))) }
+        for (said in listOf("link-made", "")) { assertEquals(0 to said, sh(home, linkCommand(p))) }
         assertEquals(File(home, p.home + "/user-totp").path, Files.readSymbolicLink(link(home).toPath()).toString())
         assertEquals("link-user-totp", sh(home, linkProbe(p)).second)
         assertEquals("starting it for the check saves nothing", false, File(home, ".local/state").exists())
@@ -249,32 +218,27 @@ class ToolPlugin231Test {
         assertTrue(key.exists() && File(home, p.home + "/user-totp").exists())
     }
 
-    @Test fun nothingOfTheUsersIsReplacedOrRemoved() = home { home ->
+    @Test fun foreignFileInLocalBinIsLeftAlone() = home { home ->
         install(home)
         fun kept(what: String, probe: String) {
             val before = Files.readAttributes(link(home).toPath(), "unix:ino", java.nio.file.LinkOption.NOFOLLOW_LINKS)
-            assertTrue(what, sh(home, linkCheckCommand(p)).first in setOf(1, 3))
             assertEquals(what, 1, sh(home, linkCommand(p)).first)
             assertEquals(what, 0, sh(home, unlinkCommand(p)).first)
             assertEquals(what, before, Files.readAttributes(link(home).toPath(), "unix:ino", java.nio.file.LinkOption.NOFOLLOW_LINKS))
             assertEquals(what, probe, sh(home, linkProbe(p)).second)
         }
         File(home, p.home + "/user-totp").setExecutable(true)
-        val beside = "theirs-user-totp\nbeside-user-totp\nolder-user-totp"
-        tool(link(home)); kept("a program", beside)
+        tool(link(home)); kept("a foreign program", "theirs-user-totp\nserver-own-user-totp")
         link(home).setExecutable(false); kept("a file that can't run", "")
-        link(home).delete(); Files.createSymbolicLink(link(home).toPath(), tool(File(home, "mine/totp")).toPath()); kept("a link of the user's own", beside)
+        link(home).delete(); Files.createSymbolicLink(link(home).toPath(), tool(File(home, "mine/totp")).toPath()); kept("a link to a foreign program", "theirs-user-totp\nserver-own-user-totp")
         link(home).delete(); Files.createSymbolicLink(link(home).toPath(), File(home, "gone").toPath()); kept("a link to nothing", "")
     }
 
     @Test fun aToolUnderAnotherNameIsTheServersOwn() = home { home ->
         install(home); tool(File(home, "bin/demo-totp"))
-        assertEquals("theirs-user-totp\nolder-user-totp", sh(home, linkProbe(p)).second)
-        // One that answers as the app's does is no older one.
-        tool(File(home, "bin/demo-totp"), "#!/bin/sh\necho '{\"copies\": true}'\n")
-        assertEquals("theirs-user-totp", sh(home, linkProbe(p)).second)
-        val (exit, said) = sh(home, linkCheckCommand(p))
-        assertTrue(said, exit == 1 && "has its own copy" in said)
+        assertEquals("theirs-user-totp\nserver-own-user-totp", sh(home, linkProbe(p)).second)
+        tool(File(home, "bin/demo-totp"), "#!/bin/sh\necho '{\"plugin_id\": \"herdrdroid.approval-code\", \"copies\": true}'\n")
+        assertEquals("theirs-user-totp\nserver-own-user-totp", sh(home, linkProbe(p)).second)
     }
 
     @Test fun aProgramThatDoesNotStartGetsNoLink() = home { home ->

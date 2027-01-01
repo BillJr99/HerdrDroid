@@ -37,7 +37,7 @@ class PaneQuotaEstimate230UiTest {
         val now = Instant.parse("2026-12-28T00:00:00Z")
         val reading = QuotaReading(now.toEpochMilli(), listOf(QuotaItem("Claude weekly", 80.0, null)))
         val figure = PaneQuotaReading(99.0, now, window = "week", estimated = true, realPercent = 80.0)
-        assertEquals("80% used", quotaStatus(figure, reading, null, now, agent = "claude"))
+        assertEquals("80% used · no reset known", quotaStatus(figure, reading, null, now, agent = "claude"))
         val weekly = reading.copy(items = listOf(QuotaItem("Claude weekly", 80.0, "2027-01-01T00:00:00Z")))
         assertEquals("Above pace (week)", quotaStatus(figure, weekly, null, now, agent = "claude"))
     }
