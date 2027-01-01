@@ -246,6 +246,40 @@ class QuestionAdvice231UiTest {
         assertEquals(before, blue.getUnclippedBoundsInRoot())
     }
 
+    @Test fun permissionChecksSlowDownAndStopAfterTenMinutes() {
+        val card = Prompt("Permission required", listOf(Choice("Allow once", "1", false), Choice("Reject", "2", false)),
+            approvalIdentity = "echo sample", openCodePermission = true)
+        var reads = 0
+        val live = QuestionAdviceSource({ null }, { null }, refreshPermission = { reads++ })
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.setContent { live.menu(card) }
+            rule.mainClock.advanceTimeBy(120_500)
+            val early = reads
+            rule.mainClock.advanceTimeBy(480_000)
+            val total = reads
+            rule.mainClock.advanceTimeBy(60_000)
+            assertEquals(listOf(61, 92, 92), listOf(early, total, reads))
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun stoppedPermissionRequestsSkipExtraReads() {
+        val card = Prompt("Permission required", listOf(Choice("Allow once", "1", false), Choice("Reject", "2", false)),
+            approvalIdentity = "echo sample", openCodePermission = true)
+        val note = mutableStateOf(com.billmongan.herdrdroid.questions.NO_COORDINATOR)
+        var reads = 0
+        val live = QuestionAdviceSource({ null }, { null }, { note.value }, refreshPermission = { reads++ })
+        rule.setContent { live.menu(card) }
+        rule.mainClock.advanceTimeBy(2_500)
+        note.value = com.billmongan.herdrdroid.questions.ADVICE_CHAT_ONLY
+        rule.mainClock.advanceTimeBy(2_500)
+        note.value = "The recommendation belongs to another permission request."
+        rule.mainClock.advanceTimeBy(2_500)
+        assertEquals(0, reads)
+    }
+
     @Test fun permissionSavedAfterAMinuteShowsWithinThreeSeconds() {
         val card = Prompt("Permission required", listOf(Choice("Allow once", "1", false), Choice("Reject", "2", false)),
             approvalIdentity = "echo sample", openCodePermission = true)
