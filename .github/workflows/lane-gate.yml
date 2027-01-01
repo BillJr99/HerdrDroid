@@ -89,6 +89,7 @@ jobs:
           python3 -I tools/tests/test_prefetch_order.py
           python3 -I tools/tests/test_strip_owner_name.py
           python3 -I tools/tests/test_workflow_test_coverage.py
+          python3 -I tools/tests/test_question_app_contract.py
           python3 -I tools/agent-use/test_context_parts.py
 
       - name: Tour index unit tests

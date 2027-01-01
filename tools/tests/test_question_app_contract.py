@@ -1,8 +1,8 @@
-"""Contract with the app's two commands, run against the real user-question program in this folder.
+"""Contract between the app's two question commands and the real `user-question` program in the repository.
 
-The app calls `user-question list --json --private` with HERDRDROID_QUESTION_CARDS=1 in front, and answers with
+The phone calls `user-question list --json --private` with HERDRDROID_QUESTION_CARDS=1 in front, and answers with
 `user-question answer ID --digest D --file F --via app`, the choices in a private temporary file whose path never
-leaves the server. These tests drive the same argv and environment through the program's own `run`, so what passes
+leaves the server. These tests drive that same argv and environment through the program's own `run`, so what passes
 here is what the phone sends. With WRITE_FIXTURES=1 they also write the JSON the Kotlin parser tests read.
 """
 import importlib.util
@@ -10,11 +10,11 @@ import json
 import os
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
-TOOL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "user-question")
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+TOOL = os.path.join(ROOT, "plugins", "questions", "user-question")
 sys.dont_write_bytecode = True
 with open(TOOL, encoding="utf-8") as f:
     SOURCE = f.read()
@@ -47,14 +47,12 @@ class Contract(unittest.TestCase):
         pane = mock.patch.object(q, "current_pane", lambda deadline=None: dict(who))
         pane.start()
         self.addCleanup(pane.stop)
-        # The server marks this tab private, so the redacted list can be seen too.
         conf = "." + "config"
         setup = os.path.join(self.home, conf, "herdr", "agent-startup.json")
         os.makedirs(os.path.dirname(setup), exist_ok=True)
         with open(setup, "w", encoding="utf-8") as f:
             json.dump({"private_panes": ["w9:t1"]}, f)
         self.now = 1_700_000_000
-        self.fixtures = {}
 
     def run_tool(self, *args, env=None, names=LOGIN):
         return q.run(list(args), lambda p: b"", env or dict(APP), lambda: names, lambda: self.now)
@@ -67,11 +65,9 @@ class Contract(unittest.TestCase):
         return path
 
     def fixture(self, name, data):
-        """With WRITE_FIXTURES=1, save what the real tool printed for the Kotlin parser tests."""
         if os.environ.get("WRITE_FIXTURES") != "1":
             return
-        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        out = os.path.join(root, "app", "src", "test", "resources", "questions")
+        out = os.path.join(ROOT, "app", "src", "test", "resources", "questions")
         os.makedirs(out, exist_ok=True)
         with open(os.path.join(out, name + ".json"), "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, sort_keys=True)
@@ -85,12 +81,10 @@ class Contract(unittest.TestCase):
         if state == "defaulted":
             payload["questions"][0]["default"] = "Later"
         path = self.write("ask.json", payload)
-        said = json.loads(self.run_tool("ask", "--file", path)[1])
-        return said["id"]
+        return json.loads(self.run_tool("ask", "--file", path)[1])["id"]
 
     def answer(self, ident, digest):
-        body = {"answers": [{"question": 0, "label": "Later"}]}
-        path = self.write("answer.json", body)
+        path = self.write("answer.json", {"answers": [{"question": 0, "label": "Later"}]})
         return self.run_tool("answer", ident, "--digest", digest, "--file", path, "--via", "app")
 
     def testListCarriesTheCardsMarkerAndPrivateWords(self):
