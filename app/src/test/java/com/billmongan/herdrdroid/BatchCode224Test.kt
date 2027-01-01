@@ -233,7 +233,7 @@ class BatchCode224Test {
         assertTrue(batch.pending.isEmpty())
     }
 
-    @Test fun capabilityChangeCancelsConfirmationAndKeepsTheOtherServerChoice() {
+    @Test fun capabilityChangeOnTheSecondServerCancelsTheFirstServersCode() {
         val first = Tool()
         val rig = AskRig(first, Tool("fixture-b"))
         with(rig) {
@@ -241,7 +241,8 @@ class BatchCode224Test {
                 a.ask("Q-1"); b.ask("Q-2"); read()
                 val batch = vm.waiting.batch
                 val other = row("Q-2", b)
-                send(row("Q-1") to true, other to true)
+                send(other to true, row("Q-1") to true)
+                assertEquals(other.serverId, batch.pending.first().row.serverId)
                 first.flag = false
                 batch.code("123456"); idle()
                 assertTrue(batch.pending.isEmpty())
@@ -284,7 +285,7 @@ class BatchCode224Test {
         assertTrue(batch.digits(a.server.id).isEmpty())
     }
 
-    @Test fun refreshDropsChangedRowWithoutReplacingIt() = rig {
+    @Test fun refreshCancelsTheWholeConfirmationAndKeepsUnchangedSelections() = rig {
         a.ask("Q-1"); a.ask("Q-2"); read()
         val batch = vm.waiting.batch
         send(row("Q-1") to true, row("Q-2") to true)
@@ -317,6 +318,8 @@ class BatchCode224Test {
         batch.code("123456"); idle()
         assertEquals(original, batch.pending)
         assertTrue(batch.results.isEmpty())
+        assertEquals(2, vm.waiting.open().size)
+        assertTrue(answerHistory(androidx.test.core.app.ApplicationProvider.getApplicationContext()).isEmpty())
         assertTrue(batch.codeNote.orEmpty().contains("refused"))
         assertEquals("", batch.digits(a.server.id))
     }

@@ -141,6 +141,7 @@ class BatchCode224UiTest {
             approve.performClick()
             assertEquals(before, bounds())
             rule.onNodeWithTag("send-marked").assertIsDisplayed().performClick()
+            rule.onNode(hasScrollAction() and hasAnyDescendant(hasTestTag("code-field"))).assertIsDisplayed()
             rule.onNodeWithTag("code-field").performScrollTo().assertIsDisplayed()
             rule.onNodeWithTag("code-back").performScrollTo().assertIsDisplayed()
         } finally { rig.close() }
