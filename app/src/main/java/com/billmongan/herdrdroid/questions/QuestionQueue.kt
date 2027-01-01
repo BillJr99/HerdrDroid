@@ -142,7 +142,9 @@ internal fun parseQuestionList(json: String): QuestionList? = runCatching {
         val promptsJson = row.optJSONArray("questions")
         // A private item redacted for anyone but the app has no words at all; it still counts as a question.
         val prompts = promptsJson?.let { arr -> (0 until arr.length()).mapNotNull { prompt(arr.optJSONObject(it)) } }
-        if (prompts == null || (!priv && (prompts.isEmpty() || prompts.size != promptsJson.length()))) return@mapNotNull null
+        // A redacted private row has no questions array at all; a public one must parse in full.
+        if (prompts != null && prompts.size != promptsJson!!.length()) return@mapNotNull null
+        if (!priv && (prompts == null || prompts!!.isEmpty())) return@mapNotNull null
         val answersJson = row.optJSONArray("answers")
         val answers = answersJson?.let { arr -> (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i) }.map(::answer) }.orEmpty()
         val defaultsJson = row.optJSONArray("default_choices")
