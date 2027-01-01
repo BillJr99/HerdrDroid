@@ -2770,11 +2770,11 @@ internal fun CardLineBar(vm: AppViewModel, serverId: String?, paneId: String) {
             color = if (gone) Palette.Muted else Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.testTag("card-line-place"))
         Spacer(Modifier.weight(1f))
-        TextButton(onClick = { vm.waiting.cardLineNext(serverId, paneId) }, enabled = count > 1,
+        TextButton(onClick = { vm.cardLineNext(serverId, paneId) }, enabled = count > 1,
             modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-next")) { Text("Next") }
-        TextButton(onClick = { vm.waiting.cardLineSkip(serverId, paneId) }, enabled = count > 0,
+        TextButton(onClick = { vm.cardLineSkip(serverId, paneId) }, enabled = count > 0,
             modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-skip")) { Text("Skip") }
-        if (gone) TextButton(onClick = { vm.waiting.cardLineDismiss(serverId, paneId, open.identity) },
+        if (gone) TextButton(onClick = { vm.cardLineDismiss(serverId, paneId, open.identity) },
             modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-dismiss")) { Text("Dismiss") }
     }
 }
