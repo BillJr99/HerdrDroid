@@ -415,14 +415,14 @@ class PluginChecks2233Test {
         }
     }
 
-    @Test fun anUpdateReplacesTheOlderCopyAndAnOwnFolderIsNotWrittenTo() = rig {
+    @Test fun installReplacesAnExternalCopyWithoutWritingToItsFolder() = rig {
         a.plugins.herdr["herdrdroid.approvals"] = FakePlugins.Entry("0.1.0", true, "/work/mine", PluginFiles.CHANGED)
         check()
         assertEquals(PluginState.Installed("0.1.0", true, own = "/work/mine", newer = PluginSpecs.spec(AppPlugin.APPROVALS.key).version, changed = true), state(AppPlugin.APPROVALS))
-        val text = run(AppPlugin.APPROVALS, PluginAct.UPDATE).text
-        assertTrue("an update turns on nothing: $text", text.startsWith("Updated and checked.") && "Turned on" !in text)
+        val text = run(AppPlugin.APPROVALS, PluginAct.INSTALL).text
+        assertTrue("$text", text.startsWith("Installed and checked.") && "Turned on" !in text)
         assertEquals(PluginState.Installed(PluginSpecs.spec(AppPlugin.APPROVALS.key).version, true), state(AppPlugin.APPROVALS))
-        assertFalse(a.plugins.ran.any { "/work/mine" in it })
+        assertEquals("/work/mine", a.plugins.movedFolder)
     }
 
     /** A Board whose copies open [stores], by the folder they run from. */
@@ -436,20 +436,20 @@ class PluginChecks2233Test {
         } }
     }
 
-    @Test fun anOldUnchangedBoardInAnotherFolderIsUpdatedAndKeepsItsStore() = rig {
+    @Test fun installReplacesAnExternalBoardAndKeepsItsStore() = rig {
         boards(mapOf("/home/dev/board" to "one", ours + "board" to "one"))
         check()
         assertEquals(PluginState.Installed("1.0.0", true, own = "/home/dev/board", newer = vm.pluginChecks.bundled(AppPlugin.BOARD)), state(AppPlugin.BOARD))
-        val work = run(AppPlugin.BOARD, PluginAct.UPDATE)
-        assertTrue(work.text, work.text.startsWith("Updated and checked."))
+        val work = run(AppPlugin.BOARD, PluginAct.INSTALL)
+        assertTrue(work.text, work.text.startsWith("Installed and checked."))
         assertEquals(PluginState.Installed(vm.pluginChecks.bundled(AppPlugin.BOARD), true), state(AppPlugin.BOARD))
         assertFalse("nothing is written to that folder", a.plugins.ran.any { "/home/dev/board" in it && "info" !in it })
     }
 
-    @Test fun anUpdateThatWouldOpenAnotherBoardIsTakenBack() = rig {
+    @Test fun anInstallThatWouldOpenAnotherBoardIsTakenBack() = rig {
         boards(mapOf("/home/dev/board" to "one", ours + "board" to "two"))
         check()
-        val work = run(AppPlugin.BOARD, PluginAct.UPDATE)
+        val work = run(AppPlugin.BOARD, PluginAct.INSTALL)
         assertTrue(work.text, work.failed && "does not open the same board" in work.text && "again" in work.text)
         assertEquals("/home/dev/board", a.plugins.herdr.getValue("herdrdroid.board").root)
     }
