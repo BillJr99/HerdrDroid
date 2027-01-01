@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid.hermes
 
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.transcript.NoteItem
 import com.billmongan.herdrdroid.transcript.TextItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,9 +49,10 @@ class HermesCompleteOnlyReply1231Test {
         }
     }
 
-    private suspend fun event(gw: Gateway, type: String, text: String?, alreadyStreamed: Boolean? = null) {
+    private suspend fun event(gw: Gateway, type: String, text: String?, alreadyStreamed: Boolean? = null, status: String? = null) {
         val payload = JSONObject().put("text", text ?: JSONObject.NULL)
         if (alreadyStreamed != null) payload.put("already_streamed", alreadyStreamed)
+        if (status != null) payload.put("status", status)
         gw.frames.emit(
             JSONObject().put("method", "event").put(
                 "params",
@@ -173,6 +175,62 @@ class HermesCompleteOnlyReply1231Test {
             event(gw, "message.complete", "All good.")
             delay(20)
             assertEquals(listOf("Let me look.", "All good."), texts(chat))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun anErrorAfterAClosedStreamIsShown() = runBlocking {
+        val gw = Gateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gw, scope, pollDelayMs = 60_000)
+            chat.start()
+            delay(20)
+            chat.newChat()
+            delay(20)
+            event(gw, "message.delta", "Starting")
+            event(gw, "message.delta", null)
+            event(gw, "message.complete", "The model stopped.", status = "error")
+            delay(20)
+            assertEquals(listOf("Starting"), texts(chat))
+            assertEquals(listOf("The model stopped."), chat.items.filterIsInstance<NoteItem>().map { it.text })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun aWholeReplyAfterANoteIsShown() = runBlocking {
+        val gw = Gateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gw, scope, pollDelayMs = 60_000)
+            chat.start()
+            delay(20)
+            chat.newChat()
+            delay(20)
+            event(gw, "message.interim", "Looking.", alreadyStreamed = false)
+            event(gw, "message.complete", "Found it.")
+            delay(20)
+            assertEquals(listOf("Looking.", "Found it."), texts(chat))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun twoEqualWholeRepliesAreBothShown() = runBlocking {
+        val gw = Gateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val chat = HermesChat(gw, scope, pollDelayMs = 60_000)
+            chat.start()
+            delay(20)
+            chat.newChat()
+            delay(20)
+            event(gw, "message.complete", "Done.")
+            event(gw, "message.complete", "Done.")
+            delay(20)
+            assertEquals(listOf("Done.", "Done."), texts(chat))
         } finally {
             scope.cancel()
         }
