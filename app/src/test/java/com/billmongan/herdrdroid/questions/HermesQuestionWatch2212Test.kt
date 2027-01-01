@@ -130,25 +130,55 @@ class HermesQuestionWatch2212Test {
         assertFalse(gateway.open)
     }
 
+    @Test fun aSlowListDoesNotReconnectTheWatcher() = kotlinx.coroutines.test.runTest {
+        val gateway = Gateway().apply { slowList = true }
+        val watch = HermesQuestionWatch(gateway)
+        watch.read(emptySet())
+        assertTrue(gateway.open)
+        gateway.slowList = false
+        assertEquals(2, checkNotNull(watch.read(emptySet())).size)
+        assertEquals(1, gateway.connects)
+        watch.close()
+    }
+
+    @Test fun aHungMiddleConversationDoesNotDropEitherNeighbour() = kotlinx.coroutines.test.runTest {
+        val gateway = Gateway().apply { slowMiddle = true }
+        val watch = HermesQuestionWatch(gateway)
+        val cards = checkNotNull(watch.read(emptySet()))
+        assertEquals(listOf("tg-one", "tg-three"), cards.map { it.key.sessionId })
+        assertTrue(gateway.open)
+        assertTrue(testScheduler.currentTime <= 10_000L)
+        assertEquals(2, gateway.calls.count { it.first == "session.detach" })
+        watch.close()
+    }
+
     private class Gateway : HermesGatewayPort {
         override var open = false
         override val frames = MutableSharedFlow<JSONObject>()
         val calls = mutableListOf<Pair<String, JSONObject>>()
         val declines = mutableListOf<Pair<Any, String>>()
         var failList = false
-        override suspend fun connect() { open = true }
+        var slowList = false
+        var slowMiddle = false
+        var connects = 0
+        override suspend fun connect() { connects++; open = true }
         override fun close() { open = false }
         override fun respond(id: Any, result: JSONObject) = error("Read-only observer answered the gateway")
         override fun decline(id: Any, method: String) { declines += id to method }
 
         override suspend fun request(method: String, params: JSONObject, timeoutMs: Long): JSONObject {
             calls += method to params
+            if (slowList && method == "session.active_list") kotlinx.coroutines.withTimeout(timeoutMs) { kotlinx.coroutines.delay(6_000) }
+            if (slowMiddle && method == "session.resume" && params.optString("session_id") == "tg-two") {
+                kotlinx.coroutines.withTimeout(timeoutMs) { kotlinx.coroutines.delay(60_000) }
+            }
             return when (method) {
                 "session.active_list" -> {
                     if (failList) error("gateway not answering")
                     JSONObject().put("sessions", JSONArray()
                         .put(JSONObject().put("id", "tg-one").put("source", "telegram").put("status", "waiting"))
-                        .put(JSONObject().put("id", "tg-two").put("source", "telegram").put("status", "waiting")))
+                        .put(JSONObject().put("id", "tg-two").put("source", "telegram").put("status", "waiting"))
+                        .put(JSONObject().put("id", "tg-three").put("source", "telegram").put("status", if (slowMiddle) "waiting" else "idle")))
                 }
                 "session.resume" -> JSONObject().put("session_id", params.getString("session_id"))
                     .put("subscription_id", "sub").put("execution_generation", 2)
