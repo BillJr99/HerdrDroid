@@ -126,3 +126,40 @@ The separate `delivery` field shows what happened.
   Check whether the answer arrived before passing it on yourself.
 
 When the worker is stopped, you can check the queue once by running `python3 -I -B delivery.py once` in the plugin directory.
+
+
+## Question hooks
+
+You can send a choice to **Waiting on you** while the agent continues other work. Install the Questions
+plugin and open the queue on your phone first. The plugin does not change any agent settings.
+
+The phone sets `HERDRDROID_QUESTION_CARDS=1` when its card reader calls `user-question list --json`
+over SSH, with or without `--private`. The server records the poll time in `cards-ready`. The hook checks that the poll and the
+delivery worker's last update are at most two minutes old and that the worker still holds `delivery.lock`.
+A manual delivery check cannot turn on automatic filing.
+
+The hook gives Herdr and the process lookup three seconds in total to verify the public pane,
+terminal and agent session. If verification fails, time runs out or the queue is busy, the
+original dialog stays open.
+It also leaves the dialog alone when it cannot represent every question and choice, the queue is full,
+or a write fails. It skips permission and approval prompts. A recommendation appears in the option
+description and never becomes a default. After saving the question, the hook stops the live dialog
+and tells the agent the queue id in one line. The answer arrives separately.
+
+### Claude Code
+
+Add this entry to the existing [PreToolUse hooks](https://code.claude.com/docs/en/hooks#pretooluse).
+Keep other hooks in place. Remove this entry to return to live questions.
+
+```json
+{
+  "matcher": "^AskUserQuestion$",
+  "hooks": [
+    { "type": "command", "command": "\"$HOME/.local/bin/user-question\" hook" }
+  ]
+}
+```
+
+The hook reads one JSON event on standard input. Only a saved question produces a `deny` decision
+for that specific tool call. For example, the agent sees
+`Queued as QN-12345678. Continue other work while the user decides.`
