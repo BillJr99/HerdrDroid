@@ -10,6 +10,15 @@ class TextQuestionShapes2233Test {
     private fun of(vararg paragraphs: String) = TextQuestion.of(paragraphs.joinToString("\n\n"))
     private fun labels(q: TextQuestion?) = q?.choices?.map { it.label }
 
+    @Test fun quotedQuestionInsideAnUpdateDoesNotAskTheReader() {
+        val item = """- HerdrDroid: Claude's "How is Claude doing this session?" survey will no longer count as a question waiting for you. I've read that fix and it's right. It still needs a full test run before it merges."""
+        assertNull(of(item))
+        assertNull(of("Two updates.\n- The build passed.\n$item"))
+        val ask = """Should I hide the "How is Claude doing this session?" survey?"""
+        assertEquals(ask, of(item, ask)?.question)
+        assertNull(of("The ‘Should we merge?’ prompt is gone."))
+    }
+
     @Test fun ompProbeNarrationDoesNotAskTheReader() {
         val probe = "The turn still doesn't end. Let me probe directly: is the worker running, and does  _loud_at  advance?"
         assertNull(TextQuestion.of(probe, "omp"))

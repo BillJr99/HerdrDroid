@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,10 +16,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,9 +104,11 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
     val draft = queue.drafts[row.identity] ?: QuestionDraft()
     var note by remember(row.identity) { mutableStateOf("") }
     val busy = queue.busy(row)
+    val scroll = rememberScrollState()
+    val fieldY = remember { mutableStateMapOf<Int, Float>() }
     Surface(color = Palette.Card, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().testTag("question-card-${item.id}")) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.verticalScroll(scroll).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Question from ${item.agent.ifBlank { "an agent" }} on ${row.serverLabel}", color = Palette.Ink, fontSize = 15.sp)
             if (item.private) Text("(private)", color = Palette.Muted, fontSize = 12.sp)
             if (item.holdsWork && !item.defaulted) Text("This agent is waiting on this question.", color = Palette.OrangeInk, fontSize = 12.sp)
@@ -113,18 +119,27 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
                     Text("Update the Questions plugin on this server to answer here.", color = Palette.OrangeInk)
                 }
                 else -> item.questions.forEachIndexed { i, q -> key(i) {
-                    QuestionField(i, q, draft,
-                        agentPick = q.recommended.joinToString(", ").ifEmpty { null }, agentReason = q.recommendedReason,
-                        onSendRecommended = if (q.recommended.size == 1) ({
-                            val filled = draft.withRecommendations(item, i)
-                            val answers = filled.answers(item)
-                            if (answers == null) note = "Every question needs an answer or a skip."
-                            else vm.viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                vm.sendQuestionAnswer(row.serverId, item, answers)
-                            }
-                        }) else null,
-                        sending = busy, card = row.identity,
-                        change = { if (!busy) { queue.drafts[row.identity] = it; note = "" } })
+                    Box(Modifier.onGloballyPositioned { fieldY[i] = it.positionInParent().y }) {
+                        QuestionField(i, q, draft,
+                            agentPick = q.recommended.joinToString(", ").ifEmpty { null }, agentReason = q.recommendedReason,
+                            onSendRecommended = if (q.recommended.isEmpty()) null else ({
+                                val filled = draft.withRecommendations(item, i)
+                                queue.drafts[row.identity] = filled
+                                val answers = filled.answers(item)
+                                if (answers == null) {
+                                    note = "Question ${i + 1} chosen. Answer the rest to send."
+                                    val next = item.questions.indexOfFirst { j -> j != i && filled.unanswered(item, j) }
+                                    if (next >= 0) {
+                                        val y = fieldY[next]?.toInt() ?: 0
+                                        vm.viewModelScope.launch { scroll.animateScrollTo(y) }
+                                    }
+                                } else vm.viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                    vm.sendQuestionAnswer(row.serverId, item, answers)
+                                }
+                            }),
+                            sending = busy, card = row.identity,
+                            change = { if (!busy) { queue.drafts[row.identity] = it; note = "" } })
+                    }
                 } }
             }
             queue.warning(row.serverId)?.let { Text(it, color = Palette.OrangeInk, fontSize = 12.sp) }
@@ -161,18 +176,22 @@ internal fun QuestionDefaulted(item: QuestionItem) {
         color = Palette.Ink, fontSize = 13.sp, modifier = Modifier.testTag("question-defaulted-${item.id}"))
 }
 
-/** The draft with the recommended option(s) filled for [index] and for every other question that has none yet. */
+/** The draft with the recommended option(s) filled for [index] and for every other open question that has one. */
 internal fun QuestionDraft.withRecommendations(item: QuestionItem, index: Int): QuestionDraft {
     var d = this
     item.questions.forEachIndexed { i, q ->
         if (q.recommended.isEmpty()) return@forEachIndexed
-        val empty = d.picks[i].isNullOrEmpty() && d.texts[i].isNullOrBlank() && i !in d.skipped
-        if (i == index || empty) {
-            d = d.copy(picks = d.picks + (i to q.recommended.toSet()), texts = if (!q.multi) d.texts - i else d.texts)
+        if (i == index || d.unanswered(item, i)) {
+            d = d.copy(picks = d.picks + (i to q.recommended.toSet()), texts = if (!q.multi) d.texts - i else d.texts,
+                skipped = if (i == index) d.skipped - i else d.skipped)
         }
     }
     return d
 }
+
+/** Whether question [index] still has no answer and no skip. */
+internal fun QuestionDraft.unanswered(item: QuestionItem, index: Int): Boolean =
+    picks[index].isNullOrEmpty() && texts[index].isNullOrBlank() && index !in skipped
 
 @Composable
 internal fun QuestionField(index: Int, q: QuestionPrompt, draft: QuestionDraft,

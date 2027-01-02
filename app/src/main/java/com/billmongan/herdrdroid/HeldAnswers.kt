@@ -247,7 +247,7 @@ internal fun AppViewModel.submittingCard(server: String?, pane: Pane?, prompt: P
 }
 
 /** A tick, navigation or an intermediate choice leaves the form on screen. */
-private fun HeldAnswer.endsDialog(): Boolean {
+internal fun HeldAnswer.endsDialog(): Boolean {
     val tabs = prompt.shownParts().tabs
     if (tabs.size > 1 && tabs.none { it.current && it.submit }) return false
     return when (val action = act) {
@@ -439,7 +439,9 @@ internal fun AppViewModel.giveAnswer(a: HeldAnswer, confirmed: Boolean = false) 
     a.strict = givenOnAnOldRead(a) || a.batch && com.billmongan.herdrdroid.herdr.tellsApart(a.above)
     if (a.fromQuestions) a.questionGeneration = questionsFeed.aggregator.entry("${a.server}|${a.pane.id}")
         ?.takeIf { it.prompt == a.prompt }?.generation
+    submittedQuestions.remove(key)
     heldAnswers[key] = a
+    if (a.endsDialog() && serverLive(a.server)) answerStatusChanged(a.server, a.pane)
     a.job = viewModelScope.launch { carry(a) }
 }
 
@@ -469,7 +471,11 @@ private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
     a.autoDismiss?.cancel()
     a.end(went)
     val key = a.server to a.pane.id
-    if (heldAnswers[key] === a) heldAnswers.remove(key)
+    if (heldAnswers[key] === a) {
+        if (went && a.endsDialog()) submittedQuestions[key] = AppViewModel.SubmittedQuestion(a.pane, a.prompt)
+        heldAnswers.remove(key)
+        if (a.endsDialog()) answerStatusChanged(a.server, a.pane)
+    }
     if (went) finishQuestion(a)
 }
 
@@ -516,6 +522,7 @@ private fun AppViewModel.drop(a: HeldAnswer, why: String, spent: Boolean = false
     if (why != ANSWER_MARKED) noteFailure(a.server, a.pane.id, why, known = true)
     a.endedAt = android.os.SystemClock.elapsedRealtime()
     a.phase = AnswerPhase.DROPPED
+    if (a.endsDialog()) answerStatusChanged(a.server, a.pane)
     a.end(false)
     // Typed words are never lost: they go to the pane's answer box when the box they were typed in may be gone.
     // 2.3.1: not once their Enter went or may have gone, or the box would offer them for a second send.
@@ -612,7 +619,10 @@ internal suspend fun AppViewModel.carryToWrite(
             seen = waited()
             if (!target.pane.sameCardOccupant(a.pane)) return stopWith(OCCUPANT_REFUSAL)
             if (!answerInFlight(a.server, a.pane.id)) {
-                a.phase = AnswerPhase.SENDING
+                if (a.phase != AnswerPhase.SENDING) {
+                    a.phase = AnswerPhase.SENDING
+                    if (a.endsDialog()) answerStatusChanged(a.server, a.pane)
+                }
                 val t = attempt(a, target, stillQueued, if (!rereading && !awaitingMenu) beforeAnswer else {
                     { sameVisit() && beforeAnswer?.invoke() != false }
                 })
@@ -626,6 +636,7 @@ internal suspend fun AppViewModel.carryToWrite(
                     a.strict = true
                     a.waited = true
                     a.phase = AnswerPhase.HELD
+                    if (a.endsDialog()) answerStatusChanged(a.server, a.pane)
                     heldAnswerPause(HELD_LOOK_MS)
                     continue
                 }
@@ -669,7 +680,10 @@ internal suspend fun AppViewModel.carryToWrite(
         a.waited = true
         // Nothing to prove it by later: say so now instead of promising to send it.
         if (a.strict && !a.noPlace && !isMenu(a.prompt) && !a.fitsReplacement(a.prompt) && !com.billmongan.herdrdroid.herdr.tellsApart(a.above)) return stopWith(refused?.takeIf { serverLive(a.server) } ?: ANSWER_NEEDS_LINK)
-        a.phase = AnswerPhase.HELD
+        if (a.phase != AnswerPhase.HELD) {
+            a.phase = AnswerPhase.HELD
+            if (a.endsDialog()) answerStatusChanged(a.server, a.pane)
+        }
         heldAnswerPause(pause)
     }
 }

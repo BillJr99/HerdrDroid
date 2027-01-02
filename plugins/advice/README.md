@@ -5,7 +5,7 @@ the worker when it loads the plugin. The coordinator can then suggest answers wh
 phone is off. By default you decide what to send.
 
 Update the plugin to 1.7.7 on the Plugins page so the coordinator's own approval request goes to the stand-in adviser at once, and a question that already carries the asker's own recommendation asks for no advice.
-Update the plugin to 1.7.5 on the Plugins page so the previous coordinator can advise on the coordinator's own question.
+Update the plugin to 1.7.6 on the Plugins page so the previous coordinator can advise on the coordinator's own question. A question quoted in a progress update no longer opens a card or requests advice. A closing question can still include a quotation.
 Update the plugin to 1.7.4 on the Plugins page so an ordinary word no longer hides a command and only a real secret value in a command is masked.
 Update the plugin to 1.7.3 on the Plugins page so a question mark inside a web address is not read as a question.
 Update the plugin to 1.7.2 on the Plugins page for the retry-after-two fix, the spacing-stable question identity and the outcome record.
@@ -225,8 +225,9 @@ restore the app's version on the Plugins screen, then choose Remove again.
   cut, or secret commands are not sent and record a fixed reason code.
 - **Named reasons and rejection feedback:** Every skipped or dropped item records a fixed
   reason code (never the question's words) in `info` (`reasons` and `asked_by`). A rejected
-  recommendation file triggers one short correction to the adviser immediately. Reasons of
-  201 to 400 characters are accepted and trimmed for display.
+  recommendation file triggers one short correction to the adviser immediately. Version 1.7.6 accepts up to
+  400 characters for both request and question reasons, including timed answers.
+  The question card shows the full reason.
 - **Partial batch delivery and prose questions:** A stale item in a batch drops only itself
   and sends the rest in the same round. Prose questions take the last question sentence up
   to 1,000 characters while preserving code-block and list guards.

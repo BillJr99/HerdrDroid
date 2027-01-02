@@ -108,11 +108,17 @@ internal fun AppViewModel.refreshClaudeAskTail(serverId: String, paneId: String,
 }
 
 internal fun AppViewModel.trackClaudeAsk(serverId: String, paneId: String, open: Boolean,
-    shown: com.billmongan.herdrdroid.herdr.Prompt? = null) {
-    // A review has no hidden options, but still belongs to the open multi-question call.
-    val reviewing = shown?.claudeAsk == true && shown.shownParts().tabs.any { it.current && it.submit } &&
-        cachedClaudeAskTail(serverId, paneId) != null
-    if (!open && !reviewing) return clearClaudeAskTail(serverId, paneId)
+    shown: com.billmongan.herdrdroid.herdr.Prompt? = null, screenText: String = "") {
+    // A full tab or the review can follow a compact tab in the same call.
+    if (!open) {
+        val ask = cachedClaudeAskTail(serverId, paneId)
+        val card = shown?.takeIf { it.claudeAsk && it.shownParts().tabs.isNotEmpty() }
+            ?: com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.card(screenText, ask)
+        val tabs = card?.shownParts()?.tabs.orEmpty()
+        if (ask == null || tabs.lastOrNull()?.submit != true ||
+            tabs.dropLast(1).map { it.title } != ask.questions.map { it.header })
+            return clearClaudeAskTail(serverId, paneId)
+    }
     if (pendingClaudeAsk(serverId, paneId) != null && cachedClaudeAskTail(serverId, paneId) == null) return
     refreshClaudeAskTail(serverId, paneId) {
         questionsFeed.reread("$serverId|$paneId")

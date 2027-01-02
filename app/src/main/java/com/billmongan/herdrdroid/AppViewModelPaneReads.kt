@@ -407,6 +407,7 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
     val client = herdr
     val visit = paneVisit
     val started = android.os.SystemClock.elapsedRealtime()
+    val submissionAtStart = serverId?.let { submittedQuestions[it to paneId] }
     val originalCardOwner = cardTarget(paneId)
     val readConnection = client?.connectionIdentity
     val readTarget = pane(paneId)
@@ -743,8 +744,8 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
         if (p?.ompPart == true) autoReadOmpAsk(cardOwner, p) { (screen as? Screen.Agent)?.paneId == paneId }
         // 2.2.2: a card shows once the reads confirm it; only then is it recorded.
         if (agent == "claude" && serverId != null && (text.isNotBlank() || status != Status.NEEDS_YOU)) trackClaudeAsk(serverId, paneId,
-            longAsk || com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(text), p)
-        val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text)
+            longAsk || com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(text), p, text)
+        val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text, submissionAtStart = submissionAtStart)
         rememberOpenCard(serverId, paneId, cardParsed, cardShows, text)
         if (cardShows != com.billmongan.herdrdroid.herdr.CardShows.READING)
             invalidateCarry(serverId, paneId, cardParsed, fromQuestions = false)
@@ -1152,7 +1153,11 @@ internal fun AppViewModel.questionCardForImpl(paneId: String, parsed: Prompt?, a
 }
 
 /** One read of [paneId]'s screen offered to the question confirmation: the card [cardParse] gives for it. */
-internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, text: String, countRead: Boolean = true): Pair<Prompt?, com.billmongan.herdrdroid.herdr.CardShows> {
+internal fun AppViewModel.offerQuestionRead(
+    serverId: String?, paneId: String, text: String, countRead: Boolean = true,
+    // Replaying a cached screen after the log loads cannot confirm that a submitted question is still open.
+    submissionAtStart: AppViewModel.SubmittedQuestion? = null,
+): Pair<Prompt?, com.billmongan.herdrdroid.herdr.CardShows> {
     val key = "$serverId|$paneId"
     val pane = pane(paneId)
     val parseText = styledCardText(paneId, text) ?: text
@@ -1174,6 +1179,8 @@ internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, t
     if (verdict.gaveUp) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: the dialog kept changing; showing the newest complete read")
     val d = com.billmongan.herdrdroid.herdr.CardDecision(parsed, verdict)
     if (cardDecisions[key] != d) cardDecisions[key] = d
+    if (countRead && serverId != null && pane != null && parsed != null &&
+        verdict.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD) checkSubmitted(serverId, pane, parsed, submissionAtStart)
     if (countRead) noteQuestionState(serverId, paneId, parseText, parsed, verdict.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD)
     return parsed to verdict.shows
 }

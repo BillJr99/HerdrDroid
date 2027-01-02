@@ -191,6 +191,18 @@ class Point3NamedReasonsAndRejection(CoverageRig):
         self.assertIsNone(self.a.request({"status": "closed", "id": "R-1", "digest": "a" * 64}, why=req_why))
         self.assertTrue(req_why.get("reason"))
 
+    def test_auto_reason_limit_matches_the_coordinator_notice(self):
+        item = self.a.question(self.pane("q", "writer", "blocked"), self.screens["q"], worker=True)
+        row = dict(issued=True, word="same", lead="lead")
+        for length in (200, 201, 400, 401):
+            with self.subTest(length=length):
+                put(self.a.SUGGESTIONS / (item["id"] + ".json"),
+                    dict(v=2, id=item["id"], digest=item["digest"], pane=item["pane"],
+                         question=item["question"], answer=item["options"][0], reason="A" * length,
+                         auto_word=row["word"], by=row["lead"]))
+                self.assertEqual(item["options"][0] if length <= 400 else None, self.a.auto_advice(item, row)[0])
+        self.assertIn("400 characters", self.a.HEADER)
+
     def test_reason_201_to_400_chars_accepted_and_over_400_rejected(self):
         p = self.pane("q", "writer", "blocked")
         item = self.a.question(p, self.screens["q"], worker=True)
@@ -263,6 +275,23 @@ class Point4DeliverPartialBatch(CoverageRig):
 
 
 class Point5ProseQuestions(CoverageRig):
+    def test_quoted_survey_inside_an_update_is_not_an_ask(self):
+        pane = self.pane("q", "claude", "done")
+        item = """- HerdrDroid: Claude's "How is Claude doing this session?" survey will no longer count as a question waiting for you. I've read that fix and it's right. It still needs a full test run before it merges."""
+        update = "● Two updates. - The build passed.\n" + item
+        self.assertIsNone(self.a.question(pane, update, worker=True))
+        self.assertIsNone(self.a._last_question_sentence(item))
+        for quote in ('“Ready?”', "'Ready?'", '‘Ready?’', '`Ready?`'):
+            self.assertIsNone(self.a._last_question_sentence(f"The {quote} label stays."))
+
+    def test_closing_question_keeps_the_quoted_words(self):
+        pane = self.pane("q", "claude", "done")
+        ask = 'Should I hide the "How is Claude doing this session?" survey?'
+        self.assertEqual(ask, self.a.question(pane, "● " + ask, worker=True)["question"])
+        ask = 'Should I keep "Ready? Go!" in the title?'
+        self.assertEqual(ask, self.a._last_question_sentence("Done. " + ask + " I can wait."))
+
+
     def test_prose_question_up_to_1000_chars_and_trailing_sentence(self):
         p = self.pane("q", "claude", "done")
         # Trailing sentence after '?'

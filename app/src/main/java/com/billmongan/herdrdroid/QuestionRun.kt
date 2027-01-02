@@ -9,7 +9,13 @@ internal fun StructuredStep.liveChoices(p: Prompt): List<Choice>? {
         p.clipped || p.terminalReview || p.readingQuestion || p.logChecking) return null
     val rows = p.choices.filterNot { it == p.claudeCheckboxAction || it.keys == "esc" || isTypedAnswerChoice(it.label) }
     val names = rows.map { claudeAnswerText(it.label.replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), "")) }
-    return rows.takeIf { names == options.map { o -> claudeAnswerText(o.label) } && names.distinct().size == names.size }
+    val labels = options.map { claudeAnswerText(it.label) }
+    if (names.size != labels.size || labels.distinct().size != labels.size) return null
+    // A revisited single choice gets one extra tick. A tick in the logged label is literal.
+    val changed = names.indices.filter { names[it] != labels[it] }
+    if (changed.isEmpty()) return rows
+    val i = changed.singleOrNull() ?: return null
+    return rows.takeIf { !multi && names[i] == labels[i] + " ✔" }
 }
 
 /** One record per pane. Only a user tap starts a visit. */
@@ -71,7 +77,15 @@ internal class AnswerPlan(val ask: StructuredQuestion, val binding: List<Any?>, 
     fun choose(index: Int, row: Int, now: Long) {
         val label = ask.steps[index].options[row].label
         val answer = listOf(label)
-        if (answers[index] == answer && (confirmed[index] == answer || queue.any { it.at == index && it.answer == answer })) return
+        if (answers[index] == answer && (confirmed[index] == answer || queue.any { it.at == index && it.answer == answer })) {
+            // A deliberate return to this tab can advance without sending the choice twice.
+            if (drawn == index) {
+                advanced = null
+                go(index + 1, now)
+                advanced = now
+            }
+            return
+        }
         typed = typed - index
         answers = answers + (index to answer)
         val last = queue.lastOrNull()

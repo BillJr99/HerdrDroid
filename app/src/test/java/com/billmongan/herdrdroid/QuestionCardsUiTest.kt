@@ -80,6 +80,17 @@ class QuestionCardsUiTest {
         assertEquals(listOf("A", "C"), filled.answers(item)?.map { it.label })
     }
 
+    @Test fun sendingTheRecommendationClearsASkipOnThatQuestion() {
+        val item = QuestionItem("QN-0123abcd", "0".repeat(64), "w9:p1", "w9:t1", "helper", "", false,
+            1, 2, "open", listOf(
+                QuestionPrompt("One", "First?", listOf(QuestionOption("A", ""), QuestionOption("B", "")),
+                    multi = false, freeText = false, default = null, recommended = listOf("A"), recommendedReason = "first")),
+            emptyList(), null, delivered = false, acked = false, private = false)
+        val filled = QuestionDraft(skipped = setOf(0)).withRecommendations(item, 0)
+        assertTrue(0 !in filled.skipped)
+        assertEquals(listOf("A"), filled.answers(item)?.map { it.label })
+    }
+
     @Test fun aDefaultedCardNeverLooksAnswered() {
         val item = QuestionItem("QN-0123abcd", "0".repeat(64), "w9:p1", "w9:t1", "helper", "", false,
             1, 2, "defaulted", listOf(prompt()), listOf(QuestionAnswer(0, "Later", null)), "default",

@@ -1,6 +1,9 @@
 package com.billmongan.herdrdroid.ui
 
 import com.billmongan.herdrdroid.wholeQuestionFor
+import com.billmongan.herdrdroid.logQuestionState
+import com.billmongan.herdrdroid.liveChoices
+import com.billmongan.herdrdroid.herdr.LogQuestionState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,7 +29,15 @@ internal fun PaneWholeQuestion(vm: AppViewModel, paneId: String, screen: String,
     val whole = remember(screen, vm.transcriptItems, card) {
         if (screen.isBlank()) null else vm.wholeQuestionFor(vm.current?.id, paneId, screen, card)
     }
-    if (whole != null) WholeQuestion(whole)
+    if (whole == null) return
+    if (card?.claudeAsk == true) {
+        val ask = (vm.logQuestionState(vm.current?.id, paneId, "claude") as? LogQuestionState.Open)?.question
+        val index = card.shownParts().tabs.indexOfFirst { it.current }
+        val step = ask?.steps?.getOrNull(index)
+        if (step?.question == whole.question && step.liveChoices(card) != null &&
+            step.options.map { it.label } == whole.labels) return
+    }
+    WholeQuestion(whole)
 }
 
 /** 2.2.20: the whole question as the agent logged it, where its pane shows only a part. Nothing here answers it. */

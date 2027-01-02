@@ -102,6 +102,7 @@ internal class WaitingPreview(private val vm: AppViewModel) {
         val now = System.currentTimeMillis()
         val disk = saved.associateBy { it.key }
         for (source in vm.questionSources()) {
+            if (vm.feedbackOnly(source.serverId, source.pane)) continue
             val old = shown[source.key]
             if (old != null) {
                 if (!QuestionsAggregator.sameOccupant(old.source.pane, source.pane)) shown.remove(source.key)

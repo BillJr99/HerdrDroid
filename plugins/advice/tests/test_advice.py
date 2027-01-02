@@ -931,7 +931,7 @@ class Advice(unittest.TestCase):
         self.assertEqual("other\n", self.log("targets"))
 
     def test_a_question_with_its_own_recommendation_asks_for_no_advice(self):
-        # The asker marked its own choice, so no advice request goes out, for the coordinator's question too.
+        # The coordinator's own marked choice wins: no advice request goes out, even with a stand-in there.
         self.panes[0]["agent_status"] = "blocked"
         self.screen("lead", "Which color?\n1. Blue (Recommended)\n2. Green")
         self.panes.append(self.pane("other"))
@@ -940,6 +940,13 @@ class Advice(unittest.TestCase):
         self.step(0, 3)
         self.assertFalse(self.log("targets"))
         self.assertIn(self.a.OWN_RECOMMENDATION, self.w.reasons.values())
+
+    def test_another_agents_marked_question_still_goes_to_the_coordinator(self):
+        # Another agent's mark does not stop the coordinator's view: the coordinator is asked and its advice wins.
+        self.screen("writer", "Which color?\n1. Blue (Recommended)\n2. Green")
+        self.step(0, 3)
+        self.assertEqual("lead\n", self.log("targets"))
+        self.assertIn("Which color?", self.log())
 
     def test_own_prose_and_request(self):
         self.panes[0]["agent_status"] = "done"

@@ -96,21 +96,23 @@ class QuestionOnce2401UiTest {
         rule.onNodeWithTag("whole-question").assertDoesNotExist()
     }
 
-    @Test fun aClippedCardKeepsTheWholeBox() {
+    @Test fun aClippedCardShowsTheFullQuestionOnce() {
         val card = clippedCard()
         val logged = ask().questions.single()
         assertFalse(card.drawsWholeQuestion(logged))
         rule.setContent { list(listOf(entry(card)), whole = { e -> wholeOrNone(e.prompt, logged) }) }
-        rule.onNodeWithTag("whole-question").assertExists()
-        rule.onNodeWithText(full).assertExists()
+        rule.onNodeWithTag("whole-question").assertDoesNotExist()
+        rule.onAllNodesWithText(full).assertCountEquals(1)
+        rule.onNodeWithText(card.question).assertDoesNotExist()
     }
 
-    @Test fun aMissingDescriptionKeepsTheWholeBox() {
+    @Test fun aMissingDescriptionGoesInsideTheCard() {
         val card = Prompt(full, listOf(Choice("Publish", "1", false), Choice("Hold", "2", false)), selected = "1")
         val logged = ask().questions.single().copy(descriptions = listOf("Ships the tagged build.", "Waits for the morning."))
         assertFalse(card.drawsWholeQuestion(logged))
         rule.setContent { list(listOf(entry(card)), whole = { e -> wholeOrNone(e.prompt, logged) }) }
-        rule.onNodeWithTag("whole-question").assertExists()
+        rule.onNodeWithTag("whole-question").assertDoesNotExist()
+        rule.onNodeWithText("Ships the tagged build.", substring = true, useUnmergedTree = true).assertExists()
     }
 
     @Test fun oneEntryWithItsOwnSendRecommendedHasNoBarButKeepsTheResultLine() {
@@ -158,7 +160,8 @@ class QuestionOnce2401UiTest {
         val card = Prompt("Do you know the release plan?", listOf(Choice("Yes", "1", false)), selected = "1")
         assertFalse(card.drawsWholeQuestion(logged))
         rule.setContent { list(listOf(entry(card)), whole = { e -> wholeOrNone(e.prompt, logged) }) }
-        rule.onNodeWithTag("whole-question").assertExists()
+        rule.onNodeWithTag("whole-question").assertDoesNotExist()
+        rule.onNodeWithText("Open pane").assertExists()
     }
 
     @Test fun theComparatorMatchesEachLabelToAChoice() {

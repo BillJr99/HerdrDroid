@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.herdr.withQuestionWords
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.plugins.PluginAct
@@ -969,14 +970,20 @@ internal fun QuestionEntryCard(
                     QuestionNavigation(vm, e.source.serverId, pane, p,
                         sending || !ticks?.sending.isNullOrEmpty() || ticks?.submit != null,
                         stepHandler, e.target as? AppViewModel.CardTarget, logged) { stepHandler ->
-                        PromptQuestion(p, pane.agentName, onStep = stepHandler)
+                        val shown = if (whole == null) p else p.withQuestionWords(whole)
+                        if (shown == null) {
+                            Text("The options on the pane no longer match the full question. Open the pane to check them.")
+                            OutlinedButton(onClick = onOpen) { Text("Open pane") }
+                            return@QuestionNavigation
+                        }
+                        PromptQuestion(shown, pane.agentName, onStep = stepHandler)
                         val why = cannotAnswerWhy(e)
                         val canRescan = onScanTallAsk != null && !p.readingQuestion
                         // 2.2.20: with no link the answers stay: one tapped now waits and goes by itself.
                         val offline = needsReconnect(e) && !p.terminalReview && !p.clipped && !p.readingQuestion
                         if (why == null || offline) ReplyDestination(pane.tabName, e.source.serverLabel)
                         if (why == null || offline) PromptCard(
-                            p, agent = pane.agentName, agentId = pane.agent, sending = sending, sendingLabel = "Sending…",
+                            shown, agent = pane.agentName, agentId = pane.agent, sending = sending, sendingLabel = "Sending…",
                             optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
                             autoExpand = !p.terminalReview && pane.agent.equals("grok", true) && p.clipped,
                             carried = carried, carriedChange = carriedChange,
@@ -1024,8 +1031,6 @@ internal fun QuestionEntryCard(
                     if (onKeepWaiting != null) TextButton(onClick = onKeepWaiting, modifier = Modifier.testTag("timed-default-keep-waiting")) { Text("Keep waiting") }
                 }
             }
-            // 2.2.20: last, so nothing to tap moves when it comes.
-            if (whole != null && e.state != EntryState.ANSWERED && e.state != EntryState.READING) WholeQuestion(whole)
         }
     }
 }

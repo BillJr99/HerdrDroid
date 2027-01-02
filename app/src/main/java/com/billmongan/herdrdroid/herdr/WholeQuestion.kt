@@ -114,3 +114,20 @@ internal fun Prompt.drawsWholeQuestion(q: LoggedQuestion): Boolean {
     }
     return true
 }
+
+/** Fill display words only after matching the live options in order. Keys always come from the live card. */
+internal fun Prompt.withQuestionWords(q: LoggedQuestion): Prompt? {
+    if (drawsWholeQuestion(q)) return this
+    val rows = choices.filterNot { it == claudeCheckboxAction || it.keys == "esc" || isTypedAnswerChoice(it.label) }
+    if (multi != q.multi || rows.size != q.labels.size || rows.isEmpty() ||
+        rows.map { it.keys }.distinct().size != rows.size) return null
+    val text = claudeAnswerText(q.question)
+    val visible = claudeAnswerText(question).trim('…').trim()
+    if (visible.isEmpty() || !text.contains(visible) || q.labels.distinct().size != rows.size) return null
+    val words = rows.mapIndexed { i, row ->
+        val label = claudeAnswerText(row.label.replace(CHECKBOX_LABEL, ""))
+        if (label != claudeAnswerText(q.labels[i])) return null
+        row.keys to LogDisplayChoice(q.labels[i], q.descriptions.getOrNull(i)?.takeIf { it.isNotBlank() })
+    }
+    return copy().withSpanOf(this).also { it.logDisplay = LogDisplayWords(text, words.toMap(), claudeAsk) }
+}
