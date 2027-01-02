@@ -113,7 +113,7 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
                     Text("Update the Questions plugin on this server to answer here.", color = Palette.OrangeInk)
                 }
                 else -> item.questions.forEachIndexed { i, q -> key(i) {
-                    QuestionField(i, q, draft, { if (!busy) { queue.drafts[row.identity] = it; note = "" } },
+                    QuestionField(i, q, draft,
                         agentPick = q.recommended.joinToString(", ").ifEmpty { null }, agentReason = q.recommendedReason,
                         onSendRecommended = if (q.recommended.size == 1) ({
                             val filled = draft.withRecommendations(item, i)
@@ -123,7 +123,8 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
                                 vm.sendQuestionAnswer(row.serverId, item, answers)
                             }
                         }) else null,
-                        sending = busy, card = row.identity)
+                        sending = busy, card = row.identity,
+                        change = { if (!busy) { queue.drafts[row.identity] = it; note = "" } })
                 } }
             }
             queue.warning(row.serverId)?.let { Text(it, color = Palette.OrangeInk, fontSize = 12.sp) }
@@ -174,9 +175,9 @@ internal fun QuestionDraft.withRecommendations(item: QuestionItem, index: Int): 
 }
 
 @Composable
-internal fun QuestionField(index: Int, q: QuestionPrompt, draft: QuestionDraft, change: (QuestionDraft) -> Unit,
+internal fun QuestionField(index: Int, q: QuestionPrompt, draft: QuestionDraft,
     agentPick: String? = null, agentReason: String? = null, onSendRecommended: (() -> Unit)? = null,
-    sending: Boolean = false, card: Any? = null) {
+    sending: Boolean = false, card: Any? = null, change: (QuestionDraft) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("question-field-$index")) {
         Text(q.header, color = Palette.Ink, fontSize = 14.sp)
         Text(q.text, color = Palette.Muted, fontSize = 13.sp)

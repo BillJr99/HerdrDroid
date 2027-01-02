@@ -15,6 +15,7 @@ import com.billmongan.herdrdroid.questions.QuestionPrompt
 import com.billmongan.herdrdroid.ui.QuestionDefaulted
 import com.billmongan.herdrdroid.ui.QuestionDraft
 import com.billmongan.herdrdroid.ui.QuestionField
+import com.billmongan.herdrdroid.ui.withRecommendations
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,8 +59,8 @@ class QuestionCardsUiTest {
         var sent = false
         var draft by mutableStateOf(QuestionDraft())
         val p = prompt(default = null).copy(recommended = listOf("Yes"), recommendedReason = "It is the safe way.")
-        rule.setContent { QuestionField(0, p, draft, { draft = it }, agentPick = "Yes",
-            agentReason = p.recommendedReason, onSendRecommended = { sent = true }, card = "card") }
+        rule.setContent { QuestionField(0, p, draft, agentPick = "Yes",
+            agentReason = p.recommendedReason, onSendRecommended = { sent = true }, card = "card", change = { draft = it }) }
         rule.onNodeWithText("Yes (recommended)").assertExists()
         rule.onNodeWithText("Agent recommends: Yes").assertExists()
         rule.onNodeWithText("It is the safe way.").assertExists()
