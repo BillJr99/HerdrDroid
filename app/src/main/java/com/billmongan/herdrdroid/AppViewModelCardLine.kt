@@ -38,6 +38,10 @@ internal fun AppViewModel.fileCardChat(paneId: String, question: String?, since:
     draft: String = "", pick: String? = null): Boolean =
     waiting.cardLine.fileChat(cardLineKey(current?.id, paneId), paneId, question, since, draft, pick)
 
+/** Files all of a pane's chat cards in one round, so none is withdrawn as another arrives. */
+internal fun AppViewModel.fileCardChats(paneId: String, cards: List<waiting.cardLine.CardChat>): Boolean =
+    waiting.cardLine.fileChatList(cardLineKey(current?.id, paneId), cards)
+
 /** Files one pane's server-queue requests, so approvals stand in the same line as its chat and dialog questions. */
 internal fun AppViewModel.fileCardApprovals(serverId: String, paneId: String, rows: List<CardApproval>): Boolean =
     waiting.cardLine.fileApprovals(cardLineKey(serverId, paneId), rows)

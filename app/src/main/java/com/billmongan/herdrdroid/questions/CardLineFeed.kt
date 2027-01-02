@@ -101,6 +101,32 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
         done
     }
 
+    /** One chat card to file into a pane's line. */
+    data class CardChat(val paneId: String, val question: String, val since: Long,
+        val draft: String = "", val pick: String? = null, val identity: String = question)
+
+    /**
+     * Files several chat cards at once: every one in [cards] is filed and only an id absent from the list
+     * withdraws. The drafts come with them, so a round of filing never drops another card or a typed word.
+     */
+    fun fileChatList(lineKey: String, cards: List<CardChat>): Boolean = changed {
+        val paneId = cards.firstOrNull()?.paneId ?: return@changed false
+        val had = chatIds.getOrPut(lineKey) { HashSet() }
+        val want = cards.map { "$paneId|${cardQuestionKey(it.identity)}" }.toHashSet()
+        var done = false
+        for (old in had.toList()) {
+            if (old !in want) done = withdraw(lineKey, old, visible = true) || done
+            had -= old
+        }
+        for (c in cards.sortedBy { it.since }) {
+            val id = "$paneId|${cardQuestionKey(c.identity)}"
+            had += id
+            done = line(lineKey).arrive(CardItem(id, CardSource.CHAT, blocks = false, since = c.since,
+                title = c.question, draft = c.draft, pick = c.pick)) || done
+        }
+        done
+    }
+
     /**
      * Files the pane's server-queue requests. A request no longer in [rows] leaves the line, unless it is
      * answered and still waits for its one Send (part 9).

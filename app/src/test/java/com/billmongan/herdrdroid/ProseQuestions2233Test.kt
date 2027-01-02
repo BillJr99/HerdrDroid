@@ -841,7 +841,7 @@ class ProseQuestions2233Test {
         val out = TextQuestion.named(q, "Yes")
         assertTrue(out, out.startsWith("Answer to your question \"Should I choose 'Allow once' on the pump's prompt, ") && out.endsWith("…\": Yes") && out.length < 180)
         val two = checkNotNull(TextQuestion.of("How long should it run each day? Should it stop at night?"))
-        assertEquals("Answers to your earlier questions:\n2. Should it stop at night? Yes", TextQuestion.named(two, TextQuestion.reply(two.questions, listOf("", "Yes"))))
+        assertEquals("Answers to your earlier questions (first: \"How long should it run each day?\"):\n2. Should it stop at night? Yes", TextQuestion.named(two, TextQuestion.reply(two.questions, listOf("", "Yes"))))
     }
 
     /** Your own message may quote the question. */
@@ -929,5 +929,54 @@ class ProseQuestions2233Test {
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(emptyList<String>(), sent)
         assertEquals(listOf("1. Docs"), vm.prose.open().map { it.draft }.filter { it.isNotEmpty() })
+    }
+
+    /** 2.3.24: a newer question waits, and an answer to the older card goes out by name. */
+    @Test fun typedAnswerToTheOlderCardGoesByNameWhileANewerWaits() = away(listOf(pane())) { vm, far, _ ->
+        val a = "Delete the old backup?"
+        val b = "Delete the new backup?"
+        far.screen = screen("claude", b, 80)
+        runBlocking { vm.prose.logged(server.id, pane(), listOf(TextItem("m1", a), TextItem("m2", b)), emptyMap(), 0) }
+        assertEquals("the newer card is the one shown", 1, vm.prose.open().size)
+        val old = vm.prose.all().first { it.question.words.contains("old") }
+        val sent = mutableListOf<String>()
+        vm.prose.deliver = { _, text, _ -> sent += text; null }
+        vm.prose.answer(old, "Yes")
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(listOf("Yes"), sent)
+        assertEquals("Yes", old.draft)
+        assertTrue("the newer card stays", vm.prose.open().any { it.question.words.contains("new") })
+    }
+
+    /** 2.3.24: a tap on the older card names it too. */
+    @Test fun tappedAnswerToTheOlderCardNamesIt() = away(listOf(pane())) { vm, far, _ ->
+        val a = "Delete the old backup?"
+        val b = "Delete the new backup?"
+        far.screen = screen("claude", b, 80)
+        runBlocking { vm.prose.logged(server.id, pane(), listOf(TextItem("m1", a), TextItem("m2", b)), emptyMap(), 0) }
+        val old = vm.prose.all().first { it.question.words.contains("old") }
+        val pick = old.question.choices.first { it.label == "Yes" }
+        val sent = mutableListOf<String>()
+        vm.prose.deliver = { _, text, _ -> sent += text; ProseQuestions.CHANGED }
+        vm.prose.answer(old, "Yes", pick)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue("named, not bare: ${sent}", sent.single().startsWith("Answer to your question"))
+        assertTrue(vm.prose.open().any { it.question.words.contains("new") })
+    }
+
+    /** 2.3.24: a risky tap on the older card is still too late; the words stay on it. */
+    @Test fun riskyTapOnTheOlderCardIsTooLateAndKeepsItsWords() = away(listOf(pane())) { vm, far, _ ->
+        val a = "Delete the old backup files?"
+        val b = "Delete the new backup?"
+        far.screen = screen("claude", b, 80)
+        runBlocking { vm.prose.logged(server.id, pane(), listOf(TextItem("m1", a), TextItem("m2", b)), emptyMap(), 0) }
+        val old = vm.prose.all().first { it.question.words.contains("old") }
+        val pick = old.question.choices.first { it.label == "Yes" }
+        val sent = mutableListOf<String>()
+        vm.prose.deliver = { _, text, _ -> sent += text; ProseQuestions.TOO_LATE }
+        vm.prose.answer(old, "Yes", pick)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue("nothing went: $sent", sent.isEmpty())
+        assertEquals(listOf("Yes"), vm.prose.open().first { it.question.words.contains("old") }.draft.let { listOf(it) })
     }
 }

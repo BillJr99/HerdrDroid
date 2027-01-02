@@ -22,7 +22,8 @@ import com.billmongan.herdrdroid.ui.TextQuestion
  * 3. The question is there without its whole list, or nothing is open any more: never a number. The words go, with the
  *    question they answer; with [all] nothing goes. Late words that could do harm don't go either. An open question is never
  *    late: it ends the screen, or the log ends with it while the agent is at its prompt (a long message pushed it off the screen).
- * 4. Another question or a dialog is open, on the screen or in the log: nothing.
+ * 4. A dialog, another agent or session, or the same words over another list of choices: nothing. Another
+ *    prose question only makes an older card's tap late once it has moved on; typed words go by name.
  *
  * The same question means the same words above it too, for a tapped answer: "Which one?" may be about something else by now.
  *
@@ -30,6 +31,10 @@ import com.billmongan.herdrdroid.ui.TextQuestion
  * was read last. A question that is on the screen is open, whatever a log read before it says. Another question in a log read
  * after it came later, so nothing goes.
  */
+/** The same words over another list of choices, or two names that read the same. */
+private fun clashes(a: TextQuestion, b: TextQuestion) =
+    TextQuestion.named(a, "") == TextQuestion.named(b, "") && !a.sameAsk(b)
+
 internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String, all: Boolean, pane: Pane, screen: String, items: List<Item>?,
     after: Boolean = false): Pair<String?, String> {
     val shown = sanitizeLivePaneText(screen)
@@ -39,8 +44,11 @@ internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String
     val here = drawn != null && TextQuestion.asksStill(q, drawn, tapped = pick != null)
     val known = items != null && TextQuestion.has(items, q)
     val open = items?.let { TextQuestion.openInLog(it, pane.atPrompt, agent) }
-    // A log that does not have the question that the screen ends with is behind it.
-    if (!here && drawn?.waits == true || open != null && (known || !here || after) && !TextQuestion.asks(q, open.question, exact = false)) return null to ProseQuestions.CHANGED
+    // A newer, different question makes an answer to an older card late only while that one has moved on;
+    // the answer itself still goes by name. A dialog, another agent or session, or the same words over
+    // another list of choices was refused above.
+    val other = if (here) null else drawn?.takeIf { it.waits } ?: open?.question?.takeIf { !TextQuestion.asks(q, it, exact = false) }
+    if (other != null && clashes(q, other)) return null to ProseQuestions.CHANGED
     if (here && pick == null && pane.atPrompt) return text to ""
     if (here && pick != null) {
         val found = drawn!!.choices.filter { TextQuestion.sameWords(it.full, pick.full) }
@@ -51,8 +59,8 @@ internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String
     if (!here && (TextQuestion.ownAnswerOnScreen(shown, agent, q) || known && TextQuestion.ownAnswerInLog(items!!, q))) return null to ProseQuestions.CHANGED
     if (pick == null) return TextQuestion.named(q, text) to ""
     val words = TextQuestion.paragraphOf(q) + " " + pick.full
-    // An open one in the log is this one: any other was refused above, unless the log does not have it yet.
-    val late = !here && (!after || open == null || open.moved || !known)
+    // Only a risky tap is too late when another, newer question waits; typed words go by name.
+    val late = pick != null && !here && (!after || open == null || open.moved || !known)
     if (late && (highRisk(words) || LATE_RISK.containsMatchIn(words))) return null to ProseQuestions.TOO_LATE
     return TextQuestion.named(q, pick.label) to ""
 }
@@ -122,21 +130,26 @@ internal class TypedProseCheck(private val w: ProseWait, private val text: Strin
             return null to ProseQuestions.DIALOG
         val drawn = TextQuestion.onScreen(shown, agent)
         val here = drawn != null && w.question.sameAsk(drawn)
-        if (!here && (drawn?.waits == true || TextQuestion.ownAnswerOnScreen(shown, agent, w.question)))
+        if (!here && TextQuestion.ownAnswerOnScreen(shown, agent, w.question))
             return null to ProseQuestions.CHANGED
         if (w.mustShow && !here) return null to ProseQuestions.HIDDEN
         val pinned = w.mark.substringAfter('/').isNotEmpty()
+        var others = false
         if (!here || pinned) {
             val items = log() ?: return null to ProseQuestions.CHANGED
-            val open = TextQuestion.openInLog(items, pane.atPrompt, agent)
-            // 2.3.24: nothing waits in the log any more, so this card is only late, and its answer still goes by name.
-            if (!present() ||
-                // 2.3.24: the same question asked again is the same question, whatever message in the log it ends.
-                open != null && !w.question.sameAsk(open.question) ||
-                TextQuestion.inLog(items, agent)?.let { it.waits && !w.question.sameAsk(it) } == true)
-                return null to ProseQuestions.CHANGED
+            // The screen's other question and the ones the log still holds; the same words over another
+            // list clash, the same question does not.
+            val waiting = buildList {
+                drawn?.takeIf { it.waits && !here }?.let(::add)
+                TextQuestion.openInLog(items, pane.atPrompt, agent)?.takeIf { it.waits && !w.question.sameAsk(it) }?.let(::add)
+                TextQuestion.inLog(items, agent)?.takeIf { it.waits && !w.question.sameAsk(it) }?.let(::add)
+            }
+            if (waiting.any { clashes(w.question, it) }) return null to ProseQuestions.CHANGED
+            others = waiting.isNotEmpty()
+            if (!present()) return null to ProseQuestions.CHANGED
         }
-        return (if (retried || here && pane.atPrompt) text else TextQuestion.named(w.question, text)) to ""
+        // Bare text only where no other question can hear it.
+        return (if (here && pane.atPrompt || retried && !others) text else TextQuestion.named(w.question, text)) to ""
     }
 
     suspend fun over(pane: Pane, screen: String): Pair<String?, String> {

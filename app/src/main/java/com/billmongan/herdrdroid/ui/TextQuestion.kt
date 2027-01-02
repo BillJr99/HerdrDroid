@@ -211,7 +211,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
             val headBeforeColon = ask.said.substringBefore(':', "")
             val yesNoHead = ':' in ask.said && YES_NO.containsMatchIn(headBeforeColon) && !EITHER_OR.containsMatchIn(headBeforeColon)
             val yesNo = yesNoHead || (YES_NO.containsMatchIn(ask.said) || VERB_FIRST.containsMatchIn(ask.said)) && !EITHER_OR.containsMatchIn(ask.said)
-            val questions = earlier(blocks.dropLast(1)) + asked.map { it.text }
+            // The same question twice in one message is one question.
+            val questions = (earlier(blocks.dropLast(1)) + asked.map { it.text }).distinct()
             // 2.2.33: a list above answers the question only when the words point at it, or it is numbered and they offer no "or".
             // What was done stands above "What next?", so [NEXT] does not count here.
             val listed = above != null && PICKS.containsMatchIn(ask.said) &&
@@ -548,11 +549,14 @@ internal data class TextQuestion(val message: String, val question: String, val 
          */
         internal fun openInLog(items: List<Item>, over: Boolean, agent: String? = null): Open? {
             if (agentsOnly(items)) return null
-            val session = items.thisSession()
-            val log = session.let { it.drop(it.indexOfLast(::saidByYou) + 1) }.filterNot { it is NoteItem || it is ThinkItem }
+            val raw = items.thisSession().let { it.drop(it.indexOfLast(::saidByYou) + 1) }
+            // Thinking never splits a message; a note does.
+            val log = raw.filterNot { it is ThinkItem }
             for (end in log.indices.reversed()) {
                 val text = log[end] as? TextItem ?: continue
-                val next = log.getOrNull(end + 1)
+                val at = raw.indexOfFirst { it === text }
+                // The border after this text: the next item that is not a note.
+                val next = (at + 1..raw.lastIndex).firstOrNull { raw[it] !is NoteItem }?.let { raw[it] }
                 if (!(text.ends || next is UserItem || next == null && over)) continue
                 val q = of(messageAt(log, end), agent)?.let { enrichFromLog(it, log, end) } ?: continue
                 if (q.waits) return Open(q, text.key, moved = next != null || !over)
@@ -588,6 +592,22 @@ internal data class TextQuestion(val message: String, val question: String, val 
             }
         }
 
+        private fun lastAskRow(screen: String, agent: String?, q: TextQuestion): Int {
+            val rows = stripAnsi(withoutInputBox(screen, agent)).lines()
+            val ask = key(q.question).takeLast(40)
+            val said = StringBuilder()
+            var after = 0
+            var yours = false
+            rows.forEachIndexed { i, row ->
+                yours = SAID_BY_YOU.containsMatchIn(row) || yours && row.isNotBlank()
+                if (yours) return@forEachIndexed
+                val from = said.length
+                said.append(key(row))
+                if (said.indexOf(ask, maxOf(0, from - ask.length + 1)) >= 0) after = i + 1
+            }
+            return after
+        }
+
         /** 2.3.0: whether [screen] shows a message of yours under [q], or anywhere when [q] has left the screen. */
         internal fun answeredOnScreen(screen: String, agent: String?, q: TextQuestion): Boolean {
             val rows = stripAnsi(withoutInputBox(screen, agent)).lines()
@@ -607,11 +627,18 @@ internal data class TextQuestion(val message: String, val question: String, val 
         }
 
         /** 2.3.0: the answer to a question the agent has moved on from, which has to say what it answers. */
-        internal fun named(q: TextQuestion, answer: String): String {
-            if (q.questions.size > 1) return "Answers to your earlier questions:\n$answer"
-            val ask = redactCommandText(q.question.replace("**", "").replace("`", "").replace('"', '\'')).trim()
-            return "Answer to your question \"${if (ask.length <= NAMED_MAX) ask else ask.take(NAMED_MAX).trimEnd() + "…"}\": $answer"
+        private fun namedHead(q: TextQuestion): String {
+            if (q.questions.size <= 1) {
+                val ask = redactCommandText(q.question.replace("**", "").replace("`", "").replace('"', '\'')).trim()
+                val shown = if (ask.length <= NAMED_MAX) ask else ask.take(NAMED_MAX).trimEnd() + "…"
+                return "Answer to your question \"" + shown + "\": "
+            }
+            val first = redactCommandText(q.questions.first().replace("**", "").replace("`", "").replace('"', '\'')).trim()
+            val shown = if (first.length <= NAMED_MAX) first else first.take(NAMED_MAX).trimEnd() + "…"
+            return "Answers to your earlier questions (first: \"" + shown + "\"):\n"
         }
+
+        internal fun named(q: TextQuestion, answer: String): String = namedHead(q) + answer
         private const val NAMED_MAX = 140
 
         private val MESSAGE_MARKS = setOf("●", "⏺", "•")
@@ -701,19 +728,29 @@ internal data class TextQuestion(val message: String, val question: String, val 
             items.drop(items.indexOfLast { it is TextItem && asksIn(it.text, q) } + 1).any(::saidByYou)
 
         /** 2.3.24: [text] is the answer that names [q] in front ([named]), which is what the app sends for a card. */
-        internal fun namesIt(q: TextQuestion, text: String): Boolean = text.startsWith(named(q, ""))
+        internal fun namesIt(q: TextQuestion, text: String): Boolean = text.startsWith(namedHead(q))
 
-        /** 2.3.24: [screen] shows the answer that names [q], wherever it is. A card ends only on that, not on any other message. */
+        /**
+         * 2.3.24: [screen] shows your answer under the last place [q] is asked. A card ends only on that:
+         * either the named answer the card sends or your own words typed there, never an older message.
+         */
         internal fun ownAnswerOnScreen(screen: String, agent: String?, q: TextQuestion): Boolean {
-            val said = StringBuilder()
-            stripAnsi(withoutInputBox(screen, agent)).lines().forEach { said.append(key(it)) }
-            return said.indexOf(key(named(q, ""))) >= 0
+            val head = lastAskRow(screen, agent, q)
+            if (head >= 0) {
+                val said = StringBuilder()
+                stripAnsi(withoutInputBox(screen, agent)).lines().drop(head).forEach { said.append(key(it)) }
+                if (said.indexOf(key(named(q, ""))) >= 0) return true
+            }
+            return stripAnsi(withoutInputBox(screen, agent)).lines().drop(head).any {
+                SAID_BY_YOU.containsMatchIn(it) && !NOT_AN_ANSWER.containsMatchIn(it)
+            }
         }
 
-        /** 2.3.24: you answered [q] in the log with the answer that names it. A card ends only on that. */
+        /** 2.3.24: you answered [q] in the log with the answer that names it, after its last asking. */
         internal fun ownAnswerInLog(items: List<Item>, q: TextQuestion): Boolean {
             val named = key(named(q, ""))
-            return items.any { it is UserItem && saidByYou(it) && named in key(it.text) }
+            val asked = items.indexOfLast { it is TextItem && asksIn(it.text, q) }
+            return items.drop(maxOf(asked, -1) + 1).any { it is UserItem && saidByYou(it) && named in key(it.text) }
         }
 
         /** 2.3.5: [now] has the paragraph of [q], or only the end of it. */
@@ -950,7 +987,7 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
                     checkedScreen = true
                     val shown = sanitizeLivePaneText(screen)
                     val drawn = TextQuestion.onScreen(shown, agent)
-                    val other = if (log && drawn?.waits != true) TextQuestion.answeredOnScreen(shown, agent, q)
+                    val other = if (log && drawn?.waits != true) TextQuestion.ownAnswerOnScreen(shown, agent, q)
                         else drawn == null || !q.sameAsk(drawn)
                     if (other || now.status == Status.NEEDS_YOU || detectPrompt(shown, blocked = false, agent = now.agent) != null) null
                     else if (open() || retry()) text else null

@@ -611,10 +611,13 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         vm.fileCardDialog(paneId, questionCard?.question, System.currentTimeMillis())
     }
     LaunchedEffect(paneId, vm.current?.id, proseWaits?.map { Triple(it.question.words, it.draft, it.pick?.send) }) {
-        vm.fileCardChat(paneId, null, System.currentTimeMillis())
-        proseWaits.orEmpty().forEach {
-            vm.fileCardChat(paneId, it.question.words, it.since, it.draft, it.pick?.send)
+        val cards = proseWaits.orEmpty().map { w ->
+            val list = w.question.choices.joinToString(";") { it.send + "=" + it.full }
+            com.billmongan.herdrdroid.questions.CardLineFeed.CardChat(
+                paneId, w.question.words, w.since, w.draft, w.pick?.send, identity = w.question.words + "|" + list)
         }
+        if (cards.isEmpty()) vm.fileCardChat(paneId, null, System.currentTimeMillis())
+        else vm.fileCardChats(paneId, cards)
     }
     androidx.compose.runtime.SideEffect {
         rawAnswerOn = rawAnswerWanted
