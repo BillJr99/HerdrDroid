@@ -20,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.BangCommands
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.transcript.Item
+import com.billmongan.herdrdroid.transcript.NoteItem
 import com.billmongan.herdrdroid.transcript.TextItem
 import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.ToolState
@@ -652,6 +653,96 @@ class TextQuestionChat2219UiTest {
     @Test fun aScreenThatCouldNotBeReadTakesNoReply() {
         val q = checkNotNull(TextQuestion.onScreen(picks("Docs", "Tests"), "claude"))
         staleReply(q, log = false) { f -> f.vm.recordPaneRead(picks("Docs", "Tests"), "p1"); f.vm.set("paneReadProblem", "lost") }
+    }
+
+    /** 2.3.24: Bill's log. The agent asked one question four times, alone and under a lead-in, with an advice notice
+     *  and a "!" line between. The card's answer still goes, once, after any later message. */
+    private val calibre = "Would you like me to change those three wrong authors to \"Unknown\" in Calibre?"
+    private val calibreLead = "One question is still open. $calibre"
+
+    /** The four messages, up to and including the one at [last] (0..3), with the notice and the "!" line in their places. */
+    private fun calibreLog(last: Int) = listOf(
+        TextItem("m1", calibre),
+        NoteItem("n1", "HerdrDroid advice: Recommend only. Never answer a request."),
+        TextItem("m2", calibre),
+        UserItem("u", "! herdr pane read"),
+        TextItem("m3", calibreLead),
+        NoteItem("n2", "HerdrDroid advice: Recommend only. Never answer a request."),
+        TextItem("m4", calibreLead),
+    ).take(when (last) { 0 -> 1; 1 -> 3; 2 -> 5; else -> 7 })
+
+    private val calibreMessages = listOf("m1" to calibre, "m2" to calibre, "m3" to calibreLead, "m4" to calibreLead)
+
+    @Test fun theSameQuestionAskedAgainTakesTheCardsAnswer() {
+        for (card in 0..3) for (later in card + 1..3) {
+            chat("● ${calibreMessages[card].second}\n\n$box", Status.IDLE, calibreLog(card)) { f ->
+                val q = checkNotNull(TextQuestion.of(calibreMessages[card].second))
+                val took = mutableListOf<Boolean>()
+                rule.runOnUiThread {
+                    f.vm.replyToTextQuestion(checkNotNull(f.vm.pane("p1")), q, "Yes", log = true,
+                        questionItem = calibreMessages[card].first,
+                        refresh = { f.vm.set("transcriptItems", calibreLog(later)); true }) { took += it }
+                }
+                f.drainWithTime { took.isNotEmpty() }
+                assertEquals("card from message ${card + 1}, log through ${later + 1}", listOf(true), took)
+                f.drainWithTime { f.sent.isNotEmpty() || f.vm.pendingSends.any { it.waiting } }
+                assertEquals("card from message ${card + 1}, log through ${later + 1}", 1, f.sent.count { it.endsWith("Yes") })
+                assertEquals("", f.vm.composerDraft("p1"))
+            }
+        }
+    }
+
+    @Test fun theSameQuestionAskedAgainTakesATapFromTheCard() {
+        for (card in 0..3) for (later in card + 1..3) {
+            chat("● ${calibreMessages[card].second}\n\n$box", Status.IDLE, calibreLog(card)) { f ->
+                val q = checkNotNull(TextQuestion.of(calibreMessages[card].second))
+                var took: Boolean? = null
+                rule.runOnUiThread {
+                    f.vm.replyToTextQuestion(checkNotNull(f.vm.pane("p1")), q, q.choices[0].send, log = true,
+                        pick = q.choices[0], questionItem = calibreMessages[card].first,
+                        refresh = { f.vm.set("transcriptItems", calibreLog(later)); true }) { took = it }
+                }
+                f.drainWithTime { took != null || f.sent.isNotEmpty() }
+                assertEquals("card from message ${card + 1}, log through ${later + 1}", 1, f.sent.count { it.endsWith("Yes") })
+            }
+        }
+    }
+
+    /** Another question, or the same words over another list, takes no reply: the words go back to the message box. */
+    @Test fun anotherQuestionTakesNoReplyFromTheCard() {
+        val deleteA = "Delete the old backup?"
+        val deleteB = "Delete the new backup?"
+        chat("● $deleteA\n\n$box", Status.IDLE, listOf(TextItem("m1", deleteA))) { f ->
+            val q = checkNotNull(TextQuestion.of(deleteA))
+            val took = mutableListOf<Boolean>()
+            rule.runOnUiThread {
+                f.vm.setComposerDraft("p1", "half typed")
+                f.vm.replyToTextQuestion(checkNotNull(f.vm.pane("p1")), q, "Yes", log = true, questionItem = "m1",
+                    refresh = { f.vm.set("transcriptItems", listOf(TextItem("m1", deleteA), TextItem("m2", deleteB))); true }) { took += it }
+            }
+            f.drainWithTime { took.isNotEmpty() }
+            assertEquals(listOf(false), took)
+            assertEquals(emptyList<String>(), f.sent)
+            assertEquals("half typed\nYes", f.vm.composerDrafts["fixture|p1"])
+        }
+    }
+
+    @Test fun theSameWordsOverAnotherListOfChoicesTakeNoReplyFromTheCard() {
+        val question = "Which one should I do first?\n\n  1. Docs\n  2. Tests"
+        val other = "Which one should I do first?\n\n  1. Docs\n  2. Delete"
+        chat("● $question\n\n$box", Status.IDLE, listOf(TextItem("m1", question))) { f ->
+            val q = checkNotNull(TextQuestion.of(question))
+            val took = mutableListOf<Boolean>()
+            rule.runOnUiThread {
+                f.vm.setComposerDraft("p1", "half typed")
+                f.vm.replyToTextQuestion(checkNotNull(f.vm.pane("p1")), q, "Yes", log = true, questionItem = "m1",
+                    refresh = { f.vm.set("transcriptItems", listOf(TextItem("m1", question), TextItem("m2", other))); true }) { took += it }
+            }
+            f.drainWithTime { took.isNotEmpty() }
+            assertEquals(listOf(false), took)
+            assertEquals(emptyList<String>(), f.sent)
+            assertEquals("half typed\nYes", f.vm.composerDrafts["fixture|p1"])
+        }
     }
 
     /** The app can lock, or the question be answered, at any step before the write: nothing is typed then. */

@@ -855,4 +855,79 @@ class ProseQuestions2233Test {
             assertFalse("$w", TextQuestion.answeredOnScreen("❯ dig the beds\n\n" + screen("claude", question, w), "claude", q))
         }
     }
+
+    // ---- 2.3.24: the same question asked again is the same question ----
+
+    /** Bill's log: one question four times, alone and under a lead-in, with an advice notice and a "!" line between. */
+    private val calibre = "Would you like me to change those three wrong authors to \"Unknown\" in Calibre?"
+    private val calibreLead = "One question is still open. $calibre"
+
+    /** The four messages, up to and including the one at [last] (0..3), with the notice and the "!" line in their places. */
+    private fun calibreLog(last: Int) = listOf(
+        TextItem("m1", calibre),
+        NoteItem("n1", "HerdrDroid advice: Recommend only. Never answer a request."),
+        TextItem("m2", calibre),
+        UserItem("u", "! herdr pane read"),
+        TextItem("m3", calibreLead),
+        NoteItem("n2", "HerdrDroid advice: Recommend only. Never answer a request."),
+        TextItem("m4", calibreLead),
+    ).take(when (last) { 0 -> 1; 1 -> 3; 2 -> 5; else -> 7 })
+
+    private val calibreMessages = listOf("m1" to calibre, "m2" to calibre, "m3" to calibreLead, "m4" to calibreLead)
+
+    /** The card asked at [card] stays one card through every later message, and its typed or tapped answer goes once. */
+    private fun theCardAskedAgain(card: Int, later: Int, tap: Boolean) = away(listOf(pane())) { vm, far, _ ->
+        far.screen = screen("claude", calibreMessages[later].second, 80)
+        runBlocking { vm.prose.logged(server.id, pane(), calibreLog(card), emptyMap(), 0) }
+        assertEquals(1, vm.prose.open().size)
+        runBlocking { vm.prose.logged(server.id, pane(), calibreLog(later), emptyMap(), 0) }
+        assertEquals("one card through message ${later + 1}", 1, vm.prose.open().size)
+        val w = vm.prose.open().single()
+        val sent = mutableListOf<String>()
+        vm.prose.deliver = { _, text, _ -> sent += text; null }
+        if (tap) vm.prose.answer(w, w.question.choices[0].send, w.question.choices[0]) else vm.prose.answer(w, "Yes")
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("card from message ${card + 1}, log through ${later + 1}", listOf("Yes"), sent)
+        assertTrue(vm.prose.open().isEmpty())
+    }
+
+    @Test fun theSameQuestionAskedAgainTakesTheTypedAnswerFromWaitingOnYou() {
+        for (card in 0..3) for (later in card + 1..3) theCardAskedAgain(card, later, tap = false)
+    }
+
+    @Test fun theSameQuestionAskedAgainTakesATapFromWaitingOnYou() {
+        for (card in 0..3) for (later in card + 1..3) theCardAskedAgain(card, later, tap = true)
+    }
+
+    /** Really another question keeps its words on the card that was asked, and the new one waits behind it. */
+    @Test fun anotherQuestionInTheLogKeepsTheWordsOnItsOwnCard() = away(listOf(pane())) { vm, far, _ ->
+        val deleteA = "Delete the old backup?"
+        val deleteB = "Delete the new backup?"
+        far.screen = screen("claude", deleteA, 80)
+        runBlocking { vm.prose.logged(server.id, pane(), listOf(TextItem("m1", deleteA)), emptyMap(), 0) }
+        val w = vm.prose.open().single()
+        val sent = mutableListOf<String>()
+        vm.prose.deliver = { _, _, _ -> sent += "went"; ProseQuestions.CHANGED }
+        runBlocking { vm.prose.logged(server.id, pane(), listOf(TextItem("m1", deleteA), TextItem("m2", deleteB)), emptyMap(), 0) }
+        vm.prose.answer(w, "Yes")
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(emptyList<String>(), sent)
+        assertEquals(listOf("Yes"), vm.prose.open().map { it.draft }.filter { it.isNotEmpty() })
+    }
+
+    /** The same words over another list of choices are another question: nothing goes and the words stay. */
+    @Test fun theSameWordsOverAnotherListOfChoicesKeepTheWordsOnTheirCard() = away(listOf(pane())) { vm, far, _ ->
+        val first = "Which one should I do first?\n\n  1. Docs\n  2. Tests"
+        val other = "Which one should I do first?\n\n  1. Docs\n  2. Delete"
+        far.screen = screen("claude", first, 80)
+        runBlocking { vm.prose.logged(server.id, pane(), listOf(TextItem("m1", first)), emptyMap(), 0) }
+        val w = vm.prose.open().single()
+        val sent = mutableListOf<String>()
+        vm.prose.deliver = { _, _, _ -> sent += "went"; ProseQuestions.CHANGED }
+        runBlocking { vm.prose.logged(server.id, pane(), listOf(TextItem("m1", first), TextItem("m2", other)), emptyMap(), 0) }
+        vm.prose.answer(w, "1. Docs")
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(emptyList<String>(), sent)
+        assertEquals(listOf("1. Docs"), vm.prose.open().map { it.draft }.filter { it.isNotEmpty() })
+    }
 }
