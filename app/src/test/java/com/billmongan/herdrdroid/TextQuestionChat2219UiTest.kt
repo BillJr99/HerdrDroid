@@ -67,16 +67,19 @@ class TextQuestionChat2219UiTest {
     }
 
     /** What the one composition of a test shows: a test may open several chats, one after the other. */
-    private var content by androidx.compose.runtime.mutableStateOf<(@androidx.compose.runtime.Composable () -> Unit)?>(null)
+    private val content = androidx.compose.runtime.mutableStateOf<(@androidx.compose.runtime.Composable () -> Unit)?>(null)
     private var composed = false
 
     private fun show(chat: @androidx.compose.runtime.Composable () -> Unit) {
-        rule.runOnUiThread { content = chat }
-        if (!composed) { composed = true; rule.setContent { content?.let { androidx.compose.runtime.key(it) { it() } } } }
+        rule.runOnUiThread { content.value = chat }
+        if (!composed) { composed = true; rule.setContent {
+            val shown = content.value
+            if (shown != null) androidx.compose.runtime.key(shown) { shown() }
+        } }
     }
 
     private fun chat(screen: String, status: Status, log: List<Item>, mode: TranscriptMode = TranscriptMode.ON, test: (SuccessiveCardAnswerTest.Fixture) -> Unit) {
-        if (composed) { rule.runOnUiThread { content = null }; rule.waitForIdle() }
+        if (composed) { rule.runOnUiThread { content.value = null }; rule.waitForIdle() }
         val f = SuccessiveCardAnswerTest.Fixture("claude", screen)
         try {
             f.reconnected()
