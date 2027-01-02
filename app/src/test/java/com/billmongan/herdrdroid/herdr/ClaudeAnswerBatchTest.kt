@@ -100,6 +100,85 @@ class ClaudeAnswerBatchTest {
         assertFalse(claudeBatchReceipt(stale, review, true)!!.ok)
     }
 
+    private fun compactPlan(): JSONObject {
+        val capture = requireNotNull(javaClass.getResource("/captures/hd2219/compact-answer/c3.json")).readText()
+        return JSONObject().put("ask", JSONObject(capture).getJSONArray("questions"))
+            .put("count", 2).put("tab", 0).put("ticks", JSONObject("""{"2":true}"""))
+    }
+
+    @Test fun hiddenChoiceAppearsBeforeItsOnlyToggleAndEveryReadChecksTheAsk() {
+        fun f(part: String) = capture("compact-answer/f1-$part")
+        val plan = compactPlan()
+        val frames = arrayOf("down" to f("at2"), "space" to f("at2-toggled"))
+        val sent = recorded(plan.toString(), 100, f("0"), *frames)
+        assertTrue(sent.toString(), sent.getBoolean("ok"))
+        assertEquals("[2]", sent.getJSONArray("proof").toString())
+        assertEquals(2, sent.getInt("keys"))
+        val changed = recorded(plan.toString(), 50, f("0"),
+            "down" to f("at2").replace("Plan 1.2", "Other plan"))
+        assertFalse(changed.getBoolean("ok"))
+        assertEquals(1, changed.getInt("keys"))
+        val moved = recorded(plan.put("before", JSONObject("""{"2":true}""")).toString(), 50, f("0"), *frames)
+        assertFalse(moved.getBoolean("ok"))
+        assertEquals(1, moved.getInt("keys"))
+        val next = recorded(compactPlan().put("ticks", JSONObject()).put("next", true).toString(), 50,
+            f("next"), "enter" to capture("compact-answer/f2-0"))
+        assertTrue(next.toString(), next.getBoolean("ok"))
+        val wrong = recorded(compactPlan().put("ticks", JSONObject()).put("next", true).toString(), 50,
+            f("next"), "enter" to capture("compact-answer/f2-0").replace("P1 ✔", "Other ✔"))
+        assertFalse(wrong.getBoolean("ok"))
+    }
+
+    @Test fun hiddenTabBarNeedsUniqueQuestionAndMatchingVisibleRows() {
+        val ask = requireNotNull(javaClass.getResource("/captures/hd2219/compact-answer/c2.json")).readText()
+        val plan = compactPlan().put("ask", JSONObject(ask).getJSONArray("questions"))
+            .put("tab", 1).put("ticks", JSONObject("""{"1":true}"""))
+        val selected = capture("compact-answer/m-t2-at1-toggled")
+        val result = recorded(plan.toString(), 50, selected)
+        assertTrue(result.toString(), result.getBoolean("ok"))
+        assertEquals(0, result.getInt("keys"))
+        val questions = plan.getJSONArray("ask")
+        questions.put(0, questions.getJSONObject(1))
+        assertFalse(recorded(plan.toString(), 50, selected).getBoolean("ok"))
+    }
+
+    /** Geometry emulations from the f1 capture, with two description lines per option. */
+    @Test fun compactTimingsIncludeTwoRoundTripsAndCheckTheNextTab() {
+        for ((width, height) in listOf(80 to 24, 120 to 40, 50 to 30)) {
+            val plan = compactPlan().put("ticks", JSONObject("""{"1":true,"2":true,"3":true}""")).put("next", true)
+            val first = plan.getJSONArray("ask").getJSONObject(0)
+            val labels = first.getJSONArray("options")
+            val description = labels.getJSONObject(0).getString("description").chunked(width-11).take(2)
+            fun draw(focus: Int, ticks: Int): String {
+                val visible = if (width == 120) 1..5 else maxOf(1, minOf(5, focus)-1)..minOf(5, focus)
+                val rows = mutableListOf("─".repeat(width),
+                    "  Ask  \u001b[7mP1" + (if (ticks > 0) " ✔" else "") + "\u001b[0m   P2   Submit", "")
+                rows += first.getString("question").chunked(width-2).map { "  $it" }
+                if (visible.first > 1) rows += "    ↑ ${visible.first-1} more"
+                for (i in visible) {
+                    val label = if (i == 5) "Type something else" else labels.getJSONObject(i-1).getString("label")
+                    rows += (if (focus == i) "  ❯ " else "    ") + "$i. " + (if (i <= ticks) "[✔] " else "[ ] ") + label
+                    if (i != 5) rows += description.map { "           $it" }
+                }
+                if (visible.last < 5) rows += "    ↓ ${5-visible.last} more"
+                rows += if (focus == 6) "  ❯    Next" else "       Next"
+                rows += ""
+                rows += "  space to toggle · esc to cancel"
+                require(rows.size <= height && rows.all { stripAnsi(it).length <= width })
+                return (List(height-rows.size) { "" } + rows).joinToString("\n")
+            }
+            val out = recorded(plan.toString(), 50, draw(1, 0), "space" to draw(1, 1),
+                "down" to draw(2, 1), "space" to draw(2, 2), "down" to draw(3, 2),
+                "space" to draw(3, 3), "down" to draw(4, 3), "down" to draw(5, 3),
+                "down" to draw(6, 3), "enter" to capture("compact-answer/f2-0"))
+            timing("checks-${width}x$height", 50, out)
+            assertTrue(out.toString(), out.getBoolean("ok"))
+            assertEquals(9, out.getInt("keys"))
+            assertEquals("[1,2,3]", out.getJSONArray("proof").toString())
+            assertTrue(out.getLong("elapsedMs") + 2*300 <= 4000)
+        }
+    }
+
     private val playback = """
         import json, subprocess, sys, time
         frame, record, delay, steps = sys.argv[6:]
