@@ -42,6 +42,7 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
 
     private val lines = LinkedHashMap<String, CardLine>()
     private val dialogIds = HashMap<String, String>()
+    private val confirmedDialogs = HashMap<String, () -> Unit>()
     private val chatIds = HashMap<String, MutableSet<String>>()
     private val approvals = HashMap<String, MutableSet<String>>()
 
@@ -61,7 +62,15 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
         val id = question?.let { "$paneId|${cardQuestionKey(it)}" }
         val was = dialogIds[lineKey]
         var done = false
-        if (was != null && was != id) done = withdraw(lineKey, was, visible = true) || done
+        if (was != null && was != id) {
+            val received = confirmedDialogs.remove(lineKey)
+            if (received == null) done = withdraw(lineKey, was, visible = true)
+            else {
+                line(lineKey).remove(was)
+                received()
+                done = true
+            }
+        }
         if (id == null) {
             dialogIds.remove(lineKey)
         } else {
@@ -210,6 +219,12 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
 
     fun unsent(card: CardItem): String =
         listOfNotNull(card.draft.takeIf { it.isNotEmpty() }, card.pick).distinct().joinToString("\n")
+
+    /** A receipt alone may precede a redraw. Wait for this dialog to leave the live screen too. */
+    internal fun dialogSent(lineKey: String, id: String, onGone: () -> Unit) {
+        if (dialogIds[lineKey] == id && line(lineKey).item(id)?.source == CardSource.DIALOG)
+            confirmedDialogs[lineKey] = onGone
+    }
 
     /** An answer that reached the pane must never be recovered as a new message. */
     fun sent(lineKey: String, id: String) {

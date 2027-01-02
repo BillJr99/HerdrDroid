@@ -150,8 +150,9 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
         val now = clock()
         val was = items[item.identity]
         if (was == null) {
-            items[item.identity] = item
-            arrival[item.identity] = ++seq
+            // A later ask can have the exact same identity. Never reuse a retired tap's generation.
+            items[item.identity] = item.copy(generation = ++seq)
+            arrival[item.identity] = seq
             insert(item.identity)
             // The first card in an empty line opens; a later arrival never opens itself.
             if (openId == null && item.openable) open(item.identity)
@@ -192,7 +193,7 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
         // source is not a new card, and a tap aimed at the old one still lands. A change to the question's
         // own words is a new card, so the generation bumps.
         if (folded == was) return was
-        return folded.copy(generation = was.generation + 1)
+        return folded.copy(generation = ++seq)
     }
 
     /** Puts a new identity in the line, leaving the open card where it is. */

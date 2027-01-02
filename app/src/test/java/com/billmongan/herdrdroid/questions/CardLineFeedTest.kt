@@ -230,7 +230,7 @@ class CardLineFeedTest {
         feed.fileDialog(key, pane, old.title, since = 3)
         assertNull(feed.line(key).shown())
         assertFalse(feed.answer(key, old.identity, old.generation, pick = "red"))
-        feed.sent(key, old.identity)
+        feed.dialogSent(key, old.identity) {}
         feed.fileDialog(key, pane, old.title, since = 4)
         assertNull(feed.line(key).shown())
         feed.fileDialog(key, pane, null, since = 5)

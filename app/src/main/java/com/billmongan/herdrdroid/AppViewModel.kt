@@ -9626,6 +9626,15 @@ class AppViewModel internal constructor(
                 if (answerAttempt.get()?.of == null) readAfter(target.server, paneId)
                 return@answerOnce
             }
+            // Only a completed Claude ask has a final receipt. A tick or tab change leaves it open.
+            if (readClaudeStep && (nativeSingle || batchTabs.any { it.current && it.submit } ||
+                    fresh.loneCheckbox && choice == fresh.claudeCheckboxAction)) {
+                val key = target.server to paneId
+                val sentCard = answeredCards[key]
+                waiting.cardLine.dialogSent(cardLineKey(target.server, paneId), cardIdentity(paneId, prompt.question)) {
+                    if (answeredCards[key] === sentCard) answeredCards.remove(key)
+                }
+            }
             // A dispatched tap consumes the carried choice even if the agent still shows the question.
             clearCarry(target.server, paneId)
             if (voiceAllowed == null && !readClaudeStep && dispatchedKeys != null && stillAskedAfterWrite(target, fresh, SUBMIT_RECEIPT_MS, SUBMIT_STABLE_MS)) {
