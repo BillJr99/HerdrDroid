@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -167,8 +168,9 @@ class QuestionOnce2401UiTest {
     private fun wholeOrNone(p: Prompt?, q: com.billmongan.herdrdroid.herdr.LoggedQuestion) =
         q.takeUnless { p?.drawsWholeQuestion(q) == true }
 
-    @androidx.compose.runtime.Composable
-    private fun list(entries: List<QuestionEntry>, whole: (QuestionEntry) -> com.billmongan.herdrdroid.herdr.LoggedQuestion?,
+    @Composable
+    private fun list(entries: List<QuestionEntry>,
+        whole: (QuestionEntry) -> com.billmongan.herdrdroid.herdr.LoggedQuestion? = { null },
         top: (@Composable () -> Unit)? = null, resultLine: String? = null,
         sendsRecommended: (QuestionEntry) -> Boolean = { false }) = Column {
         QuestionsList(
