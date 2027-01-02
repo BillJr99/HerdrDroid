@@ -89,6 +89,24 @@ class CrossServerHermesDestinationTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    @Test fun automaticDeliveryNeverShowsTheBlueCard() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        val original = runBlocking { frame("Hermes on server1") }
+        vm.crossServerCards = listOf(original.copy(state = AppViewModel.CrossServerState.SENDING))
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        rule.onNodeWithText(exact).assertDoesNotExist()
+        rule.runOnIdle { vm.crossServerCards = listOf(original.copy(state = AppViewModel.CrossServerState.SENT)) }
+        rule.onNodeWithText(exact).assertDoesNotExist()
+        rule.onNodeWithText("Close").assertDoesNotExist()
+    }
+
+    @Test fun deliveredUsesTheQuietNoticeAndFailureDoesNot() {
+        assertTrue(wentThrough("Delivered to Helper (pane p1)."))
+        assertTrue(!wentThrough("Delivery failed."))
+        assertTrue(!wentThrough("Delivery uncertain."))
+    }
+
     @Test fun realHermesRowIsAnIdentifiableIdleAgent() = runBlocking {
         val hermes = server1.client.panes().single { it.id == "w2:p9" }
         assertEquals("hermes", hermes.agent)
