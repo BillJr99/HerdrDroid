@@ -71,7 +71,8 @@ internal fun QuestionNavigation(
     }
     if (present != null && present.returned.isNotEmpty()) {
         val sameAsk = present.ask == log && present.binding.drop(1) == identity.drop(1)
-        Text(if (sameAsk) present.returned else "Earlier question: ${present.ask.question}")
+        if (!sameAsk) Text("Earlier question: ${present.ask.question}")
+        Text(present.returned)
         SelectionContainer { Text(present.words()) }
         if (sameAsk && vm != null && target != null && index != null &&
             (ready && index in present.answers || onReview && present.ask.steps.indices.all { !present.answers[it].isNullOrEmpty() })) {
