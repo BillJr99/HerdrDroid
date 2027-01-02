@@ -39,6 +39,7 @@ class QuestionVmLatency2325Test {
         var block: CompletableDeferred<Unit>? = null
         var reads = 0
         var batches = 0
+        var loseReceipt = false
         var receipt = ""
         var plan: JSONObject? = null
 
@@ -47,6 +48,7 @@ class QuestionVmLatency2325Test {
                 batches++
                 plan = JSONObject(command.substringAfterLast(" '{").let { "{$it" }.removeSuffix("'"))
                 fixture.frame = receipt
+                if (loseReceipt) throw java.io.IOException("Lost receipt")
                 val proof = JSONArray(listOf(1, 2, 3))
                 val result = JSONObject().put("ok", true).put("row", 0).put("keys", 1)
                     .put("herdrMs", 10).put("elapsedMs", 10).put("proof", proof).put("viewport", receipt)
@@ -210,6 +212,107 @@ class QuestionVmLatency2325Test {
         assertTrue(link.fixture.sent.isEmpty())
         assertEquals("", plan.returned)
     }
+
+    private fun later(ms: Long, action: () -> Unit) {
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ action() }, ms)
+    }
+
+    private fun delayedVisit(prepare: (Link, AppViewModel.CardTarget) -> Unit) =
+        exercise(dialog().screen()) { link, target, shown, ask ->
+            val vm = link.fixture.vm
+            val plan = AnswerPlan(ask, emptyList(), 0)
+            val run = QuestionRun().also { it.plan = plan }
+            vm.questionRuns[target.server to target.pane.id] = run
+            plan.checks(0, colors.take(1))
+            plan.go(1, 0)
+            link.receipt = dialog().apply { press("1"); press("right") }.screen()
+            rule.runOnUiThread {
+                prepare(link, target)
+                vm.driveQuestions(run, target, shown)
+            }
+            link.fixture.drainWithTime { !run.driving }
+            assertEquals("", plan.returned)
+            assertEquals(1, plan.remote)
+            assertEquals(1, link.batches)
+            assertEquals(colors.take(1), plan.confirmed[0])
+        }
+
+    @Test fun fourSecondLaneWaitKeepsOneVisit() = delayedVisit { link, target ->
+        val release = checkNotNull(link.fixture.vm.paneDispatch.tryAcquire(target.server to target.pane.id))
+        later(4000, release)
+    }
+
+    @Test fun halfDrawnViewportRecoversAfterThreeSeconds() = delayedVisit { link, _ ->
+        link.fixture.frame = "  Ask  Colors   Sizes   Submit"
+        later(3000) { link.fixture.frame = dialog().screen() }
+    }
+
+    @Test fun missingScreenReturnsAfterEightSeconds() = delayedVisit { link, _ ->
+        link.fixture.frame = ""
+        later(8000) { link.fixture.frame = dialog().screen() }
+    }
+
+    @Test fun logBehindScreenCatchesUpBeforeWriting() = delayedVisit { link, target ->
+        val entry = link.fixture.vm.claudeAskTail.entries.getValue(target.server to target.pane.id)
+        val saved = entry.ask
+        entry.retryAt = Long.MAX_VALUE
+        entry.ask = null
+        later(3000) { entry.ask = saved }
+    }
+
+    @Test fun replacedConnectionStopsBetweenStepsWithoutLosingChoices() =
+        exercise(dialog().screen()) { link, target, shown, ask ->
+            val f = link.fixture
+            val plan = AnswerPlan(ask, emptyList(), 0)
+            val run = QuestionRun().also { it.plan = plan }
+            f.vm.questionRuns[target.server to target.pane.id] = run
+            plan.go(1, 0)
+            plan.choose(1, 0, 100)
+            f.afterKeys = { f.swapConnection(); dialog().apply { press("right") }.screen() }
+            rule.runOnUiThread { f.vm.driveQuestions(run, target, shown) }
+            f.drainWithTime { !run.driving }
+            assertEquals(listOf("right"), f.sent)
+            assertEquals(0, link.batches)
+            assertEquals(listOf("Large"), plan.answers[1])
+            assertTrue(plan.returned, plan.returned.contains("connection", ignoreCase = true))
+            assertFalse(plan.returned.contains("question changed", ignoreCase = true))
+        }
+
+    @Test fun lostReceiptReadsTheLiveStepWithoutRepeatingTheWrite() =
+        exercise(dialog().screen()) { link, target, shown, ask ->
+            val f = link.fixture
+            val plan = AnswerPlan(ask, emptyList(), 0)
+            val run = QuestionRun().also { it.plan = plan }
+            f.vm.questionRuns[target.server to target.pane.id] = run
+            plan.checks(0, colors.take(1))
+            plan.go(1, 0)
+            link.receipt = dialog().apply { press("1"); press("right") }.screen()
+            link.loseReceipt = true
+            rule.runOnUiThread { f.vm.driveQuestions(run, target, shown) }
+            f.drainWithTime { !run.driving }
+            assertEquals(1, link.batches)
+            assertEquals(1, plan.remote)
+            assertEquals(1, plan.drawn)
+            assertEquals(colors.take(1), plan.answers[0])
+            assertTrue(plan.returned.isNotEmpty())
+            assertFalse(plan.returned.contains("question changed", ignoreCase = true))
+        }
+
+    @Test fun waitingCardShowsLoggedChoicesWhileViewportIsLate() =
+        exercise(dialog().screen()) { link, target, _, _ ->
+            val src = QuestionSource(target.server, "Fixture", true, target.pane)
+            rule.setContent {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    QuestionEntryCard(QuestionEntry(src, EntryState.READING, 0, null, target), 0, false,
+                        vm = link.fixture.vm, carried = null, onOpen = {}, onPress = {}, onChoice = { _, _ -> },
+                        onKey = { _, _ -> }, onType = { _, _ -> }, onStep = { _, _ -> error("No live step") })
+                }
+            }
+            rule.onNodeWithText("Which colors?").assertExists()
+            rule.onNodeWithText("Red").assertExists()
+            assertTrue(link.fixture.sent.isEmpty())
+            assertEquals(0, link.batches)
+        }
 
     @Test fun threeChecksAndNextUseOneBatch() = exercise(dialog().screen()) { link, target, shown, ask ->
         val plan = AnswerPlan(ask, emptyList(), 0)
