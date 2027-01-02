@@ -267,20 +267,24 @@ internal class CrossServerCodeLedger(private val load: () -> String, private val
     fun tracks(key: String, server: String, pane: Pane) =
         pane.agent.equals("claude", true) && entries[key]?.queueOwner == owner(server, pane)
 
-    /** Never infer acceptance from a disconnected, clipped or ambiguous queue. */
-    fun observe(server: String, pane: Pane, screen: String, now: Long) {
-        if (entries.values.none { it.queueOwner != null } || pane.scrollOffset != 0) return
+    /** Return only receipts whose exact message is visible on this live, complete read. */
+    fun observe(server: String, pane: Pane, screen: String, now: Long): Set<String> {
+        if (entries.values.none { it.queueOwner != null } || pane.scrollOffset != 0) return emptySet()
         val who = owner(server, pane)
         val watching = entries.filterValues { it.queueOwner == who }
-        if (watching.isEmpty()) return
+        if (watching.isEmpty()) return emptySet()
         val rows = claudeQueuedMessages(screen)
-        val held = claudeQueueHeld(screen) ?: return
-        if (held < 0 || held > 0 && (!claudeQueueIsLive(screen) || !claudeQueueComplete(rows))) return
+        val held = claudeQueueHeld(screen) ?: return emptySet()
+        if (held < 0 || held > 0 && (!claudeQueueIsLive(screen) || !claudeQueueComplete(rows))) return emptySet()
         val visible = rows.map(::words)
+        val present = mutableSetOf<String>()
         var changed = false
         for ((key, entry) in watching) {
             val next = when {
-                entry.queueText in visible -> entry.copy(seenInQueue = true)
+                entry.queueText in visible -> {
+                    present.add(key)
+                    entry.copy(seenInQueue = true)
+                }
                 entry.seenInQueue || held == 0 && idleForInput(pane) && !claudeTurnRunning(screen) ->
                     entry.copy(queueOwner = null, queueText = null)
                 else -> continue
@@ -291,6 +295,7 @@ internal class CrossServerCodeLedger(private val load: () -> String, private val
             }
         }
         if (changed) persist(now)
+        return present
     }
 
     /** A spent code alone could also mean cancelled or uncertain. Record only confirmed delivery. */

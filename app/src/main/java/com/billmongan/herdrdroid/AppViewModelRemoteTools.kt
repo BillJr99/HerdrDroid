@@ -1559,13 +1559,21 @@ internal suspend fun AppViewModel.recoverClippedCard(
     else clippedDialogReview(viewport, agent)
 }
 
-/** While a queued receipt is visible, read only its original destination. Never call the send path. */
-internal suspend fun AppViewModel.readRelayQueue(id: String) {
-    if (!inFront || locked || link != Link.CONNECTED) return
-    val destination = sessions().singleOrNull { crossServerCodes.tracks(id, it.server.id, it.pane) } ?: return
-    val target = bindRemotePrompt(destination) ?: return
+/** True while visible in the queue, false once taken, null when the destination cannot confirm either. */
+internal suspend fun AppViewModel.readRelayQueue(id: String): Boolean? {
+    if (!crossServerCodes.waiting(id)) return false
+    if (!inFront || locked || link != Link.CONNECTED) return null
+    val destination = sessions().singleOrNull { crossServerCodes.tracks(id, it.server.id, it.pane) } ?: return null
+    val target = bindRemotePrompt(destination) ?: return null
     val route = target.route
+    if (route.pane.scrollOffset != 0) return null
     val view = try { route.port.viewport(route.pane.id, route.connection) }
-        catch (c: CancellationException) { throw c } catch (_: Exception) { return }
-    if (remotePromptCurrent(target)) crossServerCodes.observe(route.server, route.pane, view, crossServerClock())
+        catch (c: CancellationException) { throw c } catch (_: Exception) { return null }
+    if (!remotePromptCurrent(target)) return null
+    val present = crossServerCodes.observe(route.server, route.pane, view, crossServerClock())
+    return when {
+        id in present -> true
+        crossServerCodes.waiting(id) -> null
+        else -> false
+    }
 }

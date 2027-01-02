@@ -38,9 +38,14 @@ import com.billmongan.herdrdroid.crossServerSourceCurrent
 
 /** A receipt only toggles the readable text. It never approves, retries or submits a message. */
 @Composable
-internal fun RelayReceipt(frame: CrossServerFrame, destination: String, queued: Boolean = false) {
+internal fun RelayReceipt(frame: CrossServerFrame, destination: String, queued: Boolean? = false) {
     var expanded by remember(frame, destination) { mutableStateOf(false) }
-    Text(if (queued) "Queued for $destination, it is working" else "Message sent to $destination", color = Palette.Muted, fontSize = 13.sp,
+    val line = when (queued) {
+        true -> "Queued for $destination, it is working"
+        false -> "Message sent to $destination"
+        null -> "Sent to $destination, not confirmed yet"
+    }
+    Text(line, color = Palette.Muted, fontSize = 13.sp,
         modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 6.dp))
     if (expanded) Text(RelaySecretScan.hidden(frame.text), color = Palette.Ink)
 }
@@ -53,12 +58,13 @@ internal fun RelayReceipts(vm: AppViewModel, paneId: String, text: String) {
     for (frame in frames) {
         val id = "${vm.current?.id}|$paneId|${frame.code}"
         vm.crossServerCodes.receipt(id, frame)?.let { destination ->
-            var queued by remember(vm, id) { mutableStateOf(vm.crossServerCodes.waiting(id)) }
+            var queued by remember(vm, id) {
+                mutableStateOf<Boolean?>(if (vm.crossServerCodes.waiting(id)) null else false)
+            }
             androidx.compose.runtime.LaunchedEffect(vm, id, destination) {
-                while (queued) {
-                    kotlinx.coroutines.delay(4_000L)
-                    vm.readRelayQueue(id)
-                    queued = vm.crossServerCodes.waiting(id)
+                while (queued != false) {
+                    queued = vm.readRelayQueue(id)
+                    if (queued != false) kotlinx.coroutines.delay(4_000L)
                 }
             }
             RelayReceipt(frame, destination, queued)

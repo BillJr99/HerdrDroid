@@ -107,6 +107,15 @@ class CrossServerHermesDestinationTest {
         assertTrue(!wentThrough("Delivery uncertain."))
     }
 
+    @Test fun anUnreadableQueueShowsNoClaimAboutTheAgent() {
+        val frame = com.billmongan.herdrdroid.herdr.CrossServerFrame(code, "Helper", exact)
+        rule.setContent { androidx.compose.foundation.layout.Column { RelayReceipt(frame, "Helper", queued = null) } }
+        rule.onNodeWithText("Sent to Helper, not confirmed yet").assertIsDisplayed()
+        rule.onNodeWithText("Queued for Helper, it is working").assertDoesNotExist()
+        rule.onNodeWithText("Message sent to Helper").assertDoesNotExist()
+        assertTrue(server1.writes.isEmpty())
+    }
+
     @Test fun receiptExpandsWithoutSending() {
         val frame = com.billmongan.herdrdroid.herdr.CrossServerFrame(code, "Helper", exact)
         rule.setContent { androidx.compose.foundation.layout.Column { RelayReceipt(frame, "Helper") } }
