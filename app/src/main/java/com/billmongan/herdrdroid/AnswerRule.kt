@@ -138,7 +138,7 @@ internal class TypedProseCheck(private val w: ProseWait, private val text: Strin
             // list clash, the same question does not.
             val waiting = buildList {
                 drawn?.takeIf { it.waits && !here }?.let(::add)
-                TextQuestion.openInLog(items, pane.atPrompt, agent)?.takeIf { it.waits && !w.question.sameAsk(it) }?.let(::add)
+                TextQuestion.openInLog(items, pane.atPrompt, agent)?.question?.takeIf { it.waits && !w.question.sameAsk(it) }?.let(::add)
                 TextQuestion.inLog(items, agent)?.takeIf { it.waits && !w.question.sameAsk(it) }?.let(::add)
             }
             if (waiting.any { !w.question.sameAsk(it) && clashes(w.question, it) }) return null to ProseQuestions.CHANGED

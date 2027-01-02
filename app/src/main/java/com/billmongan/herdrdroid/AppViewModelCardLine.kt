@@ -47,7 +47,7 @@ internal fun proseCards(paneId: String, waits: List<ProseWait>): Map<String, Pro
 }
 
 /** Files all of a pane's chat cards in one round, so none is withdrawn as another arrives. */
-internal fun AppViewModel.fileCardChats(paneId: String, cards: List<waiting.cardLine.CardChat>): Boolean =
+internal fun AppViewModel.fileCardChats(paneId: String, cards: List<com.billmongan.herdrdroid.questions.CardLineFeed.CardChat>): Boolean =
     waiting.cardLine.fileChatList(cardLineKey(current?.id, paneId), cards)
 
 /** Files one pane's server-queue requests, so approvals stand in the same line as its chat and dialog questions. */
