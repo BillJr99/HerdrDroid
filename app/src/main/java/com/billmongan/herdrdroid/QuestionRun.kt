@@ -42,7 +42,7 @@ internal class QuestionRun {
     }
 
     fun stop() {
-        notice = "The question or connection changed. Check the live question."
+        notice = "Could not verify the next step. Check the pane."
         visits = emptyList()
         moving = false
     }
@@ -114,6 +114,15 @@ internal class AnswerPlan(val ask: StructuredQuestion, val binding: List<Any?>, 
         answers = answers + (index to listOf(text))
         drawn++
         queue = queue + AnswerVisit(index, drawn, listOf(text), typed = true)
+    }
+
+    /** Reconcile only visible ticks. An unconfirmed answer stays in answers until the user edits it. */
+    fun syncChecks(p: Prompt) {
+        val step = ask.steps.getOrNull(remote)?.takeIf { it.multi } ?: return
+        val ticks = step.visibleTicks(p) ?: return
+        if (ticks.size != step.options.size) return
+        val selected = step.options.mapIndexedNotNull { i, option -> option.label.takeIf { ticks[i+1] == true } }
+        confirmed = confirmed + (remote to selected)
     }
 
     fun restore(index: Int): Boolean {

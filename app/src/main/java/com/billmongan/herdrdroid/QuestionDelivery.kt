@@ -18,16 +18,16 @@ internal fun AppViewModel.driveQuestions(run: QuestionRun, target: AppViewModel.
     val bound = target.copy(held = true)
     run.driving = true
     viewModelScope.launch {
+        val sender = QuestionDelivery(this@driveQuestions, bound, plan, original) {
+            current?.id == owner && run.plan === plan && plan.returned.isEmpty()
+        }
         try {
-            val sender = QuestionDelivery(this@driveQuestions, bound, plan, original) {
-                current?.id == owner && run.plan === plan && plan.returned.isEmpty()
-            }
             while (plan.queue.isNotEmpty()) {
                 // Fold rapid checkbox taps and Next into the same desired state.
                 if (plan.queue.first().let { it.answer != null && it.at == it.to }) delay(120)
                 val op = plan.start() ?: break
                 if (!sender.applyVisit(op)) {
-                    plan.fail(sender.reason)
+                    sender.stop()
                     break
                 }
                 plan.confirm(op)
@@ -41,7 +41,7 @@ internal fun AppViewModel.driveQuestions(run: QuestionRun, target: AppViewModel.
             plan.fail("Sending stopped. Check Claude before trying again.")
             throw e
         } catch (_: Exception) {
-            plan.fail("Could not confirm the answer. Check Claude before trying again.")
+            sender.stop()
         } finally {
             run.driving = false
             if (plan.finished || plan.returned.isNotEmpty()) answerStatusChanged(target.server, target.pane)
@@ -58,16 +58,26 @@ private class QuestionDelivery(
     val id = target.pane.id
     val lane = target.server to id
     private var laneMs = 0L
-    var reason = "The question changed. Your answers are still on this phone."
+    private val uncertain = "Could not confirm the answer. Check Claude before trying again."
+    private val busy = "The pane is busy. Wait for the previous answer to finish."
+    private val connection = "The connection stopped or was replaced. Check the pane before trying again."
+    private val changed = "The question changed. Your answers are still on this phone."
+    private var reason = uncertain
     var review: Prompt? = null
         private set
     private val logged = LoggedAsk(plan.ask.steps.map { step ->
         LoggedQuestion(step.header, step.question, step.multi, step.options.map { it.label }, step.options.map { it.note.orEmpty() })
     })
     private val titles = original.shownParts().tabs.map { it.title }
-    private fun same(): Boolean = active() && vm.run { target.isCurrent(h) } &&
-        (vm.logQuestionState(target.server, id, "claude") as? LogQuestionState.Open)?.question == plan.ask &&
-        (vm.current?.id != target.server || !vm.hermesUnconfirmed(id, keysOnly = true))
+    private fun blocked(): String? = when {
+        vm.locked -> "Unlock the app before answering."
+        !active() || !vm.run { target.isCurrent(h) } -> connection
+        vm.current?.id == target.server && vm.hermesUnconfirmed(id, keysOnly = true) -> busy
+        else -> null
+    }
+
+    private fun state() = vm.logQuestionState(target.server, id, "claude")
+    private fun same() = blocked() == null && (state() as? LogQuestionState.Open)?.question == plan.ask
 
     private fun matches(p: Prompt, index: Int): Boolean {
         val tabs = p.shownParts().tabs
@@ -78,17 +88,76 @@ private class QuestionDelivery(
     }
 
     private data class Screen(val p: Prompt, val guard: CardGuard, val raw: String)
-    private suspend fun read(index: Int): Screen? {
-        if (!same()) return null
-        var raw = ""
-        val pair = vm.run { target.freshAnswerGuarded(h, original, plannedAsk = logged, onViewport = { raw = it },
-            fits = { _, p -> matches(p, index) }) } ?: return null
-        return Screen(pair.first, pair.second ?: return null, raw).takeIf { same() }
+    private fun Prompt.step() = shownParts().tabs.indexOfFirst { it.current }
+
+    // Retry only observations. A write may have reached the terminal even if its reply was lost.
+    private suspend fun read(index: Int?): Screen? {
+        var failure = "The pane took too long to reply. Check the question before trying again."
+        val screen = withTimeoutOrNull(12_000) {
+            repeat(16) { attempt ->
+                if (attempt > 0) delay(minOf(1000L, attempt * 250L))
+                blocked()?.let { failure = it; return@withTimeoutOrNull null }
+                val log = state()
+                if (log is LogQuestionState.Clear && log.lastAnswered?.callId == plan.ask.callId && plan.ask.realCallId) {
+                    failure = "This question was answered already."
+                    return@withTimeoutOrNull null
+                }
+                if (log !is LogQuestionState.Open || log.question != plan.ask) {
+                    failure = if (log is LogQuestionState.Open && log.question.realCallId && plan.ask.realCallId &&
+                        log.question.callId != plan.ask.callId) changed else "Still waiting for the question log. Check the pane."
+                    vm.refreshClaudeAskTail(target.server, id) {}
+                    return@repeat
+                }
+                var raw = ""
+                var replaced = false
+                failure = "The pane took too long to reply. Check the question before trying again."
+                val pair = try {
+                    vm.run { target.freshAnswerGuarded(h, original, plannedAsk = logged, onViewport = { raw = it },
+                        fits = { _, p ->
+                            val fits = matches(p, p.step())
+                            replaced = !fits && p.claudeAsk && !p.clipped && !p.topOffScreen && !p.readingQuestion &&
+                                p.step() in plan.ask.steps.indices && p.choices.isNotEmpty() &&
+                                claudeAnswerText(p.question) != claudeAnswerText(plan.ask.steps[p.step()].question)
+                            fits
+                        }) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) { null }
+                if (replaced) {
+                    failure = changed
+                    return@withTimeoutOrNull null
+                }
+                failure = "Could not read the whole question. Check the pane."
+                val guard = pair?.second ?: return@repeat
+                if (!same()) return@repeat
+                val at = pair.first.step()
+                if (index == null || at == index) return@withTimeoutOrNull Screen(pair.first, guard, raw)
+                failure = "The pane is on another step. Check your picks there."
+            }
+            null
+        }
+        if (screen == null) reason = blocked() ?: failure
+        return screen
+    }
+
+    suspend fun stop() {
+        val message = blocked() ?: reason
+        val live = if (message == changed || blocked() != null) null else withTimeoutOrNull(3000) { read(null) }
+        if (live != null) {
+            plan.remote = live.p.step()
+            plan.syncChecks(live.p)
+        }
+        plan.fail(blocked() ?: message)
+    }
+
+    private suspend fun acquire(): () -> Unit = vm.paneDispatch.acquireWithin(lane, 12_000) ?: run {
+        reason = busy
+        throw CardChanged()
     }
 
     private suspend fun guarded(screen: Screen, op: AnswerVisit, ticks: Map<Int, Boolean>, pick: Int?): ClaudeBatchResult? {
         val queuedAt = SystemClock.elapsedRealtime()
-        val release = vm.paneDispatch.acquireWithin(lane, 3000) ?: throw CardChanged()
+        val release = acquire()
         laneMs = SystemClock.elapsedRealtime() - queuedAt
         try {
             val permit = vm.writeGate.open(lane, WritePermit { active() && !vm.locked && h.connectionIdentity === target.connection })
@@ -104,8 +173,18 @@ private class QuestionDelivery(
     }
 
     suspend fun applyVisit(op: AnswerVisit): Boolean {
-        if (op.at != plan.remote || vm.answerInFlight(lane.first, id) || vm.heldAnswer(lane.first, id) != null) return false
+        reason = uncertain
+        if (vm.answerInFlight(lane.first, id) || vm.heldAnswer(lane.first, id) != null) {
+            reason = busy
+            return false
+        }
+        if (op.at != plan.remote) {
+            reason = "The pane is on another step. Check your picks there."
+            return false
+        }
         val start = SystemClock.elapsedRealtime()
+        // If another action owns the pane, take the guard from the screen it leaves behind.
+        (vm.paneDispatch.tryAcquire(lane) ?: acquire()).invoke()
         val screen = read(op.at) ?: return false
         val readMs = SystemClock.elapsedRealtime() - start
         if (!op.submit && op.at == plan.ask.steps.size && op.to == op.at) {
@@ -144,8 +223,8 @@ private class QuestionDelivery(
         val after = withContext(Dispatchers.Default) {
             val viewport = sanitizeStyledLivePaneText(result.viewport)
             ClaudeCompactAsk.card(viewport, logged) ?: detectPrompt(viewport, true, "claude")
-        } ?: return false
-        return same() && matches(after, op.to)
+        }
+        return (after != null && same() && matches(after, op.to)) || read(op.to) != null
     }
 
     private suspend fun move(first: Screen, op: AnswerVisit): Boolean {
@@ -154,8 +233,9 @@ private class QuestionDelivery(
         var at = op.at
         for (key in QuestionPills.claudeKeys(op.at, op.to)) {
             if (!same() || QuestionPills.focusOnTypedRow(screen.p)) return false
-            val release = vm.paneDispatch.acquireWithin(lane, 3000) ?: return false
+            val release = acquire()
             try {
+                if (!same()) return false
                 val permit = vm.writeGate.open(lane, WritePermit { active() && !vm.locked }) ?: return false
                 try {
                     vm.sendCheckedCardInput(h, lane.first, id, screen.p, CardInput.Keys(listOf(key)), screen.guard,
@@ -166,7 +246,7 @@ private class QuestionDelivery(
             delay(100)
             screen = read(at) ?: return false
         }
-        reason = "The question changed. Your answers are still on this phone."
+        reason = uncertain
         return at == op.to
     }
 

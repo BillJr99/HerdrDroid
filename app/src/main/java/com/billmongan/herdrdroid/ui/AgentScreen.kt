@@ -897,7 +897,11 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             }
             Spacer(Modifier.height(10.dp))
         }
-        if (!vm.submittingCard(vm.current?.id, pane, prompt)) prompt?.let { p ->
+        val checking = if (status == Status.NEEDS_YOU && (prompt == null || prompt.readingQuestion) &&
+            cardShownIdentity == null && shownError == null && vm.heldCard(vm.current?.id, paneId) == null)
+            vm.checkingAsk(vm.current?.id, pane) else null
+        if (checking != null) CheckingAsk(checking)
+        else if (!vm.submittingCard(vm.current?.id, pane, prompt)) prompt?.let { p ->
           // hd-async-questions-1231 part 7: only the line's shown card is drawn. A dialog waiting behind an
           // open chat question stays in Waiting for you until Next opens it.
           if (cardShownIdentity == null || cardShownIdentity == drawnIdentity) QuestionPlace(reading = p.readingQuestion) {
