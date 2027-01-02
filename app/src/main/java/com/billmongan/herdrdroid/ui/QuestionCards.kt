@@ -114,7 +114,7 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
                 }
                 else -> item.questions.forEachIndexed { i, q -> key(i) {
                     QuestionField(i, q, draft, { if (!busy) { queue.drafts[row.identity] = it; note = "" } },
-                        agentPick = q.recommended.firstOrNull(), agentReason = q.recommendedReason,
+                        agentPick = q.recommended.joinToString(", ").ifEmpty { null }, agentReason = q.recommendedReason,
                         onSendRecommended = if (q.recommended.size == 1) ({
                             val filled = draft.withRecommendations(item, i)
                             val answers = filled.answers(item)

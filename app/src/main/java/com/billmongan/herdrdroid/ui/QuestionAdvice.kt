@@ -220,7 +220,7 @@ internal fun AdviceNote(note: @Composable () -> String?, tag: String, again: (()
 
 /** After the controls, so a late reply does not push them down. */
 @Composable
-internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>, agentPick: String? = null, agentReason: String? = null, note: (@Composable () -> String?)? = null, onSend: (() -> Unit)? = null, sending: Boolean = false, card: Any? = null) {
+internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>, agentPick: String? = null, note: (@Composable () -> String?)? = null, onSend: (() -> Unit)? = null, sending: Boolean = false, card: Any? = null, agentReason: String? = null) {
     if (advice == null) {
         val source = LocalQuestionAdvice.current
         val showNote: @Composable () -> Unit = {
