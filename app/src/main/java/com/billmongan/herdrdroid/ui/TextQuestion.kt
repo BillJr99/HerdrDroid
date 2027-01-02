@@ -549,7 +549,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
         internal fun openInLog(items: List<Item>, over: Boolean, agent: String? = null): Open? {
             if (agentsOnly(items)) return null
             val session = items.thisSession()
-            val log = session.let { it.drop(it.indexOfLast(::saidByYou) + 1) }.filterNot { it is NoteItem || it is ThinkItem }
+            // A note ends a message: only texts that were neighbours before the filter may join.
+            val log = session.let { it.drop(it.indexOfLast(::saidByYou) + 1) }
             for (end in log.indices.reversed()) {
                 val text = log[end] as? TextItem ?: continue
                 val next = log.getOrNull(end + 1)
@@ -588,6 +589,22 @@ internal data class TextQuestion(val message: String, val question: String, val 
             }
         }
 
+        private fun lastAskRow(screen: String, agent: String?, q: TextQuestion): Int {
+            val rows = stripAnsi(withoutInputBox(screen, agent)).lines()
+            val ask = key(q.question).takeLast(40)
+            val said = StringBuilder()
+            var after = 0
+            var yours = false
+            rows.forEachIndexed { i, row ->
+                yours = SAID_BY_YOU.containsMatchIn(row) || yours && row.isNotBlank()
+                if (yours) return@forEachIndexed
+                val from = said.length
+                said.append(key(row))
+                if (said.indexOf(ask, maxOf(0, from - ask.length + 1)) >= 0) after = i + 1
+            }
+            return after
+        }
+
         /** 2.3.0: whether [screen] shows a message of yours under [q], or anywhere when [q] has left the screen. */
         internal fun answeredOnScreen(screen: String, agent: String?, q: TextQuestion): Boolean {
             val rows = stripAnsi(withoutInputBox(screen, agent)).lines()
@@ -607,11 +624,16 @@ internal data class TextQuestion(val message: String, val question: String, val 
         }
 
         /** 2.3.0: the answer to a question the agent has moved on from, which has to say what it answers. */
-        internal fun named(q: TextQuestion, answer: String): String {
-            if (q.questions.size > 1) return "Answers to your earlier questions:\n$answer"
-            val ask = redactCommandText(q.question.replace("**", "").replace("`", "").replace('"', '\'')).trim()
-            return "Answer to your question \"${if (ask.length <= NAMED_MAX) ask else ask.take(NAMED_MAX).trimEnd() + "…"}\": $answer"
+        private fun namedHead(q: TextQuestion): String {
+            if (q.questions.size <= 1) {
+                val ask = redactCommandText(q.question.replace("**", "").replace("`", "").replace('"', '\'')).trim()
+                return "Answer to your question \"${if (ask.length <= NAMED_MAX) ask else ask.take(NAMED_MAX).trimEnd() + "…\"}: "
+            }
+            val first = redactCommandText(q.questions.first().replace("**", "").replace("`", "").replace('"', '\'')).trim()
+            return "Answers to your earlier questions (first: \"${if (first.length <= NAMED_MAX) first else first.take(NAMED_MAX).trimEnd() + "…\"}):\n"
         }
+
+        internal fun named(q: TextQuestion, answer: String): String = namedHead(q) + answer
         private const val NAMED_MAX = 140
 
         private val MESSAGE_MARKS = setOf("●", "⏺", "•")
@@ -701,19 +723,21 @@ internal data class TextQuestion(val message: String, val question: String, val 
             items.drop(items.indexOfLast { it is TextItem && asksIn(it.text, q) } + 1).any(::saidByYou)
 
         /** 2.3.24: [text] is the answer that names [q] in front ([named]), which is what the app sends for a card. */
-        internal fun namesIt(q: TextQuestion, text: String): Boolean = text.startsWith(named(q, ""))
+        internal fun namesIt(q: TextQuestion, text: String): Boolean = text.startsWith(namedHead(q))
 
-        /** 2.3.24: [screen] shows the answer that names [q], wherever it is. A card ends only on that, not on any other message. */
+        /** 2.3.24: [screen] shows the answer that names [q], after its last drawing. A card ends only on that. */
         internal fun ownAnswerOnScreen(screen: String, agent: String?, q: TextQuestion): Boolean {
+            val rows = stripAnsi(withoutInputBox(screen, agent)).lines().drop(lastAskRow(screen, agent, q))
             val said = StringBuilder()
-            stripAnsi(withoutInputBox(screen, agent)).lines().forEach { said.append(key(it)) }
+            rows.forEach { said.append(key(it)) }
             return said.indexOf(key(named(q, ""))) >= 0
         }
 
-        /** 2.3.24: you answered [q] in the log with the answer that names it. A card ends only on that. */
+        /** 2.3.24: you answered [q] in the log with the answer that names it, after its last asking. */
         internal fun ownAnswerInLog(items: List<Item>, q: TextQuestion): Boolean {
             val named = key(named(q, ""))
-            return items.any { it is UserItem && saidByYou(it) && named in key(it.text) }
+            val asked = items.indexOfLast { it is TextItem && asksIn(it.text, q) }
+            return asked >= 0 && items.drop(asked + 1).any { it is UserItem && saidByYou(it) && named in key(it.text) }
         }
 
         /** 2.3.5: [now] has the paragraph of [q], or only the end of it. */

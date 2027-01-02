@@ -391,8 +391,13 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         val a = answeredMarks[key] ?: return false
         if (a.mark.substringBefore('/') != mark.substringBefore('/')) return false
         val then = a.mark.substringAfter('/'); val now = mark.substringAfter('/')
+        // An older log read names an earlier message of the same question: it does not bring the card back.
+        fun newer(x: String, y: String): Boolean {
+            val xn = x.substringAfterLast('m').toIntOrNull(); val yn = y.substringAfterLast('m').toIntOrNull()
+            return xn != null && yn != null && xn > yn || x > y
+        }
         return when {
-            then.isNotEmpty() && now.isNotEmpty() -> then == now
+            then.isNotEmpty() && now.isNotEmpty() -> then == now || newer(then, now)
             askedAt != null -> askedAt <= a.at
             else -> !a.worked
         }
@@ -587,8 +592,12 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         const val LOOK_AFTER_MS = Follows.SETTLE_MS + 2_000L
 
         /** The words of the questions as a hash, and the log's name for the message when it has one: the same words asked later are another question. */
-        fun markOf(q: TextQuestion, item: String?): String =
-            q.questions.joinToString("") { TextQuestion.key(it) }.takeLast(160).let { "${it.length}.${it.hashCode()}" } + "/" + item.orEmpty().replace("|", "_")
+        fun markOf(q: TextQuestion, item: String?): String {
+            val words = q.questions.joinToString("") { TextQuestion.key(it) }.takeLast(160)
+            // The list belongs to the identity: the same words over another list are another question.
+            val list = q.choices.joinToString(";") { TextQuestion.key(it.send) + "=" + TextQuestion.key(it.full) }.takeLast(160)
+            return "${words.length}.${words.hashCode()}|${list.length}.${list.hashCode()}/" + item.orEmpty().replace("|", "_")
+        }
 
         /** What the last message of [p] asks, and its name in the log. Never while a dialog shows. */
         fun questionOf(items: List<Item>?, screen: String, p: Pane): Pair<TextQuestion?, String?> {
