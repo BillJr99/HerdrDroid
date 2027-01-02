@@ -123,7 +123,7 @@ internal fun ApprovalCodeSettings(vm: AppViewModel, having: List<Server> = vm.se
     LaunchedEffect(live) { servers.forEach { code.refresh(it.id) } }
     val shown = servers.filter { s ->
         val found = code.status[s.id]
-        having.any { it.id == s.id } || s.id in vm.runAsMeServers || found != null && found.tool.isNotEmpty()
+        having.any { it.id == s.id } || vm.phones.pair(s.id) != null || s.id in vm.runAsMeServers || found != null && found.tool.isNotEmpty()
     }
     // 2.3.5: what an unreachable server has is not known, so it says that instead of going missing.
     val away = servers.filter { it !in shown && it.id !in live }
@@ -202,6 +202,7 @@ internal fun ServerApprovalCode(vm: AppViewModel, s: Server) {
         if (state == CodeState.SET && vm.servers.size > 1)
             TextButton(onClick = { code.share(s) }, modifier = Modifier.testTag("code-share")) { Text("Copy this code to another server") }
         if (state == CodeState.SET && !plain && !waits) TextButton(onClick = { code.begin(s) }, modifier = Modifier.testTag("code-replace")) { Text("Replace") }
+        PhoneSetupView(vm, s, LocalContext.current.host() as? FragmentActivity, state == CodeState.SET && !plain && !waits && !codeOff)
     }
 }
 

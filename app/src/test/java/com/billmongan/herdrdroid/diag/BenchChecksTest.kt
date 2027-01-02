@@ -36,6 +36,8 @@ class BenchChecksTest {
 
     @Test fun phoneChecksCoverQueueRecoveryAndBusyWarningCleanup() {
         val steps = benchChecks.associate { it.id to it.steps }
+        for (word in listOf("two test servers", "fingerprint", "held finger", "code box"))
+            assertTrue(steps.getValue("B04").contains(word))
         for (word in listOf("Send when ready", "restart", "draft", "Held"))
             assertTrue(steps.getValue("B01").contains(word))
         for (word in listOf("matches that session", "no new pane opens", "Dismiss", "restart"))

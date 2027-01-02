@@ -107,6 +107,14 @@ internal fun ApprovalForm(vm: AppViewModel, place: String, rows: List<AskRow>, m
 internal fun ApprovalControls(vm: AppViewModel, place: String, rows: List<AskRow>, room: Dp) {
     val batch = vm.waiting.batch
     if (vm.locked) return
+    val confirming = batch.confirming
+    if (confirming.isNotEmpty()) {
+        Column(Modifier.heightIn(max = room / 2).verticalScroll(rememberScrollState()).padding(12.dp)) {
+            AskTitle("Confirm on ${inertLine(confirming.first().row.serverLabel)}")
+            ApprovalChoices(confirming)
+        }
+        return
+    }
     val first = batch.pending.firstOrNull()?.row
     val local = batch.pendingAt(place).isNotEmpty()
     if (first != null && (local || batch.frozen)) {
@@ -138,7 +146,7 @@ internal fun ApprovalControls(vm: AppViewModel, place: String, rows: List<AskRow
                 Text("Send ${rows.size.coerceAtLeast(2)} answers")
             }
             if (count > 0) Button(onClick = { batch.sendMarked(place, rows, shown) }, enabled = !batch.busy,
-                modifier = Modifier.fillMaxWidth().testTag("send-marked")) { Text(label) }
+                modifier = Modifier.fillMaxWidth().sameCardTaps(shown).testTag("send-marked")) { Text(label) }
         }
     }
 }
@@ -152,6 +160,7 @@ internal fun AskCard(vm: AppViewModel, place: String, row: AskRow, open: Boolean
     val chat = vm.waiting.chat
     val result = batch.resultsAt(place).firstOrNull { it.row.noteKey == row.noteKey }
     val held = chat.heldFor(row)
+    val direct = open && batch.singleTap(row)
     if (held != null) FormCard(null) {
         Text(inertLine(row.item.summary), color = Palette.Ink, fontSize = 14.sp)
         val yours = "Your ${if (held.approve) "yes" else "no"} is kept and goes out"
@@ -168,9 +177,9 @@ internal fun AskCard(vm: AppViewModel, place: String, row: AskRow, open: Boolean
     } } else if (batch.putOff(row)) Text("Not now: ${inertLine(row.item.summary)}", color = Palette.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Answer it after all") { batch.askAgain(listOf(row)) }
             .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 14.dp).testTag("ask-put-off"))
-    else FormCard(row.key to vm.waiting.hintOf(row)) {
+    else FormCard(Triple(row.key, vm.waiting.hintOf(row), direct)) {
         // Of another text under the same id only the newest word counts.
-        QuestionPage(vm, row, result?.takeIf { it.row.key == row.key || vm.waiting.noteOf(row) == null }?.text, now, onOpen) { batch.choose(place, row, it) }
+        QuestionPage(vm, row, result?.takeIf { it.row.key == row.key || vm.waiting.noteOf(row) == null }?.text, now, onOpen, direct) { batch.tap(place, row, it, direct) }
     }
 }
 
@@ -190,13 +199,18 @@ internal fun AskCode(vm: AppViewModel, place: String, rows: List<AskRow>) {
         if (batch.frozen) {
             val approvals = answers.count { it.approve }
             AskTitle("Approve $approvals, deny ${answers.size - approvals}")
-            answers.forEach {
-                val verb = if (it.approve) "Approve" else "Deny"
-                Text("$verb: ${inertLine(it.row.item.summary)}", color = Palette.Ink, fontSize = 14.sp)
-            }
+            ApprovalChoices(answers)
         }
         CodePage(server.serverLabel, answers.size, more, others, batch.busy, batch.codeNote,
         batch.digits(server.serverId), { batch.type(server.serverId, it) }, batch::stopCode) } }
+}
+
+@Composable
+private fun ApprovalChoices(answers: List<com.billmongan.herdrdroid.questions.AskAnswer>) {
+    answers.forEach {
+        val verb = if (it.approve) "Approve" else "Deny"
+        Text("$verb: ${inertLine(it.row.item.summary)}", color = Palette.Ink, fontSize = 14.sp)
+    }
 }
 
 /**
@@ -228,7 +242,7 @@ internal fun AskTitle(text: String) = Text(text, color = Palette.OrangeInk, font
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, now: Long = System.currentTimeMillis(),
-    onOpen: (() -> Unit)? = null, onPick: (AskPick) -> Unit) {
+    onOpen: (() -> Unit)? = null, direct: Boolean, onPick: (AskPick) -> Unit) {
     val waiting = vm.waiting
     val item = row.item
     val name = waiting.chat.nameOf(row)
@@ -300,7 +314,14 @@ private fun QuestionPage(vm: AppViewModel, row: AskRow, failed: String?, now: Lo
         // A choice that waits for its code says how far it is.
         fun under(answer: AskPick, does: String) = if (pick != answer || failed != null) does else if (busy) "Sending…" else if (batch.onItsWay(row)) "It goes out with the code" else if (row.batchCode) "Selected. Tap Send to confirm." else "Nothing is sent yet. Tap to send"
         if (terminal) AskChoice("Show it all and approve", "It may run this once", false, enabled, "ask-terminal", "answer 1 of 3. Show it all and approve for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { waiting.chat.openTerminal(row) }
-        else AskChoice("Approve", under(AskPick.YES, "It may run this once"), pick == AskPick.YES, enabled, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { onPick(AskPick.YES) }
+        else {
+            val approve = when {
+                !direct -> under(AskPick.YES, "It may run this once")
+                item.overrideRequired -> "Confirm with your fingerprint or a code"
+                else -> "Tap to send now"
+            }
+            AskChoice("Approve", approve, pick == AskPick.YES, enabled, "ask-approve", "answer 1 of 3. Approve for $who", yes, mark.takeIf { yes != null }, lead && yes != null) { onPick(AskPick.YES) }
+        }
         AskChoice("Deny", under(AskPick.NO, "It is not run"), pick == AskPick.NO, enabled, "ask-deny", "answer 2 of 3. Deny for $who", no, mark.takeIf { no != null }, lead && no != null) { onPick(AskPick.NO) }
         AskChoice("Not now", "Nothing is sent. It asks again later", false, enabled, "ask-later", "answer 3 of 3. Not now for $who") { onPick(AskPick.LATER) }
     }
