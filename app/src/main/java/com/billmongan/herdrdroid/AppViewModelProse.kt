@@ -99,7 +99,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
 
     /** The chat or the list answered [w]: its card goes. */
     fun answered(w: ProseWait, text: String? = null) {
-        val sent = proseCards(w.pane.id, paneCards(w.serverId, w.pane).sortedBy { it.since }).entries.firstOrNull { it.value.key == w.key }
+        val sent = proseCards(w.pane.id, paneCards(w.serverId, w.pane.id).sortedBy { it.since }).entries.firstOrNull { it.value.key == w.key }
         if (held.remove(w.key) == null) return
         if (sent != null) vm.waiting.cardLine.sent(w.paneKey, sent.key)
         answeredMarks[w.key] = Answered(w.mark, System.currentTimeMillis(), session = w.pane.sessionId, text = text)
