@@ -54,7 +54,7 @@ internal class KeptScreens {
             var room = MAX_CHARS
             val kept = screens.filter { room -= it.chars; room >= 0 }
             return JSONObject().put("v", VERSION).put("at", wall)
-                .put("panes", JSONArray(panes.filter { it.agent != null }.map { p ->
+                .put("panes", JSONArray(listedPanes(panes).map { p ->
                     JSONObject().put("id", p.id).put("tab", p.tabId).put("ws", p.workspaceId).put("agent", p.agent).put("title", p.title)
                         .put("cwd", p.cwd).put("label", p.tabLabel).putOpt("terminal", p.terminalId).putOpt("session", p.sessionId)
                 }))
@@ -115,7 +115,7 @@ internal fun AppViewModel.showKept(serverId: String, label: String, paneId: Stri
     val held = paneReader.screens.known(serverId).isNotEmpty()
     if (locked || serverId in deletedServers || held && current?.id == serverId) return
     // Show in-memory kept state synchronously (0 ms, 0 RTT) even if disk storage is unavailable.
-    val memPanes = (serverPanes[serverId] ?: fleetStates[serverId]?.panes).orEmpty().filter { it.agent != null }
+    val memPanes = listedPanes((serverPanes[serverId] ?: fleetStates[serverId]?.panes).orEmpty())
     val memPane = memPanes.firstOrNull { it.id == paneId }
     if (memPane != null && current == null) {
         val memScreen = paneReader.screens.get(serverId, memPane)
@@ -135,7 +135,7 @@ internal fun AppViewModel.showKept(serverId: String, label: String, paneId: Stri
         fun gone() = load != k.load || locked || serverId in deletedServers
         if (gone()) return@launch
         file?.screens?.forEach { paneReader.screens.putBack(serverId, it) }
-        val panes = (serverPanes[serverId] ?: fleetStates[serverId]?.panes).orEmpty().filter { it.agent != null }.ifEmpty { file?.panes.orEmpty() }
+        val panes = listedPanes((serverPanes[serverId] ?: fleetStates[serverId]?.panes).orEmpty()).ifEmpty { file?.panes.orEmpty() }
         val pane = panes.firstOrNull { it.id == paneId }
         for (p in listOfNotNull(pane) + (panes - setOfNotNull(pane)).take(MAX_CHATS)) {
             val key = "$serverId|${p.id}"

@@ -179,6 +179,12 @@ internal fun neighborPaneId(panes: List<Pane>, paneId: String, step: Int): Strin
 }
 
 /**
+ * Every pane the server lists, probes excepted. A plain shell or a sandboxed agent with no name is a pane
+ * too, so a count is the same live, from the watcher, after a switch and from the kept file.
+ */
+internal fun listedPanes(panes: List<Pane>): List<Pane> = panes.filterNot { it.isProbe }
+
+/**
  * 2.2.15 (grok's 2.2.14 re-review, left as accepted then): the one rule for what holds the message box,
  * shared by Send and When idle. Only a question card the reads confirmed counts: never the "Reading
  * it..." or couldn't-read card, a history review, or a card parsed from the opening preview (prefetched
