@@ -1278,7 +1278,7 @@ class BackgroundVm228Test {
         assertEquals(vm.notice.orEmpty(), listOf("ctrl+x ctrl+s"), keys)
     }
 
-    // 2.2.32: Claude Code 2.1.355 with helpers running. Send immediately, confirm, one key, and the queue read until it is empty.
+    // With a foreground command Claude can take the queue as soon as the command moves.
     private fun cap355(n: String) = res("/screens/claude/captured-2.1.355-send-now/$n.ansi")
 
     @Test fun sendNowGoesWithAHelpersMessageInTheQueue() {
@@ -1292,10 +1292,15 @@ class BackgroundVm228Test {
                 assertEquals("$name: ${inPane()}", "p1", vm.claudeSendNowAsk?.paneId)
                 vm.confirmClaudeSendNow("p1")
                 drain(ms = 30, rounds = 120)
-                assertEquals("$name: ${inPane()}", listOf("ctrl+enter"), keys)
+                val move = com.billmongan.herdrdroid.herdr.backgroundStep("claude", cap355(name)) == BackgroundStep.CLAUDE
+                assertEquals("$name: ${inPane()}", listOf(if (move) "ctrl+b" else "ctrl+enter"), keys)
                 assertFalse(inPane(), Regex("Sent|no longer shows|check the pane").containsMatchIn(inPane()))
             }
     }
+
+    // Keep the receipt tests on the send-now key, with no eligible command.
+    private val helpersWithoutCommand get() = cap355("helpers-two-queued").lines()
+        .filterNot { "ctrl+b to run in background" in it }.joinToString("\n")
 
     /** Confirms Send now on two queued messages; the screen turns to [after] once the key went. */
     private fun Fixture.confirmSendNow(after: String?) {
@@ -1306,7 +1311,7 @@ class BackgroundVm228Test {
         vm.confirmClaudeSendNow("p1")
     }
 
-    @Test fun aQueueStillHeldAfterTheKeyIsSaidWithNoSecondKey() = fixture("claude", cap355("helpers-two-queued")) {
+    @Test fun aQueueStillHeldAfterTheKeyIsSaidWithNoSecondKey() = fixture("claude", helpersWithoutCommand) {
         confirmSendNow(after = null)
         drain(ms = 30, rounds = 120) // the note lasts five seconds
         assertEquals(inPane(), listOf("ctrl+enter"), keys)
@@ -1314,7 +1319,7 @@ class BackgroundVm228Test {
     }
 
     // A helper asks for permission right after the key: its dialog replaces the input box and hides the queue.
-    @Test fun aDialogAfterTheKeyIsNotReadAsDelivered() = fixture("claude", cap355("helpers-two-queued")) {
+    @Test fun aDialogAfterTheKeyIsNotReadAsDelivered() = fixture("claude", helpersWithoutCommand) {
         confirmSendNow(after = res("/screens/claude/captured-2.1.332-approval-with-helper/screen.ansi"))
         drain(ms = 30, rounds = 120) // the note lasts five seconds
         assertEquals(inPane(), listOf("ctrl+enter"), keys)
@@ -1322,7 +1327,7 @@ class BackgroundVm228Test {
         assertTrue(inPane(), inPane().contains("could not confirm"))
     }
 
-    @Test fun theQueueIsReadOnAfterTheDialogCloses() = fixture("claude", cap355("helpers-two-queued")) {
+    @Test fun theQueueIsReadOnAfterTheDialogCloses() = fixture("claude", helpersWithoutCommand) {
         var after = 0
         beforeNthRead = { if (keys.isNotEmpty() && ++after == 4) frame = cap355("helpers-after-ctrl-enter") }
         confirmSendNow(after = res("/screens/claude/captured-2.1.332-approval-with-helper/screen.ansi"))
@@ -2423,7 +2428,7 @@ class BackgroundVm228Test {
 
     // -- 2.2.32: a message sent into the running turn (the blue button's steer) -----------------------------------
 
-    private val steerQueued = cap355("helpers-two-queued")
+    private val steerQueued = helpersWithoutCommand
     /** The same screen before the two messages were typed. */
     private val steerBefore = steerQueued.lines().let { rows ->
         val first = rows.indexOfFirst { "second test, one" in it }

@@ -4454,16 +4454,28 @@ class AppViewModel internal constructor(
         if (!forceReads.add(p.id)) return
         viewModelScope.launch {
             try {
-                if (backgroundSupport(target.agent, target.agentName) == null &&
-                    !prepareImmediate(target) { pendingSends.any { it.id == p.id && it.removable } })
-                    return@launch sayOnRow(p.id, "Check the pane before sending. The message stays here.")
-                val fresh = runCatching { h.readStyledViewport(target.id, connection) }.getOrNull().orEmpty()
-                if (backgroundSupport(target.agent, target.agentName) == null &&
-                    (fresh.isBlank() || checkedSendBlocked(target, fresh, null) ||
-                     com.billmongan.herdrdroid.herdr.paneDraftOf(fresh, target.agent) != null))
-                    return@launch sayOnRow(p.id, "Check the pane before sending. The message stays here.")
+                suspend fun read() = runCatching { h.readStyledViewport(target.id, connection) }.getOrNull().orEmpty()
+                var fresh = read()
                 val row = pendingSends.firstOrNull { it.id == p.id && it.removable } ?: return@launch
-                if (locked) return@launch waitOn(row, LOCK_HOLD, untilLocked(row.bound ?: BoundSend(target, row.text)))
+                fun heldByLock() = waitOn(row, LOCK_HOLD, untilLocked(row.bound ?: BoundSend(target, row.text)))
+                if (locked) return@launch heldByLock()
+                if (backgroundSupport(target.agent, target.agentName) == null) {
+                    fun same() = current?.id == server && herdr === h && h.connectionIdentity === connection &&
+                        pendingSends.any { it.id == row.id && it.removable && it.text == row.text }
+                    if (com.billmongan.herdrdroid.herdr.backgroundStep(target.agent, fresh) != null) {
+                        if (!prepareImmediate(target, ::same)) {
+                            if (locked) return@launch heldByLock()
+                            return@launch sayOnRow(p.id, "Check the pane before sending. The message stays here.")
+                        }
+                        fresh = read()
+                        if (locked) return@launch heldByLock()
+                    }
+                    if (!same() || fresh.isBlank()) return@launch waitOn(row, if (linkDown) LINK_HOLD else "its screen couldn't be read")
+                    if (checkedSendBlocked(target, fresh, null) || usageDialogShown(target.agent, fresh))
+                        return@launch waitOn(row, "a question is open in it; answer it first")
+                    if (com.billmongan.herdrdroid.herdr.paneDraftOf(fresh, target.agent) != null)
+                        return@launch sayOnRow(p.id, "The input box holds a draft. The message stays here.")
+                }
                 val now = pane(target.id)
                 if (!hasPendingQuestion(target)) {  // 2.2.20: only the box is read here; an unreadable box leaves the last card to decide
                     if (now == null || !now.sameCardOccupant(target) || herdr !== h || current?.id != server || link != Link.CONNECTED)

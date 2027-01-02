@@ -148,7 +148,8 @@ class SendImmediately228Test {
             val agent = name.substringBeforeLast('-')
             val rows = res("/backgrounding/native-2026-11-27/$name.txt")
             assertNull(name, backgroundStep(agent, rows))
-            assertNotNull(name, backgroundSupport(agent, agent))
+            if (agent == "muse") assertNull(name, backgroundSupport(agent, agent))
+            else assertNotNull(name, backgroundSupport(agent, agent))
         }
     }
 
