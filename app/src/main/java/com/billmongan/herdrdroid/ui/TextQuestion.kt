@@ -735,11 +735,11 @@ internal data class TextQuestion(val message: String, val question: String, val 
             return SAID_BY_YOU.containsMatchIn(first) && first.trimStart(' ', '┃', '│', '▌', '❯', '›', '>').trim() in sent
         }
 
-        /** 2.3.24: you answered [q] in the log with the answer that names it, after its last asking. */
-        internal fun ownAnswerInLog(items: List<Item>, q: TextQuestion): Boolean {
+        /** 2.3.24: you answered [q] in the log after its last asking: with the answer that names it, or [sent], what its card sent. */
+        internal fun ownAnswerInLog(items: List<Item>, q: TextQuestion, sent: String? = null): Boolean {
             val named = key(named(q, ""))
             val asked = items.indexOfLast { it is TextItem && asksIn(it.text, q) }
-            return items.drop(maxOf(asked, -1) + 1).any { it is UserItem && saidByYou(it) && named in key(it.text) }
+            return items.drop(maxOf(asked, -1) + 1).any { it is UserItem && saidByYou(it) && (named in key(it.text) || sent != null && it.text.trim() == sent.trim()) }
         }
 
         /** 2.3.5: [now] has the paragraph of [q], or only the end of it. */
@@ -835,10 +835,10 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
         // A local reply to this very message wins while the shared reader catches up.
         if (q != null) TextQuestion.key(w.question.question) == shown
         // 2.3.24 (the user: "That question card disappeared when I sent my other message"): only its own answer ends it.
-        else !staleSession && !TextQuestion.ownAnswerInLog(items.orEmpty(), w.question)
+        else !staleSession && !vm.prose.answeredIn(items, server, paneId, w.question)
     }
     if (vm.prose.checking(server, paneId)) return
-    if (ready && (q!!.message == repliedTo || vm.prose.dismissed(server, paneId, q, item) || vm.replyOnItsWay(paneId, q, items.takeIf { fromLog }))) return
+    if (ready && (q!!.message == repliedTo || vm.prose.dismissed(server, paneId, q, item) || vm.prose.repliedTo(server, paneId, q, item) || vm.replyOnItsWay(paneId, q, items.takeIf { fromLog }))) return
     val card = (if (ready) q else before?.question) ?: return
     val kept = before ?: vm.pane(paneId)?.let { vm.prose.of(server, it) }
         ?.takeIf { it.draft.isNotBlank() && card.sameAsk(it.question) }
@@ -863,7 +863,7 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
                 if (it) repliedTo = q.message
                 else if (repliedTo == q.message) repliedTo = null
                 // The list's row and the waiting mark go with the card, and come back with it.
-                if (it) vm.prose.answered(server, paneId, q, item) else if (pick != null) vm.prose.unanswered(server, paneId, q, item)
+                if (it) vm.prose.answered(server, paneId, q, item, text) else if (pick != null) vm.prose.unanswered(server, paneId, q, item)
             }
         }
     }

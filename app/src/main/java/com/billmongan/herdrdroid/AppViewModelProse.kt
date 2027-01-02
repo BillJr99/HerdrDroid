@@ -56,8 +56,8 @@ internal data class ProseWait(val serverId: String, val serverLabel: String, val
  * asks again every [AGAIN_MS] while the app is in front.
  *
  * 2.3.0 (the user: "Prose questions should show up in waiting for you answerable"): a question waits until you write to
- * that pane, answer or dismiss it, a newer one takes its place, or the pane or its session is gone. The agent's further
- * work, another agent's message and a notice do not end it. The log decides where the app has read it, else the screen.
+ * its card, dismiss it, or the pane or its session is gone. The agent's further work, another agent's message, a notice and,
+ * since 2.3.24, any other message of yours or a newer question do not end it. The log decides where the app has read it, else the screen.
  */
 internal class ProseQuestions(private val vm: AppViewModel) {
     private val held = mutableStateMapOf<String, ProseWait>()
@@ -68,7 +68,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     private val jobs = HashMap<String, Job>()
 
     /** The message last answered in each pane, when, and whether the pane worked since; and answers on their way. */
-    private class Answered(val mark: String, val at: Long, var worked: Boolean = false, val session: String? = null)
+    private class Answered(val mark: String, val at: Long, var worked: Boolean = false, val session: String? = null,
+        /** What the card sent, so that a bare "Yes" in the log is known as its answer. */ val text: String? = null)
     private val answeredMarks = HashMap<String, Answered>()
     /** The panes at work, and when each log was last read here for its turn. */
     private val atWork = HashSet<String>()
@@ -97,16 +98,38 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     }
 
     /** The chat or the list answered [w]: its card goes. */
-    fun answered(w: ProseWait) {
+    fun answered(w: ProseWait, text: String? = null) {
         if (held.remove(w.key) == null) return
-        answeredMarks[w.key] = Answered(w.mark, System.currentTimeMillis(), session = w.pane.sessionId)
+        answeredMarks[w.key] = Answered(w.mark, System.currentTimeMillis(), session = w.pane.sessionId, text = text)
         failures.remove(w.key)
         vm.refreshWaitingSummaryAndTile()
     }
 
-    /** 2.3.24: the chat answered the question [q] asked on that pane. */
-    fun answered(serverId: String, paneId: String, q: TextQuestion, item: String?) =
-        held[cardKey(serverId, paneId, markOf(q, item))]?.let(::answered)
+    /** 2.3.24: the chat answered the question [q] asked on that pane, with [text]. */
+    fun answered(serverId: String, paneId: String, q: TextQuestion, item: String?, text: String) {
+        (held[cardKey(serverId, paneId, markOf(q, item))] ?: otherReading(serverId, paneId, q, item))?.let { answered(it, text) }
+    }
+
+    /** 2.3.24: the chat's own view of [repliedTo]. */
+    fun repliedTo(serverId: String, paneId: String, q: TextQuestion, item: String?): Boolean =
+        markOf(q, item).let { repliedTo(cardKey(serverId, paneId, it), it, null, vm.paneOn(serverId, paneId)?.sessionId) }
+
+    /** 2.3.24: [items] has your answer to [q] after its last asking: one that names it, or the words that its card sent. */
+    fun answeredIn(items: List<Item>?, serverId: String, paneId: String, q: TextQuestion): Boolean =
+        items != null && TextQuestion.ownAnswerInLog(items, q, answeredMarks[cardKey(serverId, paneId, markOf(q, null))]?.text)
+
+    /**
+     * The card of the same question in its other reading. A screen can begin in the middle of a question or of its list, and
+     * the log has all of it: one card, never two. [item] is null for a reading from the screen.
+     */
+    private fun otherReading(serverId: String, paneId: String, q: TextQuestion, item: String?): ProseWait? =
+        paneCards(serverId, paneId).firstOrNull { w ->
+            val (whole, part) = if (item == null) w.question to q else q to w.question
+            (item == null || w.mark.endsWith("/")) && TextQuestion.asks(whole, part, exact = false) &&
+                (part.clipped || TextQuestion.key(whole.question) == TextQuestion.key(part.question)) &&
+                (TextQuestion.sameChoices(whole, part) || !part.wholeList && part.choices.isNotEmpty() &&
+                    TextQuestion.sameChoices(whole.copy(choices = whole.choices.takeLast(part.choices.size)), part))
+        }
 
     /** 2.3.5: that answer did not go after all: what the pane asks is found again. */
     fun unanswered(serverId: String, paneId: String, q: TextQuestion, item: String?) {
@@ -118,7 +141,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     fun said(serverId: String, paneId: String, text: String, at: Long) {
         if (text.startsWith("/") || com.billmongan.herdrdroid.herdr.BangCommands.cameByItself(text)) return
         held.values.filter { it.serverId == serverId && it.pane.id == paneId && it.since <= at && TextQuestion.namesIt(it.question, text) }
-            .forEach(::answered)
+            .forEach { answered(it, text) }
     }
 
     private fun end(key: String) {
@@ -166,7 +189,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
                 catch (e: CancellationException) { throw e } catch (_: Exception) { "the computer couldn't be reached" }
             sending.remove(w.paneKey)
             if (why != null) back(why)
-            else answered(w) // also when its message was asked again meanwhile: [repliedTo] tells a later one apart
+            else answered(w, text) // also when its message was asked again meanwhile: [repliedTo] tells a later one apart
             ended(why == null)
         }
         vm.refreshWaitingSummaryAndTile()
@@ -369,6 +392,11 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     fun note(serverId: String, p: Pane, q: TextQuestion, item: String?, moved: Boolean = false, askedAt: Long? = null) {
         if (!q.waits || p.agent == null) return
         val key = cardKey(serverId, p.id, markOf(q, item))
+        val other = if (held[key] == null) otherReading(serverId, p.id, q, item)?.takeIf { same(serverId, it.pane, p) } else null
+        if (other != null && item == null) return note(serverId, p, other.question, other.mark.substringAfter('/').ifEmpty { null }, moved, askedAt)
+        if (other != null) held.remove(other.key)
+        // The screen can still show a question that the log has your answer to.
+        if (item == null && held[key] == null && answeredIn(vm.cardItems(serverId, p.id), serverId, p.id, q)) return
         val was = held[key]
         val read = markOf(q, item)
         val same = was?.takeIf { it.mark.substringBefore('/') == read.substringBefore('/') && same(serverId, it.pane, p) }
@@ -391,7 +419,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         val label = (vm.servers + listOfNotNull(vm.current)).firstOrNull { it.id == serverId }?.label ?: return
         if (same == null) failures.remove(key)
         held[key] = ProseWait(serverId, label, p, kept, mark, since, moved,
-            draft = same?.takeIf { (it.mark == mark || it.question.sameAsk(q)) && it.pane.sameCardOccupant(p) }?.draft.orEmpty())
+            draft = same?.takeIf { (it.mark == mark || it.question.sameAsk(q)) && it.pane.sameCardOccupant(p) }?.draft ?: other?.draft.orEmpty())
         if (same == null) vm.refreshWaitingSummaryAndTile()
     }
 
@@ -428,7 +456,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         if (vm.liveSession(p.id)?.herdrStale == true) return
         // 2.3.24: a card ends only on the answer that names its own question, so a question the agent has
         // gone past stays until it is answered, dismissed, or the pane is gone. A newer question adds a card.
-        paneCards(serverId, p.id).filter { same(serverId, it.pane, p) && TextQuestion.ownAnswerInLog(items, it.question) }.forEach { end(it.key) }
+        paneCards(serverId, p.id).filter { same(serverId, it.pane, p) && answeredIn(items, serverId, p.id, it.question) }.forEach { end(it.key) }
         val open = withContext(Dispatchers.Default) { runCatching { TextQuestion.openInLog(items, p.atPrompt, p.agent) }.getOrNull() }
         if (open == null) return
         note(serverId, p, open.question, open.item, open.moved, times[open.item]?.plus(offset))

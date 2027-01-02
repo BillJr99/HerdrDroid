@@ -31,8 +31,11 @@ import com.billmongan.herdrdroid.ui.TextQuestion
  * was read last. A question that is on the screen is open, whatever a log read before it says. Another question in a log read
  * after it came later, so nothing goes.
  */
-/** An answer to [a] that names it would read as one to [b] as well: the same words, over another list or about something else. */
-private fun clashes(a: TextQuestion, b: TextQuestion) = TextQuestion.named(a, "") == TextQuestion.named(b, "")
+/** An answer to [a] that names it would read as one to [b] as well: the same words, over another list, about something else or with more in front. */
+private fun clashes(a: TextQuestion, b: TextQuestion): Boolean {
+    val x = TextQuestion.key(a.question); val y = TextQuestion.key(b.question)
+    return TextQuestion.named(a, "") == TextQuestion.named(b, "") || x.endsWith(y) || y.endsWith(x)
+}
 
 internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String, all: Boolean, pane: Pane, screen: String, items: List<Item>?,
     after: Boolean = false): Pair<String?, String> {

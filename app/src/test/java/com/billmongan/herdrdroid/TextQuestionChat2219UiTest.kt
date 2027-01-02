@@ -96,6 +96,11 @@ class TextQuestionChat2219UiTest {
 
     private fun gone(tag: String) = rule.onAllNodesWithTag(tag).assertCountEquals(0)
 
+    /** No question card, and what the app still holds when there is one. */
+    private fun noCard(f: SuccessiveCardAnswerTest.Fixture) = assertEquals(
+        "waits=${f.vm.prose.open()} pending=${f.vm.pendingSends} log=${f.vm.transcriptItems} status=${f.vm.sessions().map { it.status }}",
+        0, rule.onAllNodesWithTag("text-question").fetchSemanticsNodes().size)
+
     private fun replies(expected: String, act: () -> Unit) =
         chat("● $ask\n\n$box", Status.IDLE, listOf(UserItem("u", "Run the tests"), TextItem("t", ask))) { f ->
             f.recordPrompts = true
@@ -106,7 +111,7 @@ class TextQuestionChat2219UiTest {
             act()
             f.drainWithTime { f.sent.isNotEmpty() }
             rule.waitForIdle()
-            gone("text-question")
+            noCard(f)
             assertEquals("sent=${f.sent} notice=${f.vm.notice}", 1, f.sent.size)
             assertTrue(f.sent.single().endsWith(expected))
         }
@@ -136,7 +141,7 @@ class TextQuestionChat2219UiTest {
             rule.onNodeWithTag("text-question-send").performClick()
             f.drainWithTime { f.sent.isNotEmpty() }
             rule.waitForIdle()
-            gone("text-question")
+            noCard(f)
             assertEquals(1, f.sent.size)
             assertTrue(f.sent.single().endsWith(answer))
         }
@@ -167,6 +172,11 @@ class TextQuestionChat2219UiTest {
                 assertEquals("Waiting on you: Want me to push the branch?", s.asks)
                 assertEquals(Status.WORKING, s.status)
                 f.vm.set("transcriptItems", listOf(UserItem("u", "Run the tests"), TextItem("t", ask), UserItem("u2", "yes")))
+            }
+            // 2.3.24: a message of yours that is not this card's answer leaves it.
+            rule.waitForIdle(); cards(1)
+            rule.runOnIdle {
+                f.vm.set("transcriptItems", listOf(UserItem("u", "Run the tests"), TextItem("t", ask), UserItem("u2", "yes"), UserItem("u3", TextQuestion.named(checkNotNull(TextQuestion.of(ask)), "yes"))))
             }
             cards(0)
             rule.runOnIdle { assertEquals(null, f.vm.sessions().single().asks) }
@@ -228,7 +238,7 @@ class TextQuestionChat2219UiTest {
     @Test fun theSameQuestionAfterMyAnswerIsANewCard() =
         chat(box, Status.DONE, logged(ask)) { f ->
             rule.onNodeWithTag("text-question").assertExists()
-            val answered = logged(ask) + UserItem("mine", "Yes")
+            val answered = logged(ask) + UserItem("mine", TextQuestion.named(checkNotNull(TextQuestion.of(ask)), "Yes"))
             rule.runOnIdle { f.vm.set("transcriptItems", answered) }
             rule.waitUntil(10_000) { rule.onAllNodesWithTag("text-question").fetchSemanticsNodes().isEmpty() }
             rule.runOnIdle { f.vm.set("transcriptItems", answered + TextItem("again", ask, ends = true)) }
@@ -358,7 +368,7 @@ class TextQuestionChat2219UiTest {
         chat(gardenScreen(message, 94), Status.DONE, logged(message)) { f ->
             val now = System.currentTimeMillis()
             rule.runOnUiThread {
-                f.vm.set("pendingSends", listOf(AppViewModel.PendingSend(1, "p1", "yes, that one", if (later) now - 5_000 else now, 0, false, serverId = f.vm.current?.id)))
+                f.vm.set("pendingSends", listOf(AppViewModel.PendingSend(1, "p1", TextQuestion.named(checkNotNull(TextQuestion.of(message)), "yes, that one"), if (later) now - 5_000 else now, 0, false, serverId = f.vm.current?.id)))
                 f.vm.set("transcriptLogTimes", mapOf("t" to if (later) now else now - 5_000))
             }
             rule.waitForIdle()
@@ -655,7 +665,7 @@ class TextQuestionChat2219UiTest {
         staleReply(q, log = false) { f -> f.vm.recordPaneRead(picks("Docs", "Tests"), "p1"); f.vm.set("paneReadProblem", "lost") }
     }
 
-    /** 2.3.24: Bill's log. The agent asked one question four times, alone and under a lead-in, with an advice notice
+    /** 2.3.24: from the user's log. The agent asked one question four times, alone and under a lead-in, with an advice notice
      *  and a "!" line between. The card's answer still goes, once, after any later message. */
     private val calibre = "Would you like me to change those three wrong authors to \"Unknown\" in Calibre?"
     private val calibreLead = "One question is still open. $calibre"
@@ -676,6 +686,7 @@ class TextQuestionChat2219UiTest {
     @Test fun theSameQuestionAskedAgainTakesTheCardsAnswer() {
         for (card in 0..3) for (later in card + 1..3) {
             chat("● ${calibreMessages[card].second}\n\n$box", Status.IDLE, calibreLog(card)) { f ->
+                f.recordPrompts = true
                 val q = checkNotNull(TextQuestion.of(calibreMessages[card].second))
                 val took = mutableListOf<Boolean>()
                 rule.runOnUiThread {
@@ -695,6 +706,7 @@ class TextQuestionChat2219UiTest {
     @Test fun theSameQuestionAskedAgainTakesATapFromTheCard() {
         for (card in 0..3) for (later in card + 1..3) {
             chat("● ${calibreMessages[card].second}\n\n$box", Status.IDLE, calibreLog(card)) { f ->
+                f.recordPrompts = true
                 val q = checkNotNull(TextQuestion.of(calibreMessages[card].second))
                 var took: Boolean? = null
                 rule.runOnUiThread {
@@ -702,7 +714,7 @@ class TextQuestionChat2219UiTest {
                         pick = q.choices[0], questionItem = calibreMessages[card].first,
                         refresh = { f.vm.set("transcriptItems", calibreLog(later)); true }) { took = it }
                 }
-                f.drainWithTime { took != null || f.sent.isNotEmpty() }
+                f.drainWithTime { took == false || f.sent.isNotEmpty() }
                 assertEquals("card from message ${card + 1}, log through ${later + 1}", 1, f.sent.count { it.endsWith("Yes") })
             }
         }
