@@ -175,7 +175,6 @@ private const val NOT_CONNECTED_END = " isn't connected just now."
 private const val NOTICE_TICK_MS = 30_000L
 /** 2.2.15: how long after a card's keys its receipt reads the screen, and the gap before the read that confirms it settled. */
 private const val KEY_REREADS = 7
-
 private const val SUBMIT_RECEIPT_MS = 700L
 private const val SUBMIT_STABLE_MS = 400L
 /** 2.3.24: how long a note that only says a command ran stays up, and how long a screen reader gets to read it. */
@@ -8358,7 +8357,6 @@ class AppViewModel internal constructor(
     @Volatile internal var answerRereads = 3
     @Volatile internal var answerRereadMs = 250L
 
-
     /**
      * hd236 B: Hermes redraws up to a minute late, so a cut approval's moves wait up to 90 s for the
      * highlight, polling every step. Test knobs; production stays at 45 steps of 2 s.
@@ -10178,12 +10176,6 @@ class AppViewModel internal constructor(
     }
 
     /**
-     * 2.2.12 (card hd2212-omp-ask-fix): Cancel on Oh My Pi's Ask. Its first Esc may only hand the keys to the
-     * composer, so Esc goes, a fresh read follows, and the second Esc goes only when the same Ask is still
-     * drawn, the highlight was on it before and is gone now (the composer holds the keys), and the pane is not
-     * working (a second Esc there would interrupt the agent). Otherwise the card says to tap Cancel again.
-     */
-    /**
      * Copilot Other. Guard each arrow and text write against the preceding screen. Enter submits the previous
      * row unless Other and the exact input are visible. Confirm the field under the newest Asked user row.
      */
@@ -10635,12 +10627,6 @@ class AppViewModel internal constructor(
         }
     }
 
-    /**
-     * Types [text] as the answer to OpenCode's question [fresh] (2.1.2): its "Type your own answer"
-     * digit opens the answer row, a fresh read [reread] must show that row open for the same
-     * question, and only then the text goes in with Enter. False when nothing could be typed (the
-     * digit may then have opened the row; the text never goes anywhere else).
-     */
     fun answer(paneId: String, keys: String, pressEnter: Boolean, sent: () -> Unit = {}) {
         if (refuseUnconfirmedSend(paneId, keys)) return
         act(paneId, "Couldn't answer", input = true) { h ->
