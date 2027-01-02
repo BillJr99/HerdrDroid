@@ -1,5 +1,6 @@
 """The agent token reader in app/src/main/assets/agent_use.py, on made-up session logs.
 Run: python3 -I tools/transcript-tests/test_agent_use.py"""
+import datetime
 import json
 import os
 import sys
@@ -45,10 +46,14 @@ def state_file(home, agent, cwd):
     return os.path.join(home, ".herdrdroid", "usage-state", slug + "-" + h + ".json")
 
 
+# The reader keeps eight days, so a fixed date would fall out of them.
+DAY = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+OLD_DAY = (datetime.date.today() - datetime.timedelta(days=55)).isoformat()
+
 CLAUDE_USAGE = {"input_tokens": 100, "cache_read_input_tokens": 10, "cache_creation_input_tokens": 5, "output_tokens": 20}
 
 
-def claude_row(mid, day="2026-12-25", usage=None):
+def claude_row(mid, day=DAY, usage=None):
     return {"timestamp": day + "T10:00:00Z", "message": {"id": mid, "model": "claude-sonnet-4-5", "usage": usage or CLAUDE_USAGE}}
 
 
@@ -59,7 +64,7 @@ def codex_event(day, total, model="gpt-6.3-astra"):
 
 
 def codex_log(path, cwd, rows):
-    lines(path, [{"timestamp": "2026-12-25T10:00:00Z", "type": "session_meta", "payload": {"cwd": cwd, "model": "gpt-6.3-astra"}}] + rows)
+    lines(path, [{"timestamp": DAY + "T10:00:00Z", "type": "session_meta", "payload": {"cwd": cwd, "model": "gpt-6.3-astra"}}] + rows)
 
 
 def pi_row(eid, day, usage, model="llmproxy/longcat"):
@@ -100,13 +105,13 @@ class AgentUseTest(unittest.TestCase):
     def test_h3_reasoning_is_not_counted_twice(self):
         with tempfile.TemporaryDirectory() as home:
             c = os.path.join(home, ".codex", "sessions", "2026", "12", "25", "r.jsonl")
-            codex_log(c, "/w/x", [codex_event("2026-12-25", {"input_tokens": 100, "cached_input_tokens": 10, "cache_write_input_tokens": 2, "output_tokens": 7, "reasoning_output_tokens": 2})])
+            codex_log(c, "/w/x", [codex_event(DAY, {"input_tokens": 100, "cached_input_tokens": 10, "cache_write_input_tokens": 2, "output_tokens": 7, "reasoning_output_tokens": 2})])
             t = load(home)
             row = t.read({"agent": "codex", "cwd": "/w/x", "seconds": 2})["rows"][0]
             # codex's output_tokens already holds its reasoning.
             self.assertEqual((row["input"], row["cached"], row["write"], row["output"]), (90, 10, 2, 7))
             p = os.path.join(home, ".pi", "agent", "sessions", "--w-x--", "p.jsonl")
-            lines(p, [pi_row("e1", "2026-12-25", {"input": 100, "output": 20, "reasoning": 3, "cacheRead": 10, "cacheWrite": 2, "totalTokens": 132})])
+            lines(p, [pi_row("e1", DAY, {"input": 100, "output": 20, "reasoning": 3, "cacheRead": 10, "cacheWrite": 2, "totalTokens": 132})])
             row = t.read({"agent": "pi", "cwd": "/w/x", "seconds": 2})["rows"][0]
             # pi's output already holds its reasoning too.
             self.assertEqual((row["input"], row["cached"], row["write"], row["output"]), (100, 10, 2, 20))
@@ -115,9 +120,9 @@ class AgentUseTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             p = os.path.join(home, ".codex", "sessions", "2026", "12", "25", "r.jsonl")
             codex_log(p, "/w/x", [
-                codex_event("2026-12-25", {"input_tokens": 100, "cached_input_tokens": 10, "cache_write_input_tokens": 2, "output_tokens": 5}),
-                codex_event("2026-12-25", {"input_tokens": 100, "cached_input_tokens": 10, "cache_write_input_tokens": 2, "output_tokens": 5}),
-                codex_event("2026-12-25", {"input_tokens": 200, "cached_input_tokens": 20, "cache_write_input_tokens": 3, "output_tokens": 7}),
+                codex_event(DAY, {"input_tokens": 100, "cached_input_tokens": 10, "cache_write_input_tokens": 2, "output_tokens": 5}),
+                codex_event(DAY, {"input_tokens": 100, "cached_input_tokens": 10, "cache_write_input_tokens": 2, "output_tokens": 5}),
+                codex_event(DAY, {"input_tokens": 200, "cached_input_tokens": 20, "cache_write_input_tokens": 3, "output_tokens": 7}),
             ])
             t = load(home)
             row = t.read({"agent": "codex", "cwd": "/w/x", "seconds": 2})["rows"][0]
@@ -125,8 +130,8 @@ class AgentUseTest(unittest.TestCase):
             # A resumed session starts again from its first total, which is counted as the new count.
             q = os.path.join(home, ".codex", "sessions", "2026", "12", "25", "resumed.jsonl")
             codex_log(q, "/w/y", [
-                codex_event("2026-12-25", {"input_tokens": 500, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 50}),
-                codex_event("2026-12-25", {"input_tokens": 200, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 20}),
+                codex_event(DAY, {"input_tokens": 500, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 50}),
+                codex_event(DAY, {"input_tokens": 200, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 20}),
             ])
             row = t.read({"agent": "codex", "cwd": "/w/y", "seconds": 2})["rows"][0]
             self.assertEqual((row["input"], row["output"]), (700, 70))
@@ -135,8 +140,8 @@ class AgentUseTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             a = os.path.join(home, ".codex", "sessions", "2026", "12", "25", "a.jsonl")
             b = os.path.join(home, ".codex", "sessions", "2026", "12", "25", "b.jsonl")
-            codex_log(a, "/w/a", [codex_event("2026-12-25", {"input_tokens": 100, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 1})])
-            codex_log(b, "/w/b", [codex_event("2026-12-25", {"input_tokens": 1000, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 1})])
+            codex_log(a, "/w/a", [codex_event(DAY, {"input_tokens": 100, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 1})])
+            codex_log(b, "/w/b", [codex_event(DAY, {"input_tokens": 1000, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 1})])
             t = load(home)
             self.assertEqual(t.read({"agent": "codex", "cwd": "/w/a", "seconds": 2})["rows"][0]["input"], 100)
             with open(state_file(home, "codex", "/w/a")) as fh:
@@ -162,7 +167,7 @@ class AgentUseTest(unittest.TestCase):
             t = load(home)
             self.assertEqual(t.read({"agent": "claude", "cwd": "/w/x", "seconds": 2})["rows"][0]["input"], 100)
             # A shake rewrites the log shorter with the same entry id.
-            lines(p, [{"timestamp": "2026-12-25T10:00:00Z", "message": {"id": "m1", "model": "m", "usage": {"input_tokens": 50}}}])
+            lines(p, [{"timestamp": DAY + "T10:00:00Z", "message": {"id": "m1", "model": "m", "usage": {"input_tokens": 50}}}])
             self.assertEqual(t.read({"agent": "claude", "cwd": "/w/x", "seconds": 2})["rows"][0]["input"], 50)
             # A copy of the same entry in another file still counts once.
             q = os.path.join(home, ".claude", "projects", "-w-x", "copy.jsonl")
@@ -181,11 +186,11 @@ class AgentUseTest(unittest.TestCase):
     def test_m2_gone_files_and_old_days_are_dropped(self):
         with tempfile.TemporaryDirectory() as home:
             p = os.path.join(home, ".claude", "projects", "-w-x", "s.jsonl")
-            old = "2026-11-01"
+            old = OLD_DAY
             lines(p, [claude_row("m1", day=old), claude_row("m2")])
             t = load(home)
             r = t.read({"agent": "claude", "cwd": "/w/x", "seconds": 2})
-            self.assertEqual([row["day"] for row in r["rows"]], ["2026-12-25"])
+            self.assertEqual([row["day"] for row in r["rows"]], [DAY])
             os.remove(p)
             t.read({"agent": "claude", "cwd": "/w/x", "seconds": 2})
             with open(state_file(home, "claude", "/w/x")) as fh:
@@ -213,7 +218,7 @@ class AgentUseTest(unittest.TestCase):
     def test_a_file_with_no_numbers_says_why(self):
         with tempfile.TemporaryDirectory() as home:
             p = os.path.join(home, ".claude", "projects", "-w-x", "s.jsonl")
-            lines(p, [{"timestamp": "2026-12-25T10:00:00Z", "message": {"id": "m1", "model": "m"}}])
+            lines(p, [{"timestamp": DAY + "T10:00:00Z", "message": {"id": "m1", "model": "m"}}])
             t = load(home)
             r = t.read({"agent": "claude", "cwd": "/w/x", "seconds": 2})
             self.assertEqual(r["rows"], [])
