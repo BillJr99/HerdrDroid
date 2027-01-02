@@ -53,6 +53,9 @@ internal fun QuestionNavigation(
             }
         }
     }
+    if (present != null && matching == null && !run.driving && present.returned.isEmpty() && !present.finished) {
+        LaunchedEffect(present, identity, log) { present.fail("The question or connection changed. Check the live question.") }
+    }
     if (present == null && run.saved.isNotEmpty()) SelectionContainer { Text("Kept on this phone: " + run.saved) }
     if (present != null && present.returned.isNotEmpty()) {
         Text(present.returned)
@@ -86,7 +89,10 @@ internal fun QuestionNavigation(
             AnswerPlan(ask, identity, checkNotNull(index)).also { fresh ->
                 if (live.multi) {
                     val selected = rows.orEmpty().filter { live.tickState().ticks[it.keys] == true }
-                    if (selected.isNotEmpty()) fresh.answers = mapOf(index to selected.map { ask.steps[index].options[rows!!.indexOf(it)].label })
+                    if (selected.isNotEmpty()) {
+                        fresh.answers = mapOf(index to selected.map { ask.steps[index].options[rows!!.indexOf(it)].label })
+                        fresh.confirmed = fresh.answers
+                    }
                 }
             }
         }

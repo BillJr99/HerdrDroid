@@ -54,6 +54,7 @@ private class QuestionDelivery(
     val h = target.client
     val id = target.pane.id
     val lane = target.server to id
+    private var laneMs = 0L
     var reason = "The question changed. Your answers are still on this phone."
     private val titles = original.shownParts().tabs.map { it.title }
     private fun same(): Boolean = active() && vm.run { target.isCurrent(h) } &&
@@ -78,7 +79,9 @@ private class QuestionDelivery(
     }
 
     private suspend fun guarded(screen: Screen, op: AnswerVisit, ticks: Map<Int, Boolean>, pick: Int?): ClaudeBatchResult? {
+        val queuedAt = SystemClock.elapsedRealtime()
         val release = vm.paneDispatch.acquireWithin(lane, 3000) ?: throw CardChanged()
+        laneMs = SystemClock.elapsedRealtime() - queuedAt
         try {
             val permit = vm.writeGate.open(lane, WritePermit { active() && !vm.locked && h.connectionIdentity === target.connection })
                 ?: throw CardChanged()
@@ -95,6 +98,7 @@ private class QuestionDelivery(
         if (op.at != plan.remote || vm.answerInFlight(lane.first, id) || vm.heldAnswer(lane.first, id) != null) return false
         val start = SystemClock.elapsedRealtime()
         val screen = read(op.at) ?: return false
+        val readMs = SystemClock.elapsedRealtime() - start
         if (op.submit) {
             if (plan.confirmed != plan.answers || !claudeReviewMatches(screen.p, plan.ask, plan.confirmed)) return false
         } else if (op.answer == null) return move(screen, op)
@@ -103,9 +107,20 @@ private class QuestionDelivery(
         val ticks = if (step?.multi == true && !op.typed) labels.indices.associate { it + 1 to (labels[it] in op.answer.orEmpty()) } else emptyMap()
         val pick = if (step?.multi == false && !op.typed) labels.indexOf(op.answer?.single()) + 1 else null
         if (pick == 0) return false
+        if (ticks.isNotEmpty()) {
+            val rows = step?.liveChoices(screen.p) ?: return false
+            val checked = screen.p.tickState().ticks
+            if (rows.any { it.keys !in checked }) return false
+            val before = rows.mapIndexedNotNull { i, row -> labels[i].takeIf { checked[row.keys] == true } }
+            if (before != plan.confirmed[op.at].orEmpty()) return false
+        }
         val result = guarded(screen, op, ticks, pick)
-        if (result == null) return fallback(screen, op, ticks, pick)
-        DiagLog.log("answer", "keys=${result.keys} herdrMs=${result.herdrMs} commandMs=${result.elapsedMs} totalMs=${SystemClock.elapsedRealtime()-start}")
+        if (result == null) {
+            val ok = fallback(screen, op, ticks, pick)
+            DiagLog.log("answer", "fallback=1 readMs=$readMs laneMs=$laneMs totalMs=${SystemClock.elapsedRealtime()-start}")
+            return ok
+        }
+        DiagLog.log("answer", "keys=${result.keys} readMs=$readMs laneMs=$laneMs herdrMs=${result.herdrMs} commandMs=${result.elapsedMs} totalMs=${SystemClock.elapsedRealtime()-start}")
         if (!result.ok) {
             reason = if (result.row > 0) "Stopped at row ${result.row}. Check your answers." else "Could not confirm the answer. Check Claude."
             return false
@@ -158,7 +173,7 @@ private class QuestionDelivery(
             if (p.tickState().ticks[c.keys] != wanted) return false
         }
         val act = when {
-            op.typed -> AnswerAct.Typed(p.choices.singleOrNull { isTypedAnswerChoice(it.label) } ?: return false, op.answer!!.single())
+            op.typed -> AnswerAct.Typed(p.choices.singleOrNull { it.label != "Chat about this" && isTypedAnswerChoice(it.label) } ?: return false, op.answer!!.single())
             pick != null -> AnswerAct.Pick(step.liveChoices(p)?.getOrNull(pick-1) ?: return false)
             op.at == op.to -> return true
             else -> AnswerAct.Pick(p.claudeCheckboxAction ?: return false)

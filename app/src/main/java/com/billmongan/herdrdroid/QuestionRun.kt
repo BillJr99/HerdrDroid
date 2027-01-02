@@ -7,8 +7,7 @@ import com.billmongan.herdrdroid.herdr.*
 internal fun StructuredStep.liveChoices(p: Prompt): List<Choice>? {
     if (p.multi != multi || claudeAnswerText(p.question) != claudeAnswerText(question) ||
         p.clipped || p.terminalReview || p.readingQuestion || p.logChecking) return null
-    val optionsOnly = if (p.choices.lastOrNull()?.label == "Chat about this") p.choices.dropLast(1) else p.choices
-    val rows = optionsOnly.filterNot { it == p.claudeCheckboxAction || it.keys == "esc" || isTypedAnswerChoice(it.label) }
+    val rows = p.choices.filterNot { it == p.claudeCheckboxAction || it.keys == "esc" || isTypedAnswerChoice(it.label) }
     val names = rows.map { claudeAnswerText(it.label.replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), "")) }
     return rows.takeIf { names == options.map { o -> claudeAnswerText(o.label) } && names.distinct().size == names.size }
 }
@@ -17,7 +16,7 @@ internal fun StructuredStep.liveChoices(p: Prompt): List<Choice>? {
 internal class QuestionRun {
     var plan by mutableStateOf<AnswerPlan?>(null)
     var saved by mutableStateOf("")
-    var driving = false
+    var driving by mutableStateOf(false)
     val owns get() = driving || plan?.queue?.isNotEmpty() == true
     var visits by mutableStateOf(emptyList<Int>())
     var origin = -1
