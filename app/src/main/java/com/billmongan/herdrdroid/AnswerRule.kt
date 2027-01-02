@@ -43,11 +43,14 @@ internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String
     val here = drawn != null && TextQuestion.asksStill(q, drawn, tapped = pick != null)
     val known = items != null && TextQuestion.has(items, q)
     val open = items?.let { TextQuestion.openInLog(it, pane.atPrompt, agent) }
-    // 2.3.24: the other question that waits, on the screen or else in the log.
-    val other = if (here) null else drawn?.takeIf { it.waits } ?: open?.question?.takeIf { !TextQuestion.asks(q, it, exact = false) }
+    // 2.3.24: the other question that waits, on the screen or else in the log. A log that does not have the question that
+    // the screen ends with is behind it.
+    val other = drawn?.takeIf { !here && it.waits }
+        ?: open?.question?.takeIf { (known || !here || after) && !TextQuestion.asks(q, it, exact = false) }
+    val bare = here && other == null
     if (other != null && clashes(q, other)) return null to ProseQuestions.CHANGED
-    if (here && pick == null && pane.atPrompt) return text to ""
-    if (here && pick != null) {
+    if (bare && pick == null && pane.atPrompt) return text to ""
+    if (bare && pick != null) {
         val found = drawn!!.choices.filter { TextQuestion.sameWords(it.full, pick.full) }
         if (found.size == 1) return found[0].send to ""
         if (found.isNotEmpty() || drawn.wholeList) return null to ProseQuestions.CHANGED
@@ -57,7 +60,7 @@ internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String
     if (pick == null) return TextQuestion.named(q, text) to ""
     val words = TextQuestion.paragraphOf(q) + " " + pick.full
     // An open one in the log is this one, unless another waits or the log does not have it yet.
-    val late = !here && (other != null || !after || open == null || open.moved || !known)
+    val late = other != null || !here && (!after || open == null || open.moved || !known)
     if (late && (highRisk(words) || LATE_RISK.containsMatchIn(words))) return null to ProseQuestions.TOO_LATE
     return TextQuestion.named(q, pick.label) to ""
 }
@@ -146,7 +149,7 @@ internal class TypedProseCheck(private val w: ProseWait, private val text: Strin
             if (!present()) return null to ProseQuestions.CHANGED
         }
         // Bare text only where no other question can hear it.
-        return (if (here && pane.atPrompt || retried && !others) text else TextQuestion.named(w.question, text)) to ""
+        return (if (!others && (here && pane.atPrompt || retried)) text else TextQuestion.named(w.question, text)) to ""
     }
 
     suspend fun over(pane: Pane, screen: String): Pair<String?, String> {

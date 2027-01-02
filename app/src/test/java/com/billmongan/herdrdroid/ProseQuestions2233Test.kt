@@ -943,6 +943,7 @@ class ProseQuestions2233Test {
         for (pick in listOf(null, old.question.choices.first { it.label == "Yes" })) {
             fun out(screen: String, log: List<Item>?) = runBlocking { vm.prose.outgoing(old.copy(pick = pick), pane(), screen, "Yes") { log } }
             assertEquals("the newer one ends the screen", named, out(screen("claude", b, 80), both))
+            assertEquals("the screen was read before the newer one came", named, out(screen("claude", a, 80), both))
             assertEquals("the newer one is only in the log", named, out(screen("claude", "Checking the weather.", 80), both + TextItem("m3", "Checking the weather.")))
         }
     }

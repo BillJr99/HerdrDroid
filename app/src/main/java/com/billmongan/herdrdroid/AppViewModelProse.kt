@@ -166,7 +166,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
                 catch (e: CancellationException) { throw e } catch (_: Exception) { "the computer couldn't be reached" }
             sending.remove(w.paneKey)
             if (why != null) back(why)
-            else if (held[w.key]?.mark == w.mark) answered(w)
+            else answered(w) // also when its message was asked again meanwhile: [repliedTo] tells a later one apart
             ended(why == null)
         }
         vm.refreshWaitingSummaryAndTile()
@@ -292,10 +292,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         if (vm.locked || w.paneKey in sending || p.isProbe || !same(serverId, p, w.pane) || dismissed(w.key, w.mark) || receivedBefore(w.key, p, w.question, w.mark)) return null
         if (vm.cardCache.get(serverId, p.id, p)?.prompt?.openCodePermission == true) return null
         val working = p.status == Status.WORKING && !p.backgroundBusy
-        // 2.3.24: another message on its way leaves the card; only a send that names this question or is this
-        // card's own answer hides it.
-        val hiding = vm.pendingSends.any { it.isFor(serverId, p.id) && !it.removable && it.at >= w.since &&
-            (TextQuestion.namesIt(w.question, it.text) || w.draft.isNotBlank() && it.text.trim() == w.draft.trim()) }
+        // 2.3.24: another message on its way leaves the card; only a send that names this question hides it.
+        val hiding = vm.pendingSends.any { it.isFor(serverId, p.id) && !it.removable && it.at >= w.since && TextQuestion.namesIt(w.question, it.text) }
         return w.copy(moved = w.moved || working, working = working).takeUnless { hiding }
     }
 
@@ -342,7 +340,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     private fun dismissed(key: String, mark: String): Boolean {
         // Up to 2.3.23 one mark was kept for a pane, with another hash: the message's name in the log still tells.
         val message = mark.substringAfter('/')
-        if (message.isNotEmpty() && dismissedMarks.any { it.startsWith(key.substringBeforeLast('|').substringBeforeLast('|') + "|") && it.endsWith("/$message") }) return true
+        val paneKey = key.substringBeforeLast('|').substringBeforeLast('|') + "|"
+        if (message.isNotEmpty() && dismissedMarks.any { it.startsWith(paneKey) && '|' !in it.removePrefix(paneKey) && it.endsWith("/$message") }) return true
         val was = dismissedMarks.firstOrNull { it.startsWith("$key|") }?.removePrefix("$key|") ?: return false
         val (words, item) = was.split("/", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
         val (nowWords, nowItem) = mark.split("/", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
