@@ -116,6 +116,26 @@ private val secretFlag = Regex("""(?i)--(?:token|secret|authorization)(?:\s|=)""
 internal fun unsafe(text: String): Boolean = secretFlag.containsMatchIn(text) || sensitive.containsMatchIn(text) || Redact.holdsSecret(text) ||
     redactCommandText(text) != text
 
+/** Command text: plain words never hide it, only a real secret value does. */
+internal fun commandHoldsSecret(text: String): Boolean =
+    secretFlag.containsMatchIn(text) || Redact.holdsSecret(text) || redactCommandText(text) != text
+
+private val quotedPiece = Regex("\"((?:[^\"\\\\\\r\\n]|\\\\.)*)\"|'([^'\\r\\n]*)'")
+
+/** A command with only its secret values masked; the rest stays as written. A secret in a quoted nested command is masked too. */
+internal fun maskedCommandText(text: String): String {
+    if (text.isEmpty()) return text
+    val inner = quotedPiece.replace(text) { m ->
+        val body = m.groups[1]?.value ?: m.groups[2]?.value ?: return@replace m.value
+        val masked = maskedCommandText(body)
+        if (masked == body) m.value else {
+            val q = if (m.groups[1] != null) "\"" else "'"
+            q + masked + q
+        }
+    }
+    return Redact.secrets(redactCommandText(inner))
+}
+
 /** 2.3.4: what an agent wrote before its question is only left out when it may hold a secret. Its question can still be advised on. */
 private fun shareable(context: String): String = if (unsafe(context)) "" else context
 
@@ -180,18 +200,21 @@ private fun permissionText(p: Prompt): String? {
 /** Only for displaying advice. A redraw still invalidates the old answer target. */
 internal fun samePermission(a: Prompt, b: Prompt): Boolean =
     asksPermission(a) && asksPermission(b) && !partlyRead(a) && !partlyRead(b) &&
-        !unsafe(a.approvalIdentity.orEmpty()) && !unsafe(b.approvalIdentity.orEmpty()) &&
+        !commandHoldsSecret(a.approvalIdentity.orEmpty()) && !commandHoldsSecret(b.approvalIdentity.orEmpty()) &&
         a.question == b.question && a.ompCallId == b.ompCallId &&
         a.choices.map { it.label to it.keys } == b.choices.map { it.label to it.keys } &&
         permissionText(a)?.let { it == permissionText(b) } == true
 
-/** What a masked or secret-holding command says instead of its text, on both ask paths. */
-internal const val MASKED_COMMAND = "the command is masked"
-
-/** The command text the coordinator may see: replaced when it is masked or holds a secret word. */
-internal fun shareableCommand(item: AskItem): AskItem =
-    if (item.masked || unsafe(item.command)) item.copy(command = MASKED_COMMAND, masked = true, summary = "", reason = "", cwd = "")
-    else item.copy(summary = shareable(item.summary), reason = shareable(item.reason), cwd = shareable(item.cwd))
+/** The command text the coordinator may see: only a secret value is masked; a row the server already masked stays as it came. */
+internal fun shareableCommand(item: AskItem): AskItem {
+    val secret = commandHoldsSecret(item.command)
+    val already = item.masked || item.command.contains("[masked]")
+    if (secret || already) {
+        val shown = if (secret) maskedCommandText(item.command) else item.command
+        return item.copy(command = shown, masked = true, summary = "", reason = "", cwd = "")
+    }
+    return item.copy(summary = shareable(item.summary), reason = shareable(item.reason), cwd = shareable(item.cwd))
+}
 
 internal fun adviceForPrompt(
     server: String, pane: Pane, p: Prompt, items: List<Item> = emptyList(), instance: String = "",
@@ -207,15 +230,18 @@ internal fun adviceForPrompt(
         // A secret question or choice cannot be shown at all; a secret command still asks, masked.
         if (unsafe(p.question) || p.choices.any { unsafe(it.label) || unsafe(it.description.orEmpty()) }) return emptyList()
         val raw = permissionText(p) ?: return emptyList()
-        // Secret words never travel: the masked form says what happened instead of the text.
-        val hidden = unsafe(raw) || unsafe(p.approvalIdentity.orEmpty()) || p.parts?.blocks?.any { unsafe(it.text) } == true
-        val asked = if (hidden) MASKED_COMMAND else raw
+        // A command keeps its words; only a real secret value is masked, and the rest of the command still travels.
+        val maskedRaw = maskedCommandText(raw)
+        val commandSecret = maskedRaw != raw || raw.contains("[masked]") || p.approvalIdentity.orEmpty().contains("[masked]") ||
+            commandHoldsSecret(p.approvalIdentity.orEmpty()) ||
+            p.parts?.blocks?.any { commandHoldsSecret(it.text) } == true
+        val asked = if (maskedRaw != raw) maskedRaw else raw
         // A redraw can change both the pane sequence and the list generation.
         val opened = instance.removePrefix("feed:").substringBefore(':').toLongOrNull() ?: 0L
         val occurrence = p.ompCallId?.takeIf { it.isNotBlank() } ?: if (opened > 0) "feed:$opened" else instance
         val bound = occurrence.isNotBlank() && !pane.agent.isNullOrBlank() &&
             (!pane.terminalId.isNullOrBlank() || !pane.namedSession.isNullOrBlank()) &&
-            !hidden && !partlyRead(p) && (!isOmpCut(p) || p.ompFromLog) && !asked.contains('…') && !asked.contains("...")
+            !commandSecret && !partlyRead(p) && (!isOmpCut(p) || p.ompFromLog) && !asked.contains('…') && !asked.contains("...")
         // Keep a diagnostic description for cards that cannot receive advice.
         val incomplete = if (partlyRead(p)) " (the command is not complete on screen)" else ""
         val identity = hashFields(listOf(pane.agent.orEmpty(), occurrence))

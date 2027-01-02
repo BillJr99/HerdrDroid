@@ -31,17 +31,17 @@ def hermes_text():
 
 
 class Gaps(unittest.TestCase):
-    def test_masked_text_is_replaced(self):
-        # Gap 2: ask with "the command is masked", never the text.
+    def test_masked_text_keeps_the_rest(self):
+        # Gap 2 (2.3.24): hide only the value; a row the server already masked keeps its words.
         got = a.request(row(command="deploy --token s3cret", masked=True))
         self.assertIsNotNone(got)
-        self.assertEqual(got["command"], "the command is masked")
+        self.assertEqual(got["command"], "deploy --token •••")
         self.assertTrue(got["masked"])
 
-    def test_secret_text_is_replaced(self):
+    def test_secret_text_keeps_the_rest(self):
         got = a.request(row(command="login --password hunter2"))
         self.assertIsNotNone(got)
-        self.assertEqual(got["command"], "the command is masked")
+        self.assertEqual(got["command"], "login --password •••")
         self.assertTrue(got["masked"])
 
     def test_overlong_command_is_sent_cut(self):
