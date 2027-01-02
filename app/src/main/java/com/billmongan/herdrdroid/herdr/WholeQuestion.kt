@@ -1,6 +1,5 @@
 package com.billmongan.herdrdroid.herdr
 
-import com.billmongan.herdrdroid.ui.QuestionText
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -93,40 +92,25 @@ private const val HEAD = 20
 private const val TAIL = 40
 
 /**
- * The text the card really draws for [this] prompt: its question (the log's wording when the card carries it), the step
- * titles, every block, and each choice's label and note ([PromptQuestion] and [PromptCard]). White space and line wraps
- * are ignored by [drawsWholeQuestion], so only words that never appear count as missing.
+ * hd-question-twice-0101: whether the card already draws all of [q]: its question against the question and blocks the card
+ * lays out, every label against a choice of this card, and each non-blank description against that choice's note or those
+ * blocks. White space and line wraps are ignored. The whole-question box is only needed when something is missing or clipped.
  */
-private fun Prompt.drawnText(): String = buildString {
-    append(displayQuestion())
-    val parts = displayParts()
-    parts.tabs.forEach { append('\n').append(QuestionText.title(it.title)) }
-    parts.blocks.forEach { append('\n').append(it.text) }
-    choices.forEach { c ->
-        append('\n').append(displayChoiceLabel(c))
-        displayChoiceNote(c)?.let { append('\n').append(it) }
-    }
-}
-
-/**
- * hd-question-twice-0101: whether the card already draws all of [q]: its question, every label and every non-blank
- * description. The whole-question box is only needed when something is missing or clipped.
- */
-/**
- * hd-question-twice-0101: the logged question the card does not already draw, or null when it has all of it. Used where
- * no screen proof is wanted (the entry card and the chat both draw this one card).
- */
-internal fun wholeMissingFrom(card: Prompt?, ask: LoggedAsk): LoggedQuestion? {
-    val q = ask.questions.singleOrNull() ?: return null
-    return q.takeUnless { card?.drawsWholeQuestion(q) == true }
-}
-
 internal fun Prompt.drawsWholeQuestion(q: LoggedQuestion): Boolean {
-    val text = flat(drawnText())
-    if (flat(q.question) !in text) return false
+    val laid = flat(displayQuestion() + "\n" + displayParts().blocks.joinToString("\n") { it.text })
+    if (flat(q.question) !in laid) return false
+    val free = choices.toMutableList()
     q.labels.indices.forEach { i ->
-        if (flat(q.labels[i]) !in text) return false
-        q.descriptions.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { if (flat(it) !in text) return false }
+        val label = flat(q.labels[i])
+        val at = free.indexOfFirst { c ->
+            val drawn = flat(displayChoiceLabel(c))
+            drawn == label || drawn.startsWith(label)
+        }
+        if (at < 0) return false
+        val choice = free.removeAt(at)
+        val description = q.descriptions.getOrNull(i)?.takeIf { it.isNotBlank() } ?: return@forEach
+        val note = displayChoiceNote(choice)
+        if (flat(description) !in flat(note.orEmpty()) && flat(description) !in laid) return false
     }
     return true
 }

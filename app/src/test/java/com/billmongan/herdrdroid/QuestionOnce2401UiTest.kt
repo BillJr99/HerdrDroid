@@ -20,7 +20,6 @@ import com.billmongan.herdrdroid.herdr.StructuredQuestions
 import com.billmongan.herdrdroid.herdr.detectPrompt
 import com.billmongan.herdrdroid.herdr.drawsWholeQuestion
 import com.billmongan.herdrdroid.herdr.loggedAskOf
-import com.billmongan.herdrdroid.herdr.wholeMissingFrom
 import com.billmongan.herdrdroid.questions.AskItem
 import com.billmongan.herdrdroid.questions.AskRow
 import com.billmongan.herdrdroid.questions.EntryState
@@ -31,8 +30,6 @@ import com.billmongan.herdrdroid.ui.QuestionsList
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -90,26 +87,26 @@ class QuestionOnce2401UiTest {
     @Test fun aFullCardShowsTheQuestionOnceAndNoWholeBox() {
         val card = fullCard()
         assertTrue(card.drawsWholeQuestion(ask().questions.single()))
-        rule.setContent { list(listOf(entry(card)), whole = { e -> wholeMissing(e.prompt) }) }
+        val logged = ask().questions.single()
+        rule.setContent { list(listOf(entry(card)), whole = { e -> wholeOrNone(e.prompt, logged) }) }
         rule.onAllNodesWithText(full).assertCountEquals(1)
         rule.onNodeWithTag("whole-question").assertDoesNotExist()
     }
 
     @Test fun aClippedCardKeepsTheWholeBox() {
         val card = clippedCard()
-        assertFalse(card.drawsWholeQuestion(ask().questions.single()))
-        rule.setContent { list(listOf(entry(card)), whole = { e -> wholeMissing(e.prompt) }) }
+        val logged = ask().questions.single()
+        assertFalse(card.drawsWholeQuestion(logged))
+        rule.setContent { list(listOf(entry(card)), whole = { e -> wholeOrNone(e.prompt, logged) }) }
         rule.onNodeWithTag("whole-question").assertExists()
         rule.onNodeWithText(full).assertExists()
     }
 
     @Test fun aMissingDescriptionKeepsTheWholeBox() {
         val card = Prompt(full, listOf(Choice("Publish", "1", false), Choice("Hold", "2", false)), selected = "1")
-        val logged = ask().questions.single()
-        assertFalse(card.drawsWholeQuestion(logged.copy(descriptions = listOf("Ships the tagged build.", "Waits for the morning."))))
-        rule.setContent { list(listOf(entry(card)), whole = { e ->
-            wholeMissingFrom(e.prompt, LoggedAsk(listOf(logged.copy(descriptions = listOf("Ships the tagged build.", "Waits for the morning.")))))
-        }) }
+        val logged = ask().questions.single().copy(descriptions = listOf("Ships the tagged build.", "Waits for the morning."))
+        assertFalse(card.drawsWholeQuestion(logged))
+        rule.setContent { list(listOf(entry(card)), whole = { e -> wholeOrNone(e.prompt, logged) }) }
         rule.onNodeWithTag("whole-question").assertExists()
     }
 
@@ -151,15 +148,24 @@ class QuestionOnce2401UiTest {
         rule.onNodeWithText("Approved").assertDoesNotExist()
     }
 
-    @Test fun theComparatorFollowsTheCardsOwnWords() {
-        val logged = ask().questions.single()
-        assertNull(wholeMissingFrom(fullCard(), LoggedAsk(listOf(logged))))
-        assertNotNull(wholeMissingFrom(clippedCard(), LoggedAsk(listOf(logged))))
-        // Another question than the card's: no box.
-        assertNull(wholeMissingFrom(fullCard(), LoggedAsk(listOf(logged.copy(question = "Which colour should the button be?")))))
+    @Test fun aMissingOptionIsNotHiddenByAWordInsideTheQuestion() {
+        // The logged pair is Yes / No; the card has only Yes, and its question holds "know" (which contains "no").
+        val logged = LoggedAsk(listOf(com.billmongan.herdrdroid.herdr.LoggedQuestion(null,
+            "Do you know the release plan?", false, listOf("Yes", "No"), listOf("", "")))).questions.single()
+        val card = Prompt("Do you know the release plan?", listOf(Choice("Yes", "1", false)), selected = "1")
+        assertFalse(card.drawsWholeQuestion(logged))
+        rule.setContent { list(listOf(entry(card)), whole = { e -> wholeOrNone(e.prompt, logged) }) }
+        rule.onNodeWithTag("whole-question").assertExists()
     }
 
-    private fun wholeMissing(p: Prompt?) = wholeMissingFrom(p, ask())
+    @Test fun theComparatorMatchesEachLabelToAChoice() {
+        val logged = ask().questions.single().copy(labels = listOf("Publish", "Hold"))
+        assertTrue(fullCard().drawsWholeQuestion(logged))
+        assertFalse(clippedCard().drawsWholeQuestion(logged))
+    }
+
+    private fun wholeOrNone(p: Prompt?, q: com.billmongan.herdrdroid.herdr.LoggedQuestion) =
+        q.takeUnless { p?.drawsWholeQuestion(q) == true }
 
     @androidx.compose.runtime.Composable
     private fun list(entries: List<QuestionEntry>, whole: (QuestionEntry) -> com.billmongan.herdrdroid.herdr.LoggedQuestion?,
