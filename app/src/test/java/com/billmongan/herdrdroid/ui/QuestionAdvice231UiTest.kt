@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -225,8 +226,34 @@ class QuestionAdvice231UiTest {
 
     /** hd-waiting-speed-1231: the agent's own "(Recommended)" mark is shown at once, before any advice arrives. */
     @Test fun theAgentsOwnMarkShowsAtOnceBeforeAnyAdviceArrives() {
-        show { PromptCard(prompt, "Agent", onChoice = { error("Sent") }, onKey = { error("Sent") }, onTypeAnswer = {}) }
+        val sent = mutableListOf<Choice>()
+        show { PromptCard(prompt, "Agent", onChoice = { sent += it }, onKey = { error("key") }, onTypeAnswer = {}) }
         rule.onNodeWithText("Agent recommends: Red").assertIsDisplayed()
+        rule.mainClock.advanceTimeBy(600)
+        assertTrue(sent.isEmpty())
+        rule.onNodeWithTag("send-recommended").assertTextContains("Send recommended: Red").performClick()
+        rule.runOnIdle { assertEquals(listOf(prompt.choices.first()), sent) }
+        rule.runOnIdle { advice.value = hint(listOf("Blue"), reason) }
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNodeWithTag("send-recommended").assertTextContains("Send recommended: Blue").performClick()
+        rule.runOnIdle { assertEquals(prompt.choices, sent) }
+    }
+
+    @Test fun theAgentsMarkNeedsOneTrustedChoice() {
+        assertEquals(null, recommendedOption(prompt.copy(selected = "2"), null))
+        assertEquals(null, recommendedOption(prompt.copy(selectedAssumed = true), null))
+        assertEquals(null, recommendedOption(prompt.copy(choices = prompt.choices.map { it.copy(label = it.label + " (Recommended)") }), null))
+        assertEquals(null, recommendedOption(prompt, QuestionAdvice(listOf("Unknown"), reason)))
+        assertEquals(null, recommendedOption(prompt.copy(clipped = true), null))
+    }
+
+    @Test fun aMarkedChoiceInAMessageUsesTheSamePickAsItsButton() {
+        val marked = prose.copy(choices = listOf(TextQuestion.Choice("Red (Recommended)", "1"), TextQuestion.Choice("Blue", "2")), recommended = null)
+        val sent = mutableListOf<String>()
+        show { TextQuestionCard(marked, onSend = { error("free text") }, onDismiss = {}, onPick = { sent += it.send }) }
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNodeWithTag("send-recommended").assertTextContains("Send recommended: Red").performClick()
+        rule.runOnIdle { assertEquals(listOf("1"), sent) }
     }
 
     @Test fun theCardSaysThatAdviceIsAwaitedAndTheAdviceReplacesIt() {

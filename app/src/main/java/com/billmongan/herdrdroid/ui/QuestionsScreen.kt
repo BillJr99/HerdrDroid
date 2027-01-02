@@ -262,7 +262,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         resultLine = vm.recommendedRun.line,
         sendsRecommended = { e ->
             val p = e.prompt
-            p != null && vm.questionAdvice(e.source.serverId, e.source.pane.id, p)?.let { advice -> recommendedOption(p, advice) } != null
+            p != null && recommendedOption(p.forCard(), vm.questionAdvice(e.source.serverId, e.source.pane.id, p)) != null
         },
         entries = vm.visibleInboxQuestions().filterNot { vm.submittingCard(it.source.serverId, it.source.pane, it.prompt) }, now = now,
         policyProposer = { sid -> vm.policyProposerFor(sid) },

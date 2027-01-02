@@ -65,6 +65,7 @@ import com.billmongan.herdrdroid.herdr.withoutClaudeStatusNotices
 import com.billmongan.herdrdroid.herdr.withoutClaudeSurvey
 import com.billmongan.herdrdroid.herdr.withoutInputBox
 import com.billmongan.herdrdroid.questions.QuestionAdvice
+import com.billmongan.herdrdroid.questions.recommendedOf
 import com.billmongan.herdrdroid.transcript.ImageItem
 import com.billmongan.herdrdroid.transcript.Item
 import com.billmongan.herdrdroid.transcript.NoteItem
@@ -1034,8 +1035,17 @@ internal fun TextQuestionCard(q: TextQuestion, sending: Boolean = false, said: S
 }
 
 /** What one tap sends for [advice] to a question in a message: what its button sends, or the words themselves. */
-private fun recommendedReply(q: TextQuestion, advice: QuestionAdvice?, onSend: (String) -> Unit, onPick: (TextQuestion.Choice) -> Unit): (() -> Unit)? =
-    advice?.answers?.singleOrNull()?.takeIf { q.questions.size == 1 }?.let { a -> q.choices.singleOrNull { it.label == a }?.let { c -> { onPick(c) } } ?: { onSend(a) } }
+private fun recommendedReply(q: TextQuestion, advice: QuestionAdvice?, onSend: (String) -> Unit, onPick: (TextQuestion.Choice) -> Unit): (() -> Unit)? {
+    if (q.questions.size != 1) return null
+    if (advice == null) {
+        // Only a marked button can send the agent's pick. Never turn a sentence into a reply.
+        if (q.clipped || q.forAgent || q.recommended != null || q.items.isNotEmpty()) return null
+        val label = recommendedOf(q.choices.map { it.label }) ?: return null
+        return q.choices.singleOrNull { it.label == label }?.let { c -> { onPick(c) } }
+    }
+    val answer = advice.answers.singleOrNull() ?: return null
+    return q.choices.singleOrNull { it.label == answer }?.let { c -> { onPick(c) } } ?: { onSend(answer) }
+}
 
 /** The title of an ordinary question card. */
 @Composable
