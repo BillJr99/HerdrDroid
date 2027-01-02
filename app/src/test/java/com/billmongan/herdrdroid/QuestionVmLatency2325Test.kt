@@ -219,6 +219,52 @@ class QuestionVmLatency2325Test {
         assertEquals(1, plan.remote)
     }
 
+    @Test fun reviewRetryChecksTheCurrentAnswersWithoutSubmitting() {
+        fun screen(name: String) = checkNotNull(javaClass.getResource(
+            "/captures/hd2219/claude-other/q8-$name.visible.ansi")).readText()
+        val logged = listOf(LoggedQuestion("Channel", "Choose channel", false, listOf("Internal testers only", "All")),
+            LoggedQuestion("Notes", "Choose priority", false, listOf("Cost", "Quality")))
+        exercise(screen("submit"), logged) { link, target, shown, ask ->
+            val vm = link.fixture.vm
+            val identity = listOf(target.connection, Occupant.of(target.pane), shown.shownParts().tabs.map { it.title })
+            val plan = AnswerPlan(ask, identity, 2)
+            plan.answers = mapOf(0 to listOf("Internal testers only"), 1 to listOf("Speed first"))
+            plan.fail("No receipt")
+            val run = QuestionRun().also { it.plan = plan }
+            vm.questionRuns["fixture" to "p1"] = run
+            rule.setContent {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    QuestionNavigation(vm, target.server, target.pane, shown, false, { _, _ -> }, target) {}
+                }
+            }
+            rule.onNodeWithText("Send again").performScrollTo().performClick()
+            link.fixture.drainWithTime { !run.driving }
+            assertEquals(plan.answers, run.plan?.confirmed)
+            assertTrue(link.reads > 0)
+            assertEquals(0, link.batches)
+            assertTrue(link.fixture.sent.isEmpty())
+            assertFalse(checkNotNull(run.plan).submitting)
+            rule.onNodeWithText("Submit answers").assertExists()
+        }
+    }
+
+    @Test fun anotherCallNamesTheOldQuestionAndNeverOffersReplay() =
+        exercise(dialog().screen()) { link, target, shown, ask ->
+            val vm = link.fixture.vm
+            val old = ask.copy(callId = "old", question = "Choose an old color")
+            val plan = AnswerPlan(old, emptyList(), 0)
+            plan.checks(0, colors.take(2))
+            plan.fail("Not sent")
+            vm.questionRuns["fixture" to "p1"] = QuestionRun().also { it.plan = plan }
+            rule.setContent {
+                QuestionNavigation(vm, target.server, target.pane, shown, false, { _, _ -> }, target) {}
+            }
+            rule.onNodeWithText("Earlier question: Choose an old color").assertExists()
+            rule.onNodeWithText(plan.words()).assertExists()
+            rule.onNodeWithText("Send again").assertDoesNotExist()
+            assertTrue(link.fixture.sent.isEmpty())
+        }
+
     @Test fun submitUsesOneBatch() {
         fun screen(name: String) = checkNotNull(javaClass.getResource(
             "/captures/hd2219/claude-other/q8-$name.visible.ansi")).readText()
