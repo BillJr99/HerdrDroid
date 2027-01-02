@@ -290,6 +290,7 @@ internal fun claudeSendNowOffer(screen: String, draftHold: String?, dialogOpen: 
     if (draftHold != null) return ClaudeOffer.Refused(CLAUDE_BOX_TEXT)
     val queued = claudeQueuedMessages(screen)
     if (queued.isEmpty() || !claudeQueueIsLive(screen)) return ClaudeOffer.Refused("Claude's screen shows no queued message right now")
+    if (!claudeQueueComplete(queued)) return ClaudeOffer.Refused("Claude is showing only part of a queued message")
     if (!claudeTurnShown(screen)) return ClaudeOffer.Refused("Claude isn't running a turn, so its queued messages go on their own")
     val key = claudeQueuedHint(screen)?.let(::claudeSendNowKey) ?: return noSendNowKey(screen)
     return ClaudeOffer.QueuedOnly(queued, claudeComposerRegion(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen"), key)

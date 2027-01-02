@@ -475,6 +475,11 @@ class Herdr internal constructor(
         override suspend fun send(pane: Pane, text: String, connection: Any, permit: WritePermit) =
             sendPermitted(pane, text, connection, permit)
         // 2.2.2: Force Send's prompt to a working agent, still herdr's agent prompt (it reaches a working agent), never --force.
+        override suspend fun background(pane: Pane, screen: String, connection: Any, permit: WritePermit): Boolean {
+            val occupant = occupants[pane.id] ?: return false
+            val region = claudeComposerRegion(screen) ?: return false
+            return sendBackgroundKey(pane.id, BackgroundStep.CLAUDE, screen, occupant, connection, permit, composerRegion = region)
+        }
         override suspend fun sendForced(pane: Pane, text: String, connection: Any, permit: WritePermit) =
             sendMessage(pane, text, allowTerminalFallback = false, expectedConnection = connection, permit = permit, busyOk = true, clearBashMode = false)
         override suspend fun sendRelayed(pane: Pane, text: String, connection: Any, permit: WritePermit, force: Boolean) =
