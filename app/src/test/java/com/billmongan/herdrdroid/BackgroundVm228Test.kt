@@ -2150,6 +2150,37 @@ class BackgroundVm228Test {
         assertTrue("kept, not sent, with its text: $row", row.waiting && !row.undelivered && row.text == "steer this")
     }
 
+    @Test fun heldForceTriesTheAdvertisedMoveButNeverTypesIntoABusyAgent() {
+        val muse = res("/backgrounding/muse-1.4.24/foreground.txt").replace("<running-separator>", "\u2014")
+        for ((agent, running) in listOf("grok" to grokRunning, "agy" to agyRunning, "muse" to muse)) {
+            fixture(agent, running) {
+                vm.pushLimits = Backgrounder.Limits(maxPresses = 2, maxReads = 7, pollMs = 10, immediate = true)
+                afterKey = {
+                    frame = when (agent) {
+                        "grok" -> grokMoved
+                        "agy" -> if (keys.size == 1) agyConfirm else agyIdle
+                        else -> res("/backgrounding/muse-1.4.24/background.txt")
+                    }
+                }
+                val row = heldRow("held until ready")
+                vm.forceSendPending(row.id)
+                drain()
+                assertEquals(agent, List(if (agent == "agy") 2 else 1) { "ctrl+b" }, keys)
+                assertTrue(agent, prompts.isEmpty())
+                assertTrue(agent, said(row.text).contains("takes no input while it works"))
+            }
+        }
+    }
+
+    @Test fun heldForceStopsWhenTheAgentAsksAQuestionAfterTheMove() = fixture("grok", grokRunning) {
+        afterKey = { status(Status.NEEDS_YOU) }
+        vm.forceSendPending(heldRow("held until ready").id)
+        drain()
+        assertEquals(listOf("ctrl+b"), keys)
+        assertTrue(prompts.isEmpty())
+        assertTrue(vm.pendingSends.single().waiting)
+    }
+
     /** No other agent gains a forced mid-turn send: each keeps its own reason and waits. */
     @Test fun aForceSendOnAnotherWorkingAgentStillSaysWhy() {
         for (agent in listOf("grok", "pi", "omp")) fixture(agent, fg) {
