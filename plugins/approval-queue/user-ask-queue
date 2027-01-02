@@ -137,7 +137,8 @@ def view(record, now, limit=CUT):
     """A request as the app and people see it."""
     command = mask(record["command"])
     item = {k: record[k] for k in ("id", "created", "expires", "pane", "tab", "agent", "host", "cwd", "undo", "decided_at", "decided_by")}
-    item.update(status=status_of(record, now), digest=digest(record), masked=command != record["command"],
+    item.update(override=record.get("override") is not False,
+                status=status_of(record, now), digest=digest(record), masked=command != record["command"],
                 command=command if limit is None else command[:limit], cut=limit is not None and len(command) > limit,
                 summary=mask(record["summary"]), reason=mask(record["reason"]))
     return item
@@ -201,8 +202,10 @@ def code_tool():
     return found
 
 
-def ask_code_tool(tool, args, typed=""):
+def ask_code_tool(tool, args, typed="", connection=None):
     env = {"HOME": home(), "PATH": ":".join(SYSTEM + [os.path.join(home(), ".local", "bin"), os.path.join(home(), "bin")])}
+    if connection:
+        env["SSH_CONNECTION"] = connection
     try:
         done = subprocess.run([tool, *args], input=typed, capture_output=True, text=True, errors="replace", timeout=30, env=env)
     except (OSError, subprocess.TimeoutExpired):
@@ -217,20 +220,47 @@ def code_needed():
         return False
     status, out = ask_code_tool(tool, ["status", "--json"])
     try:
-        said = json.loads(out)["code"] if status == 0 else None
+        reply = json.loads(out) if status == 0 else {}
+        said = reply["code"]
     except (ValueError, KeyError, TypeError):
         said = None
     if said not in ("set", "none", "pending"):
         raise Stop(TROUBLE, "the code tool gave no clear answer, so nothing was decided")
+    if said == "set" and type(reply.get("answer_signed")) is int and reply["answer_signed"] == 1:
+        return "signed"
     return said == "set"
 
 
-def batch_code():
+def features():
     """Whether the app should ask for one code for all its answers. In doubt yes: then nothing goes without a code."""
     try:
-        return code_needed()
+        mode = code_needed()
     except Stop:
-        return True
+        return {"batch_code": True}
+    if mode == "signed":
+        with queue():
+            return {"batch_code": True, "answer_signed": 1, "tool_id": tool_id()}
+    return {"batch_code": mode}
+
+
+def tool_id():
+    """A queue installation has one identity, independent of the code key. Caller holds the lock."""
+    path = os.path.join(folder(), "installation")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        value = secrets.token_hex(16)
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as f:
+            f.write(value)
+            f.flush()
+            os.fsync(f.fileno())
+        return value
+    with os.fdopen(fd) as f:
+        private(os.fstat(f.fileno()), stat.S_ISREG)
+        value = f.read(33)
+    if not re.fullmatch("[0-9a-f]{32}", value):
+        raise Stop(TROUBLE, "the queue identity could not be read")
+    return value
 
 
 def check_code(code):
@@ -315,6 +345,8 @@ def request(args, command, now, env):
         while ident in requests:
             ident = "Q-" + secrets.token_hex(4)
         record = requests[ident] = {
+            # This queue has no trusted policy classifier. Never accept the flag from the caller.
+            "override": True,
             "id": ident, "status": "open", "created": int(now), "expires": int(now) + 60 * int(minutes),
             "pane": pane, "tab": pane or env.get("HERDR_TAB_ID", ""), "agent": texts[2], "host": socket.gethostname(),
             "cwd": os.getcwd(), "command": command, "summary": texts[1], "reason": texts[0],
@@ -353,7 +385,7 @@ def result(args, now, clock, sleep):
     return RESULT[status], json.dumps({"v": 1, "id": args[0], "status": status}), ""
 
 
-def answer(args, read_code, clock, terminal):
+def parse_picks(args, strict=False):
     """Several answers with one code: "answer - yes ID:DIGEST ... no ID:DIGEST ..."."""
     picks, yes = [], None
     if args[:1] != ["-"]:
@@ -361,26 +393,81 @@ def answer(args, read_code, clock, terminal):
         raise Stop(USAGE, USAGE_TEXT)
     for word in args[1:]:
         if word in ("yes", "no"):
+            if strict and yes is not None and empty:
+                raise Stop(USAGE, USAGE_TEXT)
             yes = word == "yes"
+            empty = True
             continue
         ident, _, given = word.partition(":")
         if yes is None or not ID.fullmatch(ident) or not re.fullmatch(r"[0-9a-f]{64}", given) or ident in [p[0] for p in picks]:
             raise Stop(USAGE, USAGE_TEXT)
         picks.append((ident, given, yes))
-    if not 1 <= len(picks) <= MAX_ANSWERS:
+        empty = False
+    if not 1 <= len(picks) <= MAX_ANSWERS or (strict and empty):
         raise Stop(USAGE, USAGE_TEXT)
+    return picks
+
+
+def answer(args, read_code, clock, terminal):
+    picks = parse_picks(args)
     check_code(read_code())
-    out, err, first = [], [], 0
     with queue() as requests:
-        # Read after the code came: a request that ended while it was typed is not answered.
-        now = clock()
-        for ident, given, yes in picks:
-            try:
-                out.append(settle(requests, ident, given, yes, "code", terminal, now))
-            except Stop as stop:
-                first = first or stop.code
-                err.append("NOT answered: %s %s" % (ident, stop))
+        return finish(requests, picks, clock(), terminal, "code")
+
+
+def finish(requests, picks, now, terminal, via):
+    out, err, first = [], [], 0
+    for ident, given, yes in picks:
+        try:
+            out.append(settle(requests, ident, given, yes, via, terminal, now))
+        except Stop as stop:
+            first = first or stop.code
+            err.append("NOT answered: %s %s" % (ident, stop))
     return first, "\n".join(out), "\n".join(err)
+
+
+def object_line(raw):
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError()
+        return dict(pairs)
+    try:
+        line = raw[:-1] if raw.endswith("\n") else raw
+        if "\n" not in line and "\r" not in line and len(line) <= 65536:
+            obj = json.loads(line, object_pairs_hook=unique)
+            if isinstance(obj, dict):
+                return obj
+    except (ValueError, RecursionError):
+        pass
+    raise Stop(USAGE, "invalid phone message")
+
+
+def phone_call(args, payload, env):
+    if code_needed() != "signed":
+        raise Stop(LOGIN, "phone approval unavailable")
+    status, out = ask_code_tool(code_tool(), args, json.dumps(payload) + "\n", env["SSH_CONNECTION"])
+    if status:
+        message = {7: "the code or phone proof was not accepted", 8: "This phone's clock and the server's differ",
+                   9: "too many attempts, wait ten minutes"}.get(status, "phone approval unavailable")
+        raise Stop(status if status in (3, 5, 7, 8, 9) else TROUBLE, message)
+    return object_line(out)
+
+
+def signed(args, proof, env, clock):
+    picks = parse_picks(args, strict=True)
+    if set(proof) != {"v", "phone", "key", "at", "mac"}:
+        raise Stop(USAGE, "invalid phone proof")
+    decisions = [["yes" if yes else "no", ident, given] for ident, given, yes in picks]
+    with queue() as requests:
+        payload = dict(tool_id=tool_id(), proof=proof, decisions=decisions)
+        reply = phone_call(["phone-verify", "-"], payload, env)
+        if reply.get("v") != 1 or reply.get("ok") is not True:
+            raise Stop(LOGIN, "phone verification failed")
+        for ident, given, _ in picks:
+            row = requests.get(ident)
+            if row and digest(row) == given and row.get("override") is not False and proof["key"] != "override":
+                raise Stop(LOGIN, "this group needs the override key")
+        return finish(requests, picks, clock(), False, "phone")
 
 
 def decide(args, clock, env, names, terminal, read_code):
@@ -428,7 +515,7 @@ def run(args, read_command, read_code, env, names, tty=False, clock=time.time, s
         got = options(args[1:] if verb == "list" else args, (), ("--json",))
         items = listed(now)
         if got:
-            return 0, json.dumps({"v": 1, "now": int(now), "batch_code": batch_code(), "items": items}), ""
+            return 0, json.dumps({"v": 1, "now": int(now), **features(), "items": items}), ""
         waiting = [told(dict(i, now=now)) for i in items if i["status"] == "open"]
         return 0, "\n\n".join(waiting) or "Nothing is waiting.", ""
     if verb == "show" and rest and ID.fullmatch(rest[0]):
@@ -447,6 +534,20 @@ def run(args, read_command, read_code, env, names, tty=False, clock=time.time, s
         return decide(rest, clock, env, names, tty, read_code)
     if verb == "answer":
         return answer(rest, read_code, clock, tty)
+    if verb == "answer-signed":
+        refuse_agents(env, names())
+        return signed(rest, object_line(read_command()), env, clock)
+    listing = args == ["phone-list", "--json"]
+    if listing or (verb in ("phone-add", "phone-confirm", "phone-test", "phone-remove") and rest == ["-"]):
+        refuse_agents(env, names())
+        payload = {} if listing else object_line(read_command())
+        with queue():
+            installation = tool_id()
+            if listing:
+                payload["tool_id"] = installation
+            if payload.get("tool_id") != installation:
+                raise Stop(LOGIN, "the queue identity changed")
+            return 0, json.dumps(phone_call(args, payload, env)), ""
     raise Stop(USAGE, USAGE_TEXT)
 
 

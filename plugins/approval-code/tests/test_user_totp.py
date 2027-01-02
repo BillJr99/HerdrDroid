@@ -66,7 +66,7 @@ class UserTotp(unittest.TestCase):
         self.assertEqual("pending", self.run_tool("status", "--json")["code"])
         good = self.code(made["key"])
         self.run_tool("confirm", made["id"], typed=good)
-        self.assertEqual({"v": 1, "code": "set", "id": made["id"]}, self.run_tool("status", "--json"))
+        self.assertEqual({"v": 1, "code": "set", "id": made["id"], "answer_signed": 1}, self.run_tool("status", "--json"))
         self.stopped(totp.WRONG, "check", typed=good)
 
     def test_a_stopped_setup_leaves_nothing_active(self):
@@ -217,7 +217,7 @@ class UserTotp(unittest.TestCase):
             self.stopped(totp.GONE, "export", typed=self.code(key))
             self.stopped(totp.WRONG, "confirm", got["id"], typed=self.wrong(key))
             self.run_tool("confirm", got["id"], typed=self.code(key))
-            self.assertEqual({"v": 1, "code": "set", "id": got["id"]}, self.run_tool("status", "--json"))
+            self.assertEqual({"v": 1, "code": "set", "id": got["id"], "answer_signed": 1}, self.run_tool("status", "--json"))
             self.assertEqual(0o700, stat.S_IMODE(os.stat(totp.folder()).st_mode))
             for name in os.listdir(totp.folder()):
                 self.assertEqual(0o600, stat.S_IMODE(os.stat(os.path.join(totp.folder(), name)).st_mode))
@@ -314,6 +314,126 @@ class UserTotp(unittest.TestCase):
                 self.run_tool(*args, typed=typed)
             self.assertNotIn(key, str(e.exception))
             self.assertNotIn(wrong, str(e.exception))
+
+    queue_id = "01" * 16
+    decisions = [["yes", "Q-1", "a" * 64], ["no", "Q-2", "b" * 64]]
+
+    def phone(self, action, **fields):
+        return self.run_tool("phone-" + action, "--json" if action == "list" else "-",
+                             typed=json.dumps({"tool_id": self.queue_id, **fields}))
+
+    def add_phone(self, key):
+        return self.phone("add", v=1, name="Sample phone", code=self.code(key))
+
+    def proof(self, pair, key, purpose, offset=0):
+        at = self.now + offset
+        items = self.decisions if purpose == "answer" else []
+        mac = totp.phone_mac(totp.base64.b64decode(pair[key]), purpose, self.queue_id, pair["phone"], key, at, items)
+        return dict(v=1, phone=pair["phone"], key=key, at=at, mac=mac)
+
+    def both(self, pair, purpose="confirm"):
+        return dict(v=1, phone=pair["phone"], routine=self.proof(pair, "routine", purpose),
+                    override=self.proof(pair, "override", purpose))
+
+    def verify(self, pair, key="routine", offset=0):
+        return json.dumps(dict(tool_id=self.queue_id, proof=self.proof(pair, key, "answer", offset),
+                               decisions=self.decisions))
+
+    def test_phone_keys_never_written_to_an_open_temporary_file(self):
+        key = self.set_up()["key"]
+        path = os.path.join(totp.folder(), "state.json.new")
+        with open(path, "w") as f:
+            f.write("unchanged")
+        os.chmod(path, 0o644)
+        with self.assertRaises(totp.Stop) as error:
+            self.add_phone(key)
+        self.assertEqual(totp.TROUBLE, error.exception.code)
+        with open(path) as f:
+            self.assertEqual("unchanged", f.read())
+
+    def test_shared_phone_vectors(self):
+        with open(os.path.join(os.path.dirname(__file__), "phone-vectors.json")) as f:
+            rows = json.load(f)
+        self.assertEqual(6, len(rows))
+        for r in rows:
+            actual = totp.phone_mac(bytes(range(r["K"], r["K"] + 32)), r["purpose"], r["tool_id"],
+                                    r["phone"], r["key"], r["at"], r["decisions"])
+            self.assertEqual(r["mac"], actual)
+
+    def test_pair_requires_both_keys_and_the_right_purpose(self):
+        key = self.set_up()["key"]
+        pair = self.add_phone(key)
+        self.assertEqual({"v", "tool_id", "phone", "routine", "override", "expires"}, set(pair))
+        self.assertEqual(self.now + 600, pair["expires"])
+        self.assertNotEqual(pair["routine"], pair["override"])
+        for which in ("routine", "override"):
+            self.assertEqual(32, len(totp.base64.b64decode(pair[which], validate=True)))
+        self.assertEqual([], self.phone("list")["phones"])
+        self.stopped(totp.GONE, "phone-verify", "-", typed=self.verify(pair))
+        self.stopped(totp.WRONG, "phone-add", "-",
+                     typed=json.dumps(dict(v=1, tool_id=self.queue_id, code=self.code(key), name="second")))
+        bad = self.both(pair)
+        bad["override"] = self.proof(pair, "override", "test")
+        self.stopped(totp.WRONG, "phone-confirm", "-", typed=json.dumps(dict(tool_id=self.queue_id, **bad)))
+        self.assertEqual([], self.phone("list")["phones"])
+        self.phone("confirm", **self.both(pair))
+        self.assertEqual([dict(name="Sample phone", phone=pair["phone"], created=self.now)], self.phone("list")["phones"])
+        self.assertTrue(self.phone("test", **self.both(pair, "test"))["ok"])
+        for which in ("routine", "override"):
+            self.assertEqual(dict(v=1, ok=True), self.run_tool("phone-verify", "-", typed=self.verify(pair, which)))
+        self.stopped(totp.GONE, "phone-confirm", "-", typed=json.dumps(dict(tool_id=self.queue_id, **self.both(pair))))
+
+    def test_expiry_and_per_installation_pairing(self):
+        key = self.set_up()["key"]
+        expired = self.add_phone(key)
+        self.now += 600
+        self.stopped(totp.GONE, "phone-confirm", "-", typed=json.dumps(dict(tool_id=self.queue_id, **self.both(expired))))
+        pair = self.add_phone(key)
+        self.phone("confirm", **self.both(pair))
+        with mock.patch.object(self, "queue_id", "02" * 16):
+            self.assertEqual([], self.phone("list")["phones"])
+            self.stopped(totp.GONE, "phone-verify", "-", typed=self.verify(pair))
+            self.phone("remove", v=1, phone=pair["phone"])
+        self.assertEqual(1, len(self.phone("list")["phones"]))
+        self.now += 90
+        second = self.add_phone(key)
+        self.phone("confirm", **self.both(second))
+        for _ in range(2):
+            self.phone("remove", v=1, phone=pair["phone"])
+        self.stopped(totp.GONE, "phone-verify", "-", typed=self.verify(pair))
+        self.assertTrue(self.run_tool("phone-verify", "-", typed=self.verify(second))["ok"])
+        self.now += 90
+        replacement = self.run_tool("replace", typed=self.code(key))
+        self.run_tool("confirm", replacement["id"], typed=self.code(replacement["key"]))
+        self.assertEqual([], self.phone("list")["phones"])
+        self.stopped(totp.GONE, "phone-verify", "-", typed=self.verify(second))
+
+    def test_clock_error_only_for_a_valid_mac_and_wrong_mac_counts_toward_code_lock(self):
+        key = self.set_up()["key"]
+        pair = self.add_phone(key)
+        self.phone("confirm", **self.both(pair))
+        for offset in (-120, 120):
+            self.assertTrue(self.run_tool("phone-verify", "-", typed=self.verify(pair, offset=offset))["ok"])
+        for offset in (-121, 121):
+            self.stopped(8, "phone-verify", "-", typed=self.verify(pair, offset=offset))
+        self.assertEqual([], self.saved()["wrong"])
+        for i in range(5):
+            bad = json.loads(self.verify(pair, offset=121))
+            bad["decisions"].reverse()
+            self.stopped(totp.WRONG, "phone-verify", "-", typed=json.dumps(bad))
+        self.stopped(totp.LOCKED, "phone-verify", "-", typed=self.verify(pair))
+        self.now += 90
+        self.stopped(totp.LOCKED, "check", typed=self.code(key))
+
+    def test_phone_commands_require_ssh_and_strict_json(self):
+        pair = self.add_phone(self.set_up()["key"])
+        self.phone("confirm", **self.both(pair))
+        good = self.verify(pair)
+        for name in ("add", "confirm", "test", "remove", "list", "verify"):
+            self.stopped(totp.LOGIN, "phone-" + name, "--json" if name == "list" else "-", typed=good, env={})
+        for bad in (good + "\n{}", good.replace('"v": 1', '"v": 1, "v": 1'), good.replace('"v": 1', '"v": true'),
+                    good.replace('"v": 1', '"v": 1, "x": 0'), good.replace('Q-2', 'Q-1'), good.replace('"yes"', '"allow"')):
+            self.stopped(totp.USAGE, "phone-verify", "-", typed=bad)
 
     def test_as_a_program(self):
         # The real file's main(), with the made-up home put in.

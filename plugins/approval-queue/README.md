@@ -6,6 +6,12 @@ from the queue. The program runs nothing and types into no pane: the agent runs 
 
 The queue gates nothing by itself. It is the place to ask. Your agent's permissions decide what it may do without asking.
 
+## Phone approvals
+
+With Approval code 1.2.0 and a current authenticator setup, each queue has its own identity. Pair each phone separately. The queue checks signed answers against that identity and the exact requests you saw. Every approval here requires the override key because the queue has no trusted policy classifier. You can still type a code. Use `phone-list --json` over SSH to check paired phones and `phone-remove -` with the phone and queue IDs to revoke a lost phone.
+
+See the [phone approval contract](../../docs/approval-code.md#phone-approval-contract-version-1) for setup and removal.
+
 ## Install, update and remove
 
 In the app, open **Plugins** in the menu, find **Approval queue** and tap **Install** in the server's row. The app

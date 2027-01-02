@@ -73,9 +73,9 @@ Servers that share a key share its risks: one stolen key opens all of them, and 
 
 The app can't show the key again. Open a terminal on the server yourself and remove the key there, with `user-totp reset`. Then create a new one in the app.
 
-## Proposed phone approval contract, version 1
+## Phone approval contract, version 1
 
-This section specifies a future option under **Plugins > Approval code**. Existing installations still use the code flow above. The option starts off for each server. It applies to approval cards only. **Run as me**, setup and key replacement keep their current checks.
+The phone option appears under **Plugins > Approval code**. Existing installations still use the code flow above. The option starts off for each server. It applies to approval cards only. **Run as me**, setup and key replacement keep their current checks.
 
 With the option on, tap once to approve a routine request. An override needs a strong biometric check, such as a fingerprint. A denial alone needs no code. If the server lacks support, setup is incomplete, a key is unusable or you cancel the prompt, the app offers the existing code box for that server. Cancelling never grants approval. A locked app sends nothing.
 
@@ -112,7 +112,7 @@ Encode each field as the ASCII decimal byte length of its UTF-8 value, a single 
 2. Tool ID, phone ID, key name, timestamp, number of decisions. Confirmation and test have zero decisions.
 3. For each decision append three fields, the lowercase word `yes` or `no`, the request ID and its digest. Use the hex text for IDs and digests, without decoding it.
 
-Compute HMAC-SHA256 over those bytes with the selected raw key. Compare the lowercase hex result using [hmac.compare_digest](https://docs.python.org/3/library/hmac.html#hmac.compare_digest). Verify the phone, key generation, purpose and time window (at most 120 seconds in either direction). Wrong MACs count toward the same lockout as wrong codes. No 30-second wait applies to signed answers.
+Compute HMAC-SHA256 over those bytes with the selected raw key. Compare the lowercase hex result using [hmac.compare_digest](https://docs.python.org/3/library/hmac.html#hmac.compare_digest). Verify the phone, key generation, purpose and time window (at most 120 seconds in either direction). An authentic proof outside the window returns exit 8 without counting a failure. Wrong MACs return exit 7 and count toward the same lockout as wrong codes. No 30-second wait applies to signed answers.
 
 Under the queue lock, recheck the pairing and each record before deciding anything. An exact record requiring an override anywhere in the group requires the override key for the entire group. Refuse a routine proof for that group before settling any item. Never accept the phone's classification. Reject invalid authorization without changing any decision. A group containing only denials can use the existing denial path.
 
@@ -120,18 +120,7 @@ For an authorized group, use the existing batch answer results and exits. Skip e
 
 ### Shared verification vectors
 
-The following JSON uses public synthetic inputs. For key number K, use the 32 consecutive byte values K through K + 31. The number selects test data only. Each row gives the purpose, tool ID, phone ID, key name, time, ordered decision triples and expected MAC. The first row also gives the exact encoded text. Use the same vectors in both implementations.
-
-```json
-[
-  {"K":0,"purpose":"answer","tool_id":"01010101010101010101010101010101","phone":"03030303030303030303030303030303","key":"routine","at":1800000000,"decisions":[["yes","Q-00000001","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]],"mac":"3e368802a4cb869bfb912e70cabf70a141127faabedf10e120a95d3abd0ead89","encoded":"10:HerdrDroid6:answer1:132:0101010101010101010101010101010132:030303030303030303030303030303037:routine10:18000000001:13:yes10:Q-0000000164:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
-  {"K":32,"purpose":"answer","tool_id":"01010101010101010101010101010101","phone":"03030303030303030303030303030303","key":"override","at":1800000000,"decisions":[["yes","Q-00000001","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],["no","Q-00000002","bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]],"mac":"87c0dac090fa1e7618221db4223e8e7396e73d23724780fc156953a52838ab37"},
-  {"K":64,"purpose":"answer","tool_id":"02020202020202020202020202020202","phone":"03030303030303030303030303030303","key":"routine","at":1800000000,"decisions":[["yes","Q-00000001","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]],"mac":"7f502a86d17c7710fd26b215d3f4a017113a8f1945ac4267085b93817d1ee95a"},
-  {"K":0,"purpose":"confirm","tool_id":"01010101010101010101010101010101","phone":"03030303030303030303030303030303","key":"routine","at":1800000000,"decisions":[],"mac":"6f997f7cf531561032bc2a7b25567e142ffd49c24fe77ef26d0ed571baa886c2"},
-  {"K":32,"purpose":"confirm","tool_id":"01010101010101010101010101010101","phone":"03030303030303030303030303030303","key":"override","at":1800000000,"decisions":[],"mac":"7fa08a669c2821bdc9562a5883b54812efc20a210b668f8e952d5e58dce867fb"},
-  {"K":32,"purpose":"test","tool_id":"01010101010101010101010101010101","phone":"03030303030303030303030303030303","key":"override","at":1800000000,"decisions":[],"mac":"c038e3c8a8baafae6636f377b6cd676f4c5d206dfb11485edaf9f34742a0bf98"}
-]
-```
+The [shared test file](../plugins/approval-code/tests/phone-vectors.json) uses public synthetic inputs. For key number K, use the 32 consecutive byte values K through K + 31. The number selects test data only. Each row gives the purpose, tool ID, phone ID, key name, time, ordered decision triples and expected MAC. The first row also gives the exact encoded text. Use the same vectors in both implementations.
 
 ### Acceptance checks
 

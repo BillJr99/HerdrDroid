@@ -194,8 +194,8 @@ class PluginTomlTest {
             "advice" to Triple("herdrdroid.advice", "Coordinator recommendations", "1.7.6"),
             "hermes-telegram" to Triple("herdrdroid.hermes-telegram", "Hermes Telegram", "1.0.4"),
             "approvals" to Triple("herdrdroid.approvals", "Approvals", "1.1.1"),
-            "approval-code" to Triple("herdrdroid.approval-code", "Approval code", "1.1.0"),
-            "approval-queue" to Triple("herdrdroid.approval-queue", "Approval queue", "1.1.0"),
+            "approval-code" to Triple("herdrdroid.approval-code", "Approval code", "1.2.0"),
+            "approval-queue" to Triple("herdrdroid.approval-queue", "Approval queue", "1.2.0"),
             "herdr-bridge" to Triple("herdr-bridge", "Hermes bridge", "1.0.0"),
         )
         val expectedFiles = mapOf(

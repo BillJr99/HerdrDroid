@@ -1,6 +1,6 @@
 id = "herdrdroid.approval-code"
 name = "Approval code"
-version = "1.1.0"
+version = "1.2.0"
 runs = "herdr"
 description = "Checks the 6-digit codes of your authenticator app. Run as me needs it, and approvals can ask for a code."
 min_herdr_version = "0.9.5"
@@ -17,15 +17,15 @@ check = "info"
 
 [[files]]
 path = "user-totp"
-sha256 = "bdb47733e7b135e96a4b384181045d3764ce135042871e2a9c2aa8e943370a64"
+sha256 = "efce1f3e28dbdf588274066b8bea2892c6829c042da1aba1f6cba652e3b2ab43"
 
 [[files]]
 path = "herdr-plugin.toml"
-sha256 = "66cf9b7656d0c1910dd0b19a888df823760c76e0168519b7ac787da2619b5bbf"
+sha256 = "fda508ba579086bfd680cdac779ba9bb0ed22bd499ba3e4d3375eaa49ddd1f87"
 
 [[files]]
 path = "README.md"
-sha256 = "4c0d4a5e7acfe5498e1cd72a291ff9f830c4f0f14d34498327ec2a5a94b06c23"
+sha256 = "38ad3b552af82941b6e25cdee352680e6b4bcb987caa13d790ae6a72fb4fa721"
 
 [[links]]
 name = "user-totp"

@@ -12,6 +12,7 @@ import hmac
 import json
 import os
 import pwd
+import re
 import secrets
 import stat
 import struct
@@ -19,7 +20,7 @@ import subprocess
 import sys
 import time
 
-TROUBLE, USAGE, GONE, SET, LOGIN, WRONG, LOCKED = 1, 2, 3, 4, 5, 7, 9
+TROUBLE, USAGE, GONE, SET, LOGIN, WRONG, CLOCK, LOCKED = 1, 2, 3, 4, 5, 7, 8, 9
 STEP, PENDING_SECONDS, LOCK_SECONDS, TRIES = 30, 600, 600, 5
 WRAPPERS = ("herdr", "tmux", "screen")
 PLUGIN_ID = "herdrdroid.approval-code"
@@ -40,6 +41,12 @@ def folder():
     return os.path.join(home(), ".local", "state", "user-totp")
 
 
+def private_file(fd):
+    it = os.fstat(fd)
+    if not stat.S_ISREG(it.st_mode) or it.st_uid != os.getuid() or it.st_mode & 0o077 or it.st_nlink != 1:
+        raise Stop(TROUBLE, "the key file must be a private regular file with a single link")
+
+
 @contextlib.contextmanager
 def state():
     """The saved state, locked while it is used; written back whole, for this user only."""
@@ -54,9 +61,7 @@ def state():
         path = os.path.join(folder(), "state.json")
         try:
             with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), encoding="utf-8") as f:
-                it = os.fstat(f.fileno())
-                if not stat.S_ISREG(it.st_mode) or it.st_uid != os.getuid() or it.st_mode & 0o077:
-                    raise Stop(TROUBLE, "the key file is open to other users, so it is not used")
+                private_file(f.fileno())
                 data = json.load(f)
         except FileNotFoundError:
             data = {}
@@ -65,8 +70,10 @@ def state():
             yield data
         finally:
             if json.dumps(data) != before:
-                fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+                fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_NONBLOCK | os.O_NOFOLLOW, 0o600)
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    private_file(fd)
+                    os.ftruncate(fd, 0)
                     json.dump(data, f)
                     f.flush()
                     os.fsync(f.fileno())
@@ -123,13 +130,18 @@ def use(entry, counter):
     entry["used"] = [c for c in entry.get("used", []) if c >= counter - 4] + [counter]
 
 
+def recent_failures(data, now):
+    wrong = [t for t in data.get("wrong", []) if now - t < LOCK_SECONDS]
+    if len(wrong) >= TRIES:
+        raise Stop(LOCKED, "too many wrong codes, wait ten minutes")
+    return wrong
+
+
 def check(data, code, now, which="active"):
     """Takes a code of the active key once. Five wrong ones in ten minutes close it for ten minutes."""
     if which not in data:
         raise Stop(GONE, "no code is set up")
-    wrong = [t for t in data.get("wrong", []) if now - t < LOCK_SECONDS]
-    if len(wrong) >= TRIES:
-        raise Stop(LOCKED, "too many wrong codes, wait ten minutes")
+    wrong = recent_failures(data, now)
     counter = matching(data[which], code, now)
     if counter is None:
         data["wrong"] = wrong + [now]
@@ -149,8 +161,139 @@ def new_pending(data, now, copied=None):
     return {**reply, "key": key}
 
 
+PHONE_ACTIONS = {"add", "list", "confirm", "test", "verify", "remove"}
+PHONE_KEYS = ("routine", "override")
+PHONE_LIMIT = 16384
+
+
+def require(condition):
+    if not condition:
+        raise Stop(USAGE, "invalid phone request")
+
+
+def unique_object(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs))
+    return obj
+
+
+def fields(obj, *names):
+    require(isinstance(obj, dict) and obj.keys() == set(names))
+    if "v" in obj:
+        require(type(obj["v"]) is int and obj["v"] == 1)
+
+
+def hex_text(value, length):
+    return isinstance(value, str) and len(value) == length and re.fullmatch("[0-9a-f]+", value)
+
+
+def phone_mac(raw_key, purpose, tool_id, phone, kind, at, decisions):
+    values = ["HerdrDroid", purpose, "1", tool_id, phone, kind, str(at), str(len(decisions))]
+    for decision in decisions:
+        values.extend(decision)
+    mac = hmac.new(raw_key, digestmod=hashlib.sha256)
+    for value in values:
+        encoded = value.encode("utf-8")
+        mac.update(str(len(encoded)).encode("ascii") + b":" + encoded)
+    return mac.hexdigest()
+
+
+def verify_proof(data, now, pair, purpose, phone, kind, proof, decisions):
+    fields(proof, "v", "phone", "key", "at", "mac")
+    require(proof["phone"] == phone and proof["key"] == kind and kind in PHONE_KEYS)
+    at = proof["at"]
+    require(type(at) is int and 0 <= at < 2**63 and hex_text(proof["mac"], 64))
+    wrong = recent_failures(data, now)
+    key = base64.b64decode(pair[kind], validate=True)
+    if len(key) != 32:
+        raise Stop(TROUBLE, "invalid phone key")
+    expected = phone_mac(key, purpose, pair["tool_id"], phone, kind, at, decisions)
+    if not hmac.compare_digest(expected, proof["mac"]):
+        data["wrong"] = wrong + [now]
+        raise Stop(WRONG, "the phone proof was not accepted")
+    if abs(int(now) - at) > 120:
+        raise Stop(CLOCK, "this phone's clock and the server's differ")
+
+
+def phone_command(action, raw, now):
+    # The queue supplies its installation ID even for phone-list. Never infer it from the shared code key.
+    if raw.endswith("\n"):
+        raw = raw[:-1]
+    require(len(raw) <= PHONE_LIMIT and "\n" not in raw and "\r" not in raw)
+    try:
+        request = json.loads(raw, object_pairs_hook=unique_object)
+    except (ValueError, RecursionError):
+        raise Stop(USAGE, "invalid phone request") from None
+    require(isinstance(request, dict) and hex_text(request.get("tool_id"), 32))
+    tool_id = request["tool_id"]
+    with state() as data:
+        if "active" not in data:
+            raise Stop(GONE, "no code is set up")
+        # Replacing the active code generation also drops every pending and active phone.
+        phones = data["active"].setdefault("phones", {})
+        for ident, pair in list(phones.items()):
+            if pair.get("expires", now + 1) <= now:
+                del phones[ident]
+        if action == "list":
+            fields(request, "tool_id")
+            return {"v": 1, "tool_id": tool_id, "phones": [
+                {"phone": ident, "name": pair["name"], "created": pair["created"]}
+                for ident, pair in phones.items() if pair["tool_id"] == tool_id and "created" in pair]}
+        if action == "add":
+            fields(request, "v", "tool_id", "name", "code")
+            name = request["name"]
+            require(isinstance(name, str) and name.strip() and len(name) <= 64 and name.isprintable())
+            require(isinstance(request["code"], str))
+            check(data, request["code"], now)
+            phone = secrets.token_hex(16)
+            keys = {kind: base64.b64encode(secrets.token_bytes(32)).decode("ascii") for kind in PHONE_KEYS}
+            expires = int(now) + PENDING_SECONDS
+            phones[phone] = {"tool_id": tool_id, "name": name, "expires": expires, **keys}
+            return {"v": 1, "tool_id": tool_id, "phone": phone, "expires": expires, **keys}
+        if action == "verify":
+            fields(request, "tool_id", "proof", "decisions")
+            proof = request["proof"]
+            require(isinstance(proof, dict))
+            phone = proof.get("phone")
+        else:
+            fields(request, "v", "tool_id", "phone", *(() if action == "remove" else PHONE_KEYS))
+            phone = request["phone"]
+        require(hex_text(phone, 32))
+        pair = phones.get(phone)
+        if action == "remove":
+            if pair and pair["tool_id"] == tool_id:
+                del phones[phone]
+            return {"v": 1, "ok": True}
+        if not pair or pair["tool_id"] != tool_id or ("created" in pair) == (action == "confirm"):
+            raise Stop(GONE, "this phone is unavailable for this operation")
+        if action == "verify":
+            items = request["decisions"]
+            require(isinstance(items, list) and 1 <= len(items) <= 50)
+            seen = set()
+            for item in items:
+                require(isinstance(item, list) and len(item) == 3)
+                word, ident, digest = item
+                require(word in ("yes", "no") and isinstance(ident, str) and ident not in seen and
+                        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", ident) and hex_text(digest, 64))
+                seen.add(ident)
+            verify_proof(data, now, pair, "answer", phone, proof.get("key"), proof, items)
+        else:
+            for kind in PHONE_KEYS:
+                verify_proof(data, now, pair, action, phone, kind, request[kind], [])
+            if action == "confirm":
+                del pair["expires"]
+                pair["created"] = int(now)
+                return {"v": 1, "tool_id": tool_id, "phone": phone, "created": int(now)}
+        return {"v": 1, "ok": True}
+
+
 def run(args, stdin, now, env, names, tty=False):
     """The reply of one command; raises Stop."""
+    if len(args) == 2 and args[0].startswith("phone-"):
+        refuse_agents(env, names())
+        action = args[0][6:]
+        require(action in PHONE_ACTIONS and args[1] == ("--json" if action == "list" else "-"))
+        return phone_command(action, stdin(), now)
     if args == ["info"]:
         return {"v": 1, "ok": True, "plugin_id": PLUGIN_ID, "copies": True}
     if args in (["status"], ["status", "--json"]):
@@ -158,7 +301,7 @@ def run(args, stdin, now, env, names, tty=False):
             if data.get("pending", {}).get("expires", now + 1) <= now:
                 del data["pending"]
             if "active" in data:
-                return {"v": 1, "code": "set", "id": data["active"]["id"]}
+                return {"v": 1, "code": "set", "id": data["active"]["id"], "answer_signed": 1}
             return {"v": 1, "code": "pending" if "pending" in data else "none"}
     if args == ["check"]:
         code = stdin()
@@ -231,6 +374,10 @@ def main():
     def line(prompt=""):
         if prompt:
             print(prompt, end="", file=sys.stderr, flush=True)
+        if sys.argv[1:2] and sys.argv[1].startswith("phone-"):
+            raw = sys.stdin.buffer.read(PHONE_LIMIT + 2)
+            require(len(raw) <= PHONE_LIMIT + int(raw.endswith(b"\n")))
+            return raw.decode("utf-8")
         return sys.stdin.readline(64).strip()
     try:
         reply = run(sys.argv[1:], line, time.time(), os.environ, parents, sys.stdin.isatty())

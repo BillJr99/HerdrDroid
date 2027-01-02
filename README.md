@@ -995,6 +995,8 @@ fi
 
 ### Approval code
 
+Version 1.2.0 of **Approval queue** and **Approval code** supports [phone approvals](docs/approval-code.md#phone-approval-contract-version-1). Pair each server separately. The bundled queue treats every approval as an override, so it requires a strong biometric check or your six-digit code. A queue with a trusted policy can also allow a tap for routine requests.
+
 A server can ask for a 6-digit code from your authenticator app before it takes an approval, and **Run as me** always does. Both need the **Approval code** plugin. **Plugins > Approval code** shows for each server whether a code is set up, with the **Run as me** switch. A server has these lines when it has the plugin or a code tool of its own, or when **Run as me** is turned on. A turn of the phone keeps a half-typed code, in memory only.
 
 - **After an install.** If the server has no code yet, the setup opens by itself when you tap **Install** and the plugin is there. Several servers come one after another. If the app was locked meanwhile, the setup opens after you unlock it. If you close it, **Create** opens it again. A code that is already set up is never replaced.

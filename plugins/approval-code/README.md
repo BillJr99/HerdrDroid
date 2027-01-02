@@ -6,6 +6,12 @@ This plugin puts the code tool, `user-totp`, on a server. The tool makes a key f
 - **Run as me** needs it. A command card runs its command with your own login only after a right code.
 - An approval queue can ask it for a code before the queue takes your answer.
 
+## Phone approvals
+
+Pair a phone through Approval queue with a current code. The server issues two phone keys once and activates them after the phone proves it holds both. Replacing or resetting your authenticator key revokes all paired phones. A wrong signature counts toward the code lockout. A valid signature more than two minutes out of date returns exit 8 without counting a failure.
+
+See the [phone approval contract](../../docs/approval-code.md#phone-approval-contract-version-1) for setup and removal.
+
 ## Install, update and remove
 
 In the app, open **Plugins** in the menu, find **Approval code** and tap **Install** in the server's row. The app

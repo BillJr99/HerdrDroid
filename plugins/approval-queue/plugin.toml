@@ -1,6 +1,6 @@
 id = "herdrdroid.approval-queue"
 name = "Approval queue"
-version = "1.1.0"
+version = "1.2.0"
 runs = "herdr"
 description = "Keeps the requests that agents file for your approval, and your answers. Waiting on you shows them."
 min_herdr_version = "0.9.5"
@@ -17,15 +17,15 @@ check = "info"
 
 [[files]]
 path = "user-ask-queue"
-sha256 = "233aca44ae48c7e44088f86a3bf575def60cdde4946aa7806c95e8750ef44bc9"
+sha256 = "d9924b8a2a63c1f2cccde0b78f3b9813cdb12c327def1b042f94d72947acca3f"
 
 [[files]]
 path = "herdr-plugin.toml"
-sha256 = "b71032b11ba45717c95b129f5dcd3e4ee21b683f2e799ec84657c30b8c6f035e"
+sha256 = "bfee15e651c6b761b3324f99e9ddbda672fa3152e3cc15e79a13303584d4c587"
 
 [[files]]
 path = "README.md"
-sha256 = "0123504d0691ba1b1118c0716c96169cf60e6da1de79bc4709050fe7bd6f2e77"
+sha256 = "f1f5d5ea6cd2225b0bb5c346d22e5206d9e538059ce8de72ac311e00cb0db786"
 
 [[links]]
 name = "user-ask-queue"
