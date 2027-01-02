@@ -136,7 +136,7 @@ class SendNowMenu227Test {
             rule.onNodeWithText("Send immediately").assertDoesNotExist()
             rule.onNodeWithText("Send now").assertDoesNotExist()
             rule.onNodeWithText("a queued hello").performTouchInput { longClick() }
-            // 2.2.8: 2.2.13: Claude's Send now never presses a key; with Share.
+            // The optional background step is explained in the confirmation.
             rule.onAllNodesWithText("Send immediately").assertCountEquals(1)
             rule.onNodeWithText("Share").assertExists()
             rule.onNodeWithText("Copy").assertExists()
@@ -146,6 +146,7 @@ class SendNowMenu227Test {
             rule.onNode(hasText("Send immediately") and hasAnyAncestor(isPopup())).performClick()
             // Claude is working and its screen shows no background hint: the Force Send question.
             rule.onNodeWithText("Force send?").assertExists()
+            rule.onNodeWithText("Moves the running command to the background if possible, then sends.", substring = true).assertExists()
             rule.onNodeWithText("Send anyway").assertExists()
             rule.onNode(hasText("Cancel") and hasAnyAncestor(isDialog())).performClick()
             rule.runOnIdle {

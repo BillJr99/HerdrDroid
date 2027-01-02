@@ -235,15 +235,14 @@ class ChatMenu2215UiTest {
         rule.onNodeWithText("Send now (Ctrl+Enter)").assertDoesNotExist()
     }
 
-    // 2.2.18: a greyed Claude message's Send immediately says it sends into the running turn, not that it backgrounds.
-    @Test fun claudeGreyedMessageSubtitleSaysItSendsIntoTheTurn() {
+    @Test fun claudeGreyedMessageExplainsTheMoveBeforeTheSendKey() {
         rule.setContent {
             com.billmongan.herdrdroid.ui.UserBubble("pick this up", 1f, sending = true, onQuote = {}, onSendNow = {},
                 sendNowNote = com.billmongan.herdrdroid.herdr.sendImmediatelyNote("claude"))
         }
         rule.onNodeWithText("pick this up").performTouchInput { longClick() }
         rule.onNodeWithText("Send immediately").assertIsDisplayed()
-        rule.onNodeWithText("Sends queued messages into Claude's running turn (its send-now key, after you confirm)").assertIsDisplayed()
+        rule.onNodeWithText("Moves the running command to the background if possible, then uses Claude's send-now key").assertIsDisplayed()
         rule.onNodeWithText("Moves running commands to the background until it goes").assertDoesNotExist()
     }
 

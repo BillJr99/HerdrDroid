@@ -106,7 +106,17 @@ internal fun QuestionNavigation(
         }
         return
     }
-    val step: StepTap = { i, _ -> run.visit(i, index ?: -1, log, identity) }
+    if (connection == null || index == null) {
+        content(move)
+        return
+    }
+    val step: StepTap = { i, tab ->
+        run.visit(i, index, log, identity)
+        if (!busy && !run.moving && run.visits.size == 1 && i != index) {
+            run.moving = true
+            move(i, tab)
+        }
+    }
     if (run.visits.isEmpty()) {
         if (run.notice.isNotEmpty()) Text(run.notice)
         content(step)
@@ -115,13 +125,13 @@ internal fun QuestionNavigation(
     val head = run.visits.first()
     val drawn = run.visits.last()
     val known = run.expected?.steps?.getOrNull(drawn)
-    val valid = identity == run.binding && connection != null && (run.expected == null || run.expected == log)
+    val valid = identity == run.binding && (run.expected == null || run.expected == log)
     LaunchedEffect(head, run.origin, run.moving) {
         delay(30_000)
         run.stop()
     }
     LaunchedEffect(index, live, busy, valid, head, run.moving) {
-        if (!valid || index == null || head !in tabs.indices) return@LaunchedEffect run.stop()
+        if (!valid || head !in tabs.indices) return@LaunchedEffect run.stop()
         if (busy) return@LaunchedEffect
         if (index != head) {
             if (index != run.origin) return@LaunchedEffect run.stop()

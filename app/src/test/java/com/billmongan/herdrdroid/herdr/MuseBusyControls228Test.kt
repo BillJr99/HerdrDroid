@@ -9,12 +9,13 @@ class MuseBusyControls228Test {
     private fun frame(name: String) =
         checkNotNull(javaClass.getResource("/screens/muse/live-1.4.24-busy/$name.ansi")).readText()
 
-    @Test fun capturedBusyComposerKeepsImmediateAndBackgroundActionsUnavailable() {
+    @Test fun busyMuseOffersTheCheckedActionButHasNoCommandToMove() {
         for (name in listOf("busy-empty", "after-enter", "after-second-enter")) {
             val screen = frame(name)
             assertEquals(name, SendNowRoute.WAIT_FOR_IDLE, sendNowRoute("muse", Status.WORKING, screen))
-            assertFalse(name, nativeQueuedSendAvailable("muse", Status.WORKING, screen))
+            assertTrue(name, nativeQueuedSendAvailable("muse", Status.WORKING, screen))
             assertFalse(name, foregroundHint("muse", screen))
+            assertEquals(name, null, backgroundStep("muse", screen))
         }
     }
 

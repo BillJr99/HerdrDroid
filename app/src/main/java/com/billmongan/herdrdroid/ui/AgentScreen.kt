@@ -1509,7 +1509,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             else q.note.takeUnless { showChatDraft && vm.isPaneDraftHold(it) },
                         onEdit = if (editable) ({ vm.editQueued(q)?.let(::backToBox) }) else null,
                         onRemove = { if (vm.cancelQueued(q)) removed = q.text.takeIf { editable } },
-                        sendLabel = if (!overdue && backgroundSupport(pane?.agent, pane?.agentName ?: "") == null)
+                        sendLabel = if (!overdue && !pane?.agent.equals("claude", true) && backgroundSupport(pane?.agent, pane?.agentName ?: "") == null)
                             "Send immediately (background running tasks)" else label,
                         onSend = if (hideSend) null else sendRow,
                         questionHint = questionOpen,
