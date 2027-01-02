@@ -228,6 +228,10 @@ class PaneTitleFit2220UiTest {
     @Test fun nothingInTheBarMovesWhenItsStateChanges() {
         open("claude", "claude-tmp12")
         mount()
+        // The working line's clock and pulse keep the chat recomposing for as long as the pane works;
+        // a frame landing between two reads of the bar's bounds measures the bar while it is already
+        // measuring itself. Pause the clock and give each change its frames by hand (StableCard2220UiTest).
+        rule.mainClock.autoAdvance = false
         val wrong = mutableListOf<String>()
         val pane = vm.panes.single()
         val quotas = vm.quotas; val work = vm.work; val context = vm.contextUse
@@ -235,13 +239,15 @@ class PaneTitleFit2220UiTest {
         for (w in listOf(320, 360, 411, 600)) for (s in listOf(1f, 1.3f)) {
             width = w; scale = s
             rule.runOnUiThread { showKeyboard(false) }
-            rule.waitForIdle()
+            repeat(4) { rule.mainClock.advanceTimeByFrame() }
             val still = places(); val stillChips = chips()
             fun same(what: String, withChips: Boolean, back: () -> Unit, change: () -> Unit) {
-                rule.runOnUiThread(change); rule.waitForIdle()
+                rule.runOnUiThread(change)
+                repeat(4) { rule.mainClock.advanceTimeByFrame() }
                 val now = places() + chips()
                 for ((k, v) in if (withChips) still + stillChips else still) if (now[k] != v) wrong += "${w}dp x$s, $what: $k went from $v to ${now[k]}"
-                rule.runOnUiThread(back); rule.waitForIdle()
+                rule.runOnUiThread(back)
+                repeat(4) { rule.mainClock.advanceTimeByFrame() }
             }
             for (st in Status.entries) same("status $st", true, { state("panes", listOf(pane)) }) { state("panes", listOf(pane.copy(status = st))) }
             same("12 warnings", true, { warn(2) }) { warn(12) }
@@ -257,6 +263,7 @@ class PaneTitleFit2220UiTest {
             same("loading", false, { state("panes", listOf(pane)) }) { state("panes", emptyList<Pane>()) }
             same("keyboard up", true, { showKeyboard(false) }) { showKeyboard(true) }
         }
+        rule.mainClock.autoAdvance = true
         assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }
 

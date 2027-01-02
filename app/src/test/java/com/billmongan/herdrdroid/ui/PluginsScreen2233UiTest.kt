@@ -195,6 +195,7 @@ class PluginsScreen2233UiTest {
         a.plugins.herdr[AppPlugin.APPROVALS.id] = approvals
         vm.changeApprovalNotice(a.server.id, true); vm.changeAgentMessaging(true)
         open(); detail()
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("approval-notice-hours").fetchSemanticsNodes().size == 1 }
         rule.onNodeWithTag("approval-notice-hours").performScrollTo().performClick()
         rule.onNodeWithTag("approval-notice-hours-8").performClick()
         rule.onNodeWithText("How often: Every 8 hours at most").assertExists()
