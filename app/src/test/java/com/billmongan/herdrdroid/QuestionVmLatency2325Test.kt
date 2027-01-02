@@ -10,6 +10,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.*
 import com.billmongan.herdrdroid.ssh.ExecResult
 import com.billmongan.herdrdroid.ui.QuestionNavigation
+import com.billmongan.herdrdroid.ui.QuestionEntryCard
+import com.billmongan.herdrdroid.questions.QuestionSource
+import com.billmongan.herdrdroid.questions.QuestionEntry
+import com.billmongan.herdrdroid.questions.EntryState
 import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONArray
 import org.json.JSONObject
@@ -279,6 +283,87 @@ class QuestionVmLatency2325Test {
             send(link, target, shown, plan)
             assertTrue(checkNotNull(link.plan).getBoolean("submit"))
             assertTrue(plan.finished)
+        }
+    }
+
+    @Test fun waitingBack() = backtrack(true, false)
+    @Test fun chatBack() = backtrack(false, false)
+    @Test fun waitingCompactBack() = backtrack(true, true)
+    @Test fun chatCompactBack() = backtrack(false, true)
+
+    private fun backtrack(waiting: Boolean, compact: Boolean) {
+        val labels = listOf("First (Recommended)", "Second")
+        val logged = listOf("Size", "Color", "Shape", "Style").map {
+            LoggedQuestion(it, "Choose a $it", false, labels)
+        }
+        val sim = ClaudeAskSim(logged.map { q ->
+            SimQ(checkNotNull(q.header), q.question, false, labels.map { it to "" })
+        }, width = 100)
+        fun screen(): String {
+            val pick = sim.single.getOrNull(sim.tab) ?: return sim.screen()
+            val marked = sim.screen().replace(". $pick\n", ". $pick ✔\n")
+            return if (compact) marked.replace("    3. Type something else", "    ↓ 1 more") else marked
+        }
+        exercise(screen(), logged) { link, target, shown, _ ->
+            val f = link.fixture
+            val blocked = CompletableDeferred<Unit>()
+            link.block = blocked
+            f.afterKeys = { key -> sim.press(key); screen() }
+            val source = QuestionSource(target.server, "Fixture", true, target.pane)
+            rule.setContent {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (waiting) QuestionEntryCard(QuestionEntry(source, EntryState.READY, 0, shown, target),
+                        0, false, vm = f.vm, carried = null, onOpen = {}, onPress = {}, onChoice = { _, _ -> },
+                        onKey = { _, _ -> }, onType = { _, _ -> }, onStep = { _, _ -> error("Fallback") })
+                    else QuestionNavigation(f.vm, target.server, target.pane, shown, false,
+                        { _, _ -> error("Fallback") }, target) { error("Missing plan") }
+                }
+            }
+            fun tap(text: String) { rule.onNodeWithText(text).performScrollTo().performClick() }
+            val run = f.vm.questionRuns.getValue(target.server to target.pane.id)
+            fun drain() {
+                f.drainWithTime { !run.driving }
+                val plan = checkNotNull(run.plan)
+                assertEquals("tab ${sim.tab}, keys ${f.sent}", "", plan.returned)
+                assertEquals(sim.tab, plan.remote)
+            }
+            fun pick(row: Int) {
+                sim.press(row.toString())
+                link.receipt = screen()
+                tap(labels[row - 1])
+            }
+            pick(1)
+            tap("Back")
+            rule.onNodeWithText("✓ " + labels.first()).assertExists()
+            rule.runOnUiThread { blocked.complete(Unit) }
+            drain()
+            pick(2)
+            drain()
+            repeat(3) {
+                pick(1)
+                drain()
+                tap("Back")
+                drain()
+                rule.onNodeWithText("✓ " + labels.first()).assertExists()
+                rule.mainClock.advanceTimeBy(100)
+                tap("Next")
+                drain()
+            }
+            tap("✓ Color")
+            drain()
+            pick(2)
+            drain()
+            repeat(2) {
+                rule.mainClock.advanceTimeBy(100)
+                tap("Next")
+                drain()
+            }
+            assertEquals(listOf(labels[1], labels[1], labels[0], labels[0]), sim.single.toList())
+            assertEquals(sim.single.toList(), run.plan!!.confirmed.toSortedMap().values.flatten())
+            tap("Submit answers")
+            drain()
+            assertTrue(checkNotNull(link.plan).getBoolean("submit"))
+            assertTrue(run.plan!!.finished)
         }
     }
 }
