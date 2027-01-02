@@ -2,7 +2,7 @@ package com.billmongan.herdrdroid
 
 import android.content.SharedPreferences
 import android.util.Base64
-import com.billmongan.herdrdroid.AppViewModel.QueuedPrompt
+import com.billmongan.herdrdroid.QueuedPrompt
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.SecretDrop
 import com.billmongan.herdrdroid.herdr.Status

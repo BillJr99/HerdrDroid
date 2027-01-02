@@ -822,7 +822,7 @@ class QueueDefault2220Test {
         val prefs = app.getSharedPreferences("composer-drafts", android.content.Context.MODE_PRIVATE)
         val store = QueuedPromptStore(prefs)
         val target = checkNotNull(vm.pane("p1"))
-        val command = AppViewModel.QueuedPrompt(1, "fixture", "p1", "! ls", target, occupant = target, command = true, sentAt = 1_790_000_000_000)
+        val command = QueuedPrompt(1, "fixture", "p1", "! ls", target, occupant = target, command = true, sentAt = 1_790_000_000_000)
         val path = "Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d.txt"
         assertTrue(store.save(listOf(command, command.copy(id = 2, text = path))))
         val locked = QueuedPromptStore(prefs)
@@ -869,7 +869,7 @@ class QueueDefault2220Test {
     @Test fun automaticHandoffSurvivesDeathDuringTheReadAndClearsOnDelivery() = screen {
         send("do not lose me")
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-        var during: AppViewModel.QueuedPrompt? = null
+        var during: QueuedPrompt? = null
         duringRead = {
             val prefs = app.getSharedPreferences("composer-drafts", android.content.Context.MODE_PRIVATE)
             during = QueuedPromptStore(prefs).load().singleOrNull()
@@ -892,7 +892,7 @@ class QueueDefault2220Test {
             state("queued", vm.queued.map { it.copy(mayHaveSent = true) })
             state("pendingSends", listOf(row(1, "held").copy(waiting = true), row(2, "offline").copy(awaitingLink = true),
                 row(3, "unconfirmed").copy(undelivered = true), row(4, "already there"),
-                row(5, "a path").copy(waiting = true, bound = AppViewModel.BoundSend(checkNotNull(vm.pane("p1")), "a path", restoreDraft = false))))
+                row(5, "a path").copy(waiting = true, bound = BoundSend(checkNotNull(vm.pane("p1")), "a path", restoreDraft = false))))
         }
         rule.waitForIdle()
         shadowOf(Looper.getMainLooper()).idle()
@@ -903,7 +903,7 @@ class QueueDefault2220Test {
     @Test fun aSecretsPathHeldWhenAndroidEndedTheAppIsReportedOnce() = screen {
         val path = "Secret file: /home/u/.herdrdroid/secrets/20260101-000000-0a1b2c3d.txt"
         val held = AppViewModel.PendingSend(5, "p1", path, System.currentTimeMillis(), 0, serverId = "fixture", recipient = vm.pane("p1"), waiting = true,
-            bound = AppViewModel.BoundSend(checkNotNull(vm.pane("p1")), path, restoreDraft = false))
+            bound = BoundSend(checkNotNull(vm.pane("p1")), path, restoreDraft = false))
         rule.runOnUiThread { state("pendingSends", listOf(held)) }
         rule.waitForIdle()
         shadowOf(Looper.getMainLooper()).idle()

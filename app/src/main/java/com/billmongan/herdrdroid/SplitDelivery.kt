@@ -24,7 +24,7 @@ internal suspend fun AppViewModel.splitRecipient(server: String, connection: Any
 }
 
 internal fun AppViewModel.checkSplitDelivery(
-    item: AppViewModel.QueuedPrompt, target: Pane, send: (AppViewModel.BoundSend) -> Unit,
+    item: QueuedPrompt, target: Pane, send: (BoundSend) -> Unit,
 ) {
     fun hold(reason: String = "The assignment changed.") {
         updateQueued(item.id) { it.copy(leaving = false, sending = false, needsTap = true,
@@ -60,7 +60,7 @@ internal fun AppViewModel.checkSplitDelivery(
     }
 }
 
-internal fun AppViewModel.holdSplit(row: AppViewModel.QueuedPrompt): Boolean {
+internal fun AppViewModel.holdSplit(row: QueuedPrompt): Boolean {
     if (row.splitLabel == null) return false
     if (!row.needsTap && !row.inFlight()) updateQueued(row.id) {
         it.copy(needsTap = true, note = "The assigned pane closed or changed. Check the assignment before retrying.")

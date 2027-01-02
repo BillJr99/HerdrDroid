@@ -125,7 +125,7 @@ class SendNowVm227Test {
             state("paneTextPane", "p1")
         }
 
-        fun queue(text: String): AppViewModel.QueuedPrompt {
+        fun queue(text: String): QueuedPrompt {
             vm.enqueue("p1", text)
             return vm.queued.single { it.text == text }
         }
@@ -267,7 +267,7 @@ class SendNowVm227Test {
             shown()
             val target = checkNotNull(vm.pane("p1"))
             var checks = 0
-            val bound = if (answer) AppViewModel.BoundSend(target, "Review", atScreen = { _, _ -> checks++; "Review" }) else null
+            val bound = if (answer) BoundSend(target, "Review", atScreen = { _, _ -> checks++; "Review" }) else null
             cutBeforeWrite = true
             vm.sendMessage(target, "Review", bound = bound)
             drainUntil { vm.error != null || writes.isNotEmpty() }
@@ -293,7 +293,7 @@ class SendNowVm227Test {
             status(Status.IDLE)
             shown()
             val target = checkNotNull(vm.pane("p1"))
-            val bound = if (answer) AppViewModel.BoundSend(target, "Review", atScreen = { _, _ -> "Review" }) else null
+            val bound = if (answer) BoundSend(target, "Review", atScreen = { _, _ -> "Review" }) else null
             cutAfterWrite = true
             vm.sendMessage(target, "Review", bound = bound)
             drainUntil { writes.isNotEmpty() }
@@ -321,7 +321,7 @@ class SendNowVm227Test {
             status(Status.IDLE)
             shown()
             val target = checkNotNull(vm.pane("p1"))
-            val bound = if (answer) AppViewModel.BoundSend(target, "Review", atScreen = { _, _ -> "Review" }) else null
+            val bound = if (answer) BoundSend(target, "Review", atScreen = { _, _ -> "Review" }) else null
             breakSocket = true
             cutBeforeWrite = true
             vm.sendMessage(target, "Review", bound = bound)
@@ -937,9 +937,9 @@ class SendNowVm227Test {
 
     /** Pre-review L1: a row whose attempt was dropped without a word is free again after a while. */
     @Test fun aStuckSendingRowIsFreeAgain() {
-        val stuck = AppViewModel.QueuedPrompt(1L, "s", "p1", "x", sending = true, sendingSince = 1_000L)
+        val stuck = QueuedPrompt(1L, "s", "p1", "x", sending = true, sendingSince = 1_000L)
         assertTrue(stuck.inFlight(now = 1_000L + 60_000L))
-        assertFalse(stuck.inFlight(now = 1_000L + AppViewModel.QueuedPrompt.SENDING_STALE_MS))
+        assertFalse(stuck.inFlight(now = 1_000L + QueuedPrompt.SENDING_STALE_MS))
     }
 
     /** Pre-review L3: a row that may have gone in asks before it is sent again. */

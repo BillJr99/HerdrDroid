@@ -58,7 +58,7 @@ internal fun notTypedHold(e: Throwable): String? = when {
 /** A held message met the app lock right before its write. Nothing was typed. */
 internal class SendsWait(val why: String) : Exception(why)
 
-/** Why held message [p] may not be read for or typed now, or null. An approved one ([AppViewModel.BoundSend.keepRow]) asks its own check about the lock. */
+/** Why held message [p] may not be read for or typed now, or null. An approved one ([BoundSend.keepRow]) asks its own check about the lock. */
 internal fun AppViewModel.sendsWait(p: AppViewModel.PendingSend): String? {
     // Away from the app, the lock's time can run out with nothing else noticing.
     // While that is being looked up the message waits, as behind the lock.
@@ -66,7 +66,7 @@ internal fun AppViewModel.sendsWait(p: AppViewModel.PendingSend): String? {
     return if ((locked || !known) && p.bound?.keepRow != true) LOCK_HOLD else if (keptQuiet) AWAY_HOLD else null
 }
 
-/** 2.3.5: held [p] as it goes over [screen], which was just read ([AppViewModel.BoundSend.atScreen]), or null when nothing may go. */
+/** 2.3.5: held [p] as it goes over [screen], which was just read ([BoundSend.atScreen]), or null when nothing may go. */
 internal suspend fun AppViewModel.overScreen(p: AppViewModel.PendingSend, screen: String, pane: Pane): AppViewModel.PendingSend? {
     val text = if (p.bound == null) p.text else p.bound.over(p.text, screen, pane) ?: return null
     return if (text == p.text) p else goesAs(p, text)
@@ -118,7 +118,7 @@ internal fun AppViewModel.sessionReplaced(p: AppViewModel.PendingSend, now: Pane
 internal fun queueRetryMs(tries: Int): Long = (15_000L * tries).coerceAtMost(120_000L)
 
 /** A queued message that did not go, with nothing typed: it stays queued, goes again by itself, and says why once it has waited. */
-internal fun AppViewModel.QueuedPrompt.waitsAgain(why: String): AppViewModel.QueuedPrompt {
+internal fun QueuedPrompt.waitsAgain(why: String): QueuedPrompt {
     val now = android.os.SystemClock.elapsedRealtime()
     val since = if (blockedAt == 0L) now else blockedAt
     return copy(sending = false, leaving = false, needsTap = false, triedAt = now, tries = tries + 1, blockedAt = since, recovering = why == LINK_HOLD,

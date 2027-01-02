@@ -438,9 +438,9 @@ class WaitingOnYou2233Test {
 
     @Test fun aMessageThatNeedsATapIsInTheListAndTheCount() = rig {
         state("queued", listOf(
-            AppViewModel.QueuedPrompt(1, a.server.id, "p1", "stuck text", needsTap = true),
-            AppViewModel.QueuedPrompt(2, a.server.id, "p1", "maybe sent", mayHaveSent = true),
-            AppViewModel.QueuedPrompt(3, a.server.id, "p1", "goes by itself"),
+            QueuedPrompt(1, a.server.id, "p1", "stuck text", needsTap = true),
+            QueuedPrompt(2, a.server.id, "p1", "maybe sent", mayHaveSent = true),
+            QueuedPrompt(3, a.server.id, "p1", "goes by itself"),
         ))
         val m = vm.waiting.messages()
         assertEquals(listOf("stuck text", "maybe sent"), m.map { it.text })

@@ -105,7 +105,7 @@ class AskTwoVm232Test {
     private fun ask(v: AppViewModel) = v.askTwoSend("Which?", pick("asktwo232", pane("p1", "claude")), pick("asktwo232", pane("p2", "codex")))!!
 
     /** The row of [paneId], changed as the queue would. */
-    private fun change(v: AppViewModel, paneId: String, how: (AppViewModel.QueuedPrompt) -> AppViewModel.QueuedPrompt) =
+    private fun change(v: AppViewModel, paneId: String, how: (QueuedPrompt) -> QueuedPrompt) =
         state(v, "queued", v.queued.map { if (it.paneId == paneId) how(it) else it })
 
     private fun pick(server: String, pane: Pane) = AskTwoPick(server, "Main", pane, null)

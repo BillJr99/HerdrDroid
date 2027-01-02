@@ -79,21 +79,21 @@ internal fun launchTmpProbeRefresh(
 internal suspend fun runTmpSendBoundOnce(
     pane: Pane,
     text: String,
-    bound: AppViewModel.BoundSend,
+    bound: BoundSend,
     delivered: () -> Unit,
     currentConnection: () -> Any?,
     unconfirmedRefusal: () -> String?,
     dropPending: (Long) -> Unit,
     launchSingle: (
         failed: (String, Boolean) -> Unit,
-        bound: AppViewModel.BoundSend,
+        bound: BoundSend,
         delivered: () -> Unit,
         onPendingId: (Long) -> Unit,
         dropped: () -> Unit,
     ) -> Job?,
     launchAttachment: (
         failed: (String, Boolean) -> Unit,
-        bound: AppViewModel.BoundSend,
+        bound: BoundSend,
         delivered: () -> Unit,
         onPendingId: (Long) -> Unit,
         dropped: () -> Unit,
@@ -161,7 +161,7 @@ internal fun buildTmpSendFlow(
     clientFor: (String) -> Herdr?,
     tmpOpener: TmpOpener,
     scriptBytes: suspend () -> ByteArray,
-    sendBoundOnce: suspend (Pane, String, AppViewModel.BoundSend, () -> Unit) -> Unit,
+    sendBoundOnce: suspend (Pane, String, BoundSend, () -> Unit) -> Unit,
     readOriginDraft: (String) -> String,
     clearOriginDraft: (String) -> Unit,
     registry: TmpOfferRegistry,
@@ -199,7 +199,7 @@ internal fun buildTmpSendFlow(
             return TmpPinnedSnapshot(serverId, connection, PaneSnapshot(panes, complete = true), fresh = true)
         }
         override suspend fun sendGuarded(
-            target: Pane, text: String, bound: AppViewModel.BoundSend, delivered: () -> Unit,
+            target: Pane, text: String, bound: BoundSend, delivered: () -> Unit,
         ) = sendBoundOnce(target, text, bound, delivered)
         override fun readOriginDraft(originPaneId: String): String = readOriginDraft(originPaneId)
         override fun clearOriginDraft(originPaneId: String) = clearOriginDraft(originPaneId)

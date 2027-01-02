@@ -77,6 +77,7 @@ import com.billmongan.herdrdroid.transcript.ToolState
 import com.billmongan.herdrdroid.transcript.UserItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.billmongan.herdrdroid.BoundSend
 
 /**
  * 2.2.19 (the user, 2026-12-17: "Question only rendered as text in chat view not as a card"): a question the agent asked
@@ -924,7 +925,7 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
             // What the send read, what goes over it, and which read of the open pane was the newest then.
             var seen: Triple<String, String, Long>? = null
             var changed = false
-            val bound = AppViewModel.BoundSend(pane, text, refusedNote = TEXT_QUESTION_CHANGED,
+            val bound = BoundSend(pane, text, refusedNote = TEXT_QUESTION_CHANGED,
                 atScreen = { screen, p ->
                     val read = lastAppliedPaneRead
                     check.over(p, screen).also { no = it.second }.first.also { if (it == null) changed = true else seen = Triple(screen, it, read) }
@@ -980,7 +981,7 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
         prose.checkChat(server.orEmpty(), pane.id) {
             // A queued row can outlive its first read. Only the pre-write check can spend the second look.
             var checkedScreen = false
-            val bound = AppViewModel.BoundSend(pane, text, refusedNote = TEXT_QUESTION_CHANGED,
+            val bound = BoundSend(pane, text, refusedNote = TEXT_QUESTION_CHANGED,
                 admitted = { open(allowProgress = retried || !checkedScreen && canRetry) },
                 atScreen = { screen, now ->
                     checkedScreen = true

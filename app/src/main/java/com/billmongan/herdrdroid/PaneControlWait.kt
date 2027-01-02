@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
  */
 internal class PaneControlState {
     val waits = mutableMapOf<String, Job>()
-    /** The place in the pane's queue ([AppViewModel.QueuedPrompt.id]'s clock) of a change that waits or runs. */
+    /** The place in the pane's queue ([QueuedPrompt.id]'s clock) of a change that waits or runs. */
     val place = mutableMapOf<String, Long>()
     var rows by mutableStateOf<Map<String, ControlRow>>(emptyMap())
     /** Send now on a waiting change: the turn it would end, until the user says so. */

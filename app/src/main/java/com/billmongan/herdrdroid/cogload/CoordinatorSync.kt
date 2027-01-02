@@ -10,6 +10,7 @@ import com.billmongan.herdrdroid.AppViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import com.billmongan.herdrdroid.BoundSend
 
 internal class CoordinatorSync(private val vm: AppViewModel) {
     private val context get() = vm.getApplication<Application>()
@@ -126,7 +127,7 @@ internal class CoordinatorSync(private val vm: AppViewModel) {
                 // A confirmed pre-write refusal may retry. An uncertain write must never retry.
                 var retry = false
                 notes[id] = "Sending to ${file.name}."
-                val bound = AppViewModel.BoundSend(target, text, connection = connection,
+                val bound = BoundSend(target, text, connection = connection,
                     admitted = { live() && pending(id).length() == 0 && file.target(vm.panes)?.id == target.id },
                     onDropped = { why ->
                         retry = true

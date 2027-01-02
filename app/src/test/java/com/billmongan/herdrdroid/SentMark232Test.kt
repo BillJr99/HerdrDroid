@@ -142,7 +142,7 @@ class SentMark232Test {
         assertTrue("not held, and not in the log", vm.pendingSends.single().undelivered)
     }
 
-    private fun Fixture.unconfirmed(sentAt: Long) = state("queued", listOf(AppViewModel.QueuedPrompt(1, "bang", "p1", "run the tests",
+    private fun Fixture.unconfirmed(sentAt: Long) = state("queued", listOf(QueuedPrompt(1, "bang", "p1", "run the tests",
         writtenFor = pane, mayHaveSent = true, sentAt = sentAt, needsTap = true, note = "Delivery not confirmed")))
 
     /** What the app held and could not confirm, also from before it was started again. */

@@ -23,7 +23,7 @@ class HeldAnswerLastRead235Test {
     private fun screen(first: String, second: String) = listOf("     The beds are dug.", "", "     Which one next?", "", "     1. $first", "     2. $second", "",
         "     Build · made-up model · 41s · 48.2 tok/s", "", "  ┃", "  ┃", "  ┃", "  ┃  Build · made-up model", "  ╹" + "▀".repeat(90), "  [home]        ctrl+p commands").joinToString("\n")
 
-    private fun waiting(test: SuccessiveCardAnswerTest.Fixture.(AppViewModel.BoundSend) -> Unit) {
+    private fun waiting(test: SuccessiveCardAnswerTest.Fixture.(BoundSend) -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture("opencode", screen("Review", "Publish"))
         try {
             f.reconnected()
@@ -33,7 +33,7 @@ class HeldAnswerLastRead235Test {
             val pane = checkNotNull(f.vm.pane("p1"))
             val q = checkNotNull(TextQuestion.onScreen(f.frame, "opencode"))
             assertEquals(listOf("Review", "Publish"), q.choices.map { it.label })
-            val bound = AppViewModel.BoundSend(pane, "1. Review", atScreen = { screen, p -> answerNow(q, q.choices[0], "1. Review", false, p, screen, null).first })
+            val bound = BoundSend(pane, "1. Review", atScreen = { screen, p -> answerNow(q, q.choices[0], "1. Review", false, p, screen, null).first })
             f.recordPrompts = true
             f.readFails = true
             f.vm.sendMessage(pane, "1. Review", bound = bound)

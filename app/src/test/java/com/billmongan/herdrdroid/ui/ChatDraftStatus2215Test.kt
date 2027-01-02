@@ -32,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import kotlin.math.abs
+import com.billmongan.herdrdroid.QueuedPrompt
 
 /**
  * 2.2.15 (the user, 2026-12-05: "Herdrdroid should have a status color in the server list for when a
@@ -229,17 +230,17 @@ class ChatDraftStatus2215Test {
             state(vm, "panes", listOf(working, pink, question))
             state(vm, "serverPanes", mapOf(other.id to listOf(working)))
             state(vm, "queued", listOf(
-                AppViewModel.QueuedPrompt(1, home.id, pink.id, "waiting"),
-                AppViewModel.QueuedPrompt(2, home.id, question.id, "waiting on a question"),
-                AppViewModel.QueuedPrompt(3, other.id, working.id, "waiting on another server"),
-                AppViewModel.QueuedPrompt(4, home.id, "closed", "not visible"),
+                QueuedPrompt(1, home.id, pink.id, "waiting"),
+                QueuedPrompt(2, home.id, question.id, "waiting on a question"),
+                QueuedPrompt(3, other.id, working.id, "waiting on another server"),
+                QueuedPrompt(4, home.id, "closed", "not visible"),
             ))
             assertEquals(setOf(pink.id, question.id), vm.pendingMessagePaneIds(home.id))
             assertEquals(setOf(working.id), vm.pendingMessagePaneIds(other.id))
             assertEquals(listOf(question.id, pink.id, working.id),
                 vm.sessions().filter { it.server.id == home.id }.map { it.pane.id })
         } finally {
-            state(vm, "queued", emptyList<AppViewModel.QueuedPrompt>())
+            state(vm, "queued", emptyList<QueuedPrompt>())
             vm.clearForTest()
         }
     }

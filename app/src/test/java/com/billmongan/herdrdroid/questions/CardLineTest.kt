@@ -146,7 +146,8 @@ class CardLineTest {
         assertEquals("1 of 3", "${line.place("live")} of ${line.openableCount()}")
         // Answering the open one opens the next in the same order.
         assertEquals("chat", line.answer("live", pick = "yes")?.identity)
-        assertEquals("ask", line.openable().first().identity)
+        assertEquals("chat", line.openable().first().identity)
+        assertEquals("ask", line.openable().last().identity)
     }
 
     @Test fun answeringACardOpensTheNextAndLeavesItWaitingForOneSend() {

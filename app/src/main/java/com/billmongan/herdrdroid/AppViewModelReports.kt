@@ -180,7 +180,7 @@ internal fun AppViewModel.reportOf(serverId: String, paneId: String?, why: Strin
 /** What a waiting message's row says once only a tap can send it, or null. */
 internal fun rowFailure(p: AppViewModel.PendingSend): String? = if (!p.canResend) null else "Delivery not confirmed" + p.held?.let { ": $it" }.orEmpty()
 
-internal fun rowFailure(q: AppViewModel.QueuedPrompt): String? =
+internal fun rowFailure(q: QueuedPrompt): String? =
     if (!q.stuck) null else (if (q.mayHaveSent) "Delivery not confirmed" else "Not sent") + q.note?.let { ": $it" }.orEmpty()
 
 /** Notes each waiting message as it stops waiting, whatever screen is open. */

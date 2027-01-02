@@ -319,7 +319,7 @@ class CrashDeliveryTest {
         val delivery = vm.crashDelivery
         val report = report()
         delivery.request(report, delivery.targets().single())
-        val row = AppViewModel.QueuedPrompt(1, "fixture", "p1", "trace", report = report.name, mayHaveSent = true)
+        val row = QueuedPrompt(1, "fixture", "p1", "trace", report = report.name, mayHaveSent = true)
         f.state("queued", listOf(row))
         val changed = CoordinatorFile("next", "p2")
         f.state("panes", listOf(pane.copy(id = "p2", tabLabel = "next")))

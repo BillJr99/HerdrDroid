@@ -44,7 +44,7 @@ class DeliveryReceipts2310Test {
             state(vm, "current", server)
             state(vm, "link", Link.CONNECTED)
         }
-        fun queue(text: String, paneId: String = "p1"): AppViewModel.QueuedPrompt {
+        fun queue(text: String, paneId: String = "p1"): QueuedPrompt {
             assertTrue(vm.enqueue(paneId, text))
             return vm.queued.last { it.text == text }
         }

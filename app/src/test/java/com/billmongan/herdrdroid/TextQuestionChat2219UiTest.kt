@@ -774,7 +774,7 @@ class TextQuestionChat2219UiTest {
     @Test fun aReplyIsCheckedUpToItsWrite() {
         for (allowed in 0..3) refused { f, pane ->
             var checks = 0
-            f.vm.sendMessage(pane, "Yes", bound = AppViewModel.BoundSend(pane, "Yes", admitted = { checks++ < allowed }, refusedNote = "changed"))
+            f.vm.sendMessage(pane, "Yes", bound = BoundSend(pane, "Yes", admitted = { checks++ < allowed }, refusedNote = "changed"))
         }
     }
 
@@ -792,7 +792,7 @@ class TextQuestionChat2219UiTest {
     }
 
     private fun locking(pane: com.billmongan.herdrdroid.herdr.Pane) =
-        AppViewModel.BoundSend(pane, "Yes", admitted = lockedAtTheWrite, refusedNote = "locked")
+        BoundSend(pane, "Yes", admitted = lockedAtTheWrite, refusedNote = "locked")
 
     @Test fun aLockAtTheWriteStopsADirectSend() = refused { f, pane -> f.vm.sendMessage(pane, "Yes", bound = locking(pane)) }
 
@@ -811,13 +811,13 @@ class TextQuestionChat2219UiTest {
         assertEquals("Yes" to true, row.text to row.canResend)
     }
 
-    /** [AppViewModel.BoundSend.keepRow] (Force send): refused by its check, the message keeps its row, not sent, and can be tapped again. */
+    /** [BoundSend.keepRow] (Force send): refused by its check, the message keeps its row, not sent, and can be tapped again. */
     @Test fun aForcedSendThatKeepsItsRowWaitsThereWhenTheAppLocks() = chatDirect { f ->
         var locked = true
         rule.runOnUiThread {
             val pane = checkNotNull(f.vm.pane("p1"))
             f.vm.setComposerDraft("p1", "half typed")
-            f.vm.sendMessage(pane, "Yes", force = true, bound = AppViewModel.BoundSend(pane, "Yes",
+            f.vm.sendMessage(pane, "Yes", force = true, bound = BoundSend(pane, "Yes",
                 admitted = { !locked || lockedAtTheWrite() }, refusedNote = "locked", keepRow = true))
         }
         f.drainWithTime { f.sent.isNotEmpty() || f.vm.pendingSends.any { it.undelivered } }
@@ -833,11 +833,11 @@ class TextQuestionChat2219UiTest {
 
     /**
      * Another agent in the pane is not the lock: the text goes back to the message box even with
-     * [AppViewModel.BoundSend.keepRow], whether the app's own read sees the change or only the check on the computer.
+     * [BoundSend.keepRow], whether the app's own read sees the change or only the check on the computer.
      */
     private fun agentLeaves(watch: (SuccessiveCardAnswerTest.Fixture, () -> Unit) -> Unit) = refused { f, pane ->
         watch(f) { f.terminal = "t2" }
-        f.vm.sendMessage(pane, "Yes", force = true, bound = AppViewModel.BoundSend(pane, "Yes", admitted = { true }, refusedNote = "locked", keepRow = true))
+        f.vm.sendMessage(pane, "Yes", force = true, bound = BoundSend(pane, "Yes", admitted = { true }, refusedNote = "locked", keepRow = true))
     }
 
     @Test fun aForcedSendWhoseAgentLeftGoesBackToTheMessageBox() = agentLeaves { f, leave -> f.onPaneGet = leave }
@@ -852,7 +852,7 @@ class TextQuestionChat2219UiTest {
 
     /** One refused send puts its text back once, however often it is refused. */
     @Test fun aSendRefusedTwicePutsItsTextBackOnce() = refused { f, pane ->
-        val bound = AppViewModel.BoundSend(pane, "Yes", admitted = { false }, refusedNote = "locked")
+        val bound = BoundSend(pane, "Yes", admitted = { false }, refusedNote = "locked")
         f.vm.sendMessage(pane, "Yes", bound = bound)
         f.vm.sendMessage(pane, "Yes", bound = bound)
         f.drainWithTime { f.vm.pendingSends.isEmpty() }

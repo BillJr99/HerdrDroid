@@ -290,7 +290,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             var failed: String? = null
             vm.sendMessage(pane, out, delivered = { record(w, typed[w.key] ?: out, com.billmongan.herdrdroid.herdr.Arrival.ARRIVED) },
                 failed = { why, mayHaveArrived -> (if (mayHaveArrived) UNSURE else why).let { failed = it; later(it) } },
-                bound = AppViewModel.BoundSend(w.pane, out, onDenied = ::denied, atScreen = ::at,
+                bound = BoundSend(w.pane, out, onDenied = ::denied, atScreen = ::at,
                     admitted = { present() && !overtaken() }, refusedNote = CHANGED))
             return failed
         }

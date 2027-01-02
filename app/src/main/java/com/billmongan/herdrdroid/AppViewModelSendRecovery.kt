@@ -1,9 +1,9 @@
 package com.billmongan.herdrdroid
 
 import androidx.lifecycle.viewModelScope
-import com.billmongan.herdrdroid.AppViewModel.BoundSend
+import com.billmongan.herdrdroid.BoundSend
 import com.billmongan.herdrdroid.AppViewModel.PendingSend
-import com.billmongan.herdrdroid.AppViewModel.QueuedPrompt
+import com.billmongan.herdrdroid.QueuedPrompt
 import com.billmongan.herdrdroid.diag.DiagLog
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.CardCheckFailed
