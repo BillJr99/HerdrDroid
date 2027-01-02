@@ -26,6 +26,9 @@ VERSION = "1.7.5"
 RETRY_AGAIN_S = 600
 #: The one reason a card can show for a question that cannot be asked anywhere.
 OWN_QUESTION = "the asker cannot advise itself"
+#: An option the asking agent marked itself. Advice already exists, so the worker asks for none.
+RECOMMENDED = re.compile(r"(?i)\(recommended\)")
+OWN_RECOMMENDATION = "the asker already marked its own recommendation"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -1066,7 +1069,8 @@ def session_questions(p, screen_text="", *, why=None):
         # Point 9(c): cache by digest of the question itself (text, options, multi, agent, session, call_id).
         key = digest(json.dumps([p["pane_id"], ask, picks, multi, p["agent"], sid, call_id]))
         item = dict(id="P-" + key[:16], digest=key, pane=p["pane_id"], question=ask,
-                    options=picks, context=header, multi=multi, call_id=call_id)
+                    options=picks, context=header, multi=multi, call_id=call_id,
+                    recommended=any(RECOMMENDED.search(x) for x in picks))
         items.append(item)
     if not items:
         return None
@@ -1197,7 +1201,8 @@ def question(p, text, *, worker=False, why=None):
         ask = sentence
         picks, context = [], ""
         key = digest(json.dumps([p["pane_id"], qtext(ask)]))
-    item = dict(id="P-" + key[:16], digest=key, pane=p["pane_id"], question=ask, options=picks, context=context)
+    item = dict(id="P-" + key[:16], digest=key, pane=p["pane_id"], question=ask, options=picks, context=context,
+                recommended=any(RECOMMENDED.search(x) for x in picks))
     if restricted:
         item["restricted"] = True
     return item
@@ -2110,6 +2115,10 @@ class Worker:
                            invalid_name="invalid pane name", excluded_source="private pane", excluded_request="private pane")
         for item in list(self.requests.values()) + self.all_questions():
             key = digest(item["id"] + ":" + item["digest"])
+            if item.get("recommended"):
+                # The asking agent already marked its own choice: no advice request, for the coordinator's questions too.
+                self.reasons[key] = OWN_RECOMMENDATION
+                continue
             if "question" not in item:
                 why = "list_failed" if self.list_error else request_exclusion(item, panes, cfg, setup)
                 if why:

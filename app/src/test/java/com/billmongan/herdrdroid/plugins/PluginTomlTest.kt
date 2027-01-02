@@ -191,7 +191,7 @@ class PluginTomlTest {
         val expected = mapOf(
             "board" to Triple("herdrdroid.board", "Board", "1.2.0"),
             "cogload" to Triple("herdrdroid.cogload", "Coordinator", "1.0.0"),
-            "advice" to Triple("herdrdroid.advice", "Coordinator recommendations", "1.7.6"),
+            "advice" to Triple("herdrdroid.advice", "Coordinator recommendations", "1.7.7"),
             "questions" to Triple("herdrdroid.questions", "Questions", "1.0.2"),
             "hermes-telegram" to Triple("herdrdroid.hermes-telegram", "Hermes Telegram", "1.0.4"),
             "approvals" to Triple("herdrdroid.approvals", "Approvals", "1.1.1"),

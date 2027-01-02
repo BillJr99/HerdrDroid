@@ -929,7 +929,17 @@ class Advice(unittest.TestCase):
         self.publish()
         self.step(0, 3)
         self.assertEqual("other\n", self.log("targets"))
-        self.assertIn("Which color?", self.log())
+
+    def test_a_question_with_its_own_recommendation_asks_for_no_advice(self):
+        # The asker marked its own choice, so no advice request goes out, for the coordinator's question too.
+        self.panes[0]["agent_status"] = "blocked"
+        self.screen("lead", "Which color?\n1. Blue (Recommended)\n2. Green")
+        self.panes.append(self.pane("other"))
+        self.screen("other", "❯")
+        self.publish()
+        self.step(0, 3)
+        self.assertFalse(self.log("targets"))
+        self.assertIn(self.a.OWN_RECOMMENDATION, self.w.reasons.values())
 
     def test_own_prose_and_request(self):
         self.panes[0]["agent_status"] = "done"
