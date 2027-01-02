@@ -64,7 +64,7 @@ internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String
     val words = TextQuestion.paragraphOf(q) + " " + pick.full
     // An open one in the log is this one, unless another waits or the log does not have it yet.
     val late = other != null || !here && (!after || open == null || open.moved || !known)
-    if (late && (highRisk(words) || LATE_RISK.containsMatchIn(words))) return null to ProseQuestions.TOO_LATE
+    if (late && couldHarm(words)) return null to ProseQuestions.TOO_LATE
     return TextQuestion.named(q, pick.label) to ""
 }
 
@@ -110,6 +110,9 @@ internal class AnswerCheck(private val q: TextQuestion, private val pick: TextQu
 
     private companion object { const val SAME_LOOK_MS = 10_000L }
 }
+
+/** Words of an answer, or of what stands before a question, that name something that could do harm. */
+internal fun couldHarm(words: String): Boolean = highRisk(words) || LATE_RISK.containsMatchIn(words)
 
 /** With [highRisk], for the words of an answer: "Publishes it", "Yes, delete the old ones". */
 private val LATE_RISK = Regex("""\b(?:delet|remov|publish|releas|deploy|merg|pay|paid|buy|purchas|overwrit|wip|eras|reset|send|destroy|destruct|drop|format|purg|revok)\w*""", RegexOption.IGNORE_CASE)

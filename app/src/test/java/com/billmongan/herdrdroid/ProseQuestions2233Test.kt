@@ -817,8 +817,8 @@ class ProseQuestions2233Test {
         assertEquals(named, out(screen("claude", "Mended.", 80), log = listOf(user, ask, UserItem("u2", "[FROM:north] mend"), TextItem("t2", "Mended."))).first)
         val changed = null to ProseQuestions.CHANGED
         assertEquals("another question waits", named, out(screen("claude", "The shed is painted. Should I hang the door now?", 80)).first)
-        assertEquals("a plain message leaves it late, so the answer names it", named, out(screen("claude", "The beans are in.", 80, before = "yes")))
-        assertEquals("a plain message in the log leaves it late", named, out(screen("claude", "The beans are in.", 80), log = listOf(user, ask, UserItem("u2", "yes"), TextItem("t2", "Planted."))))
+        assertEquals("a plain message leaves it late, so the answer names it", named, out(screen("claude", "The beans are in.", 80, before = "yes")).first)
+        assertEquals("a plain message in the log leaves it late", named, out(screen("claude", "The beans are in.", 80), log = listOf(user, ask, UserItem("u2", "yes"), TextItem("t2", "Planted."))).first)
         assertEquals("a dialog is open", null to ProseQuestions.DIALOG, out(screen("claude", question, 80), pane(status = Status.NEEDS_YOU)))
     }
 

@@ -66,7 +66,17 @@ class TextQuestionChat2219UiTest {
         (AppViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(this) as MutableState<Any?>).value = value
     }
 
+    /** What the one composition of a test shows: a test may open several chats, one after the other. */
+    private var content by androidx.compose.runtime.mutableStateOf<(@androidx.compose.runtime.Composable () -> Unit)?>(null)
+    private var composed = false
+
+    private fun show(chat: @androidx.compose.runtime.Composable () -> Unit) {
+        rule.runOnUiThread { content = chat }
+        if (!composed) { composed = true; rule.setContent { content?.let { androidx.compose.runtime.key(it) { it() } } } }
+    }
+
     private fun chat(screen: String, status: Status, log: List<Item>, mode: TranscriptMode = TranscriptMode.ON, test: (SuccessiveCardAnswerTest.Fixture) -> Unit) {
+        if (composed) { rule.runOnUiThread { content = null }; rule.waitForIdle() }
         val f = SuccessiveCardAnswerTest.Fixture("claude", screen)
         try {
             f.reconnected()
@@ -79,7 +89,7 @@ class TextQuestionChat2219UiTest {
             }
             f.readSelectedPane()
             f.readSelectedPane()
-            rule.setContent { AgentScreen(f.vm, "p1", readScreen = { if (mode == TranscriptMode.OFF) f.vm.readPane(it) }) }
+            show { AgentScreen(f.vm, "p1", readScreen = { if (mode == TranscriptMode.OFF) f.vm.readPane(it) }) }
             rule.waitForIdle()
             rule.runOnIdle {
                 f.reconnected()

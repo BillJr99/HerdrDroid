@@ -690,12 +690,15 @@ internal data class TextQuestion(val message: String, val question: String, val 
 
         /**
          * The paragraph that asks on [now] stands in the message of [q], whole or without its start, which may be above the screen.
-         * It may have more in front only when the card itself was read from such a cut screen.
+         * It may have more in front when the card itself was read from such a cut screen, and (2.3.24) when the agent asks the
+         * very same again under a few words that name nothing harmful: "One question is still open. Would you like ...?"
          */
         private fun sameParagraph(q: TextQuestion, now: TextQuestion): Boolean {
             if (differentDestinations(paragraphOf(q), paragraphOf(now))) return false
             val fresh = plain(paragraphOf(now), q)
-            return fresh in plain(q.message, q) || q.clipped && fresh.endsWith(plain(paragraphOf(q), q))
+            val asked = plain(paragraphOf(q), q)
+            return fresh in plain(q.message, q) || fresh.endsWith(asked) &&
+                (q.clipped || aboutOf(q) == null && !com.billmongan.herdrdroid.couldHarm(aboutOf(now).orEmpty()))
         }
         /** [text] of the message of [q], from the log or a screen, without what only one of the two draws. The log has a link as [text](address), and Codex draws the address after the text. */
         private fun plain(text: String, q: TextQuestion): String = evened(LINE_START.replace(text, "")).filterNot { it in DRAWN }

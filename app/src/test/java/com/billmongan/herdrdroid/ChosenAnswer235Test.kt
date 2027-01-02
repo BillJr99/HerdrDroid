@@ -37,7 +37,10 @@ class ChosenAnswer235Test {
         val q = checkNotNull(TextQuestion.of(message))
         vm.prose.note(side.server.id, side.pane, q, null)
         // 2.3.24: what it asked before keeps its own card.
-        return vm.prose.open().single { it.serverId == side.server.id && it.mark.substringBefore('/') == ProseQuestions.markOf(q, null).substringBefore('/') }
+        val open = vm.prose.open()
+        return checkNotNull(open.singleOrNull { it.serverId == side.server.id && it.mark.substringBefore('/') == ProseQuestions.markOf(q, null).substringBefore('/') }) {
+            "asked=${q.question} open=${open.map { it.serverId to it.question.question }} sessions=${vm.sessions().map { listOf(it.server.id, it.pane.id, it.status, it.blocked, it.paneDraft, it.commandPending) }} notice=${vm.notice} typed=${side.typed}"
+        }
     }
     private fun ProseWait.pick(label: String) = question.choices.single { it.label == label }
 
@@ -236,6 +239,7 @@ class ChosenAnswer235Test {
         var ended: Boolean? = null
         vm.prose.answer(w, w.pick(label).send, w.pick(label)) { ended = it }
         settle { ended != null }
+        assertTrue("the tap on $label came to an end; typed=${side.typed} notice=${vm.notice}", ended != null)
         return ended == true
     }
 
@@ -327,6 +331,14 @@ class ChosenAnswer235Test {
             assertEquals("its top is off the screen", "1. Proceed" to "",
                 out(screen("the changes. Which action should I take?\n\n1. Proceed\n2. Wait").replace("● ", "  ")))
         }
+    }
+
+    /** 2.3.24 (the user: "it said the question changed"): the same question again under a few harmless words takes its tap. */
+    @Test fun theSameQuestionAgainUnderALeadInTakesItsTap() = adviceRig {
+        val ask = "Would you like me to change those three wrong names to \"Unknown\"?"
+        val w = waits(a, ask)
+        assertEquals("Yes" to "", out(w, "Yes", screen("One question is still open. $ask")))
+        assertEquals(null to ProseQuestions.CHANGED, out(w, "Yes", screen("I would delete the backups too. $ask")))
     }
 
     /** The log has marks, links and a heading that the screen draws otherwise. That is no change. */
