@@ -7902,7 +7902,7 @@ class AppViewModel internal constructor(
                 if (src.candidate && agent == "codex" && fresh.status in setOf(Status.DONE, Status.IDLE, Status.UNKNOWN) &&
                     parsed?.codexQuestion != true) return QuestionRead(null, null)
                 val longAsk = claude && com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(plain)
-                if (claude) trackClaudeAsk(src.serverId, pane.id, longAsk, parsed)
+                if (claude) trackClaudeAsk(src.serverId, pane.id, longAsk, parsed, plain)
                 val history = longAsk && com.billmongan.herdrdroid.herdr.claudeAskRevealKey(plain) == null &&
                     pendingClaudeAsk(src.serverId, pane.id) == null
                 val cachedTall = if (longAsk && !history || parsed?.claudeExitControl == true) null else cachedTallClaudeAsk(src.serverId, fresh, raw)
@@ -8235,6 +8235,7 @@ class AppViewModel internal constructor(
      * The guard is null on herdr-core, which has no such reads.
      */
     internal suspend fun CardTarget.freshAnswerGuarded(h: Herdr, shown: Prompt,
+        plannedAsk: com.billmongan.herdrdroid.herdr.LoggedAsk? = null,
         /** 2.2.13: told when the fresh read shows no dialog at all (answered elsewhere). */
         onGone: () -> Unit = {},
         onViewport: (String) -> Unit = {},
@@ -8317,7 +8318,8 @@ class AppViewModel internal constructor(
         } else {
             val detected = detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent))
             val evaluated = if (currentPane.agent.equals("claude", true)) {
-                com.billmongan.herdrdroid.herdr.withLoggedAskReview(detected, text, pendingClaudeAsk(server, pane.id)) ?: detected
+                plannedAsk?.let { com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.card(text, it) }
+                    ?: com.billmongan.herdrdroid.herdr.withLoggedAskReview(detected, text, pendingClaudeAsk(server, pane.id)) ?: detected
             } else if (com.billmongan.herdrdroid.herdr.isOmpCut(detected)) {
                 // 2.3.1: a card that shows only the part in the box is answered for that box, whatever the log says by now.
                 if (!shown.ompFromLog) com.billmongan.herdrdroid.herdr.withOmpLog(detected, emptyList())

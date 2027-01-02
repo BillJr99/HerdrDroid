@@ -364,6 +364,8 @@ class QuestionVmLatency2325Test {
             }
             assertEquals(listOf(labels[1], labels[1], labels[0], labels[0]), sim.single.toList())
             assertEquals(sim.single.toList(), run.plan!!.confirmed.toSortedMap().values.flatten())
+            sim.press("enter")
+            link.receipt = sim.receipt()
             tap("Submit answers")
             drain()
             assertTrue(checkNotNull(link.plan).getBoolean("submit"))

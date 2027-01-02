@@ -79,7 +79,7 @@ private class QuestionDelivery(
     private suspend fun read(index: Int): Screen? {
         if (!same()) return null
         var raw = ""
-        val pair = vm.run { target.freshAnswerGuarded(h, original, onViewport = { raw = it },
+        val pair = vm.run { target.freshAnswerGuarded(h, original, plannedAsk = logged, onViewport = { raw = it },
             fits = { _, p -> matches(p, index) }) } ?: return null
         return Screen(pair.first, pair.second ?: return null, raw).takeIf { same() }
     }
