@@ -1533,6 +1533,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                 size = liveSize,
                 family = family,
                 actions = ChatActions(
+                    relayReceipts = { RelayReceipts(vm, paneId, it) },
                     onQuote = quote,
                     onLoadEarlier = if (vm.canLoadEarlier) ({ vm.loadEarlier(paneId) }) else null, loadingEarlier = vm.loadingEarlier,
                     queuedNote = vm.sentNoteFor(paneId),
@@ -1618,7 +1619,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                             is com.billmongan.herdrdroid.transcript.ScreenSnapshot -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("Earlier screen", color = Palette.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 ChatTimestamp(entry.at)
-                                ChatView(entry.text, null, liveSize, vm.readingFont, antigravity = antigravity, grok = grok, agent = chatAgent,
+                                RelayReceipts(vm, paneId, entry.text)
+                                ChatView(remember(entry.text) { com.billmongan.herdrdroid.herdr.relayDisplay(entry.text).text }, null, liveSize, vm.readingFont, antigravity = antigravity, grok = grok, agent = chatAgent,
                                     hermesTelegramPane = telegram, times = vm.screenTimesFor(paneId), hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())
                             }
                             is com.billmongan.herdrdroid.transcript.QuestionItem -> QuestionView(entry, liveSize)
@@ -1636,7 +1638,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         com.billmongan.herdrdroid.transcript.QuestionLog.liveTail(logical, history)
                             .takeIf { it != logical || visibleTail == text }
                     } ?: visibleTail
-                    ChatView(displayTail, pending, liveSize, vm.readingFont, pendingAt = vm.lastSentAt,
+                    RelayReceipts(vm, paneId, displayTail)
+                    ChatView(remember(displayTail) { com.billmongan.herdrdroid.herdr.relayDisplay(displayTail).text }, pending, liveSize, vm.readingFont, pendingAt = vm.lastSentAt,
                         antigravity = antigravity, grok = grok, agent = chatAgent, hermesTelegramPane = telegram,
                         times = vm.screenTimesFor(paneId), onSeen = { if (terminalFrame != null) vm.noteScreenSeen(paneId, it) },
                         hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())

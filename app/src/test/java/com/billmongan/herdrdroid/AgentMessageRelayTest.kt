@@ -189,6 +189,10 @@ class AgentMessageRelayTest {
         try {
             val ledger = field(again, "crossServerCodes").get(again)
             assertTrue((ledger as CrossServerCodeLedger).spent("${source.server.id}|p1|$code"))
+            val frame = com.billmongan.herdrdroid.herdr.CrossServerFrame(code, sendTo, exact)
+            assertTrue(ledger.receipt(card.id, frame) != null)
+            assertTrue(ledger.admit(card.id, vm.crossServerClock(), frame) == null)
+            assertEquals(1, destination.writes.size)
         } finally { again.clearForTest() }
     }
 

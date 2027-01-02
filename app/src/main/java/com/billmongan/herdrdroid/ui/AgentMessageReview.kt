@@ -1,6 +1,11 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import com.billmongan.herdrdroid.herdr.CrossServerFrame
+import com.billmongan.herdrdroid.herdr.RelaySecretScan
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +35,26 @@ import com.billmongan.herdrdroid.AppViewModel.CrossServerState
 import com.billmongan.herdrdroid.Link
 import com.billmongan.herdrdroid.crossServerSourceCurrent
 
+/** A receipt only toggles the readable text. It never approves, retries or submits a message. */
+@Composable
+internal fun RelayReceipt(frame: CrossServerFrame, destination: String) {
+    var expanded by remember(frame, destination) { mutableStateOf(false) }
+    Text("Message sent to $destination", color = Palette.Muted, fontSize = 13.sp,
+        modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 6.dp))
+    if (expanded) Text(RelaySecretScan.hidden(frame.text), color = Palette.Ink)
+}
+
+@Composable
+internal fun RelayReceipts(vm: AppViewModel, paneId: String, text: String) {
+    val frames = remember(text) { com.billmongan.herdrdroid.herdr.relayDisplay(text).frames }
+    if (frames.isEmpty()) return
+    vm.crossServerCards // Recheck the saved receipt when a send finishes.
+    for (frame in frames) {
+        val id = "${vm.current?.id}|$paneId|${frame.code}"
+        vm.crossServerCodes.receipt(id, frame)?.let { RelayReceipt(frame, it) }
+    }
+}
+
 /**
  * 2.1.5/2.2.0: the cross-server cards in one pane's chat. Each shows the source pane, the
  * destination resolved against the reachable agents (with a choice when the frame's name matches
@@ -44,7 +69,7 @@ internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
         it.tapped && it.state == CrossServerState.PENDING && (it.queuedServer != null || it.refusal == null)
     }
     val cards = proposals.filterNot {
-        it in waiting || (it.tapped && it.state in listOf(CrossServerState.SENDING, CrossServerState.SENT))
+        it in waiting || it.state == CrossServerState.SENDING || it.state == CrossServerState.SENT
     }
     // 2.2.2: the proposal Force Send was tapped on, bound then (its id, code and destination) and
     // kept per pane; its dialog asks before anything is forced.

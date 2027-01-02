@@ -13,6 +13,35 @@ class AgentMessageFrameTest {
     private val code = "K7P3QX"
     private val text = "Check the build λ.\nPreserve  spaces.  \n"
 
+    @Test fun chatHidesFramesButPreservesSurroundingWordsAndOriginalMessage() {
+        val raw = fixtureMessageFrame(code, text)
+        val fenced = "Before\n```\n$raw\n```\nAfter"
+        val display = relayDisplay(fenced)
+        assertEquals("Before\nAfter", display.text)
+        assertEquals(text, display.frames.single().text)
+        assertEquals("", relayDisplay("• $raw").text)
+        assertEquals("HDMSG2 example", relayDisplay("HDMSG2 example").text)
+        assertEquals(display.frames, crossServerFrames(fenced))
+    }
+
+    @Test fun onlyConfirmedDeliveryOfTheSameFrameGetsAReceiptAfterRestart() {
+        var stored = ""
+        fun reopen() = CrossServerCodeLedger({ stored }, { stored = it })
+        val key = "server|pane|$code"
+        val frame = CrossServerFrame(code, "Helper", text)
+        val ledger = reopen()
+        assertNotNull(ledger.admit(key, 1L, frame))
+        ledger.spend(key, 2L)
+        assertNull(reopen().receipt(key, frame))
+        ledger.delivered(key, "Helper", 3L)
+        val again = reopen()
+        assertEquals("Helper", again.receipt(key, frame))
+        assertNull(again.receipt(key, frame.copy(text = "different")))
+        assertNull(again.receipt("other|pane|$code", frame))
+        assertNull(again.admit(key, 4L, frame))
+        assertFalse(stored.contains("Check the build"))
+    }
+
     @Test fun validFrameGivesCodeDestinationAndExactText() {
         val frame = fixtureMessageFrame(code, text).prependIndent("  ")
         assertEquals(listOf(CrossServerFrame(code, "Hermes on server1", text)),

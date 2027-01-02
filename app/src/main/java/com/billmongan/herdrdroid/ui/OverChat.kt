@@ -60,6 +60,7 @@ internal fun QuietNote(text: String) {
  * command" with a "." or ": <said>" after it. A question or an error that quotes those words is not one.
  */
 internal fun isRunNote(text: String): Boolean {
+    if (text.startsWith("Delivered to ") && " (pane " in text && text.endsWith(").") && '\n' !in text) return true
     if (text.startsWith("Command sent to ") && text.endsWith(". Check the chat for the result.") &&
         text.length > "Command sent to . Check the chat for the result.".length
     ) return true

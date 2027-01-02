@@ -879,6 +879,7 @@ private fun AppViewModel.finishCrossServer(card: CrossServerCard, result: RelayR
     else com.billmongan.herdrdroid.diag.DiagLog.log("xserver", "${card.source.pane.id}: proposal$how ${result.name.lowercase()}")
     val retry = why != null && why.transient && crossServerCardsFor(card.source.pane.id).any { it.id == card.id }
     if (retry) crossServerCodes.release(card.id, crossServerClock())
+    if (why == null && result == RelayResult.SENT) crossServerCodes.delivered(card.id, to, crossServerClock())
     updateCrossServerCard(card.id) {
         when {
             why == null -> it.copy(state = when (result) {
