@@ -335,6 +335,33 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         return dismissed(key, mark) || vm.paneOn(serverId, paneId)?.let { receivedBefore(key, it, q, mark) } == true
     }
 
+    /** The items this pane's log most recently held, in order; the newest item's place decides a tie. */
+    private val logItems = HashMap<String, MutableList<String>>()
+
+    /**
+     * [x] newer than [y] among the log's names. Same agent letter: the number is the computer's byte
+     * offset, so compare it as a number. Otherwise (or a uuid, which is random) use the place in the log;
+     * when in doubt the card stays.
+     */
+    private fun newerItem(x: String, y: String): Boolean {
+        val p = { s: String -> s.firstOrNull { it.isLetter() } }
+        val px = p(x); val py = p(y)
+        if (px != null && px == py) {
+            val nx = Regex("""(\d+)""").findAll(x).lastOrNull()?.value?.toLongOrNull()
+            val ny = Regex("""(\d+)""").findAll(y).lastOrNull()?.value?.toLongOrNull()
+            if (nx != null && ny != null) return nx > ny
+        }
+        val key = lastLogKey ?: return false
+        val places = logItems[key]
+        val ix = places?.indexOf(x); val iy = places?.indexOf(y)
+        if (places != null && ix != null && iy != null && ix >= 0 && iy >= 0) return ix > iy
+        // The answered item is not in this log. Only an older log (its last item before ours) brings nothing back.
+        val last = places?.lastOrNull()
+        return last != null && newerItem(last, y)
+    }
+
+    private var lastLogKey: String? = null
+
     private fun dismissed(key: String, mark: String): Boolean {
         val was = dismissedMarks.firstOrNull { it.startsWith("$key|") }?.removePrefix("$key|") ?: return false
         val (words, item) = was.split("/", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
@@ -392,7 +419,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         if (a.mark.substringBefore('/') != mark.substringBefore('/')) return false
         val then = a.mark.substringAfter('/'); val now = mark.substringAfter('/')
         return when {
-            then.isNotEmpty() && now.isNotEmpty() -> then == now
+            then.isNotEmpty() && now.isNotEmpty() -> then == now || newerItem(then, now)
             askedAt != null -> askedAt <= a.at
             else -> !a.worked
         }
@@ -401,6 +428,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     /** The log of [p] was just read: [items], with their [times] on the computer's clock, which is [offset] ms behind this phone's. */
     suspend fun logged(serverId: String, p: Pane, items: List<Item>, times: Map<String, Long>, offset: Long) {
         if (p.agent == null || items.isEmpty()) return
+        lastLogKey = key(serverId, p.id)
+        logItems[lastLogKey!!] = items.mapNotNull { (it as? TextItem)?.key }.toMutableList()
         // hd236 B4: while herdr still names the session the pane was in before a restart, the log is
         // not the one the running process writes, so its last sentence is never a question.
         if (vm.liveSession(p.id)?.herdrStale == true) return
@@ -421,6 +450,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         // run something; [readCommands] keeps it to one read per finished turn.
         readCommands(serverId, p, screen)
         val items = vm.cardItems(serverId, p.id)
+        lastLogKey = key(serverId, p.id)
+        logItems[lastLogKey!!] = items.mapNotNull { (it as? TextItem)?.key }.toMutableList()
         val (q, item) = withContext(Dispatchers.Default) { runCatching { questionOf(items, screen, p) }.getOrDefault(null to null) }
         val text = sanitizeLivePaneText(screen)
         val agent = canonicalAgent(p.agent.orEmpty())
@@ -587,8 +618,11 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         const val LOOK_AFTER_MS = Follows.SETTLE_MS + 2_000L
 
         /** The words of the questions as a hash, and the log's name for the message when it has one: the same words asked later are another question. */
-        fun markOf(q: TextQuestion, item: String?): String =
-            q.questions.joinToString("") { TextQuestion.key(it) }.takeLast(160).let { "${it.length}.${it.hashCode()}" } + "/" + item.orEmpty().replace("|", "_")
+        fun markOf(q: TextQuestion, item: String?): String {
+            val words = q.questions.joinToString("") { TextQuestion.key(it) }
+            val list = q.choices.joinToString(";") { TextQuestion.key(it.send) + "=" + TextQuestion.key(it.full) }
+            return "${words.length}.${words.hashCode()}|${list.length}.${list.hashCode()}/" + item.orEmpty().replace("|", "_")
+        }
 
         /** What the last message of [p] asks, and its name in the log. Never while a dialog shows. */
         fun questionOf(items: List<Item>?, screen: String, p: Pane): Pair<TextQuestion?, String?> {
