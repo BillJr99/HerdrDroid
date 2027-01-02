@@ -954,8 +954,7 @@ internal fun QuestionEntryCard(
                     val stepHandler = onStep?.takeIf { com.billmongan.herdrdroid.herdr.QuestionPills.tappable(pane.agent, p) }
                     QuestionNavigation(vm, e.source.serverId, pane, p,
                         sending || !ticks?.sending.isNullOrEmpty() || ticks?.submit != null,
-                        stepHandler, { onChoice(p, it) },
-                        (e.target as? AppViewModel.CardTarget)?.connection ?: logged, logged) { stepHandler ->
+                        stepHandler, e.target as? AppViewModel.CardTarget, logged) { stepHandler ->
                         PromptQuestion(p, pane.agentName, onStep = stepHandler)
                         val why = cannotAnswerWhy(e)
                         val canRescan = onScanTallAsk != null && !p.readingQuestion

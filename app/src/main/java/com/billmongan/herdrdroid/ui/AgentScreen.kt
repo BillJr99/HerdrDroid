@@ -2561,9 +2561,7 @@ private fun QuestionCardBlock(
     val ticksNow = vm.tickDisplay(vm.current?.id, paneId, p)
     QuestionNavigation(vm, vm.current?.id, pane, p,
         vm.answerInFlight(paneId) || !ticksNow?.sending.isNullOrEmpty() || ticksNow?.submit != null,
-        stepHandler, { c ->
-            if (confirmTap()) vm.giveCardAnswer(paneId, shownTarget?.pane, p, AnswerAct.Pick(c), c.label)
-        }, shownTarget?.connection) { stepHandler ->
+        stepHandler, shownTarget, confirmed = confirmTap) { stepHandler ->
         // 2.2.0: a question pill moves Claude's dialog to that question (QuestionPills), never answers.
         PromptQuestion(p, agent = pane?.agentName ?: "The agent", screen = cardScreen, onStep = stepHandler)
         Spacer(Modifier.height(10.dp))
@@ -2683,7 +2681,7 @@ internal fun PromptQuestion(p: Prompt, agent: String, screen: String? = null,
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun QuestionSteps(parts: com.billmongan.herdrdroid.herdr.QuestionParts,
+internal fun QuestionSteps(parts: com.billmongan.herdrdroid.herdr.QuestionParts,
     onStep: ((Int, com.billmongan.herdrdroid.herdr.QTab) -> Unit)? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

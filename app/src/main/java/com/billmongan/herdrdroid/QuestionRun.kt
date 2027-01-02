@@ -7,7 +7,8 @@ import com.billmongan.herdrdroid.herdr.*
 internal fun StructuredStep.liveChoices(p: Prompt): List<Choice>? {
     if (p.multi != multi || claudeAnswerText(p.question) != claudeAnswerText(question) ||
         p.clipped || p.terminalReview || p.readingQuestion || p.logChecking) return null
-    val rows = p.choices.filterNot { it == p.claudeCheckboxAction || it.keys == "esc" || isTypedAnswerChoice(it.label) }
+    val optionsOnly = if (p.choices.lastOrNull()?.label == "Chat about this") p.choices.dropLast(1) else p.choices
+    val rows = optionsOnly.filterNot { it == p.claudeCheckboxAction || it.keys == "esc" || isTypedAnswerChoice(it.label) }
     val names = rows.map { claudeAnswerText(it.label.replace(Regex("""^(\[[ xX✓✔]\]|[☐☑☒◻◼□■])\s+"""), "")) }
     return rows.takeIf { names == options.map { o -> claudeAnswerText(o.label) } && names.distinct().size == names.size }
 }
@@ -72,6 +73,7 @@ internal class AnswerPlan(val ask: StructuredQuestion, val binding: List<Any?>, 
         val label = ask.steps[index].options[row].label
         val answer = listOf(label)
         if (answers[index] == answer) return
+        typed = typed - index
         answers = answers + (index to answer)
         val last = queue.lastOrNull()
         if (last?.at == index && last !== sent && last.answer != null) queue = queue.dropLast(1)
@@ -88,6 +90,7 @@ internal class AnswerPlan(val ask: StructuredQuestion, val binding: List<Any?>, 
     fun checks(index: Int, selected: List<String>) {
         val last = queue.lastOrNull()
         if (last != null && last !== sent && last.at == index && last.to == index) queue = queue.dropLast(1)
+        typed = typed - index
         answers = answers + (index to selected)
         queue = queue + AnswerVisit(index, index, selected)
     }
@@ -98,6 +101,16 @@ internal class AnswerPlan(val ask: StructuredQuestion, val binding: List<Any?>, 
         answers = answers + (index to listOf(text))
         drawn++
         queue = queue + AnswerVisit(index, drawn, listOf(text), typed = true)
+    }
+
+    fun restore(index: Int): Boolean {
+        if (returned.isEmpty() || index !in ask.steps.indices) return false
+        val answer = answers[index] ?: return false
+        remote = index
+        drawn = if (ask.steps[index].multi && index !in typed) index else index + 1
+        returned = ""
+        queue = listOf(AnswerVisit(index, drawn, answer, typed = index in typed))
+        return true
     }
 
     fun submit() {

@@ -55,7 +55,7 @@ class QuestionLatencyTest {
         }
         val steps = (0..1).map { i ->
             val c = card(i)
-            StructuredStep(null, c.question, c.choices.take(2).map { StructuredOption(it.label.substringAfter("] ")) }, c.multi)
+            StructuredStep(if (i == 0) "Size" else "Color", c.question, c.choices.take(2).map { StructuredOption(it.label.substringAfter("] ")) }, c.multi)
         }
         val ask = StructuredQuestion("call", steps[0].question, steps[0].options, steps[0].multi, true, steps)
 
@@ -69,7 +69,7 @@ class QuestionLatencyTest {
                 if (waiting) QuestionEntryCard(QuestionEntry(source, EntryState.READY, 0, remote, Any()), 0, false,
                     carried = null, onOpen = {}, onPress = {}, onChoice = { _, _ -> }, onKey = { _, _ -> },
                     onType = { _, _ -> }, onStep = step, logged = ask)
-                else QuestionNavigation(null, "s", pane, remote, false, step, {}, ask, ask) { step ->
+                else QuestionNavigation(null, "s", pane, remote, false, step, null, ask) { step ->
                     PromptQuestion(remote, "Claude", onStep = step)
                     PromptCard(remote, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {}, onStep = step)
                 }

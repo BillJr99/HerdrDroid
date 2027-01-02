@@ -5,6 +5,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import com.billmongan.herdrdroid.AnswerPlan
+import com.billmongan.herdrdroid.driveQuestions
+import com.billmongan.herdrdroid.store.KeyWorker
+import com.billmongan.herdrdroid.tickState
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.herdr.*
 import com.billmongan.herdrdroid.logQuestionState
@@ -19,7 +25,8 @@ internal typealias StepTap = (Int, QTab) -> Unit
 @Composable
 internal fun QuestionNavigation(
     vm: AppViewModel?, server: String?, pane: Pane?, live: Prompt, busy: Boolean,
-    move: StepTap?, pick: (Choice) -> Unit, connection: Any?, supplied: StructuredQuestion? = null,
+    move: StepTap?, target: AppViewModel.CardTarget?, supplied: StructuredQuestion? = null,
+    confirmed: () -> Boolean = { true },
     content: @Composable (StepTap?) -> Unit,
 ) {
     if (pane?.agent != "claude" || move == null || !live.claudeAsk || asksPermission(live)) {
@@ -31,7 +38,68 @@ internal fun QuestionNavigation(
     val log = supplied ?: (vm?.logQuestionState(server, pane.id, pane.agent) as? LogQuestionState.Open)?.question
     val lane = server.orEmpty() to pane.id
     val run = remember(vm, lane) { vm?.questionRuns?.getOrPut(lane) { QuestionRun() } ?: QuestionRun() }
+    val connection = target?.connection ?: supplied
     val identity = listOf(connection, Occupant.of(pane), tabs.map { it.title })
+    val present = run.plan
+    val matching = present?.takeIf { it.binding == identity && it.ask == log }
+    val stepLive = index?.let { log?.steps?.getOrNull(it) }
+    val rows = stepLive?.liveChoices(live)
+    val ready = log != null && index != null && rows != null && log.steps.map { it.header } ==
+        tabs.filterNot { it.submit }.map { it.title } && tabs.lastOrNull()?.submit == true
+    if (vm != null && target != null) {
+        LaunchedEffect(lane, pane.namedSession) {
+            KeyWorker.fetch({ vm.claudeDraftStore.get(lane.first, lane.second) }) { value ->
+                if (run.plan == null) run.saved = value.getOrNull().orEmpty()
+            }
+        }
+    }
+    if (present == null && run.saved.isNotEmpty()) SelectionContainer { Text("Kept on this phone: " + run.saved) }
+    if (present != null && present.returned.isNotEmpty()) {
+        Text(present.returned)
+        SelectionContainer { Text(present.words()) }
+        if (ready && vm != null && target != null && index != null &&
+            present.ask == log && present.binding.drop(1) == identity.drop(1) && index in present.answers) {
+            TextButton(onClick = {
+                val restored = AnswerPlan(present.ask, identity, index)
+                restored.answers = present.answers
+                restored.confirmed = present.confirmed
+                restored.typed = present.typed
+                restored.returned = present.returned
+                if (restored.restore(index)) {
+                    run.plan = restored
+                    vm.driveQuestions(run, target, live)
+                }
+            }) { Text("Send again") }
+        }
+        content(move)
+        return
+    }
+    if (matching?.finished == true) return
+    if (present?.submitting == true && present.binding.drop(1) == identity.drop(1)) {
+        SendingAnswers(present, pane.agentName)
+        return
+    }
+    if (matching != null || ready && !busy && (supplied != null || target != null && vm != null &&
+            hasStableOccupant(pane) && vm.heldAnswers[lane] == null)) {
+        val ask = checkNotNull(log)
+        val plan = matching ?: remember(lane, identity, ask, index) {
+            AnswerPlan(ask, identity, checkNotNull(index)).also { fresh ->
+                if (live.multi) {
+                    val selected = rows.orEmpty().filter { live.tickState().ticks[it.keys] == true }
+                    if (selected.isNotEmpty()) fresh.answers = mapOf(index to selected.map { ask.steps[index].options[rows!!.indexOf(it)].label })
+                }
+            }
+        }
+        PlannedQuestion(plan, live) { edit ->
+            if (run.plan !== plan && !confirmed()) return@PlannedQuestion
+            if (run.driving && run.plan !== plan) return@PlannedQuestion
+            run.plan = plan
+            edit()
+            if (vm != null && target != null) vm.driveQuestions(run, target, live)
+            else plan.queue.firstOrNull()?.let { move(it.to, tabs[it.to]) }
+        }
+        return
+    }
     val step: StepTap = { i, _ -> run.visit(i, index ?: -1, log, identity) }
     if (run.visits.isEmpty()) {
         if (run.notice.isNotEmpty()) Text(run.notice)
@@ -72,5 +140,54 @@ internal fun QuestionNavigation(
         }
         val marked = tabs.mapIndexed { i, tab -> tab.copy(current = i == drawn) }
         QuestionBacktrackRow(live.copy(parts = live.shownParts().copy(tabs = marked)), false, step, null)
+    }
+}
+
+@Composable
+private fun SendingAnswers(plan: AnswerPlan, agent: String) {
+    var showCount by remember(plan) { mutableStateOf(false) }
+    LaunchedEffect(plan) { delay(2000); showCount = true }
+    Text(if (showCount) "${plan.confirmed.size} of ${plan.ask.steps.size} answers sent"
+        else "Sending your answers to $agent")
+}
+
+@Composable
+internal fun PlannedQuestion(plan: AnswerPlan, live: Prompt, change: (() -> Unit) -> Unit) {
+    val index = plan.drawn
+    val step = plan.ask.steps.getOrNull(index)
+    val tabs = live.shownParts().tabs.mapIndexed { i, tab ->
+        tab.copy(current = i == index, done = !plan.answers[i].isNullOrEmpty() || tab.done)
+    }
+    val move: StepTap = { i, _ -> change { plan.go(i, android.os.SystemClock.elapsedRealtime()) } }
+    Column {
+        QuestionSteps(live.shownParts().copy(tabs = tabs), move)
+        if (step == null) {
+            Text("Review your answers", color = Palette.Ink)
+            plan.ask.steps.forEachIndexed { i, question ->
+                Text(question.question)
+                Text(plan.answers[i]?.joinToString(", ") ?: "Not answered")
+            }
+            Button(enabled = plan.ask.steps.indices.all { !plan.answers[it].isNullOrEmpty() },
+                onClick = { change { plan.submit() } }) { Text("Submit answers") }
+        } else {
+            Text(step.question, color = Palette.Ink)
+            val selected = plan.answers[index].orEmpty()
+            step.options.forEachIndexed { row, option ->
+                TextButton(onClick = {
+                    change {
+                        if (step.multi) {
+                            val before = plan.answers[index].orEmpty()
+                            val wanted = if (option.label in before) before - option.label else before + option.label
+                            plan.checks(index, step.options.map { it.label }.filter { it in wanted })
+                        } else plan.choose(index, row, android.os.SystemClock.elapsedRealtime())
+                    }
+                }) { Text((if (option.label in selected) "✓ " else "") + option.label) }
+                option.note?.let { Text(it, color = Palette.Muted) }
+            }
+            var text by remember(plan, index) { mutableStateOf("") }
+            OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Type an answer") })
+            if (text.isNotBlank()) Button(onClick = { change { plan.type(index, text) } }) { Text("Use this answer") }
+        }
+        QuestionBacktrackRow(live.copy(parts = live.shownParts().copy(tabs = tabs)), false, move, null)
     }
 }
