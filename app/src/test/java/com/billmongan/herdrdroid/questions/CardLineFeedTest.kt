@@ -223,6 +223,29 @@ class CardLineFeedTest {
         assertEquals(2, feed.line(key).openableCount())
     }
 
+    @Test fun aSecondQueueRowWithTheSameWordsIsItsOwnOpenCard() {
+        val feed = feed()
+        val a = CardQueue("qn|srv|QN-00000006|pqr", since = 1, blocks = false, title = "Ship it?")
+        val b = CardQueue("qn|srv|QN-00000007|stu", since = 2, blocks = false, title = "Ship it?")
+        assertTrue(feed.fileQueue(key, listOf(a)))
+        val first = feed.line(key).open()!!
+        assertTrue(feed.answer(key, first.identity, first.generation, pick = "yes"))
+        // A different request under the same words is a second question, never a join on the first one.
+        assertTrue(feed.fileQueue(key, listOf(b)))
+        assertEquals(1, feed.line(key).openableCount())
+        assertEquals(b.identity, feed.line(key).shown()?.identity)
+        assertEquals(CardSource.QUEUE, feed.line(key).shown()?.source)
+    }
+
+    @Test fun twoOpenQueueRowsWithTheSameWordsAreTwoCards() {
+        val feed = feed()
+        val a = CardQueue("qn|srv|QN-00000008|vwx", since = 1, blocks = false, title = "Ship it?")
+        val b = CardQueue("qn|srv|QN-00000009|yza", since = 2, blocks = false, title = "Ship it?")
+        assertTrue(feed.fileQueue(key, listOf(a, b)))
+        assertEquals(2, feed.line(key).openableCount())
+        assertEquals(setOf(a.identity, b.identity), identities(feed, key).toSet())
+    }
+
     @Test fun aHoldsWorkQueueCardSortsFirstAndAPrivateOneHasNoWordsInItsIdentity() {
         val feed = feed()
         feed.fileQueue(key, listOf(
