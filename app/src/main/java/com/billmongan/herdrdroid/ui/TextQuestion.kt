@@ -789,7 +789,8 @@ internal const val TEXT_QUESTION_SETTLE_MS = 3_000L
  * a message is on its way. [readScreen] reads the pane again before a reply goes out.
  */
 @Composable
-internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?, items: List<Item>?, screen: String, readScreen: suspend () -> Unit) {
+internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?, items: List<Item>?, screen: String,
+    waiting: com.billmongan.herdrdroid.ProseWait? = null, readScreen: suspend () -> Unit) {
     val agent = canonicalAgent(vm.pane(paneId)?.agent.orEmpty())
     // hd236 B4: herdr still names the session the pane was in before a restart, so the log's last
     // sentence belongs to a session the running process no longer writes. It is never a question.
@@ -825,20 +826,19 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
     // An agent that is asked for its recommendation starts a turn and often repeats its question at the end of it. Its card stays through both.
     var shown by remember(paneId) { mutableStateOf<String?>(null) }
     val again = q != null && TextQuestion.key(q.question) == shown
-    val ready = q != null && (q.message == settled || again)
+    // 2.3.24: an older question is the open card of this pane's line ([waiting]); the newest one waits behind it.
+    val older = waiting != null && q != null && TextQuestion.key(waiting.question.question) != TextQuestion.key(q.question)
+    val ready = q != null && !older && (q.message == settled || again)
     // 2.3.0: the agent went on, and what it asked before still waits.
-    val before = if (ready) null else vm.pane(paneId)?.let { p -> vm.prose.of(server, p.copy(status = status ?: p.status)) }?.takeIf { w ->
+    val before = if (ready) null else if (older) waiting else vm.pane(paneId)?.let { p -> vm.prose.of(server, p.copy(status = status ?: p.status)) }?.takeIf { w ->
         // Waiting on you can read a finished turn before Chat refills its log after compaction.
         // A local reply to this very message wins while the shared reader catches up.
         if (q != null) TextQuestion.key(w.question.question) == shown
-        else {
-            val key = w.mark.substringAfter('/')
-            val at = items?.indexOfLast { it is TextItem && it.key == key } ?: -1
-            !staleSession && (at < 0 || items.orEmpty().drop(at + 1).none(TextQuestion::saidByYou))
-        }
+        // 2.3.24 (the user: "That question card disappeared when I sent my other message"): only its own answer ends it.
+        else !staleSession && !TextQuestion.ownAnswerInLog(items.orEmpty(), w.question)
     }
     if (vm.prose.checking(server, paneId)) return
-    if (ready && (q!!.message == repliedTo || vm.prose.dismissed(server, paneId, q, item) || vm.replyOnItsWay(paneId, items.takeIf { fromLog }))) return
+    if (ready && (q!!.message == repliedTo || vm.prose.dismissed(server, paneId, q, item) || vm.replyOnItsWay(paneId, q, items.takeIf { fromLog }))) return
     val card = (if (ready) q else before?.question) ?: return
     val kept = before ?: vm.pane(paneId)?.let { vm.prose.of(server, it) }
         ?.takeIf { it.draft.isNotBlank() && card.sameAsk(it.question) }
@@ -881,13 +881,13 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
 }
 
 /**
- * A message of yours is on its way to [paneId] that may answer the open question. One sent before the question was asked
+ * A message of yours is on its way to [paneId] that answers [q] by its name (2.3.24: any other leaves the card). One sent before the question was asked
  * (2.2.33) is no answer to it: a row the log never matched hid the card of every question for a quarter of an hour.
  * [items]: the log the question is in, or null when it was read from the screen.
  */
-private fun AppViewModel.replyOnItsWay(paneId: String, items: List<Item>?): Boolean {
+private fun AppViewModel.replyOnItsWay(paneId: String, q: TextQuestion, items: List<Item>?): Boolean {
     val asked = items?.lastOrNull { it is TextItem }?.let { transcriptLogTimes[it.key] }?.plus(hostOffsetMs())
-    return pendingFor(paneId).any { (_, at) -> asked == null || at >= asked }
+    return pendingFor(paneId).any { (text, at) -> (asked == null || at >= asked) && TextQuestion.namesIt(q, text) }
 }
 
 /**
