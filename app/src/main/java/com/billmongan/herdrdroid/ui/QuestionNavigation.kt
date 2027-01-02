@@ -8,6 +8,8 @@ import androidx.compose.runtime.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import com.billmongan.herdrdroid.AnswerPlan
+import com.billmongan.herdrdroid.returnedPicks
+import com.billmongan.herdrdroid.savedWords
 import com.billmongan.herdrdroid.driveQuestions
 import com.billmongan.herdrdroid.store.KeyWorker
 import com.billmongan.herdrdroid.tickState
@@ -56,7 +58,15 @@ internal fun QuestionNavigation(
     if (present != null && matching == null && !run.driving && present.returned.isEmpty() && !present.finished) {
         LaunchedEffect(present, identity, log) { present.fail("The question or connection changed. Check the live question.") }
     }
-    if (present == null && run.saved.isNotEmpty()) SelectionContainer { Text("Kept on this phone: " + run.saved) }
+    if (present == null && run.saved.isNotEmpty()) {
+        val saved = run.saved
+        LaunchedEffect(saved, ready, log, identity, index) {
+            if (ready && log != null && index != null && run.plan == null && !run.driving) {
+                run.plan = returnedPicks(saved, log, identity, index)
+            }
+        }
+        SelectionContainer { Text("Kept on this phone: " + savedWords(saved)) }
+    }
     if (present != null && present.returned.isNotEmpty()) {
         Text(present.returned)
         SelectionContainer { Text(present.words()) }

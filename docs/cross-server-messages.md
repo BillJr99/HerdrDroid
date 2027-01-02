@@ -29,7 +29,7 @@ If the phone cannot verify the source or identify the destination, the card expl
 
 ### Messages queued in Claude
 
-When Claude takes a message into its queue during a turn, the source chat says **Queued for**. The delivery line changes to **Message sent to** when the phone sees Claude take it. Open the destination chat to see the queue in order, including messages typed at the terminal. Long-press a row for **Send immediately** or **Remove**. Send immediately asks before sending the whole queue. If the queue changed or Claude folded the text, the phone refuses the key.
+When Claude takes a message into its queue during a turn, the source chat says **Queued for**. If the destination is scrolled back or the phone cannot read the queue, the line says **not confirmed yet**. The delivery line changes to **Message sent to** when the phone sees Claude take it. Open the destination chat to see the queue in order, including messages typed at the terminal. Long-press a row for **Send immediately** or **Remove**. Send immediately asks before sending the whole queue. If the queue changed or Claude folded the text, the phone refuses the key.
 
 ### Delivered without asking (2.2.19)
 

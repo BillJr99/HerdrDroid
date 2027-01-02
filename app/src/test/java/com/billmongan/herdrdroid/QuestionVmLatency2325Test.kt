@@ -54,10 +54,11 @@ class QuestionVmLatency2325Test {
         }
     }
 
-    private fun exercise(screen: String, logged: List<LoggedQuestion> = questions,
+    private fun exercise(screen: String, logged: List<LoggedQuestion> = questions, restart: Boolean = false,
                          test: (Link, AppViewModel.CardTarget, Prompt, StructuredQuestion) -> Unit) {
         val f = SuccessiveCardAnswerTest.Fixture("claude", screen)
         try {
+            if (restart) f.status(Status.NEEDS_YOU, sessionId = "same-session")
             f.foreground(true)
             f.reconnected()
             f.vm.holdReconnectForTest()
@@ -67,7 +68,7 @@ class QuestionVmLatency2325Test {
             val target = checkNotNull(f.vm.cardTarget("p1"))
             val pane = target.pane
             f.vm.claudeAskTail.entries["fixture" to "p1"] =
-                ClaudeAskTail.Entry(Occupant.of(pane), pane.namedSession, target.connection).apply { ask = LoggedAsk(logged) }
+                ClaudeAskTail.Entry(Occupant.of(pane), pane.namedSession, target.connection).apply { ask = LoggedAsk(logged); if (restart) callId = "original" }
             val ask = (f.vm.logQuestionState("fixture", "p1", "claude") as LogQuestionState.Open).question
             test(link, target, f.shown(), ask)
         } finally {
@@ -110,6 +111,86 @@ class QuestionVmLatency2325Test {
             assertEquals(1, run.plan?.remote)
         }
     }
+
+    @Test fun reopenShowsUnsentPicksButDoesNotStartAnAnswer() {
+        val seal = DraftSeal.seal
+        val open = DraftSeal.open
+        DraftSeal.seal = { it.reversedArray() }
+        DraftSeal.open = { it.reversedArray() }
+        try {
+            exercise(dialog().screen(), restart = true) { link, target, prompt, ask ->
+                val plan = AnswerPlan(ask, listOf(target.connection, Occupant.of(target.pane)), 0)
+                plan.checks(0, colors.take(2))
+                val run = QuestionRun().also { it.plan = plan }
+                link.block = CompletableDeferred()
+                rule.runOnUiThread { link.fixture.vm.driveQuestions(run, target, prompt) }
+                assertTrue(run.driving)
+                assertTrue(link.fixture.sent.isEmpty())
+            }
+            exercise(dialog().screen(), restart = true) { link, target, prompt, _ ->
+                val vm = link.fixture.vm
+                rule.setContent {
+                    QuestionNavigation(vm, target.server, target.pane, prompt, false,
+                        { _, _ -> error("Unexpected navigation") }, target) {}
+                }
+                rule.onNodeWithText("Send again").assertExists()
+                rule.onNodeWithText("Red, Green", substring = true).assertExists()
+                val run = vm.questionRuns.getValue("fixture" to "p1")
+                assertFalse(run.owns)
+                assertEquals(colors.take(2), run.plan?.answers?.get(0))
+                assertEquals(0, link.batches)
+                assertTrue(link.fixture.sent.isEmpty())
+                vm.claudeDraftStore.clear("fixture", "p1")
+            }
+        } finally {
+            DraftSeal.seal = seal
+            DraftSeal.open = open
+        }
+    }
+
+    @Test fun queuedSubmitReportsProgressThenReturnsPicksOnChangedQuestion() =
+        exercise(dialog().screen()) { link, target, prompt, ask ->
+            val vm = link.fixture.vm
+            val blocked = CompletableDeferred<Unit>()
+            link.block = blocked
+            val binding = listOf(target.connection, Occupant.of(target.pane), prompt.shownParts().tabs.map { it.title })
+            val plan = AnswerPlan(ask, binding, 0).apply {
+                checks(0, colors.take(3))
+                go(1, 0)
+                choose(1, 0, 100)
+            }
+            val run = QuestionRun().also { it.plan = plan }
+            vm.questionRuns["fixture" to "p1"] = run
+            rule.setContent {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    QuestionNavigation(vm, target.server, target.pane, prompt, false, { _, _ -> }, target) {}
+                }
+            }
+            rule.onNodeWithText("Submit answers").performScrollTo()
+            rule.mainClock.autoAdvance = false
+            rule.onNodeWithText("Submit answers").performClick()
+            rule.mainClock.advanceTimeBy(1900)
+            val progress = "0 of 2 answers sent"
+            rule.onNodeWithText("Sending your answers to", substring = true).assertExists()
+            rule.onNodeWithText(progress).assertDoesNotExist()
+            assertTrue(plan.submitting && run.driving)
+            assertEquals(1, link.reads)
+            rule.mainClock.advanceTimeBy(200)
+            rule.onNodeWithText(progress).assertExists()
+            link.fixture.frame = dialog().screen().replace("Which colors?", "Which shades?")
+            assertNotEquals(dialog().screen(), link.fixture.frame)
+            rule.runOnUiThread { blocked.complete(Unit) }
+            link.fixture.drainWithTime { !run.driving }
+            rule.mainClock.advanceTimeBy(80)
+            assertEquals(0, link.batches)
+            assertTrue(link.fixture.sent.isEmpty())
+            assertFalse(plan.submitting || plan.finished)
+            assertTrue(plan.returned.isNotEmpty())
+            assertEquals(mapOf(0 to colors.take(3), 1 to listOf("Large")), plan.answers)
+            rule.onNodeWithText(plan.returned).assertExists()
+            rule.onNodeWithText(plan.words()).assertExists()
+            rule.onNodeWithText(progress).assertDoesNotExist()
+        }
 
     private fun send(link: Link, target: AppViewModel.CardTarget, shown: Prompt, plan: AnswerPlan) {
         val vm = link.fixture.vm

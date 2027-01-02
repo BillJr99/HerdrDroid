@@ -10,7 +10,7 @@ import kotlinx.coroutines.*
 internal fun AppViewModel.driveQuestions(run: QuestionRun, target: AppViewModel.CardTarget, original: Prompt) {
     val plan = run.plan ?: return
     val lane = target.server to target.pane.id
-    val words = plan.words()
+    val words = if (plan.answers.isEmpty()) "" else plan.savedPicks()
     if (words.isNotEmpty()) KeyWorker.save { claudeDraftStore.put(lane.first, lane.second, words) }
     if (run.driving || plan.queue.isEmpty() || plan.returned.isNotEmpty()) return
     val owner = current?.id

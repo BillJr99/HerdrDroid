@@ -17,6 +17,11 @@ import com.billmongan.herdrdroid.herdr.stepIdentity
  */
 internal fun AppViewModel.logQuestionState(serverId: String?, paneId: String, agent: String?): LogQuestionState {
     if (!StructuredQuestions.isStructuredAgent(agent)) return LogQuestionState.Unavailable
+    fun tail(ask: com.billmongan.herdrdroid.herdr.LoggedAsk): LogQuestionState.Open {
+        val id = (serverId ?: current?.id)?.let { claudeAskTail.entries[it to paneId]?.callId }?.takeIf { it.isNotBlank() }
+        val question = StructuredQuestions.fromClaudeAsk(id ?: "tail:$paneId", ask, open = true)
+        return LogQuestionState.Open(question.copy(realCallId = id != null), atSessionEnd = true)
+    }
     val isOpenPane = serverId == current?.id && transcriptPane == paneId
     if (isOpenPane) {
         val logReadable = transcriptState == TranscriptMode.ON && !transcriptSaved && !transcriptGaveUp &&
@@ -28,10 +33,7 @@ internal fun AppViewModel.logQuestionState(serverId: String?, paneId: String, ag
             // fall back to the isolated ask-tail read when the log has no newer answered call.
             if (agent.equals("claude", true) && (state as? LogQuestionState.Clear)?.lastAnswered == null) {
                 cachedClaudeAskTail(serverId, paneId)?.let { ask ->
-                    return LogQuestionState.Open(
-                        StructuredQuestions.fromClaudeAsk("tail:$paneId", ask, open = true),
-                        atSessionEnd = true,
-                    )
+                    return tail(ask)
                 }
             }
             return state
@@ -39,10 +41,7 @@ internal fun AppViewModel.logQuestionState(serverId: String?, paneId: String, ag
     }
     if (agent.equals("claude", true)) {
         cachedClaudeAskTail(serverId, paneId)?.let { ask ->
-            return LogQuestionState.Open(
-                StructuredQuestions.fromClaudeAsk("tail:$paneId", ask, open = true),
-                atSessionEnd = true,
-            )
+            return tail(ask)
         }
     }
     return LogQuestionState.Unavailable

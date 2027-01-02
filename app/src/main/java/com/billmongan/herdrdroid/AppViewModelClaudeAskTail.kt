@@ -18,6 +18,7 @@ internal class ClaudeAskTail {
         var reading = false
         var retryAt = 0L
         var ask: LoggedAsk? = null
+        var callId: String? = null
 
         fun matches(pane: Pane?, active: Any?) = connection === active && pane != null &&
             occupant == Occupant.of(pane) && session == pane.namedSession
@@ -97,7 +98,9 @@ internal fun AppViewModel.refreshClaudeAskTail(serverId: String, paneId: String,
         }
         if (read?.ok != true) return@launch
         entry.misses = 0
-        if (entry.ask != ask) {
+        val callId = call?.opt("id") as? String
+        if (entry.ask != ask || entry.callId != callId) {
+            entry.callId = callId
             entry.ask = ask
             onLoaded()
         }

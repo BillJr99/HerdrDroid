@@ -1472,7 +1472,7 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 ### 2.3.25
 
-- **Claude questions.** In Chat and Waiting for you, move between known questions and pick answers while the terminal catches up. Review your choices and tap **Submit answers** once. The app waits for Claude to show those same answers before it submits. If the question changes or the connection drops, check the saved choices on your phone. After a restart the app keeps draft text and waits for you to answer again.
+- **Claude questions.** In Chat and Waiting for you, move between known questions and pick answers while the terminal catches up. Review your choices and tap **Submit answers** once. The app waits for Claude to show those same answers before it submits. If the question changes or the connection drops, check the saved choices on your phone. After a restart, tap **Send again** to use a saved answer on the same question in the same session. If the app cannot verify the match, you can still copy the text.
 
 - **Claude’s queue.** Open the destination chat to see queued messages from other agents and the terminal. Long-press a row for **Send immediately** or **Remove**. The app checks the session and the full queue again before acting.
 - **Cross-server messages.** Tap the delivery line to read the message. The delivery notice closes on its own. Questions and failed sends keep their cards.
