@@ -211,7 +211,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
             val headBeforeColon = ask.said.substringBefore(':', "")
             val yesNoHead = ':' in ask.said && YES_NO.containsMatchIn(headBeforeColon) && !EITHER_OR.containsMatchIn(headBeforeColon)
             val yesNo = yesNoHead || (YES_NO.containsMatchIn(ask.said) || VERB_FIRST.containsMatchIn(ask.said)) && !EITHER_OR.containsMatchIn(ask.said)
-            val questions = earlier(blocks.dropLast(1)) + asked.map { it.text }
+            // The same question twice in one message is one question.
+            val questions = (earlier(blocks.dropLast(1)) + asked.map { it.text }).distinct()
             // 2.2.33: a list above answers the question only when the words point at it, or it is numbered and they offer no "or".
             // What was done stands above "What next?", so [NEXT] does not count here.
             val listed = above != null && PICKS.containsMatchIn(ask.said) &&
@@ -548,11 +549,14 @@ internal data class TextQuestion(val message: String, val question: String, val 
          */
         internal fun openInLog(items: List<Item>, over: Boolean, agent: String? = null): Open? {
             if (agentsOnly(items)) return null
-            val session = items.thisSession()
-            val log = session.let { it.drop(it.indexOfLast(::saidByYou) + 1) }.filterNot { it is NoteItem || it is ThinkItem }
+            val raw = items.thisSession().let { it.drop(it.indexOfLast(::saidByYou) + 1) }
+            // Thinking never splits a message; a note does.
+            val log = raw.filterNot { it is ThinkItem }
             for (end in log.indices.reversed()) {
                 val text = log[end] as? TextItem ?: continue
-                val next = log.getOrNull(end + 1)
+                val at = raw.indexOfFirst { it === text }
+                // The border after this text: the next item that is not a note.
+                val next = (at + 1..raw.lastIndex).firstOrNull { raw[it] !is NoteItem }?.let { raw[it] }
                 if (!(text.ends || next is UserItem || next == null && over)) continue
                 val q = of(messageAt(log, end), agent)?.let { enrichFromLog(it, log, end) } ?: continue
                 if (q.waits) return Open(q, text.key, moved = next != null || !over)
@@ -588,9 +592,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
             }
         }
 
-        /** 2.3.0: whether [screen] shows a message of yours under [q], or anywhere when [q] has left the screen. */
-        internal fun answeredOnScreen(screen: String, agent: String?, q: TextQuestion): Boolean {
-            val rows = stripAnsi(withoutInputBox(screen, agent)).lines()
+        /** The row under the last place the agent asks [q], or 0 when none of [rows] has it. */
+        private fun lastAskRow(rows: List<String>, q: TextQuestion): Int {
             val ask = key(q.question).takeLast(40)
             val said = StringBuilder()
             var after = 0
@@ -603,15 +606,29 @@ internal data class TextQuestion(val message: String, val question: String, val 
                 said.append(key(row))
                 if (said.indexOf(ask, maxOf(0, from - ask.length + 1)) >= 0) after = i + 1
             }
+            return after
+        }
+
+        /** 2.3.0: whether [screen] shows a message of yours under [q], or anywhere when [q] has left the screen. */
+        internal fun answeredOnScreen(screen: String, agent: String?, q: TextQuestion): Boolean {
+            val rows = stripAnsi(withoutInputBox(screen, agent)).lines()
+            val after = lastAskRow(rows, q)
             return rows.drop(after).any { SAID_BY_YOU.containsMatchIn(it) && !NOT_AN_ANSWER.containsMatchIn(it) }
         }
 
-        /** 2.3.0: the answer to a question the agent has moved on from, which has to say what it answers. */
-        internal fun named(q: TextQuestion, answer: String): String {
-            if (q.questions.size > 1) return "Answers to your earlier questions:\n$answer"
-            val ask = redactCommandText(q.question.replace("**", "").replace("`", "").replace('"', '\'')).trim()
-            return "Answer to your question \"${if (ask.length <= NAMED_MAX) ask else ask.take(NAMED_MAX).trimEnd() + "…"}\": $answer"
+        private fun namedHead(q: TextQuestion): String {
+            if (q.questions.size <= 1) {
+                val ask = redactCommandText(q.question.replace("**", "").replace("`", "").replace('"', '\'')).trim()
+                val shown = if (ask.length <= NAMED_MAX) ask else ask.take(NAMED_MAX).trimEnd() + "…"
+                return "Answer to your question \"" + shown + "\": "
+            }
+            val first = redactCommandText(q.questions.first().replace("**", "").replace("`", "").replace('"', '\'')).trim()
+            val shown = if (first.length <= NAMED_MAX) first else first.take(NAMED_MAX).trimEnd() + "…"
+            return "Answers to your earlier questions (first: \"" + shown + "\"):\n"
         }
+
+        /** 2.3.0: the answer to a question the agent has moved on from, which has to say what it answers. */
+        internal fun named(q: TextQuestion, answer: String): String = namedHead(q) + answer
         private const val NAMED_MAX = 140
 
         private val MESSAGE_MARKS = setOf("●", "⏺", "•")
@@ -673,12 +690,17 @@ internal data class TextQuestion(val message: String, val question: String, val 
 
         /**
          * The paragraph that asks on [now] stands in the message of [q], whole or without its start, which may be above the screen.
-         * It may have more in front only when the card itself was read from such a cut screen.
+         * It may have more in front when the card itself was read from such a cut screen, and (2.3.24) when the agent asks the
+         * very same again under a few words that name nothing harmful: "One question is still open. Would you like ...?"
+         * Words in front that could do harm were not on the card, cut or not, so its tap does not go.
+         * A short one ("Should I proceed?") does not say what it is about, so words in front can make it another question.
          */
         private fun sameParagraph(q: TextQuestion, now: TextQuestion): Boolean {
             if (differentDestinations(paragraphOf(q), paragraphOf(now))) return false
             val fresh = plain(paragraphOf(now), q)
-            return fresh in plain(q.message, q) || q.clipped && fresh.endsWith(plain(paragraphOf(q), q))
+            val asked = plain(paragraphOf(q), q)
+            return fresh in plain(q.message, q) || fresh.endsWith(asked) &&
+                (q.clipped || asked.length >= 40 && aboutOf(q) == null) && !com.billmongan.herdrdroid.couldHarm(aboutOf(now).orEmpty())
         }
         /** [text] of the message of [q], from the log or a screen, without what only one of the two draws. The log has a link as [text](address), and Codex draws the address after the text. */
         private fun plain(text: String, q: TextQuestion): String = evened(LINE_START.replace(text, "")).filterNot { it in DRAWN }
@@ -699,6 +721,31 @@ internal data class TextQuestion(val message: String, val question: String, val 
         /** 2.3.5: you wrote after the message that asks [q]. */
         internal fun answeredInLog(items: List<Item>, q: TextQuestion): Boolean =
             items.drop(items.indexOfLast { it is TextItem && asksIn(it.text, q) } + 1).any(::saidByYou)
+
+        /** 2.3.24: [text] is the answer that names [q] in front ([named]), which is what the app sends for a card. */
+        internal fun namesIt(q: TextQuestion, text: String): Boolean = text.startsWith(namedHead(q))
+
+        /**
+         * 2.3.24: [screen] shows your answer to [q], under the last place it is asked: the one that names it, or [sent],
+         * the very words that are about to go, right under the question (a send that arrived and was not confirmed).
+         * Any other message of yours leaves the card.
+         */
+        internal fun ownAnswerOnScreen(screen: String, agent: String?, q: TextQuestion, sent: List<String> = emptyList()): Boolean {
+            val rows = stripAnsi(withoutInputBox(screen, agent)).lines()
+            val head = lastAskRow(rows, q)
+            val under = rows.drop(head)
+            if (key(named(q, "")) in key(under.joinToString(""))) return true
+            if (head == 0 || sent.isEmpty()) return false
+            val first = under.firstOrNull { SAID_AFTER.containsMatchIn(it) || SAID_BY_YOU.containsMatchIn(it) } ?: return false
+            return SAID_BY_YOU.containsMatchIn(first) && first.trimStart(' ', '┃', '│', '▌', '❯', '›', '>').trim() in sent
+        }
+
+        /** 2.3.24: you answered [q] in the log after its last asking: with the answer that names it, or [sent], what its card sent. */
+        internal fun ownAnswerInLog(items: List<Item>, q: TextQuestion, sent: String? = null): Boolean {
+            val named = key(named(q, ""))
+            val asked = items.indexOfLast { it is TextItem && asksIn(it.text, q) }
+            return items.drop(maxOf(asked, -1) + 1).any { it is UserItem && saidByYou(it) && (named in key(it.text) || sent != null && it.text.trim() == sent.trim()) }
+        }
 
         /** 2.3.5: [now] has the paragraph of [q], or only the end of it. */
         internal fun showsPartOf(q: TextQuestion, now: TextQuestion): Boolean = evened(paragraphOf(q)).endsWith(evened(paragraphOf(now)))
@@ -747,7 +794,8 @@ internal const val TEXT_QUESTION_SETTLE_MS = 3_000L
  * a message is on its way. [readScreen] reads the pane again before a reply goes out.
  */
 @Composable
-internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?, items: List<Item>?, screen: String, readScreen: suspend () -> Unit) {
+internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?, items: List<Item>?, screen: String,
+    waiting: com.billmongan.herdrdroid.ProseWait? = null, readScreen: suspend () -> Unit) {
     val agent = canonicalAgent(vm.pane(paneId)?.agent.orEmpty())
     // hd236 B4: herdr still names the session the pane was in before a restart, so the log's last
     // sentence belongs to a session the running process no longer writes. It is never a question.
@@ -783,20 +831,19 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
     // An agent that is asked for its recommendation starts a turn and often repeats its question at the end of it. Its card stays through both.
     var shown by remember(paneId) { mutableStateOf<String?>(null) }
     val again = q != null && TextQuestion.key(q.question) == shown
-    val ready = q != null && (q.message == settled || again)
+    // 2.3.24: an older question is the open card of this pane's line ([waiting]); the newest one waits behind it.
+    val older = waiting != null && q != null && TextQuestion.key(waiting.question.question) != TextQuestion.key(q.question)
+    val ready = q != null && !older && (q.message == settled || again)
     // 2.3.0: the agent went on, and what it asked before still waits.
-    val before = if (ready) null else vm.pane(paneId)?.let { p -> vm.prose.of(server, p.copy(status = status ?: p.status)) }?.takeIf { w ->
+    val before = if (ready) null else if (older) waiting else vm.pane(paneId)?.let { p -> vm.prose.of(server, p.copy(status = status ?: p.status)) }?.takeIf { w ->
         // Waiting on you can read a finished turn before Chat refills its log after compaction.
         // A local reply to this very message wins while the shared reader catches up.
         if (q != null) TextQuestion.key(w.question.question) == shown
-        else {
-            val key = w.mark.substringAfter('/')
-            val at = items?.indexOfLast { it is TextItem && it.key == key } ?: -1
-            !staleSession && (at < 0 || items.orEmpty().drop(at + 1).none(TextQuestion::saidByYou))
-        }
+        // 2.3.24 (the user: "That question card disappeared when I sent my other message"): only its own answer ends it.
+        else !staleSession && !vm.prose.answeredIn(items, server, paneId, w.question)
     }
     if (vm.prose.checking(server, paneId)) return
-    if (ready && (q!!.message == repliedTo || vm.prose.dismissed(server, paneId, q, item) || vm.replyOnItsWay(paneId, items.takeIf { fromLog }))) return
+    if (ready && (q!!.message == repliedTo || vm.prose.dismissed(server, paneId, q, item) || vm.prose.repliedTo(server, paneId, q, item) || vm.replyOnItsWay(paneId, q, items.takeIf { fromLog }))) return
     val card = (if (ready) q else before?.question) ?: return
     val kept = before ?: vm.pane(paneId)?.let { vm.prose.of(server, it) }
         ?.takeIf { it.draft.isNotBlank() && card.sameAsk(it.question) }
@@ -821,7 +868,7 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
                 if (it) repliedTo = q.message
                 else if (repliedTo == q.message) repliedTo = null
                 // The list's row and the waiting mark go with the card, and come back with it.
-                if (it) vm.prose.answered(server, paneId) else if (pick != null) vm.prose.unanswered(server, paneId)
+                if (it) vm.prose.answered(server, paneId, q, item, text) else if (pick != null) vm.prose.unanswered(server, paneId, q, item)
             }
         }
     }
@@ -839,13 +886,13 @@ internal fun PaneTextQuestion(vm: AppViewModel, paneId: String, status: Status?,
 }
 
 /**
- * A message of yours is on its way to [paneId] that may answer the open question. One sent before the question was asked
+ * A message of yours is on its way to [paneId] that answers [q] by its name (2.3.24: any other leaves the card). One sent before the question was asked
  * (2.2.33) is no answer to it: a row the log never matched hid the card of every question for a quarter of an hour.
  * [items]: the log the question is in, or null when it was read from the screen.
  */
-private fun AppViewModel.replyOnItsWay(paneId: String, items: List<Item>?): Boolean {
+private fun AppViewModel.replyOnItsWay(paneId: String, q: TextQuestion, items: List<Item>?): Boolean {
     val asked = items?.lastOrNull { it is TextItem }?.let { transcriptLogTimes[it.key] }?.plus(hostOffsetMs())
-    return pendingFor(paneId).any { (_, at) -> asked == null || at >= asked }
+    return pendingFor(paneId).any { (text, at) -> (asked == null || at >= asked) && TextQuestion.namesIt(q, text) }
 }
 
 /**
@@ -907,8 +954,13 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
         if (!present()) return false
         if (!log) return TextQuestion.onScreen(paneText, agent)?.let(q::sameAsk) == true
         val latest = TextQuestion.inLog(transcriptItems, agent)
-        if (latest != null) return transcriptItems.lastOrNull { it is TextItem }?.key == item &&
-            if (retried) q.sameAsk(latest) else latest.message == q.message && !latest.forAgent
+        if (latest != null) {
+            // 2.3.24: the same question asked again, alone or under a lead-in, after an advice notice or a "!" line,
+            // is the same question: only the message's name in the log changed. Another question still does not match.
+            if (q.sameAsk(latest)) return true
+            return !retried && transcriptItems.lastOrNull { it is TextItem }?.key == item &&
+                latest.message == q.message && !latest.forAgent
+        }
         if (!allowProgress) return false
         val current = TextQuestion.openInLog(transcriptItems, pane(pane.id)?.atPrompt == true, agent)
         return current != null && current.item == item && q.sameAsk(current.question)
@@ -929,7 +981,7 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
                     checkedScreen = true
                     val shown = sanitizeLivePaneText(screen)
                     val drawn = TextQuestion.onScreen(shown, agent)
-                    val other = if (log && drawn?.waits != true) TextQuestion.answeredOnScreen(shown, agent, q)
+                    val other = if (log && drawn?.waits != true) TextQuestion.ownAnswerOnScreen(shown, agent, q, listOf(text))
                         else drawn == null || !q.sameAsk(drawn)
                     if (other || now.status == Status.NEEDS_YOU || detectPrompt(shown, blocked = false, agent = now.agent) != null) null
                     else if (open() || retry()) text else null

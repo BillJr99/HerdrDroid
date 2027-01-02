@@ -47,7 +47,9 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Stop Kiro's own working line reading as a draft in its pane."),
             WhatsNewItem("Stop Oh My Pi's shake meter and grey suggestion reading as a draft."),
             WhatsNewItem("Copy the text on the Draft in the pane card to the clipboard."),
+            WhatsNewItem("See a question once in Waiting for you."),
             WhatsNewItem("Next and Submit keep their names while your ticks are sent, and a second tap no longer cancels them."),
+            WhatsNewItem("A question card stays until you answer it from the card, and the agent asking the same question again is still the same card."),
         ),
     ),
     WhatsNewVersion(

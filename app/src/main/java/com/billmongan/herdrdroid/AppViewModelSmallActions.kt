@@ -2,6 +2,7 @@ package com.billmongan.herdrdroid
 
 import com.billmongan.herdrdroid.plugins.AppPlugin
 import com.billmongan.herdrdroid.herdr.AgentUpdates
+import com.billmongan.herdrdroid.herdr.drawsWholeQuestion
 import com.billmongan.herdrdroid.herdr.WhatsNewTarget
 import com.billmongan.herdrdroid.transcript.ToolItem
 import com.billmongan.herdrdroid.transcript.TranscriptRead
@@ -18,7 +19,8 @@ import com.billmongan.herdrdroid.ui.openFrom
  * (2.2.20). To read only. A null [screen] means the pane's latest one from [paneReader]. Only the
  * rows of the visible screen prove a question: one above them may be answered already.
  */
-internal fun AppViewModel.wholeQuestionFor(serverId: String?, paneId: String, screen: String?): com.billmongan.herdrdroid.herdr.LoggedQuestion? {
+internal fun AppViewModel.wholeQuestionFor(serverId: String?, paneId: String, screen: String?,
+    card: com.billmongan.herdrdroid.herdr.Prompt? = null): com.billmongan.herdrdroid.herdr.LoggedQuestion? {
     val items = cardItems(serverId, paneId) ?: return null
     val at = items.indexOfLast { it is ToolItem && com.billmongan.herdrdroid.herdr.loggedAskOf(it.input) != null }
     val call = items.getOrNull(at) as? ToolItem ?: return null
@@ -29,7 +31,11 @@ internal fun AppViewModel.wholeQuestionFor(serverId: String?, paneId: String, sc
     if (serverId != current?.id) return null
     val provingRows = if (screen == null) heldScreen(paneId) ?: return null
         else screenHeight(serverId ?: return null, paneId)?.let { screen.trimEnd().lines().takeLast(it).joinToString("\n") } ?: screen
-    return com.billmongan.herdrdroid.herdr.wholeQuestion(provingRows, ask)
+    val whole = com.billmongan.herdrdroid.herdr.wholeQuestion(provingRows, ask)
+    // hd-question-twice-0101: the card may already draw all of it (its own text and, for a structured dialog, the log's
+    // words); then the box would only repeat the question. Keep it when the card is missing or clips anything.
+    if (card != null && whole != null && card.drawsWholeQuestion(whole)) return null
+    return whole
 }
 
 /**

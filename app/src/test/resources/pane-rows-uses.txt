@@ -76,7 +76,7 @@ ui/AgentScreen.kt: .takeIf { it != logical || visibleTail == text }
 ui/AgentScreen.kt: Button(onClick = { confirmCtrlC = false; if (heldRows != null) vm.sendKeyOnceLive(paneId, heldRows, "ctrl+c") else vm.sendTerminalKeys(paneId, terminalFrame, "ctrl+c"); if (fullTerminal) follow.reopen() }) { Text("Interrupt") }
 ui/AgentScreen.kt: ChatView(displayTail, pending, liveSize, vm.readingFont, pendingAt = vm.lastSentAt,
 ui/AgentScreen.kt: LaunchedEffect(screenText, vm.transcriptItems, structured) {
-ui/AgentScreen.kt: PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
+ui/AgentScreen.kt: PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText, proseCards[cardShownIdentity]) { readScreen(paneId) }
 ui/AgentScreen.kt: TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured, focusedLine = terminalFocusedLine, place = cardPlace,
 ui/AgentScreen.kt: TerminalView(readingText, vm.terminalReadProblem, liveSize, history = terminalHistory,
 ui/AgentScreen.kt: com.billmongan.herdrdroid.herdr.claudeQuestionBehindDraft(screenText)
@@ -85,7 +85,7 @@ ui/AgentScreen.kt: else h.scrollback.display(readingText).rows.size.let { if (it
 ui/AgentScreen.kt: else if (openingPreview != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp), CHECKING_PANE)
 ui/AgentScreen.kt: else vm.questionCardFor(paneId, vm.cardParse(paneId, screenText)
 ui/AgentScreen.kt: if (!cardPlace.fills && (!termFollow || cardPlace.owner != null && !cardPlace.whole) && scrollingScreenText.isNotBlank()) {
-ui/AgentScreen.kt: if (!live && vm.paneReadProblem == null) PaneWholeQuestion(vm, paneId, screenText)
+ui/AgentScreen.kt: if (!live && vm.paneReadProblem == null) PaneWholeQuestion(vm, paneId, screenText, prompt)
 ui/AgentScreen.kt: if (heldRows != null) UpdatingChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
 ui/AgentScreen.kt: if (heldRows != null) {
 ui/AgentScreen.kt: vm.pasteTextOnceLive(paneId, heldRows, text, direct = pasteOnly,
@@ -132,13 +132,13 @@ ui/Glance.kt: Column(Modifier.fillMaxWidth().background(Palette.Card).padding(16
 ui/Glance.kt: Text(glanceNote(vm.connectNote, g.label, g.seenAt), color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("glance-note"))
 ui/Glance.kt: internal fun GlanceScreen(vm: AppViewModel, g: Glance, onServers: () -> Unit) {
 ui/ParserSelfCheckScreen.kt: else vm.prefetchedPaneText(paneId ?: "").orEmpty()
-ui/QuestionsScreen.kt: whole = { e -> vm.wholeQuestionFor(e.source.serverId, e.source.pane.id, null) },
+ui/QuestionsScreen.kt: whole = { e -> vm.wholeQuestionFor(e.source.serverId, e.source.pane.id, null, e.prompt) },
 ui/ViewPlaces.kt: else if (frozenRows == null || readingDialog != dialog) { frozenRows = live; readingDialog = dialog }
 ui/ViewPlaces.kt: fun terminalText(live: String, dialog: String?): String {
 ui/ViewPlaces.kt: if (terminalFollow.following || live.isBlank()) frozenRows = null
 ui/ViewPlaces.kt: private var frozenRows: String? = null
 ui/ViewPlaces.kt: return frozenRows ?: live
-ui/WholeQuestionView.kt: val whole = remember(screen, vm.transcriptItems) { if (screen.isBlank()) null else vm.wholeQuestionFor(vm.current?.id, paneId, screen) }
+ui/WholeQuestionView.kt: if (screen.isBlank()) null else vm.wholeQuestionFor(vm.current?.id, paneId, screen, card)
 # 2.3.1, "Search chats": only the pane list of the kept copy (ids, agents, folders, labels), to find the phone's chats of
 # a server that can't be reached after a restart (chat files are named by a hash). The line is the whole function and ends
 # in `.panes`: screens and their rows are dropped there, so none can be drawn, saved or sent by the caller, which only searches.
@@ -146,10 +146,10 @@ AppViewModelKeptScreens.kt: chatStore?.loadScreens(serverId)?.let { KeptScreens.
 AppViewModelKeptScreens.kt: val memScreen = paneReader.screens.get(serverId, memPane)
 AppViewModelKeptScreens.kt: k.glance = Glance(serverId, label, memPane, memScreen?.rows?.joinToString("\n").orEmpty(), memChat, null, seen)
 AppViewModelKeptScreens.kt: val file = if (held || store == null) null else withContext(Dispatchers.IO) { store.loadScreens(serverId)?.let { KeptScreens.decode(it, System.currentTimeMillis(), elapsed) } }
-AppViewModelSmallActions.kt: internal fun AppViewModel.wholeQuestionFor(serverId: String?, paneId: String, screen: String?): com.billmongan.herdrdroid.herdr.LoggedQuestion? {
+AppViewModelSmallActions.kt: internal fun AppViewModel.wholeQuestionFor(serverId: String?, paneId: String, screen: String?,
 AppViewModelSmallActions.kt: val provingRows = if (screen == null) heldScreen(paneId) ?: return null
 AppViewModelSmallActions.kt: else screenHeight(serverId ?: return null, paneId)?.let { screen.trimEnd().lines().takeLast(it).joinToString("\n") } ?: screen
-AppViewModelSmallActions.kt: return com.billmongan.herdrdroid.herdr.wholeQuestion(provingRows, ask)
+AppViewModelSmallActions.kt: val whole = com.billmongan.herdrdroid.herdr.wholeQuestion(provingRows, ask)
 WaitingPreview.kt: internal fun PaneScreen.savedQuestion(pane: Pane): Prompt? {
 WaitingPreview.kt: val raw = vm.chatStore?.loadScreens(server.id) ?: return@withContext emptyList()
 WaitingPreview.kt: val kept = KeptScreens.decode(raw, System.currentTimeMillis(), SystemClock.elapsedRealtime())
