@@ -14,6 +14,10 @@ internal fun StructuredStep.liveChoices(p: Prompt): List<Choice>? {
 
 /** One record per pane. Only a user tap starts a visit. */
 internal class QuestionRun {
+    var plan by mutableStateOf<AnswerPlan?>(null)
+    var saved by mutableStateOf("")
+    var driving = false
+    val owns get() = driving || plan?.queue?.isNotEmpty() == true
     var visits by mutableStateOf(emptyList<Int>())
     var origin = -1
     var expected: StructuredQuestion? = null
@@ -57,7 +61,10 @@ internal class AnswerPlan(val ask: StructuredQuestion, val binding: List<Any?>, 
 
     fun go(to: Int, now: Long) {
         if (advanced?.let { now - it in 0..50 && to > drawn } == true || to == drawn) return
-        queue = queue + AnswerVisit(drawn, to)
+        val last = queue.lastOrNull()
+        queue = if (last != null && last !== sent && last.at == drawn && last.to == drawn &&
+            last.answer != null && to == drawn + 1) queue.dropLast(1) + last.copy(to = to)
+            else queue + AnswerVisit(drawn, to)
         drawn = to
     }
 
@@ -74,6 +81,34 @@ internal class AnswerPlan(val ask: StructuredQuestion, val binding: List<Any?>, 
         advanced = now
     }
 
+    val submitting get() = queue.any { it.submit }
+    var finished by mutableStateOf(false)
+    var typed = emptySet<Int>()
+
+    fun checks(index: Int, selected: List<String>) {
+        val last = queue.lastOrNull()
+        if (last != null && last !== sent && last.at == index && last.to == index) queue = queue.dropLast(1)
+        answers = answers + (index to selected)
+        queue = queue + AnswerVisit(index, index, selected)
+    }
+
+    fun type(index: Int, text: String) {
+        if (text.isBlank() || index != drawn) return
+        typed = typed + index
+        answers = answers + (index to listOf(text))
+        drawn++
+        queue = queue + AnswerVisit(index, drawn, listOf(text), typed = true)
+    }
+
+    fun submit() {
+        if (!submitting && !finished && drawn == ask.steps.size && ask.steps.indices.all { !answers[it].isNullOrEmpty() })
+            queue = queue + AnswerVisit(drawn, drawn, submit = true)
+    }
+
+    fun words() = answers.toSortedMap().entries.joinToString("\n") { (i, values) ->
+        ask.steps[i].question + " " + values.joinToString(", ")
+    }
+
     fun start(): AnswerVisit? {
         if (sent != null || returned.isNotEmpty()) return null
         return queue.firstOrNull()?.also { sent = it }
@@ -81,6 +116,7 @@ internal class AnswerPlan(val ask: StructuredQuestion, val binding: List<Any?>, 
 
     fun confirm(op: AnswerVisit) {
         check(sent === op)
+        if (op.submit) finished = true
         remote = op.to
         op.answer?.let { confirmed = confirmed + (op.at to it) }
         queue = queue.drop(1)

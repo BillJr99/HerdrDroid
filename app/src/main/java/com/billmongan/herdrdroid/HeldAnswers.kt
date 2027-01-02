@@ -100,6 +100,7 @@ internal class HeldAnswer(
     var noPlace by mutableStateOf(false)
     /** The screen rows above the question when it was tapped, and the agent's open tool call then, if known. */
     var above: List<String>? = null
+    var provisional = false
     var call: String? = null
     /** The app saw this question close, so a prompt with the same words is a later one. */
     var closed = false
@@ -404,6 +405,11 @@ internal fun AppViewModel.questionClosed(server: String, pane: Pane, screen: Str
 /** Takes a tapped answer. A new one replaces one that still waits; one being sent can't be changed. */
 internal fun AppViewModel.giveAnswer(a: HeldAnswer, confirmed: Boolean = false) {
     val key = a.server to a.pane.id
+    if (questionRuns[key]?.owns == true) {
+        a.feedback(ANSWER_ALREADY_SENDING)
+        a.end(false)
+        return
+    }
     val old = heldAnswers[key]
     if (old == null && !confirmed && !a.batch && queueTick(a)) return
     if (old?.phase == AnswerPhase.SENDING) {
@@ -589,6 +595,7 @@ internal suspend fun AppViewModel.carryToWrite(
     var first = true
     var link: Any? = null
     while (true) {
+        if (questionRuns[a.server to a.pane.id]?.owns == true) return stopWith(ANSWER_ALREADY_SENDING)
         if ((rereading || awaitingMenu) && !sameVisit()) return stopWith(CURRENT_CARD_NOTE)
         if (stillQueued?.invoke() == false) return stopWith(CURRENT_CARD_NOTE)
         if (waited() > HOLD_MS) return stopWith(ANSWER_WAITED_TOO_LONG)

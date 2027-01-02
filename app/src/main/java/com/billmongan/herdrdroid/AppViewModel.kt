@@ -8136,7 +8136,7 @@ class AppViewModel internal constructor(
         else fleetStates[serverId]?.takeIf { it.error == null }?.panes?.singleOrNull { it.id == paneId }
 
     private fun beginAnswer(key: Pair<String, String>): Boolean {
-        if (key in answeringCards) return false
+        if (key in answeringCards || questionRuns[key]?.owns == true && answerAttempt.get()?.of?.provisional != true) return false
         answeringCards = answeringCards + key
         return true
     }
@@ -8818,6 +8818,7 @@ class AppViewModel internal constructor(
     internal val chatAnswerDrafts = androidx.compose.runtime.mutableStateMapOf<Pair<String?, String>, ChatAnswerDraft>()
 
     /** 2.3.10: a choice drafted for a later step of one structured call, keyed by its verified identity. */
+    internal val claudeDraftStore by lazy { ClaudeDraftStore(getApplication()) }
     internal val questionRuns = mutableMapOf<Pair<String, String>, QuestionRun>()
     internal val structuredStepDrafts = androidx.compose.runtime.mutableStateMapOf<com.billmongan.herdrdroid.herdr.StructuredStepIdentity, StructuredStepDraft>()
 
@@ -10980,7 +10981,7 @@ class AppViewModel internal constructor(
             // Shared picker: the highlight is trusted; the notification's button is app-owned only (L5).
             val choice = com.billmongan.herdrdroid.questions.recommendedChoice(prompt) ?: continue
             val target = e.target as? CardTarget ?: continue
-            if (answerInFlight(e.source.serverId, e.source.pane.id)) continue
+            if (answerInFlight(e.source.serverId, e.source.pane.id) || questionRuns[e.source.serverId to e.source.pane.id]?.owns == true) continue
             val current = questionsFeed.aggregator.entry(e.key) ?: continue
             if (current.generation != e.generation || current.prompt != prompt || current.state != e.state) continue
             timedDefaultAttempted = timedDefaultAttempted + (e.key to e.generation)
