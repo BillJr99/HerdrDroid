@@ -308,6 +308,20 @@ class ChosenAnswer235Test {
         assertEquals(listOf("Answer to your question \"Which one next?\": Review"), a.typed)
     }
 
+    /** Your answer from the chat went while this one was being refused: the card does not come back, or Answer all could send it twice. */
+    @Test fun aRefusedAnswerDoesNotBringBackACardThatTheChatAnswered() = adviceRig {
+        for (fromChat in listOf(false, true)) {
+            val w = waits(a, asks("Review", "Publish"))
+            var refuse: (String) -> Unit = {}
+            vm.prose.deliver = { _, _, later -> refuse = later; null }
+            assertTrue(tap(a, w, "Review"))
+            assertTrue("it ended with its answer", vm.prose.open().none { it.key == w.key })
+            if (fromChat) { vm.prose.unanswered(a.server.id, w.pane.id, w.question, null); waits(a, asks("Review", "Publish")); vm.prose.answered(a.server.id, w.pane.id, w.question, null, w.pick("Review").send) }
+            refuse(ProseQuestions.CHANGED)
+            assertEquals("answered from the chat: $fromChat", !fromChat, vm.prose.open().any { it.key == w.key })
+        }
+    }
+
     /** A screen that the app reads between its look and the write. */
     @Test fun aNewerScreenStopsTheWrite() = adviceRig {
         a.worker.frame = screen(asks("Review", "Publish"))
@@ -345,6 +359,8 @@ class ChosenAnswer235Test {
         val w = waits(a, ask)
         assertEquals("Yes" to "", out(w, "Yes", screen("One question is still open. $ask")))
         assertEquals(null to ProseQuestions.CHANGED, out(w, "Yes", screen("I would delete the backups too. $ask")))
+        val short = waits(b, "Should I proceed?")
+        assertEquals(null to ProseQuestions.CHANGED, out(short, "Yes", screen("Next is the garden shed. Should I proceed?")))
     }
 
     /** The log has marks, links and a heading that the screen draws otherwise. That is no change. */

@@ -162,11 +162,16 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         if (vm.locked || text.isBlank() || w.paneKey in sending || held[w.key]?.mark != w.mark) return ended(false)
         sending[w.paneKey] = true
         failures.remove(w.key)
+        /** What this send ended the card with, and whether it was refused since: a refusal can come before or after the end. */
+        var mine: Answered? = null
+        var refused = false
         fun back(why: String) {
+            refused = true
             record(w, if (why == UNSURE) typed[w.key] ?: text else text, if (why == UNSURE) com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED else com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT)
             if (why == CHANGED) {
                 // 2.3.24: refused at the send's own last look, when [answered] had ended the card already. Nothing went, so it is back.
-                if (answeredMarks[w.key]?.let { it.mark == w.mark && it.text == text } == true) {
+                // An answer that went from the chat meanwhile has its own mark, and keeps the card away.
+                if (mine != null && answeredMarks[w.key] === mine) {
                     answeredMarks.remove(w.key)
                     if (held[w.key] == null) held[w.key] = w
                 }
@@ -194,8 +199,11 @@ internal class ProseQuestions(private val vm: AppViewModel) {
                 catch (e: CancellationException) { throw e } catch (_: Exception) { "the computer couldn't be reached" }
             sending.remove(w.paneKey)
             if (why != null) back(why)
-            else answered(w, text) // also when its message was asked again meanwhile: [repliedTo] tells a later one apart
-            ended(why == null)
+            else if (!refused && held[w.key] != null) {
+                answered(w, text) // also when its message was asked again meanwhile: [repliedTo] tells a later one apart
+                mine = answeredMarks[w.key]
+            }
+            ended(!refused)
         }
         vm.refreshWaitingSummaryAndTile()
     }
