@@ -923,8 +923,13 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
         if (!present()) return false
         if (!log) return TextQuestion.onScreen(paneText, agent)?.let(q::sameAsk) == true
         val latest = TextQuestion.inLog(transcriptItems, agent)
-        if (latest != null) return transcriptItems.lastOrNull { it is TextItem }?.key == item &&
-            if (retried) q.sameAsk(latest) else latest.message == q.message && !latest.forAgent
+        if (latest != null) {
+            // 2.3.24: the same question asked again, alone or under a lead-in, after an advice notice or a "!" line,
+            // is the same question: only the message's name in the log changed. Another question still does not match.
+            if (q.sameAsk(latest)) return true
+            return !retried && transcriptItems.lastOrNull { it is TextItem }?.key == item &&
+                latest.message == q.message && !latest.forAgent
+        }
         if (!allowProgress) return false
         val current = TextQuestion.openInLog(transcriptItems, pane(pane.id)?.atPrompt == true, agent)
         return current != null && current.item == item && q.sameAsk(current.question)

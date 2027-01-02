@@ -131,8 +131,8 @@ internal class TypedProseCheck(private val w: ProseWait, private val text: Strin
             val open = TextQuestion.openInLog(items, pane.atPrompt, agent)
             // 2.3.24: nothing waits in the log any more, so this card is only late, and its answer still goes by name.
             if (!present() ||
-                open != null && (!w.question.sameAsk(open.question) ||
-                    pinned && w.mark != ProseQuestions.markOf(w.question, open.item)) ||
+                // 2.3.24: the same question asked again is the same question, whatever message in the log it ends.
+                open != null && !w.question.sameAsk(open.question) ||
                 TextQuestion.inLog(items, agent)?.let { it.waits && !w.question.sameAsk(it) } == true)
                 return null to ProseQuestions.CHANGED
         }
