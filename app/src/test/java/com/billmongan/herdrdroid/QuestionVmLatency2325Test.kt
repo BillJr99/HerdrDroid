@@ -178,6 +178,7 @@ class QuestionVmLatency2325Test {
             rule.onNodeWithText("Sending your answers to", substring = true).assertExists()
             rule.onNodeWithText(progress).assertDoesNotExist()
             assertTrue(plan.submitting && run.driving)
+            assertEquals(Status.WORKING, vm.shownStatus(target.pane.copy(status = Status.NEEDS_YOU), target.server))
             assertEquals(1, link.reads)
             rule.mainClock.advanceTimeBy(200)
             rule.onNodeWithText(progress).assertExists()
@@ -186,6 +187,7 @@ class QuestionVmLatency2325Test {
             rule.runOnUiThread { blocked.complete(Unit) }
             link.fixture.drainWithTime { !run.driving }
             rule.mainClock.advanceTimeBy(80)
+            assertEquals(Status.NEEDS_YOU, vm.shownStatus(target.pane.copy(status = Status.NEEDS_YOU), target.server))
             assertEquals(0, link.batches)
             assertTrue(link.fixture.sent.isEmpty())
             assertFalse(plan.submitting || plan.finished)

@@ -10,6 +10,7 @@ import kotlinx.coroutines.*
 internal fun AppViewModel.driveQuestions(run: QuestionRun, target: AppViewModel.CardTarget, original: Prompt) {
     val plan = run.plan ?: return
     val lane = target.server to target.pane.id
+    if (plan.submitting) answerStatusChanged(target.server, target.pane)
     val words = if (plan.answers.isEmpty()) "" else plan.savedPicks()
     if (words.isNotEmpty()) KeyWorker.save { claudeDraftStore.put(lane.first, lane.second, words) }
     if (run.driving || plan.queue.isEmpty() || plan.returned.isNotEmpty()) return
@@ -31,6 +32,7 @@ internal fun AppViewModel.driveQuestions(run: QuestionRun, target: AppViewModel.
                 }
                 plan.confirm(op)
                 if (op.submit) {
+                    submittedQuestions[lane] = target.pane to original
                     run.saved = ""
                     KeyWorker.save { claudeDraftStore.clear(lane.first, lane.second) }
                 }
@@ -42,6 +44,7 @@ internal fun AppViewModel.driveQuestions(run: QuestionRun, target: AppViewModel.
             plan.fail("Could not confirm the answer. Check Claude before trying again.")
         } finally {
             run.driving = false
+            if (plan.finished || plan.returned.isNotEmpty()) answerStatusChanged(target.server, target.pane)
             if (serverLive(target.server)) readAfter(target.server, target.pane.id)
         }
     }

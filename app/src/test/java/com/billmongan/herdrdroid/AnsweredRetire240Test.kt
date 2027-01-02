@@ -159,6 +159,10 @@ class AnsweredRetire240Test {
             vm.heldAnswers[b to there.id] = HeldAnswer(b, there, card, AnswerAct.Pick(choice), "Blue")
             assertEquals(AppViewModel.Health.UP, vm.healthFor(b)?.health)
             assertEquals(0, vm.openQuestionCount())
+            rig.a.ask("Q-2", tab = here.id)
+            rig.read()
+            assertEquals(Status.NEEDS_YOU, vm.shownStatus(here, a))
+            rig.send(rig.row("Q-2") to false)
             held.phase = AnswerPhase.HELD
             assertEquals(Status.NEEDS_YOU, vm.shownStatus(here, a))
             held.phase = AnswerPhase.DROPPED
@@ -187,9 +191,12 @@ class AnsweredRetire240Test {
             val key = "$server|${pane.id}"
             val was = checkNotNull(f.vm.questionsFeed.aggregator.entry(key))
             assertEquals(EntryState.READY, was.state)
+            f.showTerminalQuestionAlert(card)
+            assertTrue(f.terminalAlertIsShowing())
             f.afterSend = "> "
             val choice = card.choices.first()
             f.vm.giveAnswer(HeldAnswer(server, pane, card, AnswerAct.Pick(choice), choice.label, fromQuestions = true))
+            assertTrue(!f.terminalAlertIsShowing())
             f.drainUntil { !f.vm.answerInFlight(server, pane.id) }
             assertEquals(EntryState.ANSWERED, f.vm.questionsFeed.aggregator.entry(key)?.state)
             assertTrue(f.vm.visibleInboxQuestions().none { it.key == key && it.state == EntryState.READY })

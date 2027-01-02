@@ -558,13 +558,21 @@ class AppViewModel internal constructor(
                 if (link == Link.RECONNECTING) Health.CHECKING else Health.DOWN,
                 if (link == Link.RECONNECTING) linkProblem.orEmpty() else "Can't reach it", at,
             )
-            val list = panes
-            val need = list.count { it.status == Status.NEEDS_YOU && it.id !in paneDrafts }
-            val w = list.count { it.status == Status.WORKING }
-            return if (need > 0) ServerHealth(Health.NEEDS_YOU, "${needText(need)} · $w working", at)
-            else ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", at)
+            return paneHealth(serverId, panes, paneDrafts, at)
         }
-        return serverHealth[serverId]
+        val saved = serverHealth[serverId] ?: return null
+        val known = fleetStates[serverId]?.panes ?: serverPanes[serverId].orEmpty()
+        if (saved.health in setOf(Health.UP, Health.NEEDS_YOU) && known.any { submissionStatus(serverId, it) != null })
+            return paneHealth(serverId, known, serverPaneDrafts[serverId].orEmpty(), saved.at)
+        return saved
+    }
+
+    private fun paneHealth(server: String, list: List<Pane>, drafts: Set<String>, at: Long): ServerHealth {
+        val shown = list.map { it to shownStatus(it, server) }
+        val need = shown.count { (pane, status) -> status == Status.NEEDS_YOU && pane.id !in drafts }
+        val w = shown.count { it.second == Status.WORKING }
+        return if (need > 0) ServerHealth(Health.NEEDS_YOU, "${needText(need)} · $w working", at)
+            else ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", at)
     }
 
     // ---- 2.2.6 link diagnostics ----------------------------------------------------------------
@@ -1460,16 +1468,8 @@ class AppViewModel internal constructor(
             watched != null -> freshPeerDrafts.orEmpty()
             else -> emptySet()
         }
-        val effectiveNeedsYou = panes?.filter { it.status == Status.NEEDS_YOU && it.id !in confirmedDrafts }.orEmpty()
-        val h = when {
-            panes == null -> ServerHealth(Health.DOWN, "Can't reach it", now)
-            effectiveNeedsYou.isNotEmpty() ->
-                ServerHealth(Health.NEEDS_YOU, "${needText(effectiveNeedsYou.size)} · ${panes.count { it.status == Status.WORKING }} working", now)
-            else -> {
-                val w = panes.count { it.status == Status.WORKING }
-                ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", now)
-            }
-        }
+        val h = if (panes == null) ServerHealth(Health.DOWN, "Can't reach it", now)
+            else paneHealth(s.id, panes, confirmedDrafts, now)
         serverHealth = serverHealth + (s.id to h)
     }
 
@@ -7030,6 +7030,7 @@ class AppViewModel internal constructor(
     }
 
     private fun terminalAnswerStatus(pane: Pane, server: String?): Status? {
+        submissionStatus(server, pane)?.let { return it }
         if (server != current?.id || server == null) return null
         if (foreground) {
             terminalAnswerWatch(pane.id)?.takeIf { it.frame.source.pane.sameCardOccupant(pane) }?.status?.let { return it }
@@ -7820,7 +7821,7 @@ class AppViewModel internal constructor(
     /** Include agents that can ask while still working. Only confirmed questions appear. */
     internal fun questionSources(): List<com.billmongan.herdrdroid.questions.QuestionSource> =
         sessions().filterNot { it.pane.isProbe }.mapNotNull {
-            val waiting = it.waitsOnTerminal()
+            val waiting = it.waitsOnTerminal() || submissionStatus(it.server.id, it.pane) != null
             // An asynchronous question can still be queued after Codex finishes the turn.
             val queuedCodex = it.pane.agent.equals("codex", true) && it.status != Status.WORKING
             val checkingMuse = it.pane.agent.equals("muse", true) && it.pane.status == Status.NEEDS_YOU &&
@@ -8024,7 +8025,10 @@ class AppViewModel internal constructor(
     internal val questionsFeed by lazy { com.billmongan.herdrdroid.questions.QuestionsFeed(
         viewModelScope,
         sources = ::questionSources,
-        read = { src -> forWaiting(src, readQuestionSource(src)).also { if (it != null) waiting.preview.checked(src.key) } },
+        read = { src -> forWaiting(src, readQuestionSource(src)).also { read ->
+            if (read != null) waiting.preview.checked(src.key)
+            read?.prompt?.let { checkSubmitted(src.serverId, src.pane, it) }
+        } },
         cached = { src -> forWaiting(src, cachedQuestionRead(src)) },
         dropCached = { key -> cardCache.dropKey(key) },
         targetFor = { src -> questionTargetFor(src) },
@@ -8790,7 +8794,35 @@ class AppViewModel internal constructor(
 
     /** 2.3.10: a choice drafted for a later step of one structured call, keyed by its verified identity. */
     internal val claudeDraftStore by lazy { ClaudeDraftStore(getApplication()) }
-    internal val questionRuns = mutableMapOf<Pair<String, String>, QuestionRun>()
+    internal val questionRuns = androidx.compose.runtime.mutableStateMapOf<Pair<String, String>, QuestionRun>()
+    internal val submittedQuestions = androidx.compose.runtime.mutableStateMapOf<Pair<String, String>, Pair<Pane, Prompt>>()
+
+    internal fun answerStatusChanged(server: String, pane: Pane) {
+        val key = server to pane.id
+        if (submissionStatus(server, pane) == Status.WORKING) {
+            lastStatus[key] = Status.WORKING
+            alertJobs.remove(key)?.cancel()
+            alertOrigins.remove(key)
+            summaryOrigins.remove(key)
+            Notify.clear(getApplication<Application>(), server, pane.id)
+        }
+        val list = if (server == current?.id) panes else fleetStates[server]?.panes ?: serverPanes[server].orEmpty()
+        widgetSeen(server, list, complete = false)
+        refreshWaitingSummaryAndTile()
+    }
+
+    internal fun checkSubmitted(server: String, pane: Pane, live: Prompt) {
+        val key = server to pane.id
+        val sent = submittedQuestions.remove(key) ?: return
+        if (pane.sameCardOccupant(sent.first) && sameAsk(sent.second, live)) {
+            val plan = questionRuns[key]?.plan
+            if (plan?.finished == true) {
+                plan.finished = false
+                plan.fail("The question is still open. Check your answers before sending again.")
+            } else noteFailure(server, pane.id, "The question is still open. Check your answer.", known = true)
+        }
+        answerStatusChanged(server, pane)
+    }
     internal val structuredStepDrafts = androidx.compose.runtime.mutableStateMapOf<com.billmongan.herdrdroid.herdr.StructuredStepIdentity, StructuredStepDraft>()
 
     /** 2.3.8: a note typed for one option of one question, keyed by server|pane|question|option. */
@@ -11438,7 +11470,10 @@ class AppViewModel internal constructor(
                 Notify.clear(app, serverId, key.second)
             }
         }
-        seen.forEach { reconcileTerminalDismissal(serverId, serverLabel, it, client) }
+        seen.forEach {
+            if (it.status != Status.NEEDS_YOU) submittedQuestions.remove(serverId to it.id)
+            reconcileTerminalDismissal(serverId, serverLabel, it, client)
+        }
         // A live Muse screen can already show work while the server still reports blocked.
         // Track that transition too, so the next dialog can alert even without a new server status.
         fun alertStatus(p: Pane) = terminalAnswerStatus(p, serverId)

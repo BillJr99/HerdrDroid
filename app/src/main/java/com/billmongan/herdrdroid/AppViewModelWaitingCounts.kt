@@ -2,6 +2,9 @@ package com.billmongan.herdrdroid
 
 import android.app.Application
 import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.herdr.Pane
+import com.billmongan.herdrdroid.herdr.LogQuestionState
+import com.billmongan.herdrdroid.herdr.Occupant
 import com.billmongan.herdrdroid.notify.WidgetState
 import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.Waiting
@@ -18,7 +21,7 @@ import com.billmongan.herdrdroid.store.AppPrefs
  */
 internal fun AppViewModel.serverWaitingCount(serverId: String): Int {
     val onOpen = serverId == current?.id
-    val entries = visibleQuestions().filter { it.source.serverId == serverId && it.state != EntryState.ANSWERED }
+    val entries = visibleQuestions().filter { submissionStatus(it.source.serverId, it.source.pane) == null && it.source.serverId == serverId && it.state != EntryState.ANSWERED }
     val rows = buildList<Waiting> {
         entries.forEach { add(Waiting.Question(it)) }
         if (onOpen) {
@@ -64,7 +67,7 @@ private fun AppViewModel.countsTerminalWait(session: AppViewModel.Session) =
 
 internal fun AppViewModel.countWaiting(own: com.billmongan.herdrdroid.ui.ChatOwn?): Int {
     fun mine(server: String, pane: String) = own?.pane(server, pane) == true
-    val entries = visibleQuestions().filter { it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED && !mine(it.source.serverId, it.source.pane.id) }
+    val entries = visibleQuestions().filter { submissionStatus(it.source.serverId, it.source.pane) == null && it.state != com.billmongan.herdrdroid.questions.EntryState.ANSWERED && !mine(it.source.serverId, it.source.pane.id) }
     val rows = buildList<Waiting> {
         entries.forEach { add(Waiting.Question(it)) }
         hermesPromptCards.filterNot { own?.draws(it.key.sessionId, it.key.promptId) == true }
@@ -76,4 +79,33 @@ internal fun AppViewModel.countWaiting(own: com.billmongan.herdrdroid.ui.ChatOwn
     return (blocked - entries.size).coerceAtLeast(0) + distinctWaitingRows(rows, current?.id).size +
         bangCardsShown().count { !bangRun(it).tapped && !mine(it.serverId, it.paneId) } +
         waiting.count(own)
+}
+
+/** A final tap covers just this pane occupant and this question until a fresh read supersedes it. */
+internal fun AppViewModel.submissionStatus(server: String?, pane: Pane): Status? {
+    if (server == null || pane.status != Status.NEEDS_YOU || locked) return null
+    val key = server to pane.id
+    val held = heldAnswers[key]
+    val plan = questionRuns[key]?.plan
+    val sent = submittedQuestions[key]
+    if (held == null && plan?.submitting != true && sent == null) return null
+    if (!serverLive(server)) return null
+    val entry = questionsFeed.entries.firstOrNull { it.source.serverId == server && it.source.pane.id == pane.id &&
+        it.state != EntryState.ANSWERED }
+    val live = entry?.prompt
+    val covers = when {
+        held != null -> held.phase == AnswerPhase.SENDING && held.pane.sameCardOccupant(pane) && held.endsDialog() &&
+            (live == null || submittingCard(server, pane, live)) &&
+            (entry == null || held.questionGeneration == null || entry.generation == held.questionGeneration)
+        plan?.submitting == true -> plan.binding.getOrNull(1) == Occupant.of(pane) &&
+            (logQuestionState(server, pane.id, pane.agent) as? LogQuestionState.Open)?.question == plan.ask &&
+            (live == null || live.claudeAsk && live.shownParts().tabs.map { it.title } == plan.binding.getOrNull(2))
+        sent != null -> sent.first.sameCardOccupant(pane) && (live == null || sameAsk(sent.second, live))
+        else -> false
+    }
+    if (!covers) return null
+    val list = if (server == current?.id) panes else fleetStates[server]?.panes ?: serverPanes[server].orEmpty()
+    if (waiting.lineOf(server, pane, list) != null || waiting.messages().any { it.serverId == server && it.paneId == pane.id } ||
+        prose.of(server, pane) != null) return null
+    return Status.WORKING
 }

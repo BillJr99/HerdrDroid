@@ -1174,6 +1174,8 @@ internal fun AppViewModel.offerQuestionRead(serverId: String?, paneId: String, t
     if (verdict.gaveUp) com.billmongan.herdrdroid.diag.DiagLog.log("prompt", "$paneId: the dialog kept changing; showing the newest complete read")
     val d = com.billmongan.herdrdroid.herdr.CardDecision(parsed, verdict)
     if (cardDecisions[key] != d) cardDecisions[key] = d
+    if (countRead && serverId != null && pane != null && parsed != null &&
+        verdict.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD) checkSubmitted(serverId, pane, parsed)
     if (countRead) noteQuestionState(serverId, paneId, parseText, parsed, verdict.shows == com.billmongan.herdrdroid.herdr.CardShows.CARD)
     return parsed to verdict.shows
 }
