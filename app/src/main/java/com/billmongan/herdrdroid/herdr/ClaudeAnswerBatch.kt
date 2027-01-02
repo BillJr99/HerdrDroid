@@ -76,27 +76,48 @@ internal val CLAUDE_ANSWER_BATCH by lazy {
         def dialog(data):
             raw = data.decode().rstrip().splitlines()
             lines = [style.sub('', x).rstrip() for x in raw]
-            top, = [i for i, x in enumerate(lines) if x.startswith('←') and x.endswith('→') and '✔ Submit' in x]
+            top, = [i for i, x in enumerate(lines) if
+                    (x.startswith('←') and x.endswith('→') and '✔ Submit' in x) or
+                    (x.startswith('  Ask  ') and x.endswith(' Submit'))]
             require(top and re.fullmatch('─{4,}', lines[top-1]))
             bar = lines[top]
-            mark, = active.finditer(raw[top])
-            at = len(re.findall('[☐☒✔]', style.sub('',raw[top][:mark.start()])))
-            titles = re.split('[☐☒✔]', bar)[1:]
-            require(len(titles) == plan['count'] + 1 and titles[-1].strip() == 'Submit  →')
+            modern = bar.startswith('  Ask  ')
             body = lines[top+1:]
+            if modern:
+                mark, = re.finditer(r'\x1b\[(?:1;)?7m',raw[top])
+                selected = style.sub('', raw[top][mark.end():].split('\x1b[',1)[0]).strip()
+                fields = re.split(' {2,}',bar.strip())[1:]
+                at, = [i for i, field in enumerate(fields) if field == selected]
+                done = [field.endswith(' ✔') for field in fields[:-1]]
+                titles = [field[:-2] if field.endswith(' ✔') else field for field in fields]
+                require(len(titles) == plan['count']+1 and titles[-1]=='Submit')
+                require(all(not x or x.startswith('  ') for x in body))
+                body = [x[2:] for x in body]
+                footer = body.pop()
+                require(re.fullmatch('(?:↑/↓ to navigate · )?(?:←/→ to switch · )?'
+                    '(?:enter to (?:select|submit|confirm)|space to toggle)'
+                    '(?: · ctrl\\+g to edit in Vim)? · esc to cancel', footer))
+                while body and not body[-1]: body.pop()
+            else:
+                mark, = active.finditer(raw[top])
+                at = len(re.findall('[☐☒✔]', style.sub('',raw[top][:mark.start()])))
+                done = [c == '☒' for c in bar if c in '☐☒']
+                titles = [x.strip() for x in re.split('[☐☒✔]', bar)[1:]]
+                require(len(titles) == plan['count'] + 1 and titles[-1] == 'Submit  →')
             if at == plan['count']:
-                require('Review your answers' in body and '☐' not in bar and
+                require(all(done) and (modern or 'Review your answers' in body) and
                         body[-2:] == ['❯ 1. Submit answers', '  2. Cancel'])
                 return dict(at=at, titles=titles, review=body)
-            edges = [i for i, x in enumerate(body) if re.fullmatch('─{4,}',x)]
-            edge, = edges
-            after = body[edge+1:]
-            require(after and re.fullmatch(r'  \d+\. Chat about this', after[0]))
-            footer = ' '.join(s.strip() for s in after[1:] if s.strip())
-            require(footer.replace('ctrl+g to edit in Vim · ', '') ==
-                    'Enter to select · Tab/Arrow keys to navigate · Esc to cancel')
+            if not modern:
+                edge, = [i for i, x in enumerate(body) if re.fullmatch('─{4,}',x)]
+                after = body[edge+1:]
+                require(after and re.fullmatch(r'  \d+\. Chat about this', after[0]))
+                footer = ' '.join(s.strip() for s in after[1:] if s.strip())
+                require(footer.replace('ctrl+g to edit in Vim · ', '') ==
+                        'Enter to select · Tab/Arrow keys to navigate · Esc to cancel')
+                body = body[:edge]
             focus, labels, checks, fixed, action = [], [], {}, [], None
-            for x in body[:edge]:
+            for x in body:
                 m = option.fullmatch(x)
                 if m:
                     n = int(m[2])
@@ -112,11 +133,12 @@ internal val CLAUDE_ANSWER_BATCH by lazy {
                 else:
                     require(not re.search(r'[❯›]|[↑↓] \d+ more', x))
                     fixed.append(x)
-            require(len(labels) >= 3 and len(focus) == 1 and int(after[0].split('.')[0]) == len(labels)+1)
+            require(len(labels) >= 3 and len(focus) == 1 and
+                    (modern or int(after[0].split('.')[0]) == len(labels)+1))
             require((not checks and not action) or
-                    (len(checks) == len(labels) and action == ('Next' if at+1 < plan['count'] else 'Submit')))
+                    (len(checks) == len(labels) and action == ('Next' if modern or at+1 < plan['count'] else 'Submit')))
             return dict(at=at, titles=titles, fixed=fixed, labels=labels, checks=checks,
-                        done=[c == '☒' for c in bar if c in '☐☒'], focus=focus[0], action=action)
+                        done=done, focus=focus[0], action=action)
 
         def send(current, expected, key, literal=False):
             # The verified read that starts or finishes the previous step is also
@@ -128,8 +150,10 @@ internal val CLAUDE_ANSWER_BATCH by lazy {
             while time.monotonic() < end:
                 data = read()
                 if 'review' in current:
-                    if b"Answered Claude's questions:" in data and b'Review your answers' not in data:
-                        return None
+                    if b"Answered Claude's questions:" in data and b'Submit answers' not in data:
+                        receipt = style.sub('',data.decode()).rsplit("Answered Claude's questions:",1)[-1]
+                        arrows = [x.split(" → ",1)[1].strip() for x in receipt.splitlines() if " → " in x]
+                        if len(arrows) == plan['count'] and all(arrows): return None
                 seen = dialog(data)
                 if seen != current:
                     if expected is None:
@@ -165,7 +189,7 @@ internal val CLAUDE_ANSWER_BATCH by lazy {
                 return
             labels = state['labels']
             typed = len(labels)
-            if labels[-1] not in ('Type something.', 'Type something'):
+            if labels[-1] not in ('Type something.', 'Type something', 'Type something else'):
                 result['unsupported'] = True
                 return
             require(not ticks or state['checks'] and all(0 < i < typed for i in ticks))
