@@ -145,7 +145,7 @@ private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     Regex("""(?i)\b(echo|printf)\s+([^\n|]*?)(?=\s*\|[^\n|]*(?:--password-stdin|sudo\s+-S|--with-token))""") to
         { m: MatchResult -> if (shellName(m.groupValues[2])) m.value else m.groupValues[1] + " •••" },
     // 2.3.24: curl/wget/http(s) -u name:VALUE and --user name:VALUE, in the same pipeline part.
-    Regex("""(?i)\b(?:curl|wget|https?)\b[^\n|;]*?\s(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user[\s=]+)["']?[^\s"':]+:(?!\$)([^\s"']+)""") to
+    Regex("""(?i)\b(?:curl|wget|https?)\b[^\n|;&]*?\s(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user[\s=]+)["']?[^\s"':]+:(?!\$)([^\s"']+)""") to
         { m: MatchResult -> m.value.substring(0, m.groups[1]!!.range.first - m.range.first) + "•••" },
     // 2.3.24: -storepass/-keypass VALUE.
     Regex("""(?i)(-[a-z]*storepass|-[a-z]*keypass)([= ])([^\s]+)""") to
@@ -174,7 +174,7 @@ fun redactSecrets(text: String): String {
 
 /** A flag naming a secret, as SECRET_ARG in transcript.py (mask_args, mask_shell). */
 private val SHELL_SECRET_ARG =
-    Regex("""(?i)(token|secret|passw(or)?d|passwd|passphrase|(?<![a-z])pass(?![a-z])|(?<![a-z])pwd(?![a-z])|api[_-]?key|apikey|(?<![a-z])auth(?:orization|token|-token)?(?![a-z])|bearer|credential|private[_-]?key|cookie|session[_-]?key|(?<![a-z])pin(?![a-z]))""")
+    Regex("""(?i)(token|secret|passw(or)?d|passwd|passphrase|(?<![a-z])pass(?![a-z])|(?<![a-z])pwd(?![a-z])|api[_-]?key|apikey|auth(?!or(?!iz))|bearer|credential|private[_-]?key|cookie|session[_-]?key|(?<![a-z])pin(?![a-z]))""")
 /** A --flag and the whole shell word after it (a quoted part, an escaped quote and an adjacent tail included). */
 private val FLAG_AND_VALUE =
     Regex("""(?<!\S)(-{1,2}[\w.-]+)(\s+|=)(?![-•\s])((?:"(?:[^"\\\r\n]|\\[^\r\n])*+"?|'[^'\r\n]*+'?|[^\s"']++)++)""")

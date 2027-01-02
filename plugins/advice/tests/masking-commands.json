@@ -9,6 +9,10 @@
     "echo 555-123",
     "for f in $(ls); do echo \"$f\"; done",
     "git log --author 123456",
+    "--author Bill",
+    "--authors a",
+    "--author-date x",
+    "curl x && docker run -u 1000:1000 y",
     "exit code 1",
     "pin the ical job",
     "PWD=/some/path",
@@ -59,6 +63,10 @@
     {"command": "_authToken=hunter2xyz", "value": "hunter2xyz", "keep": "_authToken="},
     {"command": "aws_secret_access_key hunter2xyz", "value": "hunter2xyz", "keep": "aws_secret_access_key"},
     {"command": "redis-cli -a hunter2xyz", "value": "hunter2xyz", "keep": "-a"},
-    {"command": "zip -P hunter2xyz archive.zip", "value": "hunter2xyz", "keep": "-P"}
+    {"command": "zip -P hunter2xyz archive.zip", "value": "hunter2xyz", "keep": "-P"},
+    {"command": "--oauth abc123", "value": "abc123", "keep": "--oauth"},
+    {"command": "--basicauth abc123", "value": "abc123", "keep": "--basicauth"},
+    {"command": "--proxyauth abc123", "value": "abc123", "keep": "--proxyauth"},
+    {"command": "--auth-token abc123", "value": "abc123", "keep": "--auth-token"}
   ]
 }

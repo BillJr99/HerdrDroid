@@ -46,7 +46,7 @@ SENSITIVE = re.compile(
 #: Plain words (pin, password, otp, code, redacted, 3+3 digits) never hide a command.
 MASK = "•••"
 _FLAG = re.compile(r"(?i)--(?:token|secret|authorization)(?:\s|=)")
-_SECRET_ARG = re.compile(r"(?i)^--?(?:token|secret|passw(?:or)?d|passwd|passphrase|pass|pwd|api[_-]?key|apikey|auth(?:orization|token|-token)?|bearer|credential|private[_-]?key|cookie|session[_-]?key|(?<![a-z])pin(?![a-z]))$")
+_SECRET_ARG = re.compile(r"(?i)^--?(?:token|secret|passw(?:or)?d|passwd|passphrase|pass|pwd|api[_-]?key|apikey|(?:[a-z]+[_-]?)?auth(?:orization|[_-]?token)?|bearer|credential|private[_-]?key|cookie|session[_-]?key|(?<![a-z])pin(?![a-z]))$")
 _FLAG_VALUE = re.compile(r"""(?<![\w-])(-{1,2}[A-Za-z0-9_.-]+)(\s+|=)(?![-•\s])(?:"(?:[^"\\\r\n]|\\[^\r\n])*"?|'[^'\r\n]*'?|[^\s"']+)""")
 _KEY_VALUE = re.compile(r"""(?i)(?<![\w.-])([A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|passwd|passphrase|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key|(?<![a-z])pass(?![a-z])|(?<![a-z])pwd(?![a-z])|(?<![a-z])pin(?![a-z]))[A-Za-z0-9_.-]*)(["']?\s*[=:]\s*)(?!\s|•+(?:\s|$))("(?:[^"\\\r\n]|\\[^\r\n])*"?|'[^'\r\n]*'?|[^\s"',;&]+)""")
 _MYSQL_P = re.compile(r"""(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb|mariadb-admin|mariadb-dump|mariadb-import|mariadb-check|mariadb-show))(?!\w)(?:'[^'\r\n]*'|"[^"\r\n]*"|[^\r\n|;&'"]){0,200}?\s-p(?!\s|•+(?:\s|$)|thread\b)("(?:[^"\\\r\n]|\\[^\r\n])*"?|'(?:[^'\\\r\n]|\\[^\r\n])*'?|[^\s"']+)""")
@@ -56,7 +56,7 @@ _CODE = re.compile(r"(?i)\b(?:otp|totp|passcode|2fa|code|pin|check|verify)\b[\s:
 #: A secret piped in: echo/printf into --password-stdin, sudo -S or --with-token.
 _PIPE_VALUE = re.compile(r"""(?i)\b(echo|printf)\s+([^\n|]*?)(?=\s*\|[^\n|]*(?:--password-stdin|sudo\s+-S|--with-token))""")
 #: curl/wget/http(s) -u name:VALUE and --user name:VALUE, in the same pipeline part.
-_USERPASS = re.compile(r"""(?i)\b(?:curl|wget|https?)\b[^\n|;]*?\s(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user[\s=]+)["']?[^\s"':]+:(?!\$)([^\s"']+)""")
+_USERPASS = re.compile(r"""(?i)\b(?:curl|wget|https?)\b[^\n|;&]*?\s(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user[\s=]+)["']?[^\s"':]+:(?!\$)([^\s"']+)""")
 #: A value that is only a shell variable is a name, not a secret.
 _SHELL_NAME = re.compile(r"""^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$""")
 
