@@ -1,6 +1,9 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
+import com.billmongan.herdrdroid.herdr.Status
+import com.billmongan.herdrdroid.fleet.Fleet
+import com.billmongan.herdrdroid.fleet.FleetState
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -126,6 +129,48 @@ class AnsweredRetire240Test {
           ↑/↓ Navigate · f full diff
           esc to cancel                  Gemini Neon · high · ⚠ 1 needs you · alt+[ agents
     """.trimIndent()
+
+    @Test fun sendingOnlyTheLastAnswerClearsItsOwnServerAndFailureRestoresIt() {
+        val rig = AskRig()
+        try {
+            val vm = rig.vm
+            val a = rig.a.server.id
+            val b = rig.b.server.id
+            val here = rig.a.pane().copy(status = Status.NEEDS_YOU)
+            val there = rig.b.pane().copy(status = Status.NEEDS_YOU)
+            rig.state("panes", listOf(here))
+            val fleet = rig.field("fleet").get(vm) as Fleet
+            fleet.seedForTest(rig.b.server, rig.b.ssh, rig.b.client,
+                FleetState(rig.b.server, listOf(there), null, System.currentTimeMillis()))
+            rig.state("serverHealth", mapOf(b to AppViewModel.ServerHealth(AppViewModel.Health.NEEDS_YOU, "Waiting", 1)))
+            val choice = Choice("Blue", "1", false)
+            val card = Prompt("Choose a color", listOf(choice, Choice("Red", "2", false)))
+            val src = QuestionSource(a, "Here", true, here, connection = Any())
+            val feed = vm.questionsFeed
+            feed.aggregator.update(listOf(src))
+            feed.aggregator.applyRead(src, QuestionRead(card, Any()))
+            feed.publish()
+            val held = HeldAnswer(a, here, card, AnswerAct.Pick(choice), "Blue")
+            vm.heldAnswers[a to here.id] = held
+            assertEquals(Status.WORKING, vm.shownStatus(here, a))
+            assertEquals(0, vm.serverWaitingCount(a))
+            assertEquals(AppViewModel.Health.UP, vm.healthFor(a)?.health)
+            assertEquals(AppViewModel.Health.NEEDS_YOU, vm.healthFor(b)?.health)
+            vm.heldAnswers[b to there.id] = HeldAnswer(b, there, card, AnswerAct.Pick(choice), "Blue")
+            assertEquals(AppViewModel.Health.UP, vm.healthFor(b)?.health)
+            assertEquals(0, vm.openQuestionCount())
+            held.phase = AnswerPhase.HELD
+            assertEquals(Status.NEEDS_YOU, vm.shownStatus(here, a))
+            held.phase = AnswerPhase.DROPPED
+            assertEquals(1, vm.serverWaitingCount(a))
+            held.phase = AnswerPhase.SENDING
+            rig.state("panes", listOf(here, here.copy(id = "other")))
+            assertEquals(AppViewModel.Health.NEEDS_YOU, vm.healthFor(a)?.health)
+            feed.aggregator.applyRead(src, QuestionRead(card.copy(question = "Choose a second color"), Any()))
+            feed.publish()
+            assertEquals(Status.NEEDS_YOU, vm.shownStatus(here, a))
+        } finally { rig.close() }
+    }
 
     @Test fun anAnsweredCardRetiresWithoutAnotherRead() {
         val f = SuccessiveCardAnswerTest.Fixture("agy", edit)
