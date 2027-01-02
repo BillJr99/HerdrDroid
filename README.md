@@ -1475,6 +1475,8 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 **Recommendation retries.** The server asks the coordinator again while a question waits, instead of stopping after two tries, and counts a file that does not answer as a file rather than an answer.
 
+**Ordinary commands stay visible.** A recommendation no longer calls a command hidden for an ordinary word such as pin; only the secret part is masked. Update the advice plugin to 1.7.4 on the Plugins page.
+
 **Whole recommendation reasons.** A card cuts a long recommendation to two lines until it is tapped; the tap opens the whole reason, scrolls it in its own box when it is long, and turning the phone keeps it open. A question mark inside a web address is no longer read as a question.
 
 **Run notes go by themselves.** The note that says a command is running leaves the card on its own once the command starts.

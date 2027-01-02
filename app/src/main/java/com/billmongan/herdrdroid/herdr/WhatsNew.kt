@@ -34,6 +34,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Keep OpenCode permission recommendations visible when the side panel wraps the command.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Show Hermes replies that arrive whole in message.complete without earlier deltas."),
             WhatsNewItem("Ask for a recommendation again until a usable answer comes.", WhatsNewTarget.ADVICE),
+            WhatsNewItem("Ordinary commands are no longer hidden from the coordinator; only the secret part is masked.", WhatsNewTarget.ADVICE),
             WhatsNewItem("Show the coordinator's whole recommendation on a card, not only the first line.", WhatsNewTarget.ADVICE),
             WhatsNewItem("Let a running command's note leave its card by itself once the command starts."),
             WhatsNewItem("See a working pace for every agent by month, not only Claude and Codex.", WhatsNewTarget.USAGE),
