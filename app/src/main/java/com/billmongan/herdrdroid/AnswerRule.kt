@@ -22,7 +22,8 @@ import com.billmongan.herdrdroid.ui.TextQuestion
  * 3. The question is there without its whole list, or nothing is open any more: never a number. The words go, with the
  *    question they answer; with [all] nothing goes. Late words that could do harm don't go either. An open question is never
  *    late: it ends the screen, or the log ends with it while the agent is at its prompt (a long message pushed it off the screen).
- * 4. Another question or a dialog is open, on the screen or in the log: nothing.
+ * 4. A dialog is open, or the same words over another list of choices: nothing. 2.3.24: while another question waits, the
+ *    words go with the question they answer, and never as a number or a bare "Yes" that the other one would take.
  *
  * The same question means the same words above it too, for a tapped answer: "Which one?" may be about something else by now.
  *
@@ -30,6 +31,13 @@ import com.billmongan.herdrdroid.ui.TextQuestion
  * was read last. A question that is on the screen is open, whatever a log read before it says. Another question in a log read
  * after it came later, so nothing goes.
  */
+/** An answer to [a] that names it would read as one to [b] as well: the same words, over another list, about something else or with more in front. */
+private fun clashes(a: TextQuestion, b: TextQuestion): Boolean {
+    val x = TextQuestion.key(a.question); val y = TextQuestion.key(b.question)
+    return TextQuestion.named(a, "") == TextQuestion.named(b, "") ||
+        x.isNotEmpty() && y.isNotEmpty() && (x.endsWith(y) || y.endsWith(x))
+}
+
 internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String, all: Boolean, pane: Pane, screen: String, items: List<Item>?,
     after: Boolean = false): Pair<String?, String> {
     val shown = sanitizeLivePaneText(screen)
@@ -39,21 +47,25 @@ internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String
     val here = drawn != null && TextQuestion.asksStill(q, drawn, tapped = pick != null)
     val known = items != null && TextQuestion.has(items, q)
     val open = items?.let { TextQuestion.openInLog(it, pane.atPrompt, agent) }
-    // A log that does not have the question that the screen ends with is behind it.
-    if (!here && drawn?.waits == true || open != null && (known || !here || after) && !TextQuestion.asks(q, open.question, exact = false)) return null to ProseQuestions.CHANGED
-    if (here && pick == null && pane.atPrompt) return text to ""
-    if (here && pick != null) {
+    // 2.3.24: the other question that waits, on the screen or else in the log. A log that does not have the question that
+    // the screen ends with is behind it.
+    val other = drawn?.takeIf { !here && it.waits }
+        ?: open?.question?.takeIf { (known || !here || after) && !TextQuestion.asks(q, it, exact = false) }
+    val bare = here && other == null
+    if (other != null && clashes(q, other)) return null to ProseQuestions.CHANGED
+    if (bare && pick == null && pane.atPrompt) return text to ""
+    if (bare && pick != null) {
         val found = drawn!!.choices.filter { TextQuestion.sameWords(it.full, pick.full) }
         if (found.size == 1) return found[0].send to ""
         if (found.isNotEmpty() || drawn.wholeList) return null to ProseQuestions.CHANGED
     }
     if (all) return null to ProseQuestions.HIDDEN
-    if (!here && (TextQuestion.answeredOnScreen(shown, agent, q) || known && TextQuestion.answeredInLog(items!!, q))) return null to ProseQuestions.CHANGED
+    if (!here && (TextQuestion.ownAnswerOnScreen(shown, agent, q, if (pick == null) listOf(text) else listOf(pick.send, pick.full)) || known && TextQuestion.ownAnswerInLog(items!!, q))) return null to ProseQuestions.CHANGED
     if (pick == null) return TextQuestion.named(q, text) to ""
     val words = TextQuestion.paragraphOf(q) + " " + pick.full
-    // An open one in the log is this one: any other was refused above, unless the log does not have it yet.
-    val late = !here && (!after || open == null || open.moved || !known)
-    if (late && (highRisk(words) || LATE_RISK.containsMatchIn(words))) return null to ProseQuestions.TOO_LATE
+    // An open one in the log is this one, unless another waits or the log does not have it yet.
+    val late = other != null || !here && (!after || open == null || open.moved || !known)
+    if (late && couldHarm(words)) return null to ProseQuestions.TOO_LATE
     return TextQuestion.named(q, pick.label) to ""
 }
 
@@ -100,6 +112,9 @@ internal class AnswerCheck(private val q: TextQuestion, private val pick: TextQu
     private companion object { const val SAME_LOOK_MS = 10_000L }
 }
 
+/** Words of an answer, or of what stands before a question, that name something that could do harm. */
+internal fun couldHarm(words: String): Boolean = highRisk(words) || LATE_RISK.containsMatchIn(words)
+
 /** With [highRisk], for the words of an answer: "Publishes it", "Yes, delete the old ones". */
 private val LATE_RISK = Regex("""\b(?:delet|remov|publish|releas|deploy|merg|pay|paid|buy|purchas|overwrit|wip|eras|reset|send|destroy|destruct|drop|format|purg|revok)\w*""", RegexOption.IGNORE_CASE)
 
@@ -122,19 +137,26 @@ internal class TypedProseCheck(private val w: ProseWait, private val text: Strin
             return null to ProseQuestions.DIALOG
         val drawn = TextQuestion.onScreen(shown, agent)
         val here = drawn != null && w.question.sameAsk(drawn)
-        if (!here && (drawn?.waits == true || TextQuestion.answeredOnScreen(shown, agent, w.question)))
+        if (!here && TextQuestion.ownAnswerOnScreen(shown, agent, w.question, listOf(text)))
             return null to ProseQuestions.CHANGED
         if (w.mustShow && !here) return null to ProseQuestions.HIDDEN
         val pinned = w.mark.substringAfter('/').isNotEmpty()
+        var others = false
         if (!here || pinned) {
             val items = log() ?: return null to ProseQuestions.CHANGED
-            val open = TextQuestion.openInLog(items, pane.atPrompt, agent)
-            if (!present() || open == null || !w.question.sameAsk(open.question) ||
-                pinned && w.mark != ProseQuestions.markOf(w.question, open.item) ||
-                TextQuestion.inLog(items, agent)?.let { it.waits && !w.question.sameAsk(it) } == true)
-                return null to ProseQuestions.CHANGED
+            // The screen's other question and the ones the log still holds; the same words over another
+            // list clash, the same question does not.
+            val waiting = buildList {
+                drawn?.takeIf { it.waits && !here }?.let(::add)
+                TextQuestion.openInLog(items, pane.atPrompt, agent)?.question?.takeIf { it.waits && !w.question.sameAsk(it) }?.let(::add)
+                TextQuestion.inLog(items, agent)?.takeIf { it.waits && !w.question.sameAsk(it) }?.let(::add)
+            }
+            if (waiting.any { !w.question.sameAsk(it) && clashes(w.question, it) }) return null to ProseQuestions.CHANGED
+            others = waiting.isNotEmpty()
+            if (!present()) return null to ProseQuestions.CHANGED
         }
-        return (if (retried || here && pane.atPrompt) text else TextQuestion.named(w.question, text)) to ""
+        // Bare text only where no other question can hear it.
+        return (if (!others && (here && pane.atPrompt || retried)) text else TextQuestion.named(w.question, text)) to ""
     }
 
     suspend fun over(pane: Pane, screen: String): Pair<String?, String> {

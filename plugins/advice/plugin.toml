@@ -30,8 +30,7 @@ sha256 = "1ed7644b90b2e88d7a4ba7e5498ccadaa9860ed8be2707bda5dad0903a7c3fd6"
 
 [[files]]
 path = "README.md"
-sha256 = "e7063874e034b7460b4a0af94e2c9ee646e0d830d488f2ded2b923f452677609"
-
+sha256 = "028ffe6a31f113885970672020f15c093ebb233a5156ba164619a600201c930e"
 [[settings]]
 key = "coordinator-advice"
 label = "Ask the coordinator for a recommendation"

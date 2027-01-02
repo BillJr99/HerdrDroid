@@ -135,11 +135,16 @@ class AskTerminalButtons239UiTest {
         val deny = rule.onNodeWithTag("queue-terminal-deny")
         approve.assertIsDisplayed().assertIsEnabled().assertHeightIsAtLeast(48.dp)
         deny.assertIsDisplayed().assertIsEnabled().assertHeightIsAtLeast(48.dp)
+        // The screen keeps the short lines; the long explanation stays spoken.
+        rule.onNodeWithText("It may run this once").assertIsDisplayed()
+        rule.onNodeWithText("It is not run").assertIsDisplayed()
         // TalkBack descriptions explain the action.
         val approveDesc = approve.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ").orEmpty()
         val denyDesc = deny.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ").orEmpty()
-        assertTrue("Approve contentDescription: $approveDesc", "Approve" in approveDesc && "yes" in approveDesc.lowercase())
-        assertTrue("Deny contentDescription: $denyDesc", "Deny" in denyDesc && "no" in denyDesc.lowercase())
+        assertTrue("Approve contentDescription: $approveDesc", "Approve" in approveDesc && "yes" in approveDesc.lowercase()
+            && "Types yes and sends it to the terminal" in approveDesc)
+        assertTrue("Deny contentDescription: $denyDesc", "Deny" in denyDesc && "no" in denyDesc.lowercase()
+            && "Types no and sends it to the terminal" in denyDesc)
         rule.onNodeWithTag("queue-terminal-line").assertDoesNotExist()
         rule.onNodeWithTag("queue-terminal-send").assertDoesNotExist()
 

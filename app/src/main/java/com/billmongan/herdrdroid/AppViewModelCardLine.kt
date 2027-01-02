@@ -38,6 +38,18 @@ internal fun AppViewModel.fileCardChat(paneId: String, question: String?, since:
     draft: String = "", pick: String? = null): Boolean =
     waiting.cardLine.fileChat(cardLineKey(current?.id, paneId), paneId, question, since, draft, pick)
 
+/**
+ * The cards of one pane by their identity in its line, oldest first. It is the question's words, so that a dialog with the
+ * same question is the same card; only a second card with the very same words, over another list, needs its mark as well.
+ */
+internal fun proseCards(paneId: String, waits: List<ProseWait>): Map<String, ProseWait> = LinkedHashMap<String, ProseWait>().apply {
+    for (w in waits) cardIdentity(paneId, w.question.words).let { put(if (it in this) "$it|${w.mark.substringBefore('/')}" else it, w) }
+}
+
+/** Files all of a pane's chat cards in one round, so none is withdrawn as another arrives. */
+internal fun AppViewModel.fileCardChats(paneId: String, cards: List<com.billmongan.herdrdroid.questions.CardLineFeed.CardChat>): Boolean =
+    waiting.cardLine.fileChatList(cardLineKey(current?.id, paneId), cards)
+
 /** Files one pane's server-queue requests, so approvals stand in the same line as its chat and dialog questions. */
 internal fun AppViewModel.fileCardApprovals(serverId: String, paneId: String, rows: List<CardApproval>): Boolean =
     waiting.cardLine.fileApprovals(cardLineKey(serverId, paneId), rows)
