@@ -167,6 +167,32 @@ class BatchCode224Test {
         assertTrue(a.answers.isEmpty())
     }
 
+    @Test fun missingFromOneListGetsRecheckedBeforeWithdrawal() = rig { tool ->
+        a.ask("Q-1"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true)
+        batch.type(a.server.id, "123")
+        val original = a.items.remove("Q-1")!!
+        tool.onList = {
+            tool.onList = {}
+            a.items["Q-1"] = original
+        }
+        read()
+        assertEquals("123", batch.digits(a.server.id))
+        assertEquals("Q-1", batch.pending.single().row.item.id)
+        assertTrue(batch.results.isEmpty())
+    }
+
+    @Test fun explicitExpiryDoesNotDependOnThePhoneClock() = rig {
+        a.ask("Q-1"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true)
+        a.end("Q-1", "expired", "")
+        read()
+        assertTrue(batch.pending.isEmpty())
+        assertTrue(batch.results.single().text.contains("expired"))
+    }
+
     @Test fun missedListReadDoesNotWithdrawTheRequest() = rig {
         a.ask("Q-1"); read()
         val batch = vm.waiting.batch
