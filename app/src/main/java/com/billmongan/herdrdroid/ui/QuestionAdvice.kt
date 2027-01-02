@@ -55,6 +55,7 @@ import com.billmongan.herdrdroid.questions.QuestionAdvice
 import com.billmongan.herdrdroid.questions.inertLine
 import com.billmongan.herdrdroid.questions.onCard
 import com.billmongan.herdrdroid.questions.ownRecommendation
+import com.billmongan.herdrdroid.questions.plannedAdvice
 import com.billmongan.herdrdroid.questions.questionAdvice
 import com.billmongan.herdrdroid.questions.questionNote
 import com.billmongan.herdrdroid.questions.recommendedOf
@@ -72,6 +73,7 @@ internal class QuestionAdviceSource(
     val onSettings: () -> Unit = {},
     val again: (Any) -> Unit = {},
     private val refreshPermission: (suspend (Prompt) -> Unit)? = null,
+    private val planned: ((String, Int, Prompt) -> QuestionAdvice?)? = null,
 ) {
     fun note(p: Prompt) = promptNote(p)
     fun note(q: TextQuestion) = textNote(q)
@@ -99,6 +101,9 @@ internal class QuestionAdviceSource(
         }
         return atRest(p, advice)
     }
+    @Composable fun step(call: String, index: Int, card: Prompt, live: Prompt?) =
+        atRest(card, planned?.invoke(call, index, card) ?: live?.let(prompt) ?: if (planned == null) prompt(card) else null)
+
     @Composable fun prose(q: TextQuestion) = atRest(q, text(q))
 
     /** Advice above another card can move that card. Defer additions until lift, but drop stale advice immediately. */
@@ -135,7 +140,8 @@ internal fun WithQuestionAdvice(vm: AppViewModel, serverId: String?, paneId: Str
                         is TextQuestion -> q.matches(it, paneId, card)
                         else -> false
                     }
-                } }, refreshPermission = { p -> vm.waiting.batch.questionHints.refreshPermission(it, paneId, p) })
+                } }, refreshPermission = { p -> vm.waiting.batch.questionHints.refreshPermission(it, paneId, p) },
+                planned = { call, index, p -> vm.plannedAdvice(it, paneId, call, index, p) })
         }
     }
     CompositionLocalProvider(LocalQuestionAdvice provides source, content = content)

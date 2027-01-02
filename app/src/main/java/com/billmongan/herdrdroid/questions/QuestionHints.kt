@@ -78,7 +78,7 @@ internal fun questionNotice(target: Pane, open: List<AdviceQuestion>, sent: Set<
             "The app shows only what is saved in that file. A reply in chat does not reach the button. Save the file first, then answer in chat. Copy id, digest, pane and question exactly. Use an exact option label, an array of exact labels for multiple picks, or a short free text. " +
             "Where a question asks to allow a command, a file change or a tool, choose an option that allows it, and only once, " +
             "only after reading all of it and every script it runs; if unsure, choose the one that refuses. " +
-            "Give one sentence of reasoning. Format " +
+            "Give one sentence of reasoning, up to 400 characters. Format " +
             """{"v":1,"id":"ID","digest":"DIGEST","pane":"PANE","question":"QUESTION","answer":"LABEL","reason":"One sentence.","by":"${target.coordinatorTab}"}"""
     )
     val keys = mutableSetOf<String>()
@@ -172,7 +172,6 @@ internal fun readQuestionHints(
                 reject("The recommendation file is incomplete or contains hidden text.")
                 continue
             }
-            val displayReason = if (reason.length > 200) reason.take(197).trimEnd() + "..." else reason
             val choices = when {
                 q.isProse && direct == null && answers.size == 1 -> {
                     val a = answers.single()
@@ -189,7 +188,7 @@ internal fun readQuestionHints(
                 reject("The recommendation does not match a unique choice.")
                 continue
             }
-            put(q, QuestionAdvice(choices, displayReason))
+            put(q, QuestionAdvice(choices, reason))
         }
     }
 }
@@ -579,6 +578,14 @@ internal class QuestionHints(private val vm: AppViewModel) {
 private fun AppViewModel.adviceHidden(serverId: String, paneId: String): Boolean {
     val pane = paneOn(serverId, paneId) ?: return true
     return paneIsPrivate(serverId, pane, pluginChecks.recommendations.probe(serverId) ?: tmpProbeFor(serverId)) != false
+}
+
+internal fun AppViewModel.plannedAdvice(server: String, pane: String, call: String, index: Int, card: Prompt): QuestionAdvice? {
+    if (adviceHidden(server, pane)) return null
+    return waiting.batch.questionHints.lookup(server) {
+        it.serverId == server && it.pane.id == pane && it.plannedStep == (call to index) &&
+            it.question == card.question && it.options == card.choices.map { choice -> choice.label }
+    }
 }
 
 internal fun AppViewModel.questionAdvice(serverId: String, paneId: String, prompt: Prompt): QuestionAdvice? {

@@ -1,6 +1,13 @@
 package com.billmongan.herdrdroid.ui
 
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.billmongan.herdrdroid.questions.recommendedOf
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -194,7 +201,8 @@ internal fun PlannedQuestion(plan: AnswerPlan, live: Prompt, change: (() -> Unit
         tab.copy(current = i == index, done = !plan.answers[i].isNullOrEmpty() || tab.done)
     }
     val move: StepTap = { i, _ -> change { plan.go(i, android.os.SystemClock.elapsedRealtime()) } }
-    Column {
+    Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange)) {
+      Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         QuestionSteps(live.shownParts().copy(tabs = tabs), move)
         if (step == null) {
             Text("Review your answers", color = Palette.Ink)
@@ -207,9 +215,27 @@ internal fun PlannedQuestion(plan: AnswerPlan, live: Prompt, change: (() -> Unit
         } else {
             Text(step.question, color = Palette.Ink)
             val selected = plan.answers[index].orEmpty()
+            val labels = step.options.map { it.label }
+            val card = remember(plan, index) {
+                Prompt(step.question, step.options.mapIndexed { i, option ->
+                    Choice(option.label, (i + 1).toString(), false, description = option.note)
+                }, claudeAsk = true, multi = step.multi, appOwned = true,
+                    parts = QuestionParts(tabs, listOf(QBlock(QKind.TEXT, step.question))))
+            }
+            val source = LocalQuestionAdvice.current
+            val current = live.takeIf { it.shownParts().tabs.getOrNull(index)?.current == true && step.liveChoices(it) != null }
+            val advice = source?.step(plan.ask.callId, index, card, current)
+            val own = recommendedOf(labels)
+            val suggested = advice?.answers ?: listOfNotNull(own)
+            val valid = suggested.isNotEmpty() && (step.multi || suggested.size == 1) &&
+                suggested.all { pick -> labels.count { it == pick } == 1 }
             step.options.forEachIndexed { row, option ->
                 key(index, row, option.label) {
-                    TextButton(onClick = {
+                    val marked = valid && option.label in suggested
+                    OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                        .adviceMark(advice, option.label), shape = RoundedCornerShape(14.dp),
+                        border = if (marked) BorderStroke(3.dp, Palette.Green) else BorderStroke(1.dp, Palette.Line),
+                        onClick = {
                         change {
                             if (step.multi) {
                                 val before = plan.answers[index].orEmpty()
@@ -217,14 +243,31 @@ internal fun PlannedQuestion(plan: AnswerPlan, live: Prompt, change: (() -> Unit
                                 plan.checks(index, step.options.map { it.label }.filter { it in wanted })
                             } else plan.choose(index, row, android.os.SystemClock.elapsedRealtime())
                         }
-                    }) { Text((if (option.label in selected) "✓ " else "") + option.label) }
-                    option.note?.let { Text(it, color = Palette.Muted) }
+                    }) {
+                        Column(Modifier.fillMaxWidth()) {
+                            AdviceLabeled(advice.marks(option.label), option.label == own, fromPicker = advice?.fromPicker == true) {
+                                val name = if (source == null) option.label else option.label.withoutRecommendation()
+                                Text((if (option.label in selected) "✓ " else "") + name, color = Palette.Ink)
+                            }
+                            option.note?.let { Text(it, color = Palette.Muted) }
+                        }
+                    }
                 }
             }
             var text by remember(plan, index) { mutableStateOf("") }
             OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Type an answer") })
             if (text.isNotBlank()) Button(onClick = { change { plan.type(index, text) } }) { Text("Use this answer") }
+            key(plan, index) {
+                QuestionAdviceLines(advice, labels, own, note = { source?.note(card) }, card = card,
+                    onSend = if (!valid) null else ({
+                        change {
+                            if (step.multi) plan.checks(index, labels.filter { it in suggested })
+                            else plan.choose(index, labels.indexOf(suggested.single()), android.os.SystemClock.elapsedRealtime())
+                        }
+                    }))
+            }
         }
         QuestionBacktrackRow(live.copy(parts = live.shownParts().copy(tabs = tabs)), false, move, null)
+      }
     }
 }

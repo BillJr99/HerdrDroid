@@ -143,6 +143,7 @@ private class QuestionDelivery(
     }
 
     private suspend fun move(first: Screen, op: AnswerVisit): Boolean {
+        if (op.to < op.at) reason = "Could not verify the earlier question. Check the pane. Your answers are still on this phone."
         var screen = first
         var at = op.at
         for (key in QuestionPills.claudeKeys(op.at, op.to)) {
@@ -159,6 +160,7 @@ private class QuestionDelivery(
             delay(100)
             screen = read(at) ?: return false
         }
+        reason = "The question changed. Your answers are still on this phone."
         return at == op.to
     }
 

@@ -306,6 +306,8 @@ class QuestionVmLatency2325Test {
         }
         exercise(screen(), logged) { link, target, shown, _ ->
             val f = link.fixture
+            // This fixture supplies the open call directly. Its fake transport has no transcript reader.
+            f.vm.claudeAskTail.entries.getValue(target.server to target.pane.id).retryAt = Long.MAX_VALUE
             val blocked = CompletableDeferred<Unit>()
             link.block = blocked
             f.afterKeys = { key -> sim.press(key); screen() }

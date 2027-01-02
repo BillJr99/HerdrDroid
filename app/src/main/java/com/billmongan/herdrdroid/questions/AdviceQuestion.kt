@@ -40,6 +40,7 @@ internal data class AdviceQuestion(
     val options: List<String>, val context: String, val serverId: String = "",
     private val card: Prompt? = null, private val prose: TextQuestion? = null, val alreadyMarked: Boolean = false, val boundPermission: Boolean = false,
     val openedMs: Long = 0L,
+    val plannedStep: Pair<String, Int>? = null,
 ) {
     val heading get() = card?.question ?: question
     val permission get() = card?.let(::asksPermission) == true
@@ -285,7 +286,8 @@ internal fun adviceForPrompt(
         }
         val note = (listOf(context) + details).joinToString("\n")
         candidate(server, pane, "card:$key", if (steps.size == 1) p.currentStep() ?: 0 else i,
-            step.question, step.labels, note, card = p.takeIf { i == at })
+            step.question, step.labels, note, card = p.takeIf { i == at }).copy(
+                plannedStep = if (logged != null && p.claudeAsk) (tool?.id ?: key) to i else null)
     }
 }
 
