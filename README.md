@@ -1484,7 +1484,7 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 Download [HerdrDroid-2.3.24.apk](https://github.com/BillJr99/HerdrDroid/releases/download/v2.3.24/HerdrDroid-2.3.24.apk). Android blocks installing an older version over a newer one. Uninstall 2.3.25 first.
 Uninstalling erases server profiles, saved sign-ins, SSH keys held by the app, trusted host keys, settings, saved messages, drafts, cached chats and local delivery records. Make sure you can sign in again first.
 The app has no backup or export that restores this data. Chat exports are for reading only.
-Server plugins, requests and cards stay on the servers. Both versions ship the same plugin files, so 2.3.24 can use them.
+Server plugins, requests and cards stay on the servers. Version 2.3.24 can use the installed plugins, including Coordinator recommendations 1.7.5.
 
 **Recommendations on the coordinator's own questions.** When the coordinator asks you something, the previous coordinator can now recommend an answer if it has quota left. Before, such a card could get none. Update the Coordinator recommendations plugin to 1.7.5 on the Plugins page.
 

@@ -27,6 +27,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
         "2.3.25",
         listOf(
+            WhatsNewItem("Get recommendations on the coordinator's own questions.", WhatsNewTarget.ADVICE),
             WhatsNewItem("Update the Approval queue plugin without losing pending requests.", WhatsNewTarget.PLUGINS),
             WhatsNewItem("Move through Claude’s questions and pick answers while the terminal catches up.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("See Claude’s queue in chat. Send immediately tries to move a running command to the background first.", WhatsNewTarget.QUESTIONS),
