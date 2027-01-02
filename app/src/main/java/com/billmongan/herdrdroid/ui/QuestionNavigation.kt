@@ -64,8 +64,8 @@ internal fun QuestionNavigation(
             }
         }
     }
-    if (present != null && matching == null && !run.driving && present.returned.isEmpty() && !present.finished) {
-        LaunchedEffect(present, identity, log) { present.fail("The question or connection changed. Check the live question.") }
+    if (present != null && log != null && matching == null && !run.driving && present.returned.isEmpty() && !present.finished) {
+        LaunchedEffect(present, identity, log) { present.fail("Could not verify the next step. Check the pane.") }
     }
     if (present == null && run.saved.isNotEmpty()) {
         val saved = run.saved
@@ -88,6 +88,7 @@ internal fun QuestionNavigation(
                 val restored = AnswerPlan(present.ask, identity, index)
                 restored.answers = present.answers
                 restored.confirmed = present.confirmed
+                restored.syncChecks(live)
                 restored.typed = present.typed
                 restored.returned = present.returned
                 if (restored.restore(index)) {
@@ -100,7 +101,22 @@ internal fun QuestionNavigation(
                 return
             }
         }
-        content(move)
+        if (sameAsk && ready && index != null && vm != null && target != null && !busy && !run.driving) {
+            val resume = remember(present, identity, index, live) {
+                AnswerPlan(present.ask, identity, index).also {
+                    it.answers = present.answers
+                    it.confirmed = present.confirmed
+                    it.typed = present.typed
+                    it.syncChecks(live)
+                }
+            }
+            PlannedQuestion(resume, live) { edit ->
+                if (run.plan !== present || run.driving || !confirmed()) return@PlannedQuestion
+                run.plan = resume
+                edit()
+                vm.driveQuestions(run, target, live)
+            }
+        } else content(move)
         return
     }
     if (matching?.finished == true) return
@@ -193,6 +209,21 @@ private fun SendingAnswers(plan: AnswerPlan, agent: String) {
         else "Sending your answers to $agent")
 }
 
+internal fun AppViewModel?.checkingAsk(server: String?, pane: Pane?): StructuredQuestion? {
+    if (this == null || pane?.agent != "claude") return null
+    return (logQuestionState(server, pane.id, pane.agent) as? LogQuestionState.Open)?.question
+}
+
+/** A log can supply the words while the screen is loading, but never a key or a write target. */
+@Composable
+internal fun CheckingAsk(ask: StructuredQuestion) {
+    val plan = remember(ask) { AnswerPlan(ask, emptyList(), 0) }
+    val tabs = ask.steps.mapIndexed { i, step -> QTab(step.header.orEmpty(), false, i == 0) }
+    val preview = Prompt(ask.question, emptyList(), claudeAsk = true, logChecking = true,
+        parts = QuestionParts(tabs.takeIf { it.size > 1 }.orEmpty(), emptyList()))
+    PlannedQuestion(plan, preview) {}
+}
+
 @Composable
 internal fun PlannedQuestion(plan: AnswerPlan, live: Prompt, change: (() -> Unit) -> Unit) {
     val index = plan.drawn
@@ -203,7 +234,8 @@ internal fun PlannedQuestion(plan: AnswerPlan, live: Prompt, change: (() -> Unit
     val move: StepTap = { i, _ -> change { plan.go(i, android.os.SystemClock.elapsedRealtime()) } }
     Surface(shape = RoundedCornerShape(18.dp), color = Palette.Card, border = BorderStroke(2.dp, Palette.Orange)) {
       Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        QuestionSteps(live.shownParts().copy(tabs = tabs), move)
+        if (live.logChecking) Text("Checking this question…", color = Palette.Muted)
+        QuestionSteps(live.shownParts().copy(tabs = tabs), move.takeUnless { live.logChecking })
         if (step == null) {
             Text("Review your answers", color = Palette.Ink)
             plan.ask.steps.forEachIndexed { i, question ->
@@ -222,7 +254,7 @@ internal fun PlannedQuestion(plan: AnswerPlan, live: Prompt, change: (() -> Unit
                 }, claudeAsk = true, multi = step.multi, appOwned = true,
                     parts = QuestionParts(tabs, listOf(QBlock(QKind.TEXT, step.question))))
             }
-            val source = LocalQuestionAdvice.current
+            val source = LocalQuestionAdvice.current.takeUnless { live.logChecking }
             val current = live.takeIf { it.shownParts().tabs.getOrNull(index)?.current == true && step.liveChoices(it) != null }
             val advice = source?.step(plan.ask.callId, index, card, current)
             val own = recommendedOf(labels)
@@ -232,7 +264,7 @@ internal fun PlannedQuestion(plan: AnswerPlan, live: Prompt, change: (() -> Unit
             step.options.forEachIndexed { row, option ->
                 key(index, row, option.label) {
                     val marked = valid && option.label in suggested
-                    OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    OutlinedButton(enabled = !live.logChecking, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                         .adviceMark(advice, option.label), shape = RoundedCornerShape(14.dp),
                         border = if (marked) BorderStroke(3.dp, Palette.Green) else BorderStroke(1.dp, Palette.Line),
                         onClick = {
@@ -254,6 +286,7 @@ internal fun PlannedQuestion(plan: AnswerPlan, live: Prompt, change: (() -> Unit
                     }
                 }
             }
+            if (live.logChecking) return@Column
             var text by remember(plan, index) { mutableStateOf("") }
             OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Type an answer") })
             if (text.isNotBlank()) Button(onClick = { change { plan.type(index, text) } }) { Text("Use this answer") }

@@ -646,7 +646,8 @@ internal fun QuestionsList(
                         Text("$count agents waiting on $id", color = Palette.Ink, fontSize = 13.sp,
                             modifier = Modifier.padding(horizontal = 16.dp))
                     }
-                    if (w.entry.state == EntryState.READING && w.entry.prompt != null) {
+                    if (w.entry.state == EntryState.READING && w.entry.prompt != null &&
+                        vm.checkingAsk(w.entry.source.serverId, w.entry.source.pane) == null) {
                     // Plain text only. A saved command cannot offer actions, hints or reminders.
                     Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp), shape = RoundedCornerShape(14.dp), color = Palette.Card) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -953,7 +954,10 @@ internal fun QuestionEntryCard(
                     modifier = Modifier.testTag("question-answered"))
             }
             val p = e.prompt
+            val checking = if (e.state == EntryState.READING || p?.readingQuestion == true)
+                logged ?: vm.checkingAsk(e.source.serverId, pane) else null
             when {
+                checking != null && e.state != EntryState.ANSWERED -> CheckingAsk(checking)
                 e.state == EntryState.ANSWERED -> Unit
                 e.state == EntryState.READING -> Text("Reading the question…", color = Palette.Muted, fontSize = 13.sp)
                 e.state == EntryState.UNREAD || p == null -> {

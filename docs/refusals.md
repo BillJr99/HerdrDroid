@@ -185,3 +185,14 @@ These no longer refuse because a pane is busy. What the agent takes while it wor
 | The mode isn't in this session's cycle | The app has gone round once, is back at the first mode, and says so. |
 | The screen didn't confirm it | The keys went. Pressing on without a readable mode could end in one that approves everything. |
 | No command from the shown mode | The agent has no key or command for that step; it needs its own settings at the computer. |
+
+## Claude questions with several steps
+
+A busy pane can take up to 12 seconds to become available. Each check can wait up to 12 seconds for the log and screen to agree. After a stop the app checks the live step again when it can, keeps your picks and waits for your next tap. It never retries a write that may have arrived.
+
+- **The pane is busy** means another answer or pane action still has the turn. Give it time to finish.
+- **The pane took too long to reply** means a read timed out. **Could not read the whole question** means the screen was blank, incomplete or unreadable. **Still waiting for the question log** means the app could not match the live log to the card.
+- **The pane is on another step** means the live tab differs from the one the app expected. **Could not verify the next step** or **Could not verify the earlier question** means the app could not confirm navigation. Check the highlighted step and continue there.
+- **The connection stopped or was replaced** means the old connection can no longer send this answer. Check the pane after reconnecting. **Unlock the app before answering** means the app lock blocked input.
+- **The question changed** means the app saw a different complete question or a different identified call. **This question was answered already** means the log records an answer to this call.
+- **Sending stopped**, **Stopped at row** and **Could not confirm the answer** mean a send was interrupted or its result could not be verified. Check the live choices before you send again.
