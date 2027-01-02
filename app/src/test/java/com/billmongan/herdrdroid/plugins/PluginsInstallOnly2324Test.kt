@@ -310,6 +310,7 @@ sys.exit(2)
         val archive = java.util.zip.GZIPInputStream(File(fixtures, "plugin-history.json.gz").inputStream())
             .bufferedReader().use { JSONObject(it.readText()) }
         val blobs = archive.getJSONObject("files")
+        val lines = archive.getJSONArray("lines")
         val isolation = File(fixtures, "plugin-home.py").readText()
         val program = shq(PluginSwitch.PYTHON_PROGRAM)
         val isolated = shq(isolation + "\n" + PluginSwitch.PYTHON_PROGRAM)
@@ -324,7 +325,8 @@ sys.exit(2)
                 val old = hashes.keys().asSequence().associateWith { name ->
                     check(File(name).name == name && name != "..")
                     val hash = hashes.getString(name)
-                    val text = blobs.getString(hash)
+                    val refs = blobs.getJSONArray(hash)
+                    val text = (0 until refs.length()).joinToString("\n") { lines.getString(refs.getInt(it)) }
                     assertEquals(label, hash, sha256(text.toByteArray()))
                     assertTrue("$label $name", ShippedPlugins.has(p, name, hash))
                     text

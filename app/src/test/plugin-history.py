@@ -49,5 +49,8 @@ for key in sorted({line.split()[1].split("/")[0] for line in known}):
             history.setdefault(key, []).append([rev[:12], row])
 if known != found:
     raise ValueError(f"Missing shipped files: {known - found}")
-payload = json.dumps(dict(files=files, plugins=history), ensure_ascii=False).encode()
+# Most versions share nearly all their lines. Preserve blank lines and final newlines.
+lines = {}
+refs = {k: [lines.setdefault(line, len(lines)) for line in text.split("\n")] for k, text in files.items()}
+payload = json.dumps(dict(files=refs, plugins=history, lines=list(lines)), ensure_ascii=False).encode()
 Path("app/src/test/plugin-history.json.gz").write_bytes(gzip.compress(payload, compresslevel=6, mtime=0))

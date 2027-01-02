@@ -219,6 +219,73 @@ private fun keyName(c: Char): String? = when {
     else -> null
 }
 
+@Composable
+private fun ChatSendDialogs(vm: AppViewModel, paneId: String) {
+    val pane = vm.pane(paneId)
+    vm.sendNowConfirm?.takeIf { it.paneId == paneId && it.serverId == vm.current?.id }?.let {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { vm.cancelSendNow() },
+            modifier = Modifier.semantics { contentDescription = "Force send queued message" },
+            title = { Text("Force send?") },
+            text = { Text(if (pane?.agent == "codex") "Send this message into Codex's current turn?"
+                else forceDialogText(pane?.agentName ?: "Claude", vm.current?.name ?: "this server"), color = Palette.Ink) },
+            confirmButton = { TextButton(onClick = { vm.confirmSendNow() }) { Text("Send anyway") } },
+            dismissButton = { TextButton(onClick = { vm.cancelSendNow() }) { Text("Cancel") } },
+        )
+    }
+    // 2.2.13 (the user, 2026-12-01): Background found no task, but Claude holds queued messages: Send now (interrupt)?
+    ForcePasteLossHost(vm, paneId, pane?.agentName ?: "The agent")
+    ClaudeSendNowDialog(vm, paneId, pane?.agentName ?: "Claude")
+    ClaudeRemoveDialog(vm, paneId, pane?.agentName ?: "Claude")
+
+    // The user (2026-11-25): an approve-from-now-on option is confirmed here first, with its full label;
+    // one the app can't show whole or reach only says why, and has no Confirm.
+    vm.approveAllPending?.takeIf {
+        it.paneId == paneId && it.serverId == vm.current?.id && !it.inQuestions
+    }?.let { ApproveAllDialog(vm, it, pane?.agentName) }}
+
+@Composable
+private fun TrackChatCards(vm: AppViewModel, paneId: String, question: String?, settled: Boolean) {
+    val draftServer = vm.current?.id
+    val cardKey = cardLineKey(draftServer, paneId)
+    val cardLineTick = vm.waiting.cardLine.tick
+    LaunchedEffect(cardKey, settled, question) {
+        if (settled || question != null) vm.fileCardDialog(paneId, question, System.currentTimeMillis())
+    }
+    val heldCards = com.billmongan.herdrdroid.proseCards(paneId,
+        vm.prose.paneCards(draftServer.orEmpty(), paneId).sortedBy { it.since })
+    LaunchedEffect(cardKey, settled, heldCards.map { (id, w) -> Triple(id, w.draft, w.pick?.send) }) {
+        if (settled || heldCards.isNotEmpty()) vm.fileCardChats(paneId, heldCards.map { (id, w) ->
+            com.billmongan.herdrdroid.questions.CardLineFeed.CardChat(id, w.question.words, w.since, w.draft, w.pick?.send) })
+    }
+    val feed = vm.waiting.cardLine
+    val withdrawn = remember(cardKey, cardLineTick) { feed.line(cardKey).order().filter { it.gone } }
+    val emptyBox = vm.composerDraft(paneId).isEmpty() && vm.chatAnswerDraft(draftServer, paneId) == null
+    LaunchedEffect(cardKey, settled, withdrawn, emptyBox) {
+        if (!settled || withdrawn.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.delay(1500)
+        if (draftServer != vm.current?.id || vm.paneTextPane != paneId) return@LaunchedEffect
+        for (card in withdrawn) {
+            feed.retire(cardKey, card, vm.composerDraft(paneId).isEmpty() && vm.chatAnswerDraft(draftServer, paneId) == null)
+                ?.let { vm.setComposerDraft(paneId, it) }
+        }
+    }
+}
+
+@Composable
+private fun WithdrawnAnswers(vm: AppViewModel, paneId: String) {
+    val server = vm.current?.id
+    val feed = vm.waiting.cardLine
+    val key = cardLineKey(server, paneId)
+    val withdrawn = remember(key, feed.tick) { feed.line(key).order().filter { it.gone } }
+    if (vm.composerDraft(paneId).isNotEmpty() || vm.chatAnswerDraft(server, paneId) != null) {
+        withdrawn.forEach { card ->
+            val words = feed.unsent(card)
+            if (words.isNotEmpty()) androidx.compose.foundation.text.selection.SelectionContainer { Text(words) }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (String) -> Unit = vm::readPane) {
@@ -605,29 +672,9 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val cardTapConfirmed = {
         drawnIdentity != null && vm.confirmCardTap(vm.current?.id, paneId, drawnIdentity, drawnGeneration)
     }
-    val settled = !vm.locked && vm.inFront && shownTarget != null && openingPreview == null && pane != null && vm.link == Link.CONNECTED &&
-        (questionView.state == com.billmongan.herdrdroid.herdr.QuestionState.NONE || questionCard != null)
-    LaunchedEffect(cardKey, settled, questionCard?.question) {
-        if (settled || questionCard != null) vm.fileCardDialog(paneId, questionCard?.question, System.currentTimeMillis())
-    }
-    val heldCards = com.billmongan.herdrdroid.proseCards(paneId,
-        vm.prose.paneCards(draftServer.orEmpty(), paneId).sortedBy { it.since })
-    LaunchedEffect(cardKey, settled, heldCards.map { (id, w) -> Triple(id, w.draft, w.pick?.send) }) {
-        if (settled || heldCards.isNotEmpty()) vm.fileCardChats(paneId, heldCards.map { (id, w) ->
-            com.billmongan.herdrdroid.questions.CardLineFeed.CardChat(id, w.question.words, w.since, w.draft, w.pick?.send) })
-    }
-    val feed = vm.waiting.cardLine
-    val withdrawn = remember(cardKey, cardLineTick) { feed.line(cardKey).order().filter { it.gone } }
-    val emptyBox = normalMessage.isEmpty() && answerDraft == null
-    LaunchedEffect(cardKey, settled, withdrawn, emptyBox) {
-        if (!settled || withdrawn.isEmpty()) return@LaunchedEffect
-        kotlinx.coroutines.delay(1500)
-        if (draftServer != vm.current?.id || vm.paneTextPane != paneId) return@LaunchedEffect
-        for (card in withdrawn) {
-            feed.retire(cardKey, card, normalMessage.isEmpty() && vm.chatAnswerDraft(draftServer, paneId) == null)
-                ?.let { normalMessage = it }
-        }
-    }
+    TrackChatCards(vm, paneId, questionCard?.question,
+        !vm.locked && vm.inFront && shownTarget != null && openingPreview == null && pane != null && vm.link == Link.CONNECTED &&
+        (questionView.state == com.billmongan.herdrdroid.herdr.QuestionState.NONE || questionCard != null))
     androidx.compose.runtime.SideEffect {
         rawAnswerOn = rawAnswerWanted
         questionPending = questionView.state == com.billmongan.herdrdroid.herdr.QuestionState.READING || ChatFallback.pending(prompt, promptLike)
@@ -835,10 +882,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // 2.2.33 (asked for: "don't show question cards in terminal view"): no card of any kind stands in Terminal view.
     val cardState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val promptCard: @Composable () -> Unit = { CardsInChat(fullTerminal, paneId, cardState) { WithQuestionAdvice(vm, vm.current?.id, paneId) {
-        if (!emptyBox) withdrawn.forEach { card ->
-            val words = feed.unsent(card)
-            if (words.isNotEmpty()) androidx.compose.foundation.text.selection.SelectionContainer { Text(words) }
-        }
+        WithdrawnAnswers(vm, paneId)
         CardLineBar(vm, vm.current?.id, paneId)
         // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
         // pane's screen, so the Hermes pane's chat shows it as its own card.
@@ -950,29 +994,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         PaneBangCards(vm, paneId, pane, questionOpen = prompt != null, bangPlaces, below = true)
     } } }
 
-    // 2.2.7: Send now on a queued message to a working Claude Code with no background hint: the
-    // 2.2.2 Force Send question. Only Send anyway sends; Cancel or a tap outside keeps it queued.
-    vm.sendNowConfirm?.takeIf { it.paneId == paneId && it.serverId == vm.current?.id }?.let {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { vm.cancelSendNow() },
-            modifier = Modifier.semantics { contentDescription = "Force send queued message" },
-            title = { Text("Force send?") },
-            text = { Text(if (pane?.agent == "codex") "Send this message into Codex's current turn?"
-                else forceDialogText(pane?.agentName ?: "Claude", vm.current?.name ?: "this server"), color = Palette.Ink) },
-            confirmButton = { TextButton(onClick = { vm.confirmSendNow() }) { Text("Send anyway") } },
-            dismissButton = { TextButton(onClick = { vm.cancelSendNow() }) { Text("Cancel") } },
-        )
-    }
-    // 2.2.13 (the user, 2026-12-01): Background found no task, but Claude holds queued messages: Send now (interrupt)?
-    ForcePasteLossHost(vm, paneId, pane?.agentName ?: "The agent")
-    ClaudeSendNowDialog(vm, paneId, pane?.agentName ?: "Claude")
-    ClaudeRemoveDialog(vm, paneId, pane?.agentName ?: "Claude")
-
-    // The user (2026-11-25): an approve-from-now-on option is confirmed here first, with its full label;
-    // one the app can't show whole or reach only says why, and has no Confirm.
-    vm.approveAllPending?.takeIf {
-        it.paneId == paneId && it.serverId == vm.current?.id && !it.inQuestions
-    }?.let { ApproveAllDialog(vm, it, pane?.agentName) }
+    ChatSendDialogs(vm, paneId)
 
     // 2.2.7 (pre-review L8): an attachment's path goes into this pane's message box as it is now,
     // once the computer has the whole file, even after a Retry from another screen.
