@@ -19,6 +19,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -106,6 +107,7 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
     val busy = queue.busy(row)
     val scroll = rememberScrollState()
     val fieldY = remember { mutableStateMapOf<Int, Float>() }
+    val scope = rememberCoroutineScope()
     Surface(color = Palette.Card, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().testTag("question-card-${item.id}")) {
         Column(Modifier.verticalScroll(scroll).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -131,7 +133,7 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
                                     val next = item.questions.indices.firstOrNull { j -> j != i && filled.unanswered(item, j) } ?: -1
                                     if (next >= 0) {
                                         val y = fieldY[next]?.toInt() ?: 0
-                                        vm.viewModelScope.launch { scroll.animateScrollTo(y) }
+                                        scope.launch { scroll.animateScrollTo(y) }
                                     }
                                 } else vm.viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                                     vm.sendQuestionAnswer(row.serverId, item, answers)
