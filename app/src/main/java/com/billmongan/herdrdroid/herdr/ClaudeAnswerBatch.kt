@@ -25,7 +25,7 @@ internal suspend fun Herdr.claudeAnswerBatch(
             shown.choices.map { it.label } != listOf("Submit answers", "Cancel") || tabs.any { !it.submit && !it.done }) ||
         text != null && (text.isBlank() || text.length > 512 || text.any { it.isISOControl() })) return null
     val digest = if (raw != null) {
-        if (!cardGuardScreenMatches(raw, guard.screen, "claude")) return null
+        if (!cardGuardScreenMatches(raw, guard.screen, "claude")) throw CardChanged()
         sha256Hex(raw.toByteArray())
     } else guard.screen.takeIf { it.matches(Regex("[a-f0-9]{64}")) } ?: return null
     val wanted = JSONObject()
@@ -36,12 +36,17 @@ internal suspend fun Herdr.claudeAnswerBatch(
     val result = runWriteResult("$PY -c ${shq(CLAUDE_ANSWER_BATCH)} $herdr $args", connection, permit)
     if (result.exit == 126 || result.exit == 127) return null
     if (result.exit != 0 || !result.out.startsWith(CLAUDE_BATCH_MARK)) throw DeliveryUncertain("No receipt for Claude answers.")
-    val data = JSONObject(result.out.removePrefix(CLAUDE_BATCH_MARK))
+    return claudeBatchReceipt(JSONObject(result.out.removePrefix(CLAUDE_BATCH_MARK)), shown, submit)
+}
+
+internal fun claudeBatchReceipt(data: JSONObject, shown: Prompt, submit: Boolean): ClaudeBatchResult? {
     val keys = data.getInt("keys")
     if (keys == 0 && data.optBoolean("unsupported")) return null
     val proof = data.getJSONArray("proof")
-    return ClaudeBatchResult(data.getBoolean("ok"), data.getInt("row"), keys, data.getLong("herdrMs"),
-        data.getLong("elapsedMs"), data.getString("viewport"), List(proof.length()) { proof.getInt(it) })
+    val viewport = data.getString("viewport")
+    val ok = data.getBoolean("ok") && (!submit || claudeSubmitReceipt(shown, viewport))
+    return ClaudeBatchResult(ok, data.getInt("row"), keys, data.getLong("herdrMs"),
+        data.getLong("elapsedMs"), viewport, List(proof.length()) { proof.getInt(it) })
 }
 
 internal const val CLAUDE_BATCH_MARK = "@@claude-answer-batch@@"
@@ -144,6 +149,7 @@ internal val CLAUDE_ANSWER_BATCH by lazy {
             # The verified read that starts or finishes the previous step is also
             # the guard for this key. No network round trip between them.
             require(time.monotonic() - started < 15)
+            previous = style.sub('',result['viewport'])
             result['keys'] += 1
             call('send-text' if literal else 'send-keys', pane, key)
             end = time.monotonic() + 1
@@ -153,7 +159,9 @@ internal val CLAUDE_ANSWER_BATCH by lazy {
                     if b"Answered Claude's questions:" in data and b'Submit answers' not in data:
                         receipt = style.sub('',data.decode()).rsplit("Answered Claude's questions:",1)[-1]
                         arrows = [x.split(" → ",1)[1].strip() for x in receipt.splitlines() if " → " in x]
-                        if len(arrows) == plan['count'] and all(arrows): return None
+                        if len(arrows) == plan['count'] and all(arrows):
+                            require(receipt.strip().split('\n\n')[0] not in previous)
+                            return None
                 seen = dialog(data)
                 if seen != current:
                     if expected is None:
