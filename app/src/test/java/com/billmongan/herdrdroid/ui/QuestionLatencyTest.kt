@@ -27,7 +27,14 @@ class QuestionLatencyTest {
     @Test fun waitingCheckbox() = measure(true, "checkbox")
     @Test fun waitingTyped() = measure(true, "typed")
 
-    private fun measure(waiting: Boolean, kind: String) {
+    @Test fun chatSingleSlow() = measure(false, "single", 1500)
+    @Test fun chatCheckboxSlow() = measure(false, "checkbox", 1500)
+    @Test fun chatTypedSlow() = measure(false, "typed", 1500)
+    @Test fun waitingSingleSlow() = measure(true, "single", 1500)
+    @Test fun waitingCheckboxSlow() = measure(true, "checkbox", 1500)
+    @Test fun waitingTypedSlow() = measure(true, "typed", 1500)
+
+    private fun measure(waiting: Boolean, kind: String, roundTrip: Long = 300) {
         val pane = Pane("p", "t", "w", "claude", Status.NEEDS_YOU, "", "/")
         val source = QuestionSource("s", "Fixture", true, pane)
         fun card(at: Int): Prompt {
@@ -41,22 +48,19 @@ class QuestionLatencyTest {
             return Prompt(title, options.mapIndexed { i, label -> Choice(label, (i+1).toString(), false) },
                 parts = QuestionParts(tabs, listOf(QBlock(QKind.HEADING, title))), multi = at == 0 && kind == "checkbox")
         }
-        val steps = (0..1).map { i ->
-            val c = card(i)
-            StructuredStep(null, c.question, c.choices.take(2).map { StructuredOption(it.label.substringAfter("] ")) }, c.multi)
-        }
-        val ask = StructuredQuestion("call", steps[0].question, steps[0].options, steps[0].multi, true, steps)
+        var tap = -1L
         rule.setContent {
             var remote by remember { mutableStateOf(card(0)) }
             val scope = rememberCoroutineScope()
             val step: (Int, QTab) -> Unit = { i, _ ->
-                scope.launch { delay(300); remote = card(i) }
+                tap = rule.mainClock.currentTime
+                scope.launch { delay(roundTrip); remote = card(i) }
             }
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (waiting) QuestionEntryCard(QuestionEntry(source, EntryState.READY, 0, remote, Any()), 0, false,
                     carried = null, onOpen = {}, onPress = {}, onChoice = { _, _ -> }, onKey = { _, _ -> },
-                    onType = { _, _ -> }, onStep = step, logged = ask)
-                else QuestionNavigation(null, "s", pane, remote, false, step, {}, ask, ask) { step ->
+                    onType = { _, _ -> }, onStep = step)
+                else {
                     PromptQuestion(remote, "Claude", onStep = step)
                     PromptCard(remote, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {}, onStep = step)
                 }
@@ -64,14 +68,14 @@ class QuestionLatencyTest {
         }
         rule.onNodeWithTag("card-step-next").performScrollTo()
         rule.mainClock.autoAdvance = false
-        val tap = rule.mainClock.currentTime
         rule.onNodeWithTag("card-step-next").performClick()
-        repeat(50) {
+        check(tap >= 0)
+        repeat(120) {
             rule.mainClock.advanceTimeByFrame()
             if (rule.onAllNodesWithText("Choose a color", substring = true).fetchSemanticsNodes().isNotEmpty()) {
                 val elapsed = rule.mainClock.currentTime - tap
-                println("LATENCY waiting=$waiting kind=$kind ms=$elapsed")
-                check(elapsed <= 100) { "LATENCY waiting=$waiting kind=$kind ms=$elapsed" }
+                println("LATENCY rtt=$roundTrip waiting=$waiting kind=$kind ms=$elapsed")
+                check(elapsed <= 100) { "LATENCY rtt=$roundTrip waiting=$waiting kind=$kind ms=$elapsed" }
                 return
             }
         }
