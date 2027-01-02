@@ -68,7 +68,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     private val jobs = HashMap<String, Job>()
 
     /** The message last answered in each pane, when, and whether the pane worked since; and answers on their way. */
-    private class Answered(val mark: String, val at: Long, var worked: Boolean = false)
+    private class Answered(val mark: String, val at: Long, var worked: Boolean = false, val session: String? = null)
     private val answeredMarks = HashMap<String, Answered>()
     /** The panes at work, and when each log was last read here for its turn. */
     private val atWork = HashSet<String>()
@@ -99,7 +99,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     /** The chat or the list answered [w]: its card goes. */
     fun answered(w: ProseWait) {
         if (held.remove(w.key) == null) return
-        answeredMarks[w.key] = Answered(w.mark, System.currentTimeMillis())
+        answeredMarks[w.key] = Answered(w.mark, System.currentTimeMillis(), session = w.pane.sessionId)
         failures.remove(w.key)
         vm.refreshWaitingSummaryAndTile()
     }
@@ -365,7 +365,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         val same = was?.takeIf { it.mark.substringBefore('/') == read.substringBefore('/') && same(serverId, it.pane, p) }
         // The screen does not know the message's name in the log.
         val mark = if (item == null && same != null) same.mark else read
-        if (repliedTo(key, mark, askedAt)) return
+        if (repliedTo(key, mark, askedAt, p.sessionId)) return
         // 2.3.5: the difference between the clocks is measured anew with each read. A few ms made two cards change places in the list.
         val since = same?.since?.takeIf { askedAt == null || kotlin.math.abs(askedAt - it) < SAME_TIME_MS || (same.mark != read && same.question.sameAsk(q)) } ?: askedAt ?: System.currentTimeMillis()
         // 2.3.5: "Should I proceed?" again, about something else, is not the same. A screen may show less of what is known.
@@ -387,15 +387,28 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     }
 
     /** Whether you answered this very message. A log read before your answer reached it, and an unchanged screen, still show it. */
-    private fun repliedTo(key: String, mark: String, askedAt: Long?): Boolean {
+    private fun repliedTo(key: String, mark: String, askedAt: Long?, session: String?): Boolean {
         val a = answeredMarks[key] ?: return false
         if (a.mark.substringBefore('/') != mark.substringBefore('/')) return false
         val then = a.mark.substringAfter('/'); val now = mark.substringAfter('/')
         return when {
-            then.isNotEmpty() && now.isNotEmpty() -> then == now
+            then.isNotEmpty() && now.isNotEmpty() -> then == now || a.session != null && a.session == session && newerItem(then, now)
             askedAt != null -> askedAt <= a.at
             else -> !a.worked
         }
+    }
+
+    /** Claude c<offset>.<n>, pi p<offset>.<n>, others g/o/x/k/m<offset>, OpenCode oc<id>.<n> (id not ordered). */
+    private val LOG_NAME = Regex("^([a-z])(\d+)(?:\.(\d+))?$")
+
+    /** [x] stands after [y] by its offset and block number, or it is not a name we can order. */
+    private fun newerItem(x: String, y: String): Boolean {
+        val mx = LOG_NAME.find(x) ?: return false
+        val my = LOG_NAME.find(y) ?: return false
+        if (mx.groupValues[1] != my.groupValues[1]) return false
+        val ox = mx.groupValues[2].toLong(); val oy = my.groupValues[2].toLong()
+        if (ox != oy) return ox > oy
+        return (mx.groupValues[3].ifEmpty { "0" }).toLong() > (my.groupValues[3].ifEmpty { "0" }).toLong()
     }
 
     /** The log of [p] was just read: [items], with their [times] on the computer's clock, which is [offset] ms behind this phone's. */
@@ -587,8 +600,11 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         const val LOOK_AFTER_MS = Follows.SETTLE_MS + 2_000L
 
         /** The words of the questions as a hash, and the log's name for the message when it has one: the same words asked later are another question. */
-        fun markOf(q: TextQuestion, item: String?): String =
-            q.questions.joinToString("") { TextQuestion.key(it) }.takeLast(160).let { "${it.length}.${it.hashCode()}" } + "/" + item.orEmpty().replace("|", "_")
+        fun markOf(q: TextQuestion, item: String?): String {
+            val words = q.questions.joinToString("") { TextQuestion.key(it) }
+            val list = q.choices.joinToString(";") { TextQuestion.key(it.send) + "=" + TextQuestion.key(it.full) }
+            return "${words.length}.${words.hashCode()}|${list.length}.${list.hashCode()}/" + item.orEmpty().replace("|", "_")
+        }
 
         /** What the last message of [p] asks, and its name in the log. Never while a dialog shows. */
         fun questionOf(items: List<Item>?, screen: String, p: Pane): Pair<TextQuestion?, String?> {
