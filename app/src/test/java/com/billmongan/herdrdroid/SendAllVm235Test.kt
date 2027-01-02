@@ -490,6 +490,16 @@ class SendAllVm235Test {
         assertEquals(listOf("ctrl+b", "ctrl+enter"), keys)
     }
 
+    @Test fun unreadableScreenAfterMovingNeverRestartsTheMove() = fixture("claude", res(runningQueue)) {
+        afterKey = {
+            frame = ""
+            val unreadable = reads + 1
+            beforeNthRead = { n -> if (n > unreadable) frame = res(runningQueue) }
+        }
+        forceQueue()
+        assertEquals(listOf("ctrl+b"), keys)
+    }
+
     @Test fun takenWhileMovingNeedsNoFurtherKey() = fixture("claude", res(runningQueue)) {
         afterKey = { frame = res("/screens/claude/captured-2.1.334-queued/after-ctrl-enter.ansi") }
         forceQueue()

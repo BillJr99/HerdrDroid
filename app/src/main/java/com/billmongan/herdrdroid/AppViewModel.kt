@@ -14115,6 +14115,7 @@ class AppViewModel internal constructor(
      */
     internal fun claudeTaskKey(paneId: String, key: ClaudeTaskKey, permitted: () -> Boolean,
                               queuedOnly: Boolean = false, ask: ClaudeSendNowAsk? = null, expectTask: String? = null, expect: Pane? = null,
+                              onMoveAttempt: () -> Unit = {},
                               /** 2.2.32: hears every result instead of the pane's note ([steerClaude]). */
                               tell: ((String) -> Unit)? = null) {
         // 2.2.15: [expect] is the occupant a row or a confirmation was shown for; the fresh reads below decide, not the list.
@@ -14214,6 +14215,7 @@ class AppViewModel internal constructor(
                             val moved = client.withKeyRebind(paneId, connection, bound) { d ->
                                 val permit = writeGate.open(lane, WritePermit(::same)) ?: return@launch say(KEY_VIEW_CHANGED)
                                 try {
+                                    onMoveAttempt()
                                     client.sendBackgroundKey(paneId, BackgroundStep.CLAUDE, before, d, connection, permit,
                                         composerRegion = region)
                                 } finally { writeGate.finish(lane, permit) }
