@@ -63,4 +63,39 @@ class QuestionRunTest {
         assertNull(steps.first().liveChoices(shown.copy(question = "Changed")))
         assertNull(steps.first().liveChoices(shown.copy(choices = rows.reversed())))
     }
+
+    @Test fun threeEditsBecomeOneVisitAndTypingDoesNotSubmit() {
+        val plan = AnswerPlan(ask, binding, 1)
+        plan.checks(1, listOf("First"))
+        plan.checks(1, listOf("First", "Second"))
+        plan.checks(1, listOf("Second"))
+        plan.go(2, 500)
+        assertEquals(listOf(AnswerVisit(1, 2, listOf("Second"))), plan.queue)
+        plan.type(2, "my answer")
+        assertEquals("my answer", plan.answers[2]?.single())
+        assertFalse(plan.queue.any { it.submit })
+    }
+
+    @Test fun submitTapWaitsBehindPicksAndNeverDuplicates() {
+        val p = plan()
+        p.choose(0, 1, 100)
+        p.checks(1, listOf("First"))
+        p.go(2, 200)
+        p.type(2, "other")
+        p.submit()
+        p.submit()
+        assertTrue(p.submitting)
+        assertEquals(1, p.queue.count { it.submit })
+        repeat(3) {
+            val op = p.start()!!
+            assertFalse(op.submit)
+            p.confirm(op)
+        }
+        assertEquals(p.answers, p.confirmed)
+        assertTrue(p.start()!!.submit)
+        p.fail("Lost link")
+        assertFalse(p.submitting)
+        assertEquals(3, p.answers.size)
+        assertNull(p.start())
+    }
 }
