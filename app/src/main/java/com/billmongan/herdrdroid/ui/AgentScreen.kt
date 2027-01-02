@@ -301,6 +301,8 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     var findText by rememberSaveable(paneId) { mutableStateOf("") }
     var findAt by remember(paneId) { mutableStateOf(0) }
     val keyboardUp = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+    // 2.3.24: the Send tap puts the held card up and takes the keyboard down in the same frame.
+    val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     val textSize = vm.current?.textSize ?: 12.5f
     var pinch by remember { mutableFloatStateOf(1f) }
@@ -669,8 +671,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         }
         val draft = answerDraft
         if (draft != null) {
-            if (!vm.giveTypedAnswer(draftServer, pane, questionCard, draft)) vm.sendChatAnswerDraft(shownTarget ?: vm.cardTarget(paneId), questionCard, draft) {
-                if (vm.chatAnswerDraft(draftServer, paneId) == draft) setAnswerDraft(null)
+            // 2.3.24: the held card (with this text) is on screen the moment Send is tapped; the keyboard and
+            // the composer bar go in the same frame, and the button is off before any remote call.
+            if (!vm.giveTypedAnswer(draftServer, pane, questionCard, draft)) {
+                vm.sendChatAnswerDraft(shownTarget ?: vm.cardTarget(paneId), questionCard, draft) {
+                    if (vm.chatAnswerDraft(draftServer, paneId) == draft) setAnswerDraft(null)
+                }
+            } else if (vm.chatAnswerDraft(draftServer, paneId) == draft &&
+                vm.heldAnswer(draftServer, paneId)?.phase == AnswerPhase.SENDING) {
+                keyboard?.hide()
+                setAnswerDraft(null)
             }
             return
         }
@@ -1744,9 +1754,12 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             } else if (typingAnswer && answerDraft != null) {
                 ChatTypedAnswerBar(
                     draft = answerDraft,
-                    sending = vm.answerInFlight(paneId),
+                    // 2.3.24: the held card is on screen now, so the bar says Sending this same frame.
+                    sending = vm.answerInFlight(paneId) ||
+                        vm.heldAnswer(draftServer, paneId)?.phase == AnswerPhase.SENDING,
                     canSend = answerDraft.text.isNotBlank() && pane != null && !usageBlocksInput &&
-                        !backgroundDrawer && !vm.answerInFlight(paneId),
+                        !backgroundDrawer && !vm.answerInFlight(paneId) &&
+                        vm.heldAnswer(draftServer, paneId)?.phase != AnswerPhase.SENDING,
                     onTextChange = { editMessage(it) },
                     onSend = { send() },
                     onCancel = { setAnswerDraft(null) },
@@ -3187,10 +3200,8 @@ internal fun PromptCard(
                         val row = shownLabel.trimStart()
                         !row.startsWith("[ ]") && row.first() !in "☐◻□"
                     } else null
-                    val withdraw = ticks?.submit == c.keys
-                    val pending = withdraw || ticks?.sending?.contains(c.keys) == true
+                    val pending = ticks?.sending?.contains(c.keys) == true
                     val label = when {
-                        withdraw -> "Withdraw $displayLabel"
                         nativeBox -> option.trimStart().let { it.drop(if (it.startsWith("[")) 3 else 1).trimStart() }
                         else -> option
                     }

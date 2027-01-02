@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.lookBackoff
+
 /**
  * 2.2.19: the logged question a card with hidden options was made from: its place in the call and the question itself.
  * Two cards with the same value ask the same thing, wherever the highlight or the ticks are.
@@ -192,8 +194,9 @@ internal object ClaudeCompactAsk {
         fun ours(l: Look?): View? = l?.view?.takeIf { it.ask == want }
         suspend fun until(ok: (Look) -> Boolean): Pair<Look?, Boolean> {
             var l: Look? = null
-            repeat(READS) {
-                io.pause(READ_GAP_MS)
+            // 2.3.24: the first look is at once; a retry waits about 50, 100, 200, 300 ms.
+            repeat(READS) { n ->
+                io.pause(lookBackoff(n))
                 l = io.look()
                 if (l?.let(ok) == true) return l to true
             }
@@ -203,6 +206,7 @@ internal object ClaudeCompactAsk {
         // if the very same state shows.
         suspend fun press(input: CardInput, at: Look) {
             try { io.send(input, at.guard) } catch (e: CardChanged) {
+                // 2.3.24: a card-change refusal waits the redraw gap and looks again, as before.
                 io.pause(READ_GAP_MS)
                 val again = io.look() ?: throw e
                 val was = ours(at) ?: throw e
