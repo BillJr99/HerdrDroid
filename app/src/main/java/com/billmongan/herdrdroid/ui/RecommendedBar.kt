@@ -32,10 +32,10 @@ import com.billmongan.herdrdroid.questions.recommendations
  * came of the last tap. 2.3.2: the coordinator's recommendations have their own button; the agents' own stay under a quieter one.
  */
 @Composable
-internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String, leftOut: ((String, String, String?) -> Boolean)? = null) = Column(
+internal fun RecommendedBar(vm: AppViewModel, r: Recommendations, place: String, leftOut: ((String, String, String?) -> Boolean)? = null, resultLine: String? = null) = Column(
     Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
 ) {
-    vm.recommendedRun.line?.let { Text(it, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.polite().testTag("recommended-result")) }
+    RecommendedResult(resultLine ?: vm.recommendedRun.line)
     if (!r.shows) return@Column
     val coordinator = r.coordinator
     val agents = r.agents
@@ -127,4 +127,10 @@ private fun PickRow(p: Recommended) = Column(Modifier.fillMaxWidth().testTag("re
     val source = if (p.hint != null && p.row != null) suggestedText(p.hint, p.row.item, p.agent)
         else if (p.coordinator) "Coordinator recommends" else "recommended by ${p.by}"
     Text("${p.answer} · $source", color = if (p.coordinator) Palette.Green else Palette.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+}
+
+/** The last tap's result, kept on screen when the recommendation bar itself is not drawn (hd-question-twice-0101). */
+@Composable
+internal fun RecommendedResult(line: String?) {
+    line?.let { Text(it, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.polite().testTag("recommended-result")) }
 }

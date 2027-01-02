@@ -876,7 +876,7 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
         if (rawAnswerWanted)
             ChatRawAnswer(vm, paneId, prompt, fallbackInUse) { hermesLive = false; fullTerminal = true; termFollow = true }
         // 2.2.20: below the card and the keys, so nothing to tap moves when it comes.
-        if (!live && vm.paneReadProblem == null) PaneWholeQuestion(vm, paneId, screenText)
+        if (!live && vm.paneReadProblem == null) PaneWholeQuestion(vm, paneId, screenText, prompt)
         // 2.2.13: a harness's sign-in or connect flow (its own composable, so this function stays within the dex limit).
         PaneLoginCard(vm, paneId, pane?.agent, pane?.agentName ?: "the agent", liveScreenText, status)
         // 2.2.15: an approved agent update, followed to the end and the agent's restart on its session.
