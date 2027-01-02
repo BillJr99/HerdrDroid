@@ -328,6 +328,41 @@ class QuestionVmLatency2325Test {
         assertEquals(1, plan.remote)
     }
 
+    @Test fun returnedStepKeepsDraftAndPicksAcrossFreshTicks() =
+        exercise(dialog().screen()) { link, target, shown, ask ->
+            val f = link.fixture
+            val identity = listOf(target.connection, Occupant.of(target.pane), shown.shownParts().tabs.map { it.title })
+            val plan = AnswerPlan(ask, identity, 0)
+            plan.checks(0, listOf("Red"))
+            plan.fail("No receipt")
+            val run = QuestionRun().also { it.plan = plan }
+            f.vm.questionRuns[target.server to target.pane.id] = run
+            val live = androidx.compose.runtime.mutableStateOf(shown)
+            rule.setContent {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    QuestionNavigation(f.vm, target.server, target.pane, live.value, false, { _, _ -> }, target) {}
+                }
+            }
+            val input = rule.onNode(hasSetTextAction())
+            input.performScrollTo().performTextInput("Custom shade")
+            rule.onNodeWithText("Custom shade").assertExists()
+            rule.runOnIdle {
+                f.frame = dialog().apply { press("2") }.screen()
+                live.value = f.shown()
+                assertNotEquals(shown, live.value)
+            }
+            rule.onNodeWithText("Custom shade").assertExists()
+            rule.onNodeWithText("✓ Red").assertExists()
+            assertEquals(0, link.batches)
+            assertTrue(f.sent.isEmpty())
+            link.block = CompletableDeferred()
+            rule.onNodeWithText("Blue").performScrollTo().performClick()
+            rule.runOnIdle {
+                assertEquals(listOf("Green"), run.plan?.confirmed?.get(0))
+                assertEquals(listOf("Red", "Blue"), run.plan?.answers?.get(0))
+            }
+        }
+
     @Test fun reviewRetryChecksTheCurrentAnswersWithoutSubmitting() {
         fun screen(name: String) = checkNotNull(javaClass.getResource(
             "/captures/hd2219/claude-other/q8-$name.visible.ansi")).readText()
