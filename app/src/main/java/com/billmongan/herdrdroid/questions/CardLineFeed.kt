@@ -299,22 +299,15 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
     }
 
     /**
-     * The card a queue row joins: this pane's live dialog with the same words, else the queue's own card.
-     * Never the chat copy, which the queue card hides instead.
+     * The live dialog card a queue row joins, when the pane's screen asks the same words. A queue row
+     * otherwise keeps its own identity: two queue requests are two questions, even with the same words.
      */
     private fun queueJoinId(lineKey: String, title: String): String? {
         val key = cardQuestionKey(title)
         if (key.isEmpty()) return null
-        val privates = privateQueues[lineKey].orEmpty()
-        val order = line(lineKey).order()
-        val dialog = order.firstOrNull {
+        return line(lineKey).order().firstOrNull {
             it.source == CardSource.DIALOG && it.openable && it.title.isNotBlank() &&
                 cardQuestionKey(it.title) == key
-        }
-        if (dialog != null) return dialog.identity
-        return order.firstOrNull {
-            it.source == CardSource.QUEUE && !it.gone && it.identity !in privates &&
-                it.title.isNotBlank() && cardQuestionKey(it.title) == key
         }?.identity
     }
 
