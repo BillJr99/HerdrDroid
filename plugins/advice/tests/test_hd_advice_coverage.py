@@ -191,6 +191,18 @@ class Point3NamedReasonsAndRejection(CoverageRig):
         self.assertIsNone(self.a.request({"status": "closed", "id": "R-1", "digest": "a" * 64}, why=req_why))
         self.assertTrue(req_why.get("reason"))
 
+    def test_auto_reason_limit_matches_the_coordinator_notice(self):
+        item = self.a.question(self.pane("q", "writer", "blocked"), self.screens["q"], worker=True)
+        row = dict(issued=True, word="same", lead="lead")
+        for length in (200, 201, 400, 401):
+            with self.subTest(length=length):
+                put(self.a.SUGGESTIONS / (item["id"] + ".json"),
+                    dict(v=2, id=item["id"], digest=item["digest"], pane=item["pane"],
+                         question=item["question"], answer=item["options"][0], reason="A" * length,
+                         auto_word=row["word"], by=row["lead"]))
+                self.assertEqual(item["options"][0] if length <= 400 else None, self.a.auto_advice(item, row)[0])
+        self.assertIn("400 characters", self.a.HEADER)
+
     def test_reason_201_to_400_chars_accepted_and_over_400_rejected(self):
         p = self.pane("q", "writer", "blocked")
         item = self.a.question(p, self.screens["q"], worker=True)

@@ -151,4 +151,17 @@ class QuestionRunTest {
         assertNull(step.liveChoices(next))
         assertNotNull(ask.steps[1].liveChoices(next))
     }
+
+    @Test fun onlyOneExtraSelectionMarkIsAllowedOnSingleChoices() {
+        val options = listOf(StructuredOption("First ✔"), StructuredOption("Second"))
+        val step = steps.first().copy(options = options)
+        fun read(a: String, b: String) = step.liveChoices(Prompt(step.question,
+            listOf(Choice(a, "1", false), Choice(b, "2", false))))
+        assertNotNull(read("First ✔", "Second"))
+        assertNotNull(read("First ✔ ✔", "Second"))
+        assertNotNull(read("First ✔", "Second ✔"))
+        assertNull(read("First", "Second"))
+        assertNull(read("First ✔ ✔", "Second ✔"))
+        assertNull(read("First ✔", "Changed ✔"))
+    }
 }
