@@ -903,7 +903,7 @@ class BackgroundVm228Test {
         assertTrue(vm.pushingSends.isEmpty())
     }
 
-    @Test fun sendNowNoLongerBackgroundsAClaudeTask() = fixture("claude", tickA) {
+    @Test fun sendNowWaitsForConsentBeforeMovingAClaudeTask() = fixture("claude", tickA) {
         vm.backgroundCheckMs = 10
         state("paneText", tickA)
         state("paneTextPane", "p1")
@@ -1248,7 +1248,7 @@ class BackgroundVm228Test {
         assertNull(vm.sendImmediatelyBlock("p1"))
     }
 
-    @Test fun readyOfferTapAsksAndConfirmSendsOneCtrlEnter() = fixture("claude", readyBehindTask) {
+    @Test fun readyOfferMovesTaskAndStopsWhenTaken() = fixture("claude", readyBehindTask) {
         vm.backgroundCheckMs = 10
         afterCtrlB = queuedTaken
         refreshWorkScreen()
@@ -1258,7 +1258,7 @@ class BackgroundVm228Test {
         assertEquals("p1", vm.claudeSendNowAsk?.paneId)
         vm.confirmClaudeSendNow("p1")
         drain(ms = 30, rounds = 120)
-        assertEquals(vm.notice.orEmpty(), listOf("ctrl+enter"), keys)
+        assertEquals(vm.notice.orEmpty(), listOf("ctrl+b"), keys)
     }
 
     // Claude Code 2.1.346 names its send-now key on the queued row: Ctrl+X then Ctrl+S, never Ctrl+Enter.

@@ -4429,7 +4429,7 @@ class AppViewModel internal constructor(
         if (hasPendingQuestion(target)) return forceSendAfterFreshRead(p, target, asked != null)
         // 2.2.20: Oh My Pi and Copilot clear the box first, so the box is read at this tap, not taken from the last card.
         if (asked == null && com.billmongan.herdrdroid.herdr.AgentComposers.clearKey(target.agent) != null) return forceSendAfterFreshRead(p, target, false)
-        if (codexWorkingSteer) return forceSendAfterFreshRead(p, target, asked != null)
+        if (codexWorkingSteer || backgroundSupport(target.agent, target.agentName) == null) return forceSendAfterFreshRead(p, target, asked != null)
         forceSendHeld(p, target, asked != null)
     }
 
@@ -4454,7 +4454,14 @@ class AppViewModel internal constructor(
         if (!forceReads.add(p.id)) return
         viewModelScope.launch {
             try {
+                if (backgroundSupport(target.agent, target.agentName) == null &&
+                    !prepareImmediate(target) { pendingSends.any { it.id == p.id && it.removable } })
+                    return@launch sayOnRow(p.id, "Check the pane before sending. The message stays here.")
                 val fresh = runCatching { h.readStyledViewport(target.id, connection) }.getOrNull().orEmpty()
+                if (backgroundSupport(target.agent, target.agentName) == null &&
+                    (fresh.isBlank() || checkedSendBlocked(target, fresh, null) ||
+                     com.billmongan.herdrdroid.herdr.paneDraftOf(fresh, target.agent) != null))
+                    return@launch sayOnRow(p.id, "Check the pane before sending. The message stays here.")
                 val row = pendingSends.firstOrNull { it.id == p.id && it.removable } ?: return@launch
                 if (locked) return@launch waitOn(row, LOCK_HOLD, untilLocked(row.bound ?: BoundSend(target, row.text)))
                 val now = pane(target.id)
@@ -13275,7 +13282,36 @@ class AppViewModel internal constructor(
             if (!confirmedPane.sameCardOccupant(target)) return sayOnRow(item.id, "Not sent: the Codex session changed.")
 
             steerQueuedCodex(item, target)
+        } else if (backgroundSupport(target.agent, target.agentName) == null) {
+            val token = System.nanoTime()
+            updateQueued(item.id) { it.copy(sending = true, sendingSince = System.currentTimeMillis(), sendToken = token) }
+            viewModelScope.launch {
+                if (prepareImmediate(target) { queuedById(item.id)?.sendToken == token }) dispatchQueued(item, target, token)
+                else updateQueued(item.id) {
+                    if (it.sendToken == token) it.copy(sendToken = 0L).waitsAgain("Check the pane before sending.") else it
+                }
+            }
         } else dispatchQueued(item, target)
+    }
+
+    /** Only for text still held on the phone. The message write has its own fresh guards. */
+    private suspend fun prepareImmediate(target: Pane, permitted: () -> Boolean): Boolean {
+        val client = herdr ?: return false
+        val server = current?.id ?: return false
+        val connection = client.connectionIdentity ?: return false
+        fun same() = permitted() && current?.id == server && herdr === client && client.connectionIdentity === connection &&
+            pane(target.id)?.sameCardOccupant(target) == true && !hasPendingQuestion(target)
+        if (!same()) return false
+        val outcome = runBackgrounder(client, server, target, pushLimits, permitted = ::same) { screen ->
+            com.billmongan.herdrdroid.herdr.backgroundStep(target.agent, screen) == null
+        }
+        when (outcome) {
+            Backgrounder.Outcome.DONE -> Unit
+            Backgrounder.Outcome.CHANGED, Backgrounder.Outcome.STUCK, Backgrounder.Outcome.TIMED_OUT ->
+                paneFlash(server, target.id, "Could not move the command to the background", target)
+            else -> return false
+        }
+        return same()
     }
 
     fun cancelSendNow() { sendNowConfirm = null }
@@ -13403,10 +13439,7 @@ class AppViewModel internal constructor(
     /** Why Send immediately is off for [paneId]'s greyed messages now, or null when it can run. */
     fun sendImmediatelyBlock(paneId: String): String? {
         val p = pane(paneId) ?: return "That pane isn't open on the computer just now."
-        // 2.2.17: Claude never presses Ctrl+B here ([backgroundSupport] says so), but its own
-        // Ctrl+Enter send-now takes queued messages at once. 2.2.18 (2026-12-15: "Yes, send
-        // it now"): also while Claude runs a task, from the screen the chat reads ([claudeSendNowOffer]),
-        // and when it is off the reason is Claude's own, not the Background button's.
+        // Claude needs a verified queue and its advertised send key even when a command can move first.
         if (p.agent.equals("claude", true)) {
             if (link != Link.CONNECTED || herdr == null) return "Not connected."
             if (hasPendingQuestion(p)) return "Answer ${p.agentName}'s question first."
@@ -13574,7 +13607,7 @@ class AppViewModel internal constructor(
         }
     }
 
-    internal var pushLimits = Backgrounder.Limits()
+    internal var pushLimits = Backgrounder.Limits(maxPresses = 2, maxReads = 7, pollMs = 500, immediate = true)
 
     internal fun pushUntilTaken(paneId: String, text: String, knownId: Long? = null, permitted: () -> Boolean = { true },
                                 onOutcome: ((Backgrounder.Outcome, Boolean) -> Unit)? = null): Boolean {
@@ -13642,7 +13675,7 @@ class AppViewModel internal constructor(
             override fun blocked(screen: String): Boolean {
                 // Review r1: a lagging list is not the judge; the pane bound by fresh reads stands in (the computer re-checks it).
                 val p = pane(paneId)?.takeIf { sameKeyOccupant(target, it) } ?: bound.pane
-                return !same() || hasPendingQuestion(p) || checkedSendBlocked(p, screen, null) || usageDialogShown(p.agent, screen)
+                return !same() || hasPendingQuestion(p) || (limits.immediate && com.billmongan.herdrdroid.herdr.paneDraftOf(screen, p.agent) != null) || checkedSendBlocked(p, screen, null) || usageDialogShown(p.agent, screen)
             }
             override fun done(screen: String) = done(screen)
             override suspend fun press(step: BackgroundStep, viewport: String): Boolean {
@@ -14098,14 +14131,14 @@ class AppViewModel internal constructor(
                 }
                 suspend fun read() = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
                 val live = bound.pane
-                suspend fun evaluateOffer(): Triple<String, BackgroundStep, String>? {
-                    var s = read() ?: run { say("Not sent: ${p.agentName}'s screen couldn't be read."); return null }
+                suspend fun evaluateOffer(freshScreen: String? = null): Triple<String, BackgroundStep, String>? {
+                    var s = freshScreen ?: read() ?: run { say("Not sent: ${p.agentName}'s screen couldn't be read."); return null }
                     if (queuedOnly) s = settledClaudeBox(live, s) { read() }
                     workScreens = workScreens + (paneId to s)
                     // 2.2.18: a confirmed Send now is judged on the queue alone; a running task no longer refuses it.
                     return when (val o = if (queuedOnly) claudeSendNowOfferOn(live, s, fresh = true) else claudeOfferOn(live, s)) {
                         is ClaudeOffer.Refused -> {
-                            if (!queuedOnly || tell != null || !offerSendAroundDraft(paneId, s) { say(it) }) say("Not sent: ${o.why}.")
+                            if (freshScreen != null || !queuedOnly || tell != null || !offerSendAroundDraft(paneId, s) { say(it) }) say("Not sent: ${o.why}.")
                             return null
                         }
                         is ClaudeOffer.Ready -> {
@@ -14162,6 +14195,29 @@ class AppViewModel internal constructor(
                         shellsBefore = com.billmongan.herdrdroid.herdr.claudeBackgroundShellCountShown(before)
                     }
                     val went = try {
+                        if (queuedOnly && claudeOfferOn(live, before) is ClaudeOffer.Ready &&
+                            com.billmongan.herdrdroid.herdr.backgroundStep("claude", before) == BackgroundStep.CLAUDE) {
+                            val original = com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(before)
+                            val moved = client.withKeyRebind(paneId, connection, bound) { d ->
+                                val permit = writeGate.open(lane, WritePermit(::same)) ?: return@launch say(KEY_VIEW_CHANGED)
+                                try {
+                                    client.sendBackgroundKey(paneId, BackgroundStep.CLAUDE, before, d, connection, permit,
+                                        composerRegion = region)
+                                } finally { writeGate.finish(lane, permit) }
+                            }
+                            val now = read() ?: return@launch say(KEY_CHECK_FAILED)
+                            if (!same() || hasPendingQuestion(live) || checkedSendBlocked(live, now, null))
+                                return@launch say(KEY_VIEW_CHANGED)
+                            if (com.billmongan.herdrdroid.herdr.claudeQueueHeld(now) == 0)
+                                return@launch say("Claude no longer holds the queued messages.")
+                            if (original != com.billmongan.herdrdroid.herdr.claudeQueuedIdentity(now))
+                                return@launch say(KEY_QUEUE_MOVED)
+                            evaluated = evaluateOffer(now) ?: return@launch
+                            before = evaluated.first
+                            region = evaluated.third
+                            if (!moved || claudeOfferOn(live, before) is ClaudeOffer.Ready)
+                                paneFlash(server, paneId, "Could not move the command to the background", live)
+                        }
                         client.withKeyRebind(paneId, connection, bound) { d ->
                             val permit = writeGate.open(lane, WritePermit(::same)) ?: return@launch say("Not sent: this pane is closing.")
                             try { client.sendBackgroundKey(paneId, step, before, d, connection, permit, key = sent.key, composerRegion = region) } finally { writeGate.finish(lane, permit) }

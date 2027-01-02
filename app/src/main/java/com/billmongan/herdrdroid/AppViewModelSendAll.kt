@@ -68,7 +68,7 @@ internal fun AppViewModel.pressSendAllQueue(batch: SendAllAttempt, pane: Pane, s
     batch.queued = offer.queued
     val ask = AppViewModel.ClaudeSendNowAsk(pane.id, current?.id, connection, pane, queue, offer.sendKey, offer.queued.size)
     claudeTaskKey(pane.id, offer.sendKey, batch.permitted, queuedOnly = true, ask = ask, expect = pane) { why ->
-        if (why == claudeKeySentText(offer.sendKey)) batch.result.complete(Backgrounder.Outcome.DONE)
+        if (why == claudeKeySentText(offer.sendKey) || why.startsWith("Claude no longer")) batch.result.complete(Backgrounder.Outcome.DONE)
         else batch.refuse(why)
     }
 }

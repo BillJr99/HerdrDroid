@@ -327,10 +327,8 @@ internal fun claudeSendNowAfterText(before: Int, after: Int?): String = when (af
 
 /** The confirmation's text: what the key does (captured on Claude Code 2.1.334) and what it costs. */
 internal fun claudeSendNowConfirmText(agentName: String, queued: Int, key: ClaudeTaskKey = ClaudeTaskKey.CTRL_ENTER) =
-    "$agentName holds ${if (queued == 1) "a queued message" else "$queued queued messages"} until its turn ends. " +
-        "Send now sends ${key.label}, $agentName's own \"send now\" key: it interrupts what $agentName is doing and takes the queued " +
-        "${if (queued == 1) "message" else "messages"} at once. A running command or subagent moves to the background. " +
-        "Work in progress in this turn may be cut short."
+    "$agentName holds ${if (queued == 1) "a queued message" else "$queued queued messages"}. " +
+        "Moves the running command to the background if possible, then sends with ${key.label}, which interrupts the turn."
 
 // ---- Remove a queued message from Claude's own queue (2.2.18, card hd2218-remove-queued) -------------------
 

@@ -42,14 +42,14 @@ class QueuedSendNow2217Test {
         assertTrue(claudeKeyOffer(afterCtrlEnter, null, false) is ClaudeOffer.Refused)
         assertTrue(claudeKeyOffer(writing, "a draft", false) is ClaudeOffer.Refused)
         assertTrue(claudeKeyOffer(writing, null, true) is ClaudeOffer.Refused)
-        assertNotNull(backgroundSupport("claude", "Claude"))
+        assertNull(backgroundSupport("claude", "Claude"))
     }
 
     @Test fun otherAgentsKeepTheirBackgroundSupportAnswer() {
         assertNull(backgroundSupport("grok", "Grok"))
         assertNull(backgroundSupport("agy", "Agy"))
         assertNotNull(backgroundSupport("opencode", "OpenCode"))
-        assertNotNull(backgroundSupport("muse", "Muse"))
+        assertNull(backgroundSupport("muse", "Muse"))
         assertNotNull(backgroundSupport("codex", "Codex"))
         // The manual Background button still passes for Claude; Send immediately does not
         // press Ctrl+B, it goes through askClaudeSendNow instead.

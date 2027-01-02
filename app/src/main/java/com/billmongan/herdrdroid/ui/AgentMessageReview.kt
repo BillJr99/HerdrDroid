@@ -234,7 +234,7 @@ internal fun CrossServerApprovalDialog(
 
 /** 2.2.2: Force Send is offered for Claude Code only, which queues typed text during a turn. */
 internal fun forceDialogText(agent: String, server: String) =
-    "$agent on $server is busy. Send anyway? It will be typed in while it works, and Claude will take the message after its current step."
+    "$agent on $server is busy. Send anyway? Moves the running command to the background if possible, then sends."
 
 /**
  * 2.2.2: asks before Force Send types a message into a busy agent. Only Send anyway forces; Cancel,

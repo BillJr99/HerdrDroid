@@ -28,7 +28,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
         "2.3.25",
         listOf(
             WhatsNewItem("Update the Approval queue plugin without losing pending requests.", WhatsNewTarget.PLUGINS),
-            WhatsNewItem("See Claude’s queued messages in chat and use Send immediately even if another agent sent them.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("See Claude’s queue in chat. Send immediately tries to move a running command to the background first.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Tap a sent message in chat to read it. Cross-server messages show a card only when you need to act.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Closed questions leave no bar. Keep your unsent answer as a draft.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("See one question card even when the choices have scrolled off the screen.", WhatsNewTarget.QUESTIONS),

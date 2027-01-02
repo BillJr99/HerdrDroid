@@ -79,9 +79,9 @@ class SendNowGreyed2218Test {
 
     // Coordinator follow-up: the item's subtitle says what Claude's path really does.
     @Test fun claudesSubtitleSaysItSendsIntoTheTurn() {
-        assertEquals("Sends queued messages into Claude's running turn (its send-now key, after you confirm)", sendImmediatelyNote("claude"))
-        assertFalse(sendImmediatelyNote("claude").contains("background"))
-        assertEquals("Moves running commands to the background until it goes", sendImmediatelyNote("grok"))
+        assertEquals("Moves the running command to the background if possible, then uses Claude's send-now key", sendImmediatelyNote("claude"))
+        assertTrue(sendImmediatelyNote("claude").contains("background"))
+        assertEquals("Tries to move the running command to the background", sendImmediatelyNote("grok"))
     }
 
     // -- Claude Code 2.1.346 (captured live by the remove-queued lane): "ctrl+x ctrl+s to send now", stacked queue --
