@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid
 
+import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.PastSession
 import com.billmongan.herdrdroid.herdr.Prompt
@@ -185,3 +186,27 @@ internal fun neighborPaneId(panes: List<Pane>, paneId: String, step: Int): Strin
  */
 internal fun confirmedComposerPrompt(liveQuestion: Prompt?, preview: Boolean): Prompt? =
     if (preview) null else liveQuestion?.takeUnless { it.unreadQuestion || it.readingQuestion || it.historyReviewOnly }
+
+/** A tap the user made while the link was down, sent in order once it is back. */
+internal class Queued(
+    val paneId: String?,
+    val label: String,
+    val pendingId: Long?,
+    val dispatchKey: Pair<String, String>?,
+    val run: suspend (Herdr) -> Unit,
+    /** The server open when it was tapped (2.1.1, Grok's RC review M1): it never runs on another one. */
+    val serverId: String? = null,
+    /** 2.2.17: a model-pick step is dropped, never queued for a replay, when the link is down. */
+    val ephemeral: Boolean = false,
+    /** 2.2.17: runs when an ephemeral send is dropped before q.run executes, so its step ends at once. */
+    val dropped: (() -> Unit)? = null,
+)
+
+/** What a terminal key or text says when no verified read stands behind it. */
+internal const val TERMINAL_INPUT_REFUSAL = "Couldn't send terminal input: wait for a verified read and try again."
+/** A key bar tap refused because the card on screen has no verified read behind it (not the generic refusal above). */
+internal const val ARROW_UNVERIFIED_CARD_REFUSAL = "Couldn't send the key: the card on screen has no verified read yet. Wait for a refresh and try again."
+/** A Claude Code input view switch refused because the screen changed under it. */
+internal const val VIEW_SWITCH_REFUSAL = "Couldn't switch view: the screen changed; try again."
+/** The same refusal when the pane's last read failed, so the user is not told to wait for a read that came back with a problem. */
+internal const val ARROW_FAILED_READ_REFUSAL = "Couldn't send the key: the last read of this pane failed, so the card on screen can't be checked. Try again once the pane reads."

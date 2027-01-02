@@ -147,29 +147,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** A tap the user made while the link was down, sent in order once it is back. */
-private class Queued(
-    val paneId: String?,
-    val label: String,
-    val pendingId: Long?,
-    val dispatchKey: Pair<String, String>?,
-    val run: suspend (Herdr) -> Unit,
-    /** The server open when it was tapped (2.1.1, Grok's RC review M1): it never runs on another one. */
-    val serverId: String? = null,
-    /** 2.2.17: a model-pick step is dropped, never queued for a replay, when the link is down. */
-    val ephemeral: Boolean = false,
-    /** 2.2.17: runs when an ephemeral send is dropped before q.run executes, so its step ends at once. */
-    val dropped: (() -> Unit)? = null,
-)
-
-/** What a terminal key or text says when no verified read stands behind it. */
-internal const val TERMINAL_INPUT_REFUSAL = "Couldn't send terminal input: wait for a verified read and try again."
-/** A key bar tap refused because the card on screen has no verified read behind it (not the generic refusal above). */
-internal const val ARROW_UNVERIFIED_CARD_REFUSAL = "Couldn't send the key: the card on screen has no verified read yet. Wait for a refresh and try again."
-/** A Claude Code input view switch refused because the screen changed under it. */
-internal const val VIEW_SWITCH_REFUSAL = "Couldn't switch view: the screen changed; try again."
-/** The same refusal when the pane's last read failed, so the user is not told to wait for a read that came back with a problem. */
-internal const val ARROW_FAILED_READ_REFUSAL = "Couldn't send the key: the last read of this pane failed, so the card on screen can't be checked. Try again once the pane reads."
 private const val NOT_CONNECTED_END = " isn't connected just now."
 /** 2.1.4: how often the cross-server notice loop looks for agents to tell. */
 private const val NOTICE_TICK_MS = 30_000L
@@ -12649,22 +12626,6 @@ class AppViewModel internal constructor(
         private set
     private var queueJob: Job? = null
 
-    /**
-     * 2.2.14 ("HerdrDroid still says 'updated' and refuses input even though no question is active"):
-     * herdr's blocked status can outlast the question. A screen read just now that shows no dialog the
-     * app knows, no menu row, and the agent's own input line drawn and empty is the agent at its composer,
-     * not a question, so the stale status alone no longer holds a message. Anything unsure still holds.
-     */
-    internal fun staleNeedsYouScreen(agent: String?, screen: String, paneId: String? = null): Boolean {
-        // Hermes keeps its own checked route (its gateway and usage reads); agent prompt refuses its blocked pane.
-        if (agent == null || agent == "hermes" || screen.isBlank()) return false
-        val phone = forPhone(screen)
-        if (detectPrompt(phone, false, agent, paneId?.let(::versionOf)) != null) return false
-        if (com.billmongan.herdrdroid.herdr.detectUnnumberedMenu(phone) != null) return false
-        if (com.billmongan.herdrdroid.herdr.composerDraftOf(screen, agent) != null) return false
-        return com.billmongan.herdrdroid.herdr.inputLineOf(screen, agent) == ""
-    }
-
     internal fun blocksNormalSend(pane: Pane, screen: String, liveOpenCode: Boolean = false,
         /** 2.2.14: [screen] was read just now from the pane, so a stale blocked status may be judged by it. */
         freshScreen: Boolean = false): Boolean =
@@ -13426,20 +13387,7 @@ class AppViewModel internal constructor(
     // -- Send immediately on a message in the agent's own queue (2.2.8) ----------------------------
 
     /** The pending sends the chat shows greyed (in the agent's own queue), oldest first. */
-    fun pendingSendsShown(paneId: String): List<PendingSend> {
-        val now = System.currentTimeMillis()
-        val hasLog = transcriptPane == paneId && transcriptState == TranscriptMode.ON
-        val local = pendingSends.filter { it.isFor(current?.id, paneId) && !it.removable &&
-            now - it.at < (if (hasLog) 15 * 60_000L else 20_000L) }.toMutableList()
-        val target = pane(paneId) ?: return local
-        val live = observedQueue.filter { it.isFor(current?.id, paneId) && it.recipient?.let { who ->
-            com.billmongan.herdrdroid.herdr.sameOccupant(who, target) } == true }
-        if (live.isEmpty()) return local
-        return live.map { row ->
-            val match = local.indexOfFirst { com.billmongan.herdrdroid.herdr.claudeQueuedIs(row.text, it.text) }
-            if (match < 0) row else local.removeAt(match).copy(observedIdentity = row.observedIdentity, recipient = target)
-        } + local
-    }
+    fun pendingSendsShown(paneId: String): List<PendingSend> = mergePendingSends(paneId, observedQueue)
 
     internal val sendAllRuns = mutableStateMapOf<Pair<String, String>, SendAllProgress>()
 

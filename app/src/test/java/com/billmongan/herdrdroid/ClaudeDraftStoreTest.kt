@@ -7,11 +7,13 @@ import com.billmongan.herdrdroid.store.VaultLocked
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ClaudeDraftStoreTest {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val prefs = context.getSharedPreferences("composer-drafts", Context.MODE_PRIVATE)
     private val seal = DraftSeal.seal

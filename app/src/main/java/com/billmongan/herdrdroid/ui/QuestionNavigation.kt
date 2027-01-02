@@ -179,16 +179,18 @@ internal fun PlannedQuestion(plan: AnswerPlan, live: Prompt, change: (() -> Unit
             Text(step.question, color = Palette.Ink)
             val selected = plan.answers[index].orEmpty()
             step.options.forEachIndexed { row, option ->
-                TextButton(onClick = {
-                    change {
-                        if (step.multi) {
-                            val before = plan.answers[index].orEmpty()
-                            val wanted = if (option.label in before) before - option.label else before + option.label
-                            plan.checks(index, step.options.map { it.label }.filter { it in wanted })
-                        } else plan.choose(index, row, android.os.SystemClock.elapsedRealtime())
-                    }
-                }) { Text((if (option.label in selected) "✓ " else "") + option.label) }
-                option.note?.let { Text(it, color = Palette.Muted) }
+                key(index, row, option.label) {
+                    TextButton(onClick = {
+                        change {
+                            if (step.multi) {
+                                val before = plan.answers[index].orEmpty()
+                                val wanted = if (option.label in before) before - option.label else before + option.label
+                                plan.checks(index, step.options.map { it.label }.filter { it in wanted })
+                            } else plan.choose(index, row, android.os.SystemClock.elapsedRealtime())
+                        }
+                    }) { Text((if (option.label in selected) "✓ " else "") + option.label) }
+                    option.note?.let { Text(it, color = Palette.Muted) }
+                }
             }
             var text by remember(plan, index) { mutableStateOf("") }
             OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Type an answer") })
