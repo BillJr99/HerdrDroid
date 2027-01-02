@@ -40,60 +40,7 @@ class CardLineTest {
         line.arrive(chat("q2", 2))
         line.arrive(chat("q3", 3))
         assertEquals("1 of 3", "${line.place("q1")} of ${line.openableCount()}")
-        line.next()
-        assertEquals("q2", line.openId())
-        assertEquals("2 of 3", "${line.place("q2")} of ${line.openableCount()}")
-    }
-
-    @Test fun nextWorksWithoutAnsweringAndWrapsAround() {
-        val line = line()
-        line.arrive(chat("q1", 1))
-        line.arrive(chat("q2", 2))
-        line.arrive(chat("q3", 3))
-        assertEquals("q2", line.next()?.identity)
-        assertEquals("q3", line.next()?.identity)
-        assertEquals("q1", line.next()?.identity)
-        // Nothing was answered: every card is still openable.
-        assertEquals(3, line.openableCount())
-        assertTrue(line.pending().isEmpty())
-    }
-
-    @Test fun nextOnAnEmptyLineOpensNothing() {
-        val line = line()
-        assertNull(line.next())
-        assertNull(line.open())
-    }
-
-    @Test fun skippedGoesToTheEndOfTheLineAndIsReachedAgain() {
-        val line = line()
-        line.arrive(chat("q1", 1))
-        line.arrive(chat("q2", 2))
-        line.arrive(chat("q3", 3))
-        assertEquals("q2", line.skip()?.identity)
-        assertEquals(listOf("q2", "q3", "q1"), identities(line))
-        // The skipped card is not away: Next comes back to it.
-        assertEquals("q3", line.next()?.identity)
-        assertEquals("q1", line.next()?.identity)
-        assertEquals(3, line.openableCount())
-    }
-
-    @Test fun skippingEveryCardLeavesThemAllInLine() {
-        val line = line()
-        line.arrive(chat("q1", 1))
-        line.arrive(chat("q2", 2))
-        line.arrive(chat("q3", 3))
-        line.skip()
-        line.skip()
-        assertEquals(3, line.openableCount())
-        assertEquals(listOf("q3", "q1", "q2"), identities(line))
-    }
-
-    @Test fun skippingTheOnlyCardOpensItAgain() {
-        val line = line()
-        line.arrive(chat("q1", 1))
-        line.skip()
-        assertEquals(1, line.openableCount())
-        assertEquals("q1", line.openId())
+        assertEquals("q1", line.shown()?.identity)
     }
 
     @Test fun blockingCardsComeFirstThenOldest() {
@@ -197,10 +144,9 @@ class CardLineTest {
         assertEquals("half filled", line.draft("live"))
         assertEquals(listOf("live", "chat", "ask"), identities(line))
         assertEquals("1 of 3", "${line.place("live")} of ${line.openableCount()}")
-        // All three follow in order.
-        assertEquals("chat", line.next()?.identity)
-        assertEquals("ask", line.next()?.identity)
-        assertEquals("live", line.next()?.identity)
+        // Answering the open one opens the next in the same order.
+        assertEquals("chat", line.answer("live", pick = "yes")?.identity)
+        assertEquals("ask", line.openable().first().identity)
     }
 
     @Test fun answeringACardOpensTheNextAndLeavesItWaitingForOneSend() {
@@ -262,14 +208,15 @@ class CardLineTest {
         assertEquals("q2", line.shown()?.identity)
     }
 
-    @Test fun anAnsweredCardIsNotOpenedByNext() {
+    @Test fun anAnsweredCardOpensTheNextOneAndLeavesNoBarWork() {
         val line = line()
         line.arrive(chat("q1", 1))
         line.arrive(chat("q2", 2))
         line.arrive(chat("q3", 3))
         line.answer("q1", pick = "yes")
         assertEquals("q2", line.openId())
-        assertEquals("q3", line.next()?.identity)
+        assertEquals("q2", line.shown()?.identity)
+        assertEquals("q3", line.openable().last().identity)
         // q1 waits for its Send, so it is not in the openable line.
         assertEquals(2, line.openableCount())
         assertEquals(0, line.place("q1"))

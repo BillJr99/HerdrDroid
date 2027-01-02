@@ -61,7 +61,7 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
         exact: Boolean = true, title: String = ""): Boolean = changed {
         val id = question?.let { "$paneId|${cardQuestionKey(it)}" }
         val was = dialogIds[lineKey]
-        var done = false
+        var done = if (question != null) replaceQueueForWords(lineKey, question) else false
         if (was != null && was != id) {
             val received = confirmedDialogs.remove(lineKey)
             if (received == null) done = withdraw(lineKey, was, visible = true)
@@ -92,7 +92,7 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
         draft: String = "", pick: String? = null): Boolean = changed {
         val id = question?.let { "$paneId|${cardQuestionKey(it)}" }
         val had = chatIds.getOrPut(lineKey) { HashSet() }
-        var done = false
+        var done = if (id != null) replaceQueueForWords(lineKey, question.orEmpty()) else false
         for (old in had.toList()) {
             if (old == id) continue
             done = withdraw(lineKey, old, visible = id != null) || done
@@ -126,6 +126,7 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
         }
         for (c in cards.sortedBy { it.since }) {
             had += c.id
+            done = replaceQueueForWords(lineKey, c.question) || done
             val prior = line(lineKey).item(c.id)
             if (prior?.source == CardSource.CHAT && prior.state != CardState.ANSWERED &&
                 (prior.draft != c.draft || prior.pick != c.pick)) {
@@ -182,7 +183,10 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
             done = true
         }
         for (row in rows) {
-            done = line(lineKey).arrive(CardItem(row.identity, CardSource.QUEUE, blocks = row.blocks, since = row.since,
+            // A question already filed from this pane's own chat or dialog is the same card, whatever the
+            // server calls the queue row; a second identity here would count and show the question twice.
+            val id = if (row.private) row.identity else chatIdForWords(lineKey, row.title) ?: row.identity
+            done = line(lineKey).arrive(CardItem(id, CardSource.QUEUE, blocks = row.blocks, since = row.since,
                 exact = true, title = row.title)) || done
         }
         done
@@ -200,8 +204,6 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
     }
 
     fun openCard(lineKey: String, identity: String): Boolean = changed { line(lineKey).open(identity) }
-    fun nextCard(lineKey: String): Boolean = changed { line(lineKey).next() != null }
-    fun skipCard(lineKey: String): Boolean = changed { line(lineKey).skip() != null }
 
     /** Answers [identity] and opens what follows; a card whose line changed under the tap confirms nothing. */
     fun answer(lineKey: String, identity: String, generation: Long, draft: String = "", pick: String? = null): Boolean =
@@ -251,6 +253,35 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
         approvals[lineKey]?.removeAll(sent.map { it.identity }.toSet())
         tick++
         return sent
+    }
+
+    /**
+     * Takes a queue card off when its words are already a card this pane can show and answer, so the same
+     * question does not sit in the line twice. An answered queue card stays until its one Send.
+     */
+    private fun replaceQueueForWords(lineKey: String, question: String): Boolean {
+        val key = cardQuestionKey(question)
+        if (key.isEmpty()) return false
+        var took = false
+        for (item in line(lineKey).order().toList()) {
+            if (item.source == CardSource.QUEUE && item.state != CardState.ANSWERED &&
+                item.title.isNotBlank() && cardQuestionKey(item.title) == key
+            ) {
+                line(lineKey).remove(item.identity)
+                took = true
+            }
+        }
+        return took
+    }
+
+    /** The identity of this pane's own card for [title], when there is one already. */
+    private fun chatIdForWords(lineKey: String, title: String): String? {
+        val key = cardQuestionKey(title)
+        if (key.isEmpty()) return null
+        return line(lineKey).order().firstOrNull {
+            it.openable && (it.source == CardSource.CHAT || it.source == CardSource.DIALOG) &&
+                it.title.isNotBlank() && cardQuestionKey(it.title) == key
+        }?.identity
     }
 
     /**

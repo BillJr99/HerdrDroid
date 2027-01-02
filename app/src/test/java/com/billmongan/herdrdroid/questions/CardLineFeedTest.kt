@@ -16,15 +16,15 @@ class CardLineFeedTest {
     private val pane = "p1"
     private val key = "srv|$pane"
 
-    @Test fun aChatQuestionArrivesBehindTheOpenDialogAndNextOpensIt() {
+    @Test fun aChatQuestionArrivesBehindTheOpenDialogAndWaitsItsTurn() {
         val feed = feed()
         assertTrue(feed.fileDialog(key, pane, "May I delete the build?", since = 1))
         assertTrue(feed.fileChat(key, pane, "Should I write the README too?", since = 2))
         assertEquals(listOf("$pane|MayIdeletethebuild", "$pane|ShouldIwritetheREADMEtoo"), identities(feed, key))
         assertEquals("$pane|MayIdeletethebuild", feed.line(key).openId())
         assertEquals("1 of 2", "${feed.line(key).place(feed.line(key).openId()!!)} of ${feed.line(key).openableCount()}")
-        assertTrue(feed.nextCard(key))
-        assertEquals("$pane|ShouldIwritetheREADMEtoo", feed.line(key).openId())
+        // The open one is not answered, so the second waits: nothing opens it in its place.
+        assertEquals("$pane|MayIdeletethebuild", feed.line(key).shown()?.identity)
     }
 
     @Test fun twoQuestionsThatDifferOnlyInCaseAreNotOneCard() {
@@ -57,10 +57,10 @@ class CardLineFeedTest {
         assertEquals(0, feed.line(key).openableCount())
         assertNull(feed.line(key).confirm(open.identity, open.generation))
         assertNull(feed.line(key).answer(open.identity, pick = "yes"))
-        // A card that follows can be opened by Next.
+        // A card that follows can still be shown once the gone one leaves the screen.
         feed.fileChat(key, pane, "While I wait, should I commit?", since = 3)
-        assertTrue(feed.nextCard(key))
-        assertEquals("$pane|WhileIwaitshouldIcommit", feed.line(key).openId())
+        assertEquals("$pane|WhileIwaitshouldIcommit", feed.line(key).shown()?.identity)
+        assertEquals(1, feed.line(key).openableCount())
     }
 
     @Test fun aNewerQuestionOfTheSamePaneGoesBehindTheOpenOne() {
@@ -150,6 +150,24 @@ class CardLineFeedTest {
         assertEquals(listOf("$pane|Shipit"), identities(feed, key))
         // The first exact source keeps the card; the queue did not open a second one.
         assertEquals(CardSource.CHAT, feed.line(key).open()!!.source)
+    }
+
+    @Test fun aQueueRowForWordsAlreadyInChatIsOneCardEitherWay() {
+        val feed = feed()
+        assertTrue(feed.fileChat(key, pane, "Ship it?", since = 1))
+        assertFalse(feed.fileQueue(key, listOf(CardQueue("qn|srv|QN-00000001|abc", since = 2, blocks = false, title = "Ship it?"))))
+        assertEquals(listOf("$pane|Shipit"), identities(feed, key))
+        assertEquals(1, feed.line(key).openableCount())
+        assertEquals(CardSource.CHAT, feed.line(key).open()!!.source)
+
+        val other = feed()
+        assertTrue(other.fileQueue(key, listOf(CardQueue("qn|srv|QN-00000002|def", since = 1, blocks = false, title = "Go now?"))))
+        assertTrue(other.fileChat(key, pane, "Go now?", since = 2))
+        assertEquals(listOf("$pane|Gonow"), identities(other, key))
+        assertEquals(1, other.line(key).openableCount())
+        // A later queue poll does not put a second card back.
+        other.fileQueue(key, listOf(CardQueue("qn|srv|QN-00000002|def", since = 1, blocks = false, title = "Go now?")))
+        assertEquals(1, other.line(key).openableCount())
     }
 
     @Test fun aHoldsWorkQueueCardSortsFirstAndAPrivateOneHasNoWordsInItsIdentity() {

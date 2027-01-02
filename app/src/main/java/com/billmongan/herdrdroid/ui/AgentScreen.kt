@@ -193,8 +193,6 @@ import com.billmongan.herdrdroid.confirmCardTap
 import com.billmongan.herdrdroid.fileCardChat
 import com.billmongan.herdrdroid.fileCardChats
 import com.billmongan.herdrdroid.fileCardDialog
-import com.billmongan.herdrdroid.cardLineNext
-import com.billmongan.herdrdroid.cardLineSkip
 import com.billmongan.herdrdroid.cardLineDismiss
 import com.billmongan.herdrdroid.questions.CardItem
 
@@ -885,7 +883,6 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     val cardState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val promptCard: @Composable () -> Unit = { CardsInChat(fullTerminal, paneId, cardState) { WithQuestionAdvice(vm, vm.current?.id, paneId) {
         WithdrawnAnswers(vm, paneId)
-        CardLineBar(vm, vm.current?.id, paneId)
         // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
         // pane's screen, so the Hermes pane's chat shows it as its own card.
         if (showGateway) vm.hermesGatewayPrompts.forEach { g ->
@@ -2826,30 +2823,6 @@ internal fun CardsInChat(showingTerminal: Boolean, paneId: String, state: androi
     cards: @Composable () -> Unit) {
     if (!showingTerminal) state.SaveableStateProvider("cards-$paneId") {
         Column(Modifier.fillMaxWidth()) { cards() }
-    }
-}
-
-/**
- * Show Next and Skip only for two or more answerable cards. A withdrawn question leaves no bar.
- * AgentScreen recovers unsent words after the pane has settled.
- */
-@Composable
-internal fun CardLineBar(vm: AppViewModel, serverId: String?, paneId: String) {
-    vm.waiting.cardLine.tick
-    val line = vm.waiting.cardLine.line(cardLineKey(serverId, paneId))
-    val shown = line.shown() ?: return
-    val count = line.openableCount()
-    if (count < 2) return
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("${line.place(shown.identity)} of $count",
-            color = Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.testTag("card-line-place"))
-        Spacer(Modifier.weight(1f))
-        TextButton(onClick = { vm.cardLineNext(serverId, paneId) }, enabled = count > 1,
-            modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-next")) { Text("Next") }
-        TextButton(onClick = { vm.cardLineSkip(serverId, paneId) }, enabled = count > 0,
-            modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-skip")) { Text("Skip") }
     }
 }
 

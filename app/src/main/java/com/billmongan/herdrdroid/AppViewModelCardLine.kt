@@ -105,14 +105,6 @@ internal suspend fun AppViewModel.sendQuestionAnswer(serverId: String, item: Que
 internal fun AppViewModel.confirmCardTap(serverId: String?, paneId: String, identity: String, generation: Long): Boolean =
     waiting.cardLine.line(cardLineKey(serverId, paneId)).confirm(identity, generation) != null
 
-/** Opens the next card in the pane's line, without answering the open one. */
-internal fun AppViewModel.cardLineNext(serverId: String?, paneId: String): Boolean =
-    waiting.cardLine.nextCard(cardLineKey(serverId, paneId))
-
-/** Skips the open card to the end of the line and opens what follows it. */
-internal fun AppViewModel.cardLineSkip(serverId: String?, paneId: String): Boolean =
-    waiting.cardLine.skipCard(cardLineKey(serverId, paneId))
-
 /** Takes a gone card off the screen and opens whatever follows it. */
 internal fun AppViewModel.cardLineDismiss(serverId: String?, paneId: String, identity: String): Boolean =
     waiting.cardLine.dismiss(cardLineKey(serverId, paneId), identity)

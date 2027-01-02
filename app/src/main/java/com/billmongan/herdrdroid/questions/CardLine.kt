@@ -72,12 +72,11 @@ data class CardItem(
 
 /**
  * The ordered line. [slots] is the display order of identities; the open card's place in it never changes
- * while it is open. A skipped identity goes to the end of [slots].
+ * while it is open.
  */
 class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
     private val items = LinkedHashMap<String, CardItem>()
     private val slots = ArrayList<String>()
-    private val skipped = HashSet<String>()
     private val arrival = HashMap<String, Long>()
     private var seq = 0L
     private var openId: String? = null
@@ -140,8 +139,7 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
 
     /**
      * Files [item]. A new identity takes its place in the line: ahead of the cards that do not hold up an
-     * agent, behind the ones that do, oldest first, and after the skipped ones. The open card's place is
-     * never moved. The same identity again keeps one item, its earliest wait and its words; a source that can
+     * agent, behind the ones that do, oldest first. The open card's place is never moved. The same identity again keeps one item, its earliest wait and its words; a source that can
      * answer exactly takes the place of one that cannot.
      *
      * @return true when the line changed, so the caller can re-read.
@@ -214,7 +212,7 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
     private fun compare(a: String, b: String): Int {
         val x = items[a] ?: return 0
         val y = items[b] ?: return 0
-        return compareBy<CardItem>({ it.identity in skipped }, { !it.blocks }, { arrival[it.identity] ?: 0L }, { it.identity })
+        return compareBy<CardItem>({ !it.blocks }, { arrival[it.identity] ?: 0L }, { it.identity })
             .compare(x, y)
     }
 
@@ -225,41 +223,6 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
         openId = identity
         items[identity] = items[identity]!!.copy(state = CardState.OPEN)
         return true
-    }
-
-    /**
-     * The next card, without answering this one. Opens the card after the open one in line order, wrapping
-     * around; skipped cards are in the line, so they are reached in their turn. Nothing opens a closed line.
-     */
-    fun next(): CardItem? {
-        val from = openId ?: slots.firstOrNull { items[it]?.openable == true } ?: return null
-        val at = slots.indexOf(from)
-        if (at < 0) return null
-        for (step in 1..slots.size) {
-            val candidate = slots[(at + step) % slots.size]
-            if (candidate == from) break
-            if (items[candidate]?.openable == true) return items[candidate].also { open(candidate) }
-        }
-        return null
-    }
-
-    /**
-     * Skips the open card: it goes to the end of the line, not away, and the card after it opens. The line's
-     * order otherwise stands.
-     */
-    fun skip(): CardItem? {
-        val from = openId ?: return null
-        skipped += from
-        slots.remove(from)
-        slots.add(from)
-        items[from] = items[from]!!.copy(state = CardState.WAITING)
-        val at = slots.indexOf(from)
-        val next = slots.drop(at + 1).firstOrNull { items[it]?.openable == true }
-            ?: slots.firstOrNull { items[it]?.openable == true && it != from }
-            // A lone card cannot be put behind anything, so skipping it opens it again.
-            ?: from
-        openId = null
-        return items[next].also { open(next) }
     }
 
     /** Answers the open card. It waits in [CardState.ANSWERED] for the one Send, and the next card opens. */
@@ -280,7 +243,7 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
     /** Hands every answered card to one Send (part 9) and takes them out of the line. */
     fun sendAll(): List<CardItem> {
         val sent = pending()
-        sent.forEach { items.remove(it.identity); slots.remove(it.identity); arrival.remove(it.identity); skipped.remove(it.identity) }
+        sent.forEach { items.remove(it.identity); slots.remove(it.identity); arrival.remove(it.identity) }
         if (openId != null && openId !in items) openId = null
         return sent
     }
@@ -290,7 +253,6 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
         if (items.remove(identity) == null) return
         slots.remove(identity)
         arrival.remove(identity)
-        skipped.remove(identity)
         if (openId == identity) openId = slots.firstOrNull { items[it]?.openable == true }
     }
 
