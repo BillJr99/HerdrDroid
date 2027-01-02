@@ -20,8 +20,9 @@ internal suspend fun Herdr.claudeAnswerBatch(
     val tabs = shown.shownParts().tabs
     val at = tabs.withIndex().singleOrNull { it.value.current }?.index ?: return null
     if (core || tabs.size < 3 || !tabs.last().submit || shown.terminalReview || shown.readingQuestion ||
-        shown.approvalIdentity != null || shown.clipped || tabs[at].submit != submit ||
-        !submit && !shown.claudeAsk || submit && tabs.any { !it.submit && !it.done } ||
+        !shown.claudeAsk || shown.clipped || tabs[at].submit != submit ||
+        submit && (shown.approvalIdentity.isNullOrBlank() || shown.selected != "1" ||
+            shown.choices.map { it.label } != listOf("Submit answers", "Cancel") || tabs.any { !it.submit && !it.done }) ||
         text != null && (text.isBlank() || text.length > 512 || text.any { it.isISOControl() })) return null
     val digest = if (raw != null) {
         if (!cardGuardScreenMatches(raw, guard.screen, "claude")) return null
