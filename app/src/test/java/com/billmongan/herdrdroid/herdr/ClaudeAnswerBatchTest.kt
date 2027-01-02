@@ -86,6 +86,20 @@ class ClaudeAnswerBatchTest {
         }
     }
 
+    @Test fun reviewReceiptMustMatchEveryAnswerAndBeNew() {
+        val before = capture("claude-other/q8-submit")
+        val after = capture("claude-other/q8-after-done")
+        val review = checkNotNull(detectPrompt(before, blocked = true, agent = "claude"))
+        val plan = """{"ticks":{},"tab":2,"count":2,"submit":true}"""
+        val sent = recorded(plan, 50, before, "enter" to after)
+        assertTrue(claudeBatchReceipt(sent, review, true)!!.ok)
+        val other = after.replace("Speed first", "Quality first")
+        assertNotEquals(after, other)
+        assertFalse(claudeBatchReceipt(sent.put("viewport", other), review, true)!!.ok)
+        val stale = recorded(plan, 50, after + "\n" + before, "enter" to after)
+        assertFalse(claudeBatchReceipt(stale, review, true)!!.ok)
+    }
+
     private val playback = """
         import json, subprocess, sys, time
         frame, record, delay, steps = sys.argv[6:]
