@@ -6,7 +6,6 @@ import com.billmongan.herdrdroid.SuccessiveCardAnswerTest.Fixture
 import com.billmongan.herdrdroid.herdr.Choice
 import com.billmongan.herdrdroid.herdr.Herdr
 import com.billmongan.herdrdroid.herdr.Status
-import com.billmongan.herdrdroid.herdr.isCardTypedRow
 import com.billmongan.herdrdroid.notify.AppBus
 import com.billmongan.herdrdroid.notify.NotifyAction
 import com.billmongan.herdrdroid.notify.alertIdentity
@@ -53,10 +52,14 @@ class AlertTypedLatency2324Test {
     /** Runs one alert reply with the screen's next frame shown [redrawMs] of counted server time later. */
     private fun alertReply(agent: String, name: String, redrawMs: Long): Result {
         val moved = name == "moved"
-        val initial = if (moved) res("/captures/hd2232/typed-answer/c1-0open.ansi") else openCodeQuestion(1)
-        val next = if (moved) res("/captures/hd2232/typed-answer/c1-1focus.ansi")
+        fun ask(highlight: Int) = " Keep the file?\n\n" +
+            listOf("Yes", "Type something.", "Chat about this").mapIndexed { i, r ->
+                (if (i + 1 == highlight) " ❯ " else "   ") + "${i + 1}. $r"
+            }.joinToString("\n") + "\n\n Enter to select · ↑/↓ to navigate · Esc to cancel"
+        val initial = if (moved) ask(1) else openCodeQuestion(1)
+        val next = if (moved) ask(2)
         else openCodeQuestion(1).replace("↑↓ select  enter submit  esc dismiss", "enter submit  esc close")
-        val text = if (moved) "purple" else "MariaDB"
+        val text = if (moved) "keep both copies" else "MariaDB"
         val f = Fixture(agent, initial)
         try {
             f.foreground(true)
@@ -90,7 +93,7 @@ class AlertTypedLatency2324Test {
                 applyFrame()
             }
             val baseKeys = if (moved) {
-                { keys: String -> next.takeIf { keys.startsWith("down") || keys == "enter" } }
+                { keys: String -> next.takeIf { keys == "down" } }
             } else {
                 { keys: String -> next.takeIf { keys == checkNotNull(p.openCodeCustom) } }
             }
@@ -101,7 +104,7 @@ class AlertTypedLatency2324Test {
             field(f.vm, "servers", listOf(origin))
             field(f.vm, "current", origin)
             field(f.vm, "link", Link.CONNECTED)
-            val row = if (moved) p.choices.single { isCardTypedRow(p, it) } else null
+            val row = if (moved) com.billmongan.herdrdroid.herdr.typedChatPair(p.choices)?.first else null
             val action = NotifyAction(origin.id, pane.id, text, true, p.question, agent = agent,
                 isReply = true, options = alertOptionsSig(p.choices), identity = alertIdentity(p),
                 typedRow = row?.keys.orEmpty(), label = row?.label.orEmpty())
