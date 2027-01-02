@@ -32,7 +32,7 @@ internal fun AppViewModel.driveQuestions(run: QuestionRun, target: AppViewModel.
                 }
                 plan.confirm(op)
                 if (op.submit) {
-                    submittedQuestions[lane] = target.pane to original
+                    submittedQuestions[lane] = target.pane to (sender.review ?: original)
                     run.saved = ""
                     KeyWorker.save { claudeDraftStore.clear(lane.first, lane.second) }
                 }
@@ -59,6 +59,8 @@ private class QuestionDelivery(
     val lane = target.server to id
     private var laneMs = 0L
     var reason = "The question changed. Your answers are still on this phone."
+    var review: Prompt? = null
+        private set
     private val logged = LoggedAsk(plan.ask.steps.map { step ->
         LoggedQuestion(step.header, step.question, step.multi, step.options.map { it.label }, step.options.map { it.note.orEmpty() })
     })
@@ -113,6 +115,7 @@ private class QuestionDelivery(
         }
         if (op.submit) {
             if (plan.confirmed != plan.answers || !claudeReviewMatches(screen.p, plan.ask, plan.confirmed)) return false
+            review = screen.p
         } else if (op.answer == null) return move(screen, op)
         val step = plan.ask.steps.getOrNull(op.at)
         val labels = step?.options.orEmpty().map { it.label }

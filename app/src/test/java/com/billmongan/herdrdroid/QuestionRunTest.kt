@@ -24,6 +24,16 @@ class QuestionRunTest {
         assertEquals(2, p.drawn)
     }
 
+    @Test fun choosingTheSameAnswerAfterBackOnlyMovesForward() {
+        val p = plan()
+        p.choose(0, 1, 100)
+        p.go(0, 110)
+        p.choose(0, 1, 120)
+        assertEquals(1, p.drawn)
+        assertEquals(listOf(1, 0, 1), p.queue.map { it.to })
+        assertEquals(1, p.queue.count { it.answer != null })
+    }
+
     @Test fun fastNextNextPreservesOrder() {
         val p = plan()
         p.go(1, 10)

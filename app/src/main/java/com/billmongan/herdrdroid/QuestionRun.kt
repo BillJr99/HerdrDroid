@@ -77,7 +77,15 @@ internal class AnswerPlan(val ask: StructuredQuestion, val binding: List<Any?>, 
     fun choose(index: Int, row: Int, now: Long) {
         val label = ask.steps[index].options[row].label
         val answer = listOf(label)
-        if (answers[index] == answer && (confirmed[index] == answer || queue.any { it.at == index && it.answer == answer })) return
+        if (answers[index] == answer && (confirmed[index] == answer || queue.any { it.at == index && it.answer == answer })) {
+            // A deliberate return to this tab can advance without sending the choice twice.
+            if (drawn == index) {
+                advanced = null
+                go(index + 1, now)
+                advanced = now
+            }
+            return
+        }
         typed = typed - index
         answers = answers + (index to answer)
         val last = queue.lastOrNull()
