@@ -25,6 +25,7 @@ class ClaudeAnswerBatchTest {
     @Test fun threeTicksAndNextWithSlowRedraws() {
         for (ms in listOf(50, 150, 300)) {
             val result = run(ms)
+            timing("checks", ms, result)
             assertTrue(result.toString(), result.getBoolean("ok"))
             assertEquals("[1,2,3]", result.getJSONArray("proof").toString())
             assertEquals(9, result.getInt("keys")) // 3 spaces, 5 down arrows, Enter
@@ -41,6 +42,75 @@ class ClaudeAnswerBatchTest {
             assertEquals(1, result.getInt("row"))
         }
     }
+
+    private fun timing(action: String, delay: Int, result: JSONObject) {
+        println("BATCH action=$action delay=$delay keys=${result.getInt("keys")} " +
+            "herdrMs=${result.getLong("herdrMs")} elapsedMs=${result.getLong("elapsedMs")}")
+    }
+
+    private fun capture(name: String) =
+        requireNotNull(javaClass.getResource("/captures/hd2219/$name.visible.ansi")).readText()
+
+    private fun recorded(plan: String, delay: Int, initial: String, vararg frames: Pair<String, String>): JSONObject {
+        val steps = org.json.JSONArray()
+        for ((key, frame) in frames) steps.put(org.json.JSONArray().put(key).put(frame))
+        val proc = ProcessBuilder(System.getenv("HERDRDROID_TEST_PYTHON") ?: "python3", "-", "fake", "p",
+            cardOccupantDigest(pane), sha256Hex(initial.toByteArray()), plan, initial, pane.toString(),
+            delay.toString(), steps.toString()).redirectErrorStream(true).start()
+        proc.outputStream.bufferedWriter().use { it.write(playback + "\n" + CLAUDE_ANSWER_BATCH) }
+        val out = proc.inputStream.bufferedReader().readText()
+        assertEquals(out, 0, proc.waitFor())
+        return JSONObject(out.substringAfterLast(CLAUDE_BATCH_MARK))
+    }
+
+    @Test fun recordedQuestionVisits() {
+        fun q8(part: String) = capture("claude-other/q8-$part")
+        fun q3(part: String) = capture("claude-ask/q3-$part")
+        val single = recorded("""{"ticks":{},"tab":0,"count":2,"pick":1}""", 50, q8("t1"), "enter" to q8("t2-a"))
+        assertTrue(single.toString(), single.getBoolean("ok"))
+        val typed = recorded("""{"ticks":{},"tab":0,"count":2,"text":"Internal testers only"}""", 50,
+            q8("t1-field"), "Internal testers only" to q8("t1-typed"), "enter" to q8("t2-a"))
+        assertTrue(typed.toString(), typed.getBoolean("ok"))
+        val ticks = recorded("""{"ticks":{"2":true},"tab":2,"count":3}""", 50, q3("t3-60"),
+            "down" to q3("t3-down-60"), "space" to q3("t3-space2-60"))
+        assertTrue(ticks.toString(), ticks.getBoolean("ok"))
+        val unchanged = recorded("""{"ticks":{"2":true},"tab":2,"count":3}""", 50, q3("t3-space2-60"))
+        assertTrue(unchanged.getBoolean("ok"))
+        assertEquals(0, unchanged.getInt("keys"))
+        for (ms in listOf(50, 150, 300)) {
+            val submit = recorded("""{"ticks":{},"tab":2,"count":2,"submit":true}""", ms, q8("submit"),
+                "enter" to q8("after-done"))
+            timing("submit", ms, submit)
+            assertTrue(submit.toString(), submit.getBoolean("ok"))
+            assertEquals(1, submit.getInt("keys"))
+        }
+    }
+
+    private val playback = """
+        import json, subprocess, sys, time
+        frame, record, delay, steps = sys.argv[6:]
+        steps = json.loads(steps)
+        clock, due = 0, None
+        def advance(seconds):
+            global clock
+            clock += seconds
+        time.sleep = advance
+        time.monotonic = lambda: clock
+        def fake(args, **kw):
+            global due, frame
+            advance(.01)
+            if args[2] == 'get':
+                return json.dumps({'result':{'pane':json.loads(record)}}).encode()
+            if args[2] in ('send-text', 'send-keys'):
+                assert len(args) == 5 and due is None and args[4] == steps[0][0]
+                due = clock + int(delay)/1000
+                return b''
+            assert args[2] == 'read'
+            if due is not None and clock >= due:
+                frame, due = steps.pop(0)[1], None
+            return frame.encode()
+        subprocess.check_output = fake
+    """.trimIndent()
 
     private val fake = """
         import json, re, subprocess, sys, time
