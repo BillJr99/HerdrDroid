@@ -45,6 +45,7 @@ internal class Backgrounder(private val agent: String?, private val port: Port, 
         /** Reads at most, over the whole run (each [pollMs] apart): about 90 seconds by default. */
         val maxReads: Int = 60,
         val pollMs: Long = 1_500,
+        val immediate: Boolean = false,
     )
 
     enum class Outcome {
@@ -87,6 +88,12 @@ internal class Backgrounder(private val agent: String?, private val port: Port, 
             if (port.blocked(screen)) return Outcome.BLOCKED
             if (port.done(screen)) return Outcome.DONE
             val step = backgroundStep(agent, screen)
+            if (limits.immediate) {
+                if (step == null && presses == 0) return Outcome.TIMED_OUT
+                // Only Agy's confirmation calls for a second key. Never arm twice.
+                if (presses > 0 && step != BackgroundStep.AGY_CONFIRM && step != pressedStep) continue
+                if (step == BackgroundStep.AGY_ARM && presses > 0) continue
+            }
             if (step == null) { pressedAt = -1; pressedStep = null; continue }
             // Agy's first press only shows its confirmation when a command runs: at most once in 6 reads.
             if (step == BackgroundStep.AGY_ARM && read - armedAt < 6) continue
@@ -504,32 +511,22 @@ internal const val BACKGROUND_REFUSED_EXIT = 6
  * not, why (2.2.8). Null: it can.
  */
 internal fun backgroundSupport(agent: String?, agentName: String, manual: Boolean = false): String? = when (ruleAgent(agent)) {
-    // 2.2.13: Send immediately never presses Ctrl+B for Claude; only the Background button does, once per tap.
-    "claude" -> if (manual) null else "$agentName's Background button moves a running task. Send immediately doesn't press a key for it."
-    "grok", "agy" -> null
+    "claude", "grok", "agy", "muse" -> null
     "opencode" -> "The app can’t verify a shortcut that moves a running $agentName task to the background. Use Terminal."
-    "muse" -> if (manual) null else "Use the Background button for $agentName. Send immediately stays queued."
     else -> "$agentName has no key that moves a running task to the background, so this waits until it is ready."
 }
 
-/**
- * 2.2.18: whether a greyed (agent-queued) message offers Send immediately at all. Agents with no key that sends a
- * queued message sooner (Codex, whose working-turn messages are already delivered by its steering Enter, and the
- * rest of [backgroundSupport]'s last group) do not show the item; OpenCode and Muse keep it with their reason.
- */
-/**
- * 2.2.18: what Send immediately does, under the item. Claude: its own Ctrl+Enter sends the queue into the running
- * turn (after a confirmation); the others: the background key, pressed until the message goes.
- */
+/** What Send immediately tries after the user confirms. Only Claude advertises a separate queue key. */
 internal fun sendImmediatelyNote(agent: String?): String =
-    if (ruleAgent(agent) == "claude") "Sends queued messages into Claude's running turn (its send-now key, after you confirm)"
-    else "Moves running commands to the background until it goes"
+    if (ruleAgent(agent) == "claude") "Moves the running command to the background if possible, then uses Claude's send-now key"
+    else "Tries to move the running command to the background"
 
+/** Codex steers on entry. OpenCode shows why its queued message must wait. */
 internal fun sendImmediatelyOffered(agent: String?): Boolean = ruleAgent(agent) in setOf("claude", "grok", "agy", "opencode", "muse")
 
 /** True when [screen] shows [agent] running a command in the foreground that Ctrl+B can move (agy: its confirmation). */
 internal fun foregroundHint(agent: String?, screen: String): Boolean = when (backgroundStep(agent, screen)) {
-    BackgroundStep.CLAUDE, BackgroundStep.GROK, BackgroundStep.AGY_CONFIRM -> true
+    BackgroundStep.CLAUDE, BackgroundStep.GROK, BackgroundStep.MUSE, BackgroundStep.AGY_CONFIRM -> true
     else -> false
 }
 
@@ -544,7 +541,7 @@ internal fun backgroundOutcomeText(outcome: Backgrounder.Outcome, agentName: Str
     Backgrounder.Outcome.UNREADABLE -> "Stopped: $agentName's screen couldn't be read. The message is still in its queue."
     Backgrounder.Outcome.SCROLLED -> "Stopped: $agentName's pane is scrolled back at the computer. Scroll it to the bottom; the message is still in its queue."
     Backgrounder.Outcome.NOT_LISTED -> "Stopped: that pane isn't open on the computer just now. The message is still in its queue."
-    Backgrounder.Outcome.STUCK -> "Ctrl+B didn't move $agentName's running command to the background. The message is still in its queue."
+    Backgrounder.Outcome.STUCK -> "Could not move the command to the background. The message is still in its queue."
     Backgrounder.Outcome.TIMED_OUT -> "$agentName hasn't taken the message yet. It is still in its queue."
 }
 

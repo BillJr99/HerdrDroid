@@ -861,8 +861,8 @@ class SendNowVm227Test {
         }
     }
 
-    /** 2.2.13: Send now never presses Ctrl+B for Claude, hint or not; it asks the Force Send question. */
-    @Test fun claudeWithTheBackgroundHintGetsNoCtrlBFromSendNow() = fixture("claude", withHint) {
+    /** Neither the background key nor the message goes before consent. */
+    @Test fun claudeWithTheBackgroundHintGetsNoCtrlBBeforeConsent() = fixture("claude", withHint) {
         shown()
         val q = queue("look at the logs")
         vm.sendQueuedNow(q)

@@ -879,6 +879,26 @@ class Advice(unittest.TestCase):
         self.step(6, 9)
         self.assertEqual("lead\n", self.log("targets"))
 
+    def own_dialog_with_only_the_previous_coordinator(self, holds):
+        self.panes[0]["agent_status"] = "blocked"
+        self.screen("lead", "Which color?\n1. Blue\n2. Green")
+        self.panes.append(self.pane("other"))
+        self.screen("other", "❯")
+        self.publish()
+        put(self.a.COORD, dict(self.a.read(self.a.COORD), previous="other"))
+        put(self.a.HOLDS, holds)
+        self.step(0, 3)
+
+    def test_previous_coordinator_stands_in_for_the_coordinators_own_dialog(self):
+        self.own_dialog_with_only_the_previous_coordinator({})
+        self.assertEqual("other\n", self.log("targets"))
+        self.assertIn("Which color?", self.log())
+
+    def test_held_previous_coordinator_does_not_stand_in(self):
+        self.own_dialog_with_only_the_previous_coordinator({"limit/other": dict(sticky=True, until=None)})
+        self.assertFalse(self.log("targets"))
+        self.assertIn(self.a.OWN_QUESTION, self.w.reasons.values())
+
     def test_hold_and_fallback(self):
         put(self.a.HOLDS, {"limit/lead": dict(sticky=True, until=None)})
         self.step(0, 3)

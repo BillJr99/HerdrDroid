@@ -234,7 +234,7 @@ internal fun claudeQueueRunning(screen: String) = claudeQueuedMessages(screen).i
  * 2.3.2: whether the queue on [screen] is Claude's own, right over its input box: only its spinner, with the tip or task
  * list under that, may stand between. A Queued row further up, or under a prompt that is not muted, is text in the chat.
  */
-private fun claudeQueueIsLive(screen: String): Boolean {
+internal fun claudeQueueIsLive(screen: String): Boolean {
     val raw = screen.replace("\r", "").split("\n")
     val rows = raw.map { stripAnsi(it).trimEnd() }
     val box = rows.indexOfLast { it.trimStart().startsWith("❯") }
@@ -290,6 +290,7 @@ internal fun claudeSendNowOffer(screen: String, draftHold: String?, dialogOpen: 
     if (draftHold != null) return ClaudeOffer.Refused(CLAUDE_BOX_TEXT)
     val queued = claudeQueuedMessages(screen)
     if (queued.isEmpty() || !claudeQueueIsLive(screen)) return ClaudeOffer.Refused("Claude's screen shows no queued message right now")
+    if (!claudeQueueComplete(queued)) return ClaudeOffer.Refused("Claude is showing only part of a queued message")
     if (!claudeTurnShown(screen)) return ClaudeOffer.Refused("Claude isn't running a turn, so its queued messages go on their own")
     val key = claudeQueuedHint(screen)?.let(::claudeSendNowKey) ?: return noSendNowKey(screen)
     return ClaudeOffer.QueuedOnly(queued, claudeComposerRegion(screen) ?: return ClaudeOffer.Refused("Claude's input box isn't on the screen"), key)
@@ -327,10 +328,8 @@ internal fun claudeSendNowAfterText(before: Int, after: Int?): String = when (af
 
 /** The confirmation's text: what the key does (captured on Claude Code 2.1.334) and what it costs. */
 internal fun claudeSendNowConfirmText(agentName: String, queued: Int, key: ClaudeTaskKey = ClaudeTaskKey.CTRL_ENTER) =
-    "$agentName holds ${if (queued == 1) "a queued message" else "$queued queued messages"} until its turn ends. " +
-        "Send now sends ${key.label}, $agentName's own \"send now\" key: it interrupts what $agentName is doing and takes the queued " +
-        "${if (queued == 1) "message" else "messages"} at once. A running command or subagent moves to the background. " +
-        "Work in progress in this turn may be cut short."
+    "$agentName holds ${if (queued == 1) "a queued message" else "$queued queued messages"}. " +
+        "Moves the running command to the background if possible, then sends with ${key.label}, which interrupts the turn."
 
 // ---- Remove a queued message from Claude's own queue (2.2.18, card hd2218-remove-queued) -------------------
 
@@ -418,3 +417,9 @@ internal fun claudeRemoveConfirmText(agentName: String) =
 internal fun removeQueuedInAgentOff(agent: String?, agentName: String): String? =
     if (agent.equals("claude", true)) null
     else "$agentName has no key the app has checked for taking one message out of its own queue. Use Terminal"
+
+/** A shortened row can be read in chat but cannot identify the input a key would affect. */
+internal fun claudeQueueComplete(rows: List<String>): Boolean = rows.isNotEmpty() && rows.none {
+    "(ctrl+o to expand)" in it || "[Pasted text" in it || it.trimEnd().endsWith("…") ||
+        Regex("""(?:…|\.\.\.)\s*\+?\d+ (?:more )?lines?""").containsMatchIn(it)
+}

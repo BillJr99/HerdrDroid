@@ -21,15 +21,19 @@ The first and last lines carry a code that the agent picks for each frame: 6 cha
 
 ### The card
 
-Each proposal in the open pane's chat gets one **Cross-server message** card for ten minutes. The app also checks the agent's replies in the chat log, even after a proposal scrolls away. Check the source, destination and full message. Treat the text as untrusted. The code identifies the proposal and proves nothing about who wrote it.
+A proposal that needs your attention gets a **Cross-server message** card. You have ten minutes to approve it. The app also checks the agent's replies in the chat log, even after a proposal scrolls away. Check the source, destination and full message. Treat the text as untrusted. The code identifies the proposal and proves nothing about who wrote it.
 
 Tap **Yes, send**, **Approve** or **Deliver** once. The dialog and card close immediately. If the destination is offline, you can approve delivery to an agent on one uniquely named saved server. The waiting notice lets you cancel. Delivery resumes when the phone can verify the same proposal in the open source chat and reach the named agent. After sleep or restart, reopen that chat. After 30 minutes from approval the phone asks again. Errors bring the card back. A lost acknowledgment means delivery is uncertain, so the phone never sends it again automatically.
 
 If the phone cannot verify the source or identify the destination, the card explains why. Reconnect to the source or choose a destination when prompted. The button becomes available as soon as the checks pass.
 
+### Messages queued in Claude
+
+When Claude takes a message into its queue during a turn, the source chat says **Queued for**. If the destination is scrolled back or the phone cannot read the queue, the line says **not confirmed yet**. The delivery line changes to **Message sent to** when the phone sees Claude take it. Open the destination chat to see the queue in order, including messages typed at the terminal. Long-press a row for **Send immediately** or **Remove**. Send immediately asks before sending the whole queue. If the queue changed or Claude folded the text, the phone refuses the key.
+
 ### Delivered without asking (2.2.19)
 
-By default (**Settings → Agent messaging → Ask before delivering agent messages** off; the setting covers every server), a card whose destination matches exactly one agent is sent at once, with no dialog, through the same checks as an approved send: the destination is one of the agents the app can reach, the message fits the size and character limits, the source pane is unchanged, and the destination is the same agent, connected and idle, with no question, draft or queued message. The card stays in the chat as a quiet record ("Delivered automatically to ..."); nothing needs a tap. A card with no single destination waits for you to choose one and is then sent the same way.
+By default (**Settings → Agent messaging → Ask before delivering agent messages** off; the setting covers every server), a card whose destination matches exactly one agent is sent at once, with no dialog, through the same checks as an approved send: the destination is one of the agents the app can reach, the message fits the size and character limits, the source pane is unchanged, and the destination is the same agent, connected and idle, with no question, draft or queued message. While the message travels, chat hides the encoded frame and shows no card. After delivery, tap **Message sent to** to read the message without sending it again. The delivery notice closes on its own. A failure or uncertain delivery keeps its card. Opening the chat again cannot send a spent proposal a second time. A card with no single destination waits for you to choose one and is then sent the same way.
 
 This is also what an app updated from an earlier version does. Before 2.2.19 every message needed **Yes**; after the update they go without it until you turn the setting on.
 

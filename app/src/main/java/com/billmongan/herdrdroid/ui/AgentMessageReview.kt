@@ -1,6 +1,11 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import com.billmongan.herdrdroid.herdr.CrossServerFrame
+import com.billmongan.herdrdroid.herdr.RelaySecretScan
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +33,44 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.AppViewModel.CrossServerState
 import com.billmongan.herdrdroid.Link
+import com.billmongan.herdrdroid.readRelayQueue
 import com.billmongan.herdrdroid.crossServerSourceCurrent
+
+/** A receipt only toggles the readable text. It never approves, retries or submits a message. */
+@Composable
+internal fun RelayReceipt(frame: CrossServerFrame, destination: String, queued: Boolean? = false) {
+    var expanded by remember(frame, destination) { mutableStateOf(false) }
+    val line = when (queued) {
+        true -> "Queued for $destination, it is working"
+        false -> "Message sent to $destination"
+        null -> "Sent to $destination, not confirmed yet"
+    }
+    Text(line, color = Palette.Muted, fontSize = 13.sp,
+        modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 6.dp))
+    if (expanded) Text(RelaySecretScan.hidden(frame.text), color = Palette.Ink)
+}
+
+@Composable
+internal fun RelayReceipts(vm: AppViewModel, paneId: String, text: String) {
+    val frames = remember(text) { com.billmongan.herdrdroid.herdr.relayDisplay(text).frames }
+    if (frames.isEmpty()) return
+    vm.crossServerCards // Recheck the saved receipt when a send finishes.
+    for (frame in frames) {
+        val id = "${vm.current?.id}|$paneId|${frame.code}"
+        vm.crossServerCodes.receipt(id, frame)?.let { destination ->
+            var queued by remember(vm, id) {
+                mutableStateOf<Boolean?>(if (vm.crossServerCodes.waiting(id)) null else false)
+            }
+            androidx.compose.runtime.LaunchedEffect(vm, id, destination) {
+                while (queued != false) {
+                    queued = vm.readRelayQueue(id)
+                    if (queued != false) kotlinx.coroutines.delay(4_000L)
+                }
+            }
+            RelayReceipt(frame, destination, queued)
+        }
+    }
+}
 
 /**
  * 2.1.5/2.2.0: the cross-server cards in one pane's chat. Each shows the source pane, the
@@ -44,7 +86,7 @@ internal fun CrossServerPanel(vm: AppViewModel, paneId: String) {
         it.tapped && it.state == CrossServerState.PENDING && (it.queuedServer != null || it.refusal == null)
     }
     val cards = proposals.filterNot {
-        it in waiting || (it.tapped && it.state in listOf(CrossServerState.SENDING, CrossServerState.SENT))
+        it in waiting || it.state == CrossServerState.SENDING || it.state == CrossServerState.SENT
     }
     // 2.2.2: the proposal Force Send was tapped on, bound then (its id, code and destination) and
     // kept per pane; its dialog asks before anything is forced.
@@ -198,7 +240,7 @@ internal fun CrossServerApprovalDialog(
 
 /** 2.2.2: Force Send is offered for Claude Code only, which queues typed text during a turn. */
 internal fun forceDialogText(agent: String, server: String) =
-    "$agent on $server is busy. Send anyway? It will be typed in while it works, and Claude will take the message after its current step."
+    "$agent on $server is busy. Send anyway? Moves the running command to the background if possible, then sends."
 
 /**
  * 2.2.2: asks before Force Send types a message into a busy agent. Only Send anyway forces; Cancel,

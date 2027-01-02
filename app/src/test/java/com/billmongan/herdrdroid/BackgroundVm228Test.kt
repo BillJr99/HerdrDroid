@@ -903,7 +903,7 @@ class BackgroundVm228Test {
         assertTrue(vm.pushingSends.isEmpty())
     }
 
-    @Test fun sendNowNoLongerBackgroundsAClaudeTask() = fixture("claude", tickA) {
+    @Test fun sendNowWaitsForConsentBeforeMovingAClaudeTask() = fixture("claude", tickA) {
         vm.backgroundCheckMs = 10
         state("paneText", tickA)
         state("paneTextPane", "p1")
@@ -1248,7 +1248,7 @@ class BackgroundVm228Test {
         assertNull(vm.sendImmediatelyBlock("p1"))
     }
 
-    @Test fun readyOfferTapAsksAndConfirmSendsOneCtrlEnter() = fixture("claude", readyBehindTask) {
+    @Test fun readyOfferMovesTaskAndStopsWhenTaken() = fixture("claude", readyBehindTask) {
         vm.backgroundCheckMs = 10
         afterCtrlB = queuedTaken
         refreshWorkScreen()
@@ -1258,7 +1258,7 @@ class BackgroundVm228Test {
         assertEquals("p1", vm.claudeSendNowAsk?.paneId)
         vm.confirmClaudeSendNow("p1")
         drain(ms = 30, rounds = 120)
-        assertEquals(vm.notice.orEmpty(), listOf("ctrl+enter"), keys)
+        assertEquals(vm.notice.orEmpty(), listOf("ctrl+b"), keys)
     }
 
     // Claude Code 2.1.346 names its send-now key on the queued row: Ctrl+X then Ctrl+S, never Ctrl+Enter.
@@ -1278,7 +1278,7 @@ class BackgroundVm228Test {
         assertEquals(vm.notice.orEmpty(), listOf("ctrl+x ctrl+s"), keys)
     }
 
-    // 2.2.32: Claude Code 2.1.355 with helpers running. Send immediately, confirm, one key, and the queue read until it is empty.
+    // With a foreground command Claude can take the queue as soon as the command moves.
     private fun cap355(n: String) = res("/screens/claude/captured-2.1.355-send-now/$n.ansi")
 
     @Test fun sendNowGoesWithAHelpersMessageInTheQueue() {
@@ -1292,10 +1292,15 @@ class BackgroundVm228Test {
                 assertEquals("$name: ${inPane()}", "p1", vm.claudeSendNowAsk?.paneId)
                 vm.confirmClaudeSendNow("p1")
                 drain(ms = 30, rounds = 120)
-                assertEquals("$name: ${inPane()}", listOf("ctrl+enter"), keys)
+                val move = com.billmongan.herdrdroid.herdr.backgroundStep("claude", cap355(name)) == BackgroundStep.CLAUDE
+                assertEquals("$name: ${inPane()}", listOf(if (move) "ctrl+b" else "ctrl+enter"), keys)
                 assertFalse(inPane(), Regex("Sent|no longer shows|check the pane").containsMatchIn(inPane()))
             }
     }
+
+    // Keep the receipt tests on the send-now key, with no eligible command.
+    private val helpersWithoutCommand get() = cap355("helpers-two-queued").lines()
+        .filterNot { "ctrl+b to run in background" in it }.joinToString("\n")
 
     /** Confirms Send now on two queued messages; the screen turns to [after] once the key went. */
     private fun Fixture.confirmSendNow(after: String?) {
@@ -1306,7 +1311,7 @@ class BackgroundVm228Test {
         vm.confirmClaudeSendNow("p1")
     }
 
-    @Test fun aQueueStillHeldAfterTheKeyIsSaidWithNoSecondKey() = fixture("claude", cap355("helpers-two-queued")) {
+    @Test fun aQueueStillHeldAfterTheKeyIsSaidWithNoSecondKey() = fixture("claude", helpersWithoutCommand) {
         confirmSendNow(after = null)
         drain(ms = 30, rounds = 120) // the note lasts five seconds
         assertEquals(inPane(), listOf("ctrl+enter"), keys)
@@ -1314,7 +1319,7 @@ class BackgroundVm228Test {
     }
 
     // A helper asks for permission right after the key: its dialog replaces the input box and hides the queue.
-    @Test fun aDialogAfterTheKeyIsNotReadAsDelivered() = fixture("claude", cap355("helpers-two-queued")) {
+    @Test fun aDialogAfterTheKeyIsNotReadAsDelivered() = fixture("claude", helpersWithoutCommand) {
         confirmSendNow(after = res("/screens/claude/captured-2.1.332-approval-with-helper/screen.ansi"))
         drain(ms = 30, rounds = 120) // the note lasts five seconds
         assertEquals(inPane(), listOf("ctrl+enter"), keys)
@@ -1322,7 +1327,7 @@ class BackgroundVm228Test {
         assertTrue(inPane(), inPane().contains("could not confirm"))
     }
 
-    @Test fun theQueueIsReadOnAfterTheDialogCloses() = fixture("claude", cap355("helpers-two-queued")) {
+    @Test fun theQueueIsReadOnAfterTheDialogCloses() = fixture("claude", helpersWithoutCommand) {
         var after = 0
         beforeNthRead = { if (keys.isNotEmpty() && ++after == 4) frame = cap355("helpers-after-ctrl-enter") }
         confirmSendNow(after = res("/screens/claude/captured-2.1.332-approval-with-helper/screen.ansi"))
@@ -2145,6 +2150,37 @@ class BackgroundVm228Test {
         assertTrue("kept, not sent, with its text: $row", row.waiting && !row.undelivered && row.text == "steer this")
     }
 
+    @Test fun heldForceTriesTheAdvertisedMoveButNeverTypesIntoABusyAgent() {
+        val muse = res("/backgrounding/muse-1.4.24/foreground.txt").replace("<running-separator>", "\u2014")
+        for ((agent, running) in listOf("grok" to grokRunning, "agy" to agyRunning, "muse" to muse)) {
+            fixture(agent, running) {
+                vm.pushLimits = Backgrounder.Limits(maxPresses = 2, maxReads = 7, pollMs = 10, immediate = true)
+                afterKey = {
+                    frame = when (agent) {
+                        "grok" -> grokMoved
+                        "agy" -> if (keys.size == 1) agyConfirm else agyIdle
+                        else -> res("/backgrounding/muse-1.4.24/background.txt")
+                    }
+                }
+                val row = heldRow("held until ready")
+                vm.forceSendPending(row.id)
+                drain()
+                assertEquals(agent, List(if (agent == "agy") 2 else 1) { "ctrl+b" }, keys)
+                assertTrue(agent, prompts.isEmpty())
+                assertTrue(agent, said(row.text).contains("takes no input while it works"))
+            }
+        }
+    }
+
+    @Test fun heldForceStopsWhenTheAgentAsksAQuestionAfterTheMove() = fixture("grok", grokRunning) {
+        afterKey = { status(Status.NEEDS_YOU) }
+        vm.forceSendPending(heldRow("held until ready").id)
+        drain()
+        assertEquals(listOf("ctrl+b"), keys)
+        assertTrue(prompts.isEmpty())
+        assertTrue(vm.pendingSends.single().waiting)
+    }
+
     /** No other agent gains a forced mid-turn send: each keeps its own reason and waits. */
     @Test fun aForceSendOnAnotherWorkingAgentStillSaysWhy() {
         for (agent in listOf("grok", "pi", "omp")) fixture(agent, fg) {
@@ -2423,7 +2459,7 @@ class BackgroundVm228Test {
 
     // -- 2.2.32: a message sent into the running turn (the blue button's steer) -----------------------------------
 
-    private val steerQueued = cap355("helpers-two-queued")
+    private val steerQueued = helpersWithoutCommand
     /** The same screen before the two messages were typed. */
     private val steerBefore = steerQueued.lines().let { rows ->
         val first = rows.indexOfFirst { "second test, one" in it }

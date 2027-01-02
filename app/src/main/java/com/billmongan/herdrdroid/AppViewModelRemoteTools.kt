@@ -879,6 +879,7 @@ private fun AppViewModel.finishCrossServer(card: CrossServerCard, result: RelayR
     else com.billmongan.herdrdroid.diag.DiagLog.log("xserver", "${card.source.pane.id}: proposal$how ${result.name.lowercase()}")
     val retry = why != null && why.transient && crossServerCardsFor(card.source.pane.id).any { it.id == card.id }
     if (retry) crossServerCodes.release(card.id, crossServerClock())
+    if (why == null && result == RelayResult.SENT) crossServerCodes.delivered(card.id, to, crossServerClock())
     updateCrossServerCard(card.id) {
         when {
             why == null -> it.copy(state = when (result) {
@@ -896,7 +897,7 @@ private fun AppViewModel.finishCrossServer(card: CrossServerCard, result: RelayR
                 note = "Not sent to $to: ${why.why}. Nothing was typed. This proposal can't be sent; ask the agent for a new one.")
         }
     }
-    if (result == RelayResult.SENT && crossServerCards.any { it.id == card.id && it.tapped }) flash("Delivered to $to.")
+    if (result == RelayResult.SENT && !crossServerCodes.waiting(card.id) && crossServerCards.any { it.id == card.id && it.tapped }) flash("Delivered to $to.")
     if (retry) crossServerDeferred = crossServerDeferred + card.id
     scheduleCrossServerExpiry()
 }
@@ -926,6 +927,7 @@ private suspend fun AppViewModel.deliverCrossServer(card: CrossServerCard, force
         val fresh = source.client.cardPane(source.pane.id, source.connection) ?: return refuse(RelayRefusal.SOURCE_CHANGED)
         if (!sameOccupant(fresh, source.pane)) return refuse(RelayRefusal.SOURCE_REPLACED)
         return promptRelay.send(target.route, card.text, authorizedWrite = permit, refused = refused, force = force,
+            queued = { pane, typed -> crossServerCodes.queued(card.id, destination.server.id, pane, typed, crossServerClock()) },
             from = agentFacingName(AppViewModel.Session(servers.firstOrNull { it.id == source.server } ?: return refuse(RelayRefusal.SOURCE_CHANGED),
                 source.pane, source.pane.status, pinned = false, current = true))) {
             admitted() && remotePromptCurrent(target)
@@ -1555,4 +1557,23 @@ internal suspend fun AppViewModel.recoverClippedCard(
             it.recoveredClippedApproval && client.backend == Backend.TUI && foreground &&
             first.scrollOffset == 0 && last.scrollOffset == 0 }
     else clippedDialogReview(viewport, agent)
+}
+
+/** True while visible in the queue, false once taken, null when the destination cannot confirm either. */
+internal suspend fun AppViewModel.readRelayQueue(id: String): Boolean? {
+    if (!crossServerCodes.waiting(id)) return false
+    if (!inFront || locked || link != Link.CONNECTED) return null
+    val destination = sessions().singleOrNull { crossServerCodes.tracks(id, it.server.id, it.pane) } ?: return null
+    val target = bindRemotePrompt(destination) ?: return null
+    val route = target.route
+    if (route.pane.scrollOffset != 0) return null
+    val view = try { route.port.viewport(route.pane.id, route.connection) }
+        catch (c: CancellationException) { throw c } catch (_: Exception) { return null }
+    if (!remotePromptCurrent(target)) return null
+    val present = crossServerCodes.observe(route.server, route.pane, view, crossServerClock())
+    return when {
+        id in present -> true
+        crossServerCodes.waiting(id) -> null
+        else -> false
+    }
 }

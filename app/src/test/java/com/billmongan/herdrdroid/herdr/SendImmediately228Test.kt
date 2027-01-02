@@ -87,16 +87,14 @@ class SendImmediately228Test {
     }
 
     @Test fun `which agents send immediately, and why the others don't`() {
-        // 2.2.8 (the user: "capture screens first"): Claude, Grok and Agy show the move; OpenCode and Muse don't.
         for (a in listOf("grok", "agy")) assertNull(a, backgroundSupport(a, a))
-        // 2.2.13: Claude's Background button only; Send now and Send immediately never press a key for it.
-        assertNotNull(backgroundSupport("claude", "Claude"))
+        assertNull(backgroundSupport("claude", "Claude"))
         assertNull(backgroundSupport("claude", "Claude", manual = true))
         for (a in listOf("opencode", "OpenCode-custom")) {
             assertEquals("The app can’t verify a shortcut that moves a running OpenCode task to the background. Use Terminal.",
                 backgroundSupport(a, "OpenCode"))
         }
-        assertNotNull(backgroundSupport("muse", "Muse"))
+        assertNull(backgroundSupport("muse", "Muse"))
         assertNull(backgroundSupport("muse", "Muse", manual = true))
         for (a in listOf("codex", "omp", "pi", "copilot", "kiro", "vibe", "hermes")) assertTrue(a, backgroundSupport(a, a)!!.contains("no key"))
         assertTrue(foregroundHint("claude", withHint))
@@ -148,7 +146,8 @@ class SendImmediately228Test {
             val agent = name.substringBeforeLast('-')
             val rows = res("/backgrounding/native-2026-11-27/$name.txt")
             assertNull(name, backgroundStep(agent, rows))
-            assertNotNull(name, backgroundSupport(agent, agent))
+            if (agent == "muse") assertNull(name, backgroundSupport(agent, agent))
+            else assertNotNull(name, backgroundSupport(agent, agent))
         }
     }
 
@@ -232,6 +231,23 @@ class SendImmediately228Test {
         val f = Fake(listOf(withHint), atKey = { dialog })
         assertEquals(Backgrounder.Outcome.CHANGED, claude(f).run())
         assertEquals(0, f.presses)
+    }
+
+    @Test fun immediateMoveReadsOnceWithoutAHintAndOnlyConfirmsAnArmedAgy() = runBlocking {
+        val limits = Backgrounder.Limits(maxPresses = 2, maxReads = 7, pollMs = 500, immediate = true)
+        val noHint = Fake(listOf(working))
+        assertEquals(Backgrounder.Outcome.TIMED_OUT, Backgrounder("claude", noHint, limits).run())
+        assertEquals(1, noHint.reads)
+        assertTrue(noHint.steps.isEmpty())
+        val muse = Fake(listOf(museCapture("foreground"), museCapture("background")), taken = 1)
+        assertEquals(Backgrounder.Outcome.DONE, Backgrounder("muse", muse, limits).run())
+        assertEquals(listOf(BackgroundStep.MUSE), muse.steps)
+        val agy = Fake(listOf(probe("agy", "agy-running")))
+        assertEquals(Backgrounder.Outcome.TIMED_OUT, Backgrounder("agy", agy, limits).run())
+        assertEquals(listOf(BackgroundStep.AGY_ARM), agy.steps)
+        val confirmed = Fake(listOf(probe("agy", "agy-running"), probe("agy", "agy-after-ctrlb")), taken = 2)
+        assertEquals(Backgrounder.Outcome.DONE, Backgrounder("agy", confirmed, limits).run())
+        assertEquals(listOf(BackgroundStep.AGY_ARM, BackgroundStep.AGY_CONFIRM), confirmed.steps)
     }
 
     @Test fun `grok is moved once and agy twice, then done`() = runBlocking {

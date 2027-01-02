@@ -18,6 +18,7 @@ internal class ClaudeAskTail {
         var reading = false
         var retryAt = 0L
         var ask: LoggedAsk? = null
+        var callId: String? = null
 
         fun matches(pane: Pane?, active: Any?) = connection === active && pane != null &&
             occupant == Occupant.of(pane) && session == pane.namedSession
@@ -97,15 +98,21 @@ internal fun AppViewModel.refreshClaudeAskTail(serverId: String, paneId: String,
         }
         if (read?.ok != true) return@launch
         entry.misses = 0
-        if (entry.ask != ask) {
+        val callId = call?.opt("id") as? String
+        if (entry.ask != ask || entry.callId != callId) {
+            entry.callId = callId
             entry.ask = ask
             onLoaded()
         }
     }
 }
 
-internal fun AppViewModel.trackClaudeAsk(serverId: String, paneId: String, open: Boolean) {
-    if (!open) return clearClaudeAskTail(serverId, paneId)
+internal fun AppViewModel.trackClaudeAsk(serverId: String, paneId: String, open: Boolean,
+    shown: com.billmongan.herdrdroid.herdr.Prompt? = null) {
+    // A review has no hidden options, but still belongs to the open multi-question call.
+    val reviewing = shown?.claudeAsk == true && shown.shownParts().tabs.any { it.current && it.submit } &&
+        cachedClaudeAskTail(serverId, paneId) != null
+    if (!open && !reviewing) return clearClaudeAskTail(serverId, paneId)
     if (pendingClaudeAsk(serverId, paneId) != null && cachedClaudeAskTail(serverId, paneId) == null) return
     refreshClaudeAskTail(serverId, paneId) {
         questionsFeed.reread("$serverId|$paneId")

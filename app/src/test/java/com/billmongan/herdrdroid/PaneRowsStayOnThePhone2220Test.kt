@@ -22,7 +22,7 @@ class PaneRowsStayOnThePhone2220Test {
 
     /** Every name the rows go by, from the store to the composables that draw them. A new name shows up as a changed line here. */
     private val names = Regex("""\b(paneReader|PaneReader|PaneScreens?|PaneNews|cachedPaneRows|rowsSeenAbove|rowsAbove|ensurePaneReader|sendKeyOnceLive|openingPanePreview|streamedPreview|prefetchedPaneText|openCardText|openingPreview|heldRows|seenAbove|heldScreen|screenHeight|provingRows|frozenRows|terminalText|wholeQuestionFor|KeptScreens|toKeep|saveScreens|loadScreens|Glance|GlanceScreen|glance|glanceOf|savedQuestion)\b""")
-    private val drawnNames = Regex("""\b(screenText|scrollingScreenText|readingText)\b|\bTerminalView\(text|liveTail\(text|ChatView\(displayTail|\bvisibleTail\b""")
+    private val drawnNames = Regex("""\b(screenText|scrollingScreenText|readingText)\b|\bTerminalView\(text|liveTail\(text|\bdisplayTail\b|\bvisibleTail\b""")
 
     /**
      * The list is `pane-rows-uses.txt` in the test resources. Before adding a line there, check that it only draws the rows or

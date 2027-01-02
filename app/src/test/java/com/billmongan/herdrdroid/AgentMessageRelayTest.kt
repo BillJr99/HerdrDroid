@@ -189,6 +189,10 @@ class AgentMessageRelayTest {
         try {
             val ledger = field(again, "crossServerCodes").get(again)
             assertTrue((ledger as CrossServerCodeLedger).spent("${source.server.id}|p1|$code"))
+            val frame = com.billmongan.herdrdroid.herdr.CrossServerFrame(code, sendTo, exact)
+            assertTrue(ledger.receipt(card.id, frame) != null)
+            assertTrue(ledger.admit(card.id, vm.crossServerClock(), frame) == null)
+            assertEquals(1, destination.writes.size)
         } finally { again.clearForTest() }
     }
 
@@ -638,6 +642,30 @@ class AgentMessageRelayTest {
         assertTrue(spent(busy))
     }
 
+    @Test fun aScrolledOrUnreadableQueueDoesNotConfirmTheMessageOrClaimItIsStillWaiting() = runBlocking {
+        vm.changeAgentMessaging(true)
+        state(vm, "link", Link.CONNECTED)
+        val busy = refusedBusy()
+        assertTrue(vm.forceCrossServer(checkNotNull(vm.crossServerApprovalOf(busy))))
+        val done = settle()
+        assertTrue(vm.crossServerCodes.waiting(done.id))
+        val path = "/screens/claude/captured-2.1.346-queued/"
+        destination.visible = resource(path + "one-queued.ansi").replace(
+            "queued one: then summarize it in one line", RelayText.framed("Claude on Source", exact))
+        assertEquals(true, vm.readRelayQueue(done.id))
+        destination.visible = resource(path + "one-cleared.ansi")
+        destination.scroll = 4
+        assertNull(vm.readRelayQueue(done.id))
+        destination.scroll = 0
+        destination.readFails = true
+        assertNull(vm.readRelayQueue(done.id))
+        destination.readFails = false
+        assertTrue(vm.crossServerCodes.waiting(done.id))
+        assertEquals(false, vm.readRelayQueue(done.id))
+        assertFalse(vm.crossServerCodes.waiting(done.id))
+        assertEquals(listOf(prompt), destination.writes)
+    }
+
     /** Claude in the middle of a turn ("esc to interrupt", 3 shells) with an empty box: Force Send types it in once. */
     @Test fun forceSendOnAWorkingClaudeWithAnEmptyBoxSendsExactlyOnce() = runBlocking {
         vm.changeAgentMessaging(true)
@@ -656,6 +684,8 @@ class AgentMessageRelayTest {
         assertFalse(vm.approveCrossServer(approval))
         settle()
         assertEquals(listOf(prompt), destination.writes)
+        assertTrue(vm.crossServerCodes.waiting(done.id))
+        assertFalse(vm.notice.orEmpty().startsWith("Delivered to "))
         assertTrue("never herdr's own --force", destination.writes.none { "--force" in it })
         assertTrue(spent(busy))
         assertTrue(source.writes.isEmpty())
@@ -1181,6 +1211,7 @@ class AgentMessageRelayTest {
         var status = "idle"
         /** herdr's scroll offset on a fresh `pane get`. */
         var scroll = 0
+        var readFails = false
         /** 2.2.2: screens the next visible reads return, in turn, before [visible]. */
         val visibleNext = ArrayDeque<String>()
         /** 2.2.2: herdr refuses the agent prompt with this, before any input (agent_blocked). */
@@ -1202,6 +1233,7 @@ class AgentMessageRelayTest {
             return when {
                 command.endsWith("'pane' 'get' 'p1'") -> ok("""{"result":{"pane":{"pane_id":"p1","workspace_id":"w1","tab_id":"tab","agent":"$agent","agent_status":"$status","cwd":"/fixture","terminal_id":"$terminal","scroll":{"offset_from_bottom":$scroll}}}}""")
                 "'--source' 'recent'" in command -> ok(frame)
+                "'--source' 'visible'" in command && readFails -> ExecResult(1, "", "read failed")
                 "'--source' 'visible'" in command -> ok(visibleNext.removeFirstOrNull() ?: visible)
                 "'agent' 'prompt' 'p1'" in command && promptError != null -> ExecResult(1, OCCUPANT_PASSED_MARK + "\n", promptError!!)
                 "'agent' 'prompt' 'p1'" in command && occupantRefused ->

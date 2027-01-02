@@ -172,4 +172,83 @@ class CardLineFeedTest {
         assertEquals(listOf("$pane|Shipit"), feed.sendAll(key).map { it.identity })
         assertTrue(identities(feed, key).isEmpty())
     }
+
+    @Test fun withdrawalLeavesNoCardOrNavigation() {
+        val f = feed()
+        val line = f.line(key)
+        f.fileDialog(key, pane, "First?", 1)
+        assertEquals(1, line.openableCount())
+        f.fileDialog(key, pane, null, 2)
+        assertNull(line.shown())
+        assertNull(f.retire(key, line.open()!!, false))
+        assertNull(line.open())
+        assertEquals(0, line.openableCount())
+    }
+
+    @Test fun keepLatestWordsAndPickUntilThereIsRoom() {
+        val f = feed()
+        val card = CardLineFeed.CardChat("one", "First?", 1, "old")
+        f.fileChatList(key, listOf(card))
+        f.fileChatList(key, listOf(card.copy(draft = "new", pick = "blue")))
+        f.fileChatList(key, emptyList())
+        val gone = f.line(key).open()!!
+        assertNull(f.retire(key, gone, false))
+        assertEquals("new\nblue", f.unsent(f.line(key).open()!!))
+        assertEquals("new\nblue", f.retire(key, gone, true))
+        assertNull(f.line(key).open())
+    }
+
+    @Test fun aDelayedWithdrawalCannotTakeTheReturningCard() {
+        val f = feed()
+        f.fileDialog(key, pane, "First?", 1)
+        f.line(key).setDraft(f.line(key).openId()!!, "mine")
+        f.fileDialog(key, pane, null, 2)
+        val gone = f.line(key).open()!!
+        f.fileDialog(key, pane, "First?", 3)
+        assertNull(f.retire(key, gone, true))
+        assertEquals(gone.identity, f.line(key).shown()!!.identity)
+        assertEquals("mine", f.line(key).shown()!!.draft)
+    }
+
+    @Test fun theSecondQuestionTakesTheFirstOnesPlace() {
+        val f = feed()
+        f.fileDialog(key, pane, "First?", 1)
+        f.fileChat(key, pane, "Second?", 2)
+        assertEquals(2, f.line(key).openableCount())
+        f.fileDialog(key, pane, null, 3)
+        f.retire(key, f.line(key).open()!!, true)
+        assertEquals("Second?", f.line(key).shown()!!.title)
+        assertEquals(1, f.line(key).openableCount())
+    }
+
+    @Test fun confirmedDialogMustLeaveBeforeTheSameWordsCanBeAnsweredAgain() {
+        val feed = feed()
+        feed.fileDialog(key, pane, "Which color?", since = 1)
+        val old = feed.line(key).shown()!!
+        assertTrue(feed.answer(key, old.identity, old.generation, pick = "blue"))
+        feed.fileDialog(key, pane, null, since = 2)
+        feed.fileDialog(key, pane, old.title, since = 3)
+        assertNull(feed.line(key).shown())
+        assertFalse(feed.answer(key, old.identity, old.generation, pick = "red"))
+        feed.dialogSent(key, old.identity) {}
+        feed.fileDialog(key, pane, old.title, since = 4)
+        assertNull(feed.line(key).shown())
+        feed.fileDialog(key, pane, null, since = 5)
+        feed.fileDialog(key, pane, old.title, since = 6)
+        val fresh = checkNotNull(feed.line(key).shown())
+        assertEquals(6L, fresh.since)
+        assertNull(fresh.pick)
+        assertFalse(feed.answer(key, old.identity, old.generation, pick = "red"))
+        assertTrue(feed.answer(key, fresh.identity, fresh.generation, pick = "green"))
+    }
+
+    @Test fun retireNeverReusesTheGenerationOfAnOldTap() {
+        val feed = feed()
+        feed.fileDialog(key, pane, "Which color?", since = 1)
+        val old = feed.line(key).shown()!!
+        feed.fileDialog(key, pane, null, since = 2)
+        feed.retire(key, feed.line(key).item(old.identity)!!, true)
+        feed.fileDialog(key, pane, old.title, since = 3)
+        assertNull(feed.line(key).confirm(old.identity, old.generation))
+    }
 }

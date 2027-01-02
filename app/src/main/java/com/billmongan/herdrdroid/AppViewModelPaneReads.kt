@@ -716,7 +716,7 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
                 StyledCardRead(cardOwner, text, com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(liveViewport))
             else -> null
         }
-        recordPaneRead(text, paneId)
+        recordPaneRead(text, paneId, liveViewport ?: text)
         paneTextTarget = cardOwner?.takeIf { it.isCurrent(it.client) && (!requiresLive || useLive) && (!verifyPi || livePrompt != null) }
         codexSteeringTarget = paneTextTarget?.takeIf { codexSteeringProven }
         codexActivityTarget = paneTextTarget?.takeIf {
@@ -743,7 +743,7 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
         if (p?.ompPart == true) autoReadOmpAsk(cardOwner, p) { (screen as? Screen.Agent)?.paneId == paneId }
         // 2.2.2: a card shows once the reads confirm it; only then is it recorded.
         if (agent == "claude" && serverId != null && (text.isNotBlank() || status != Status.NEEDS_YOU)) trackClaudeAsk(serverId, paneId,
-            longAsk || com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(text))
+            longAsk || com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(text), p)
         val (cardParsed, cardShows) = offerQuestionRead(serverId, paneId, text)
         rememberOpenCard(serverId, paneId, cardParsed, cardShows, text)
         if (cardShows != com.billmongan.herdrdroid.herdr.CardShows.READING)

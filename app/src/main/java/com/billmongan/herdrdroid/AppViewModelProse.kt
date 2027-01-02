@@ -99,7 +99,9 @@ internal class ProseQuestions(private val vm: AppViewModel) {
 
     /** The chat or the list answered [w]: its card goes. */
     fun answered(w: ProseWait, text: String? = null) {
+        val sent = proseCards(w.pane.id, paneCards(w.serverId, w.pane.id).sortedBy { it.since }).entries.firstOrNull { it.value.key == w.key }
         if (held.remove(w.key) == null) return
+        if (sent != null) vm.waiting.cardLine.sent(w.paneKey, sent.key)
         answeredMarks[w.key] = Answered(w.mark, System.currentTimeMillis(), session = w.pane.sessionId, text = text)
         failures.remove(w.key)
         vm.refreshWaitingSummaryAndTile()
@@ -339,7 +341,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         held.values.filter { it.serverId == serverId && it.pane.id == p.id }.sortedBy { it.since }.mapNotNull { visible(serverId, p, it) }
 
     /** Every card held for that pane, shown or not: what the log and the screen read each one against. */
-    private fun paneCards(serverId: String, paneId: String): List<ProseWait> = held.values.filter { it.serverId == serverId && it.pane.id == paneId }.toList()
+    fun paneCards(serverId: String, paneId: String): List<ProseWait> = held.values.filter { it.serverId == serverId && it.pane.id == paneId }.toList()
 
     /** The oldest question [p] waits with, or null once it was answered or dismissed. */
     fun of(serverId: String, p: Pane): ProseWait? = cardsOf(serverId, p).firstOrNull()

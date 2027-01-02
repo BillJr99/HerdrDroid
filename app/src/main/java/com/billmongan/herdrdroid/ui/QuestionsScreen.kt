@@ -475,6 +475,17 @@ internal fun TypedAnswerDialog(t: TypedAnswer, submitted: Boolean, sending: Bool
     )
 }
 
+/** Bind a Claude preview to this visit only if the same pane and occupant are still connected. */
+private fun QuestionEntry.forNavigation(vm: AppViewModel?): QuestionEntry {
+    val p = prompt ?: return this
+    if (vm == null || target != null || state != EntryState.READY || source.pane.agent != "claude" ||
+        !p.claudeAsk || p.readingQuestion || !com.billmongan.herdrdroid.herdr.QuestionPills.tappable(source.pane.agent, p) ||
+        !com.billmongan.herdrdroid.herdr.hasStableOccupant(source.pane)) return this
+    val live = vm.questionTargetFor(source) ?: return this
+    if (source.connection != null && source.connection !== live.connection) return this
+    return copy(target = live)
+}
+
 /** The list itself, grouped by server; stateless, for the tests. */
 @Composable
 internal fun QuestionsList(
@@ -650,7 +661,7 @@ internal fun QuestionsList(
                             Text("Checking this question…", color = Palette.Muted, fontSize = 13.sp)
                         }
                     }
-                } else KeepGuard { w.entry.let { e -> entryScope(e.source.serverId, e.source.pane.id) {
+                } else KeepGuard { w.entry.forNavigation(vm).let { e -> entryScope(e.source.serverId, e.source.pane.id) {
                     QuestionEntryCard(e, now, sending(e), ticks = e.prompt?.let { ticks(e, it) },
                         cardScreen = cachedCard(e)?.takeIf { it.prompt == e.prompt }?.screen,
                         whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
@@ -882,7 +893,7 @@ internal fun ReplyDestination(tab: String, server: String, replying: Boolean = t
 }
 
 @Composable
-private fun QuestionEntryCard(
+internal fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
     vm: AppViewModel? = null,
     carried: String?,
@@ -907,6 +918,7 @@ private fun QuestionEntryCard(
     held: HeldCard? = null,
     canWait: (Prompt) -> Boolean = { true },
     ticks: TickDisplay? = null,
+    logged: com.billmongan.herdrdroid.herdr.StructuredQuestion? = null,
 ) {
     val pane = e.source.pane
     Surface(
@@ -950,42 +962,49 @@ private fun QuestionEntryCard(
                 }
                 else -> {
                     // 2.2.13: always the whole question; a long one scrolls inside the card (CardBody).
-                    val stepHandler = onStep?.takeIf { com.billmongan.herdrdroid.herdr.QuestionPills.tappable(pane.agent, p) }
-                    PromptQuestion(p, pane.agentName, onStep = stepHandler)
-                    val why = cannotAnswerWhy(e)
-                    val canRescan = onScanTallAsk != null && !p.readingQuestion
-                    // 2.2.20: with no link the answers stay: one tapped now waits and goes by itself.
-                    val offline = needsReconnect(e) && !p.terminalReview && !p.clipped && !p.readingQuestion
-                    if (why == null || offline) ReplyDestination(pane.tabName, e.source.serverLabel)
-                    if (why == null || offline) PromptCard(
-                        p, agent = pane.agentName, agentId = pane.agent, sending = sending, sendingLabel = "Sending…",
-                        optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
-                        autoExpand = !p.terminalReview && pane.agent.equals("grok", true) && p.clipped,
-                        carried = carried, carriedChange = carriedChange,
-                        held = held, ticks = ticks,
-                        scanningTallAsk = scanningTallAsk,
-                        onScanTallAsk = if (canRescan) onScanTallAsk else null,
-                        onChoice = { c -> onChoice(p, c) },
-                        onKey = { k -> onKey(p, k) },
-                        onTypeAnswer = { onType(p, null) },
-                        onTypedChoice = { c -> onType(p, c) },
-                        noteChoice = noteChoice,
-                        noteDraft = noteDraft,
-                        onNoteDraft = onNoteDraft,
-                        onSendNote = onSendNote,
-                        onStep = stepHandler,
-                        onBack = if (pane.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(p)) onBack else null,
-                        // The terminal is the pane's own: open it there.
-                        onShowTerminal = onOpen,
-                    )
-                    if (vm != null) StructuredStepDrafts(vm, e.source.serverId, pane.id, p, e.target as? AppViewModel.CardTarget, onStepNote)
-                    if (why != null) {
-                        Text(if (!offline) why else if (!canWait(p)) "${e.source.serverLabel} isn't connected right now. The app will check the question when it reconnects. You may need to tap again."
-                            else "${e.source.serverLabel} isn't connected right now. An answer you give waits here and goes when it is.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
-                        if (onReconnect != null) OutlinedButton(onClick = onReconnect, modifier = Modifier.testTag("question-reconnect")) { Text("Reconnect") }
-                        OutlinedButton(onClick = onOpen) { Text("Open pane") }
+                    val stepHandler = onStep?.takeIf {
+                        (pane.agent != "claude" || e.target != null) &&
+                            com.billmongan.herdrdroid.herdr.QuestionPills.tappable(pane.agent, p)
                     }
-                    AlwaysAllowButton(policyProposer(e.source.serverId), p, pane, card = policyCard(e.source.serverId, policyPaneLabel(pane)))
+                    QuestionNavigation(vm, e.source.serverId, pane, p,
+                        sending || !ticks?.sending.isNullOrEmpty() || ticks?.submit != null,
+                        stepHandler, e.target as? AppViewModel.CardTarget, logged) { stepHandler ->
+                        PromptQuestion(p, pane.agentName, onStep = stepHandler)
+                        val why = cannotAnswerWhy(e)
+                        val canRescan = onScanTallAsk != null && !p.readingQuestion
+                        // 2.2.20: with no link the answers stay: one tapped now waits and goes by itself.
+                        val offline = needsReconnect(e) && !p.terminalReview && !p.clipped && !p.readingQuestion
+                        if (why == null || offline) ReplyDestination(pane.tabName, e.source.serverLabel)
+                        if (why == null || offline) PromptCard(
+                            p, agent = pane.agentName, agentId = pane.agent, sending = sending, sendingLabel = "Sending…",
+                            optionNotes = remember(cardScreen, p) { CardFormat.optionNotes(cardScreen, p.choices) },
+                            autoExpand = !p.terminalReview && pane.agent.equals("grok", true) && p.clipped,
+                            carried = carried, carriedChange = carriedChange,
+                            held = held, ticks = ticks,
+                            scanningTallAsk = scanningTallAsk,
+                            onScanTallAsk = if (canRescan) onScanTallAsk else null,
+                            onChoice = { c -> onChoice(p, c) },
+                            onKey = { k -> onKey(p, k) },
+                            onTypeAnswer = { onType(p, null) },
+                            onTypedChoice = { c -> onType(p, c) },
+                            noteChoice = noteChoice,
+                            noteDraft = noteDraft,
+                            onNoteDraft = onNoteDraft,
+                            onSendNote = onSendNote,
+                            onStep = stepHandler,
+                            onBack = if (pane.agent.equals("claude", true) && com.billmongan.herdrdroid.herdr.hasUnansweredSubmitQuestions(p)) onBack else null,
+                            // The terminal is the pane's own: open it there.
+                            onShowTerminal = onOpen,
+                        )
+                        if (vm != null) StructuredStepDrafts(vm, e.source.serverId, pane.id, p, e.target as? AppViewModel.CardTarget, onStepNote)
+                        if (why != null) {
+                            Text(if (!offline) why else if (!canWait(p)) "${e.source.serverLabel} isn't connected right now. The app will check the question when it reconnects. You may need to tap again."
+                                else "${e.source.serverLabel} isn't connected right now. An answer you give waits here and goes when it is.", color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.testTag("question-why"))
+                            if (onReconnect != null) OutlinedButton(onClick = onReconnect, modifier = Modifier.testTag("question-reconnect")) { Text("Reconnect") }
+                            OutlinedButton(onClick = onOpen) { Text("Open pane") }
+                        }
+                        AlwaysAllowButton(policyProposer(e.source.serverId), p, pane, card = policyCard(e.source.serverId, policyPaneLabel(pane)))
+                    }
                 }
             }
             e.note?.let { Text(it, color = Palette.OrangeInk, fontSize = 13.sp, modifier = Modifier.testTag("question-note")); ReportButton(it) }

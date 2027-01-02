@@ -460,6 +460,9 @@ class HerdrSsh(
 
     // Serialize only opening a channel, so the first refusal measures confirmed sessions.
     private val admission = Mutex()
+    // A server with one session cannot reserve a second one. Keep the next opening for a waiting write,
+    // including while it backs off after a refusal. A command already running keeps its channel.
+    private var waitingWrites = 0
     private val changed = MutableStateFlow(0L)
     private val places = java.util.IdentityHashMap<SSHClient, MutableList<Place>>()
     private var most = MOST_CHANNELS
@@ -471,6 +474,7 @@ class HerdrSsh(
             admission.withLock {
                 val available = synchronized(gate) {
                     if (client !== c) throw ConnectionChanged()
+                    if (background && waitingWrites > 0) return@synchronized false
                     val held = places[c].orEmpty()
                     // Port forwards count toward the app's eight channels, but sshd applies
                     // MaxSessions only to sessions. Never use a forward to learn that limit.
@@ -499,7 +503,7 @@ class HerdrSsh(
             // A queued message must recheck the pane before the write. Long polls already
             // have a polling fallback when a smaller server has no room for a stream.
             if (currentCoroutineContext()[ChannelNow] != null || gives) throw ChannelRefused()
-            giveWay(c, background)
+            if (!background || synchronized(gate) { waitingWrites == 0 }) giveWay(c, background)
             changed.first { it != before }
         }
     }
@@ -898,74 +902,89 @@ class HerdrSsh(
         val ctx = currentCoroutineContext()
         var attempt = 0
         var refused = 0
-        while (true) {
-            var connection: SSHClient? = null
-            try {
-                val opened = lock.withLock { connectionFor(expectedConnection) }
-                connection = opened
-                val label = ctx[com.billmongan.herdrdroid.diag.ReadLabel]?.label
-                val trace = if (ctx[WriteCommand] != null) ctx[SendTrace] else null
-                beginCommand(opened)
-                try {
-                    val action = permit != null || ctx[WriteCommand] != null || ctx[SendTrace] != null ||
-                        ctx[OpenPaneKey] != null || ctx[ChannelNow] != null || leaveRunning
-                    val meter = com.billmongan.herdrdroid.diag.ReadMeter()
-                    val place = take(opened, background = optional || gives || !action, gives = gives)
-                    try {
-                        ctx.ensureActive()
-                        if (ctx[StillWanted]?.ok?.invoke() == false) throw StillWanted.No()
-                        // Never interrupt SSHJ halfway through a write or during channel setup.
-                        val job = if (cancelInFlight) ctx[Job] else null
-                        val r = runOn(job, place, meter, command, input, timeoutSeconds, maxOut, label, trace, permit, leaveRunning)
-                        // It was ended to make room: what it printed is no answer.
-                        if (place.given) throw ChannelRefused()
-                        return r
-                    } catch (e: Exception) {
-                        if (place.given && e !is kotlinx.coroutines.CancellationException) throw ChannelRefused()
-                        throw e
-                    } finally {
-                        leave(opened, place)
-                    }
-                } finally {
-                    endCommand(opened)
-                }
-            } catch (e: UnconfirmedHostKey) {
-                throw e
-            } catch (e: HostKeyChanged) {
-                throw e
-            } catch (e: AuthRejected) {
-                throw e
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: CommandTimeout) {
-                throw e
-            } catch (e: OutputTooLarge) {
-                throw e
-            } catch (e: ConnectionChanged) {
-                // Replaced between taking it and starting on it: nothing ran, so a command that may use any connection takes the new one.
-                if (connection == null || expectedConnection != null && expectedConnection !== connectionIdentity) throw e
-            } catch (e: StillWanted.No) {
-                throw e
-            } catch (e: com.billmongan.herdrdroid.herdr.WriteRevoked) {
-                throw e
-            } catch (e: ChannelRefused) {
-                // One command that didn't run, not a lost link: the other channels go on. It never
-                // left the phone, so asking again can't send it twice.
-                if (gives || connection == null) throw e
-                if (ctx[ChannelNow] != null) { giveWay(connection); throw e }
-                refused = waitForPlace(connection, refused, action = permit != null || ctx[WriteCommand] != null) ?: throw e
-                if (permit?.revoked == true) throw com.billmongan.herdrdroid.herdr.WriteRevoked()
-            } catch (e: AfterStart) {
-                if (cancelInFlight) ctx.ensureActive()
-                // It reached the computer: the connection is suspect, but the command is not sent again.
-                discard(connection)
-                throw LinkDown(e.cause ?: e)
-            } catch (e: Exception) {
-                if (cancelInFlight) ctx.ensureActive()
-                discard(connection)
-                // A permitted write is never replayed: the permit is claimed once.
-                if (expectedConnection != null || permit != null || ++attempt > 1) throw (e as? LinkDown ?: LinkDown(e))
+        val write = permit != null || ctx[WriteCommand] != null
+        var waiting = write && !optional && !gives
+        if (waiting) synchronized(gate) { waitingWrites++ }
+        fun admitted() {
+            if (!waiting) return
+            waiting = false
+            synchronized(gate) {
+                if (--waitingWrites == 0) changed.value++
             }
+        }
+        try {
+            while (true) {
+                var connection: SSHClient? = null
+                try {
+                    val opened = lock.withLock { connectionFor(expectedConnection) }
+                    connection = opened
+                    val label = ctx[com.billmongan.herdrdroid.diag.ReadLabel]?.label
+                    val trace = if (ctx[WriteCommand] != null) ctx[SendTrace] else null
+                    beginCommand(opened)
+                    try {
+                        val action = write || ctx[SendTrace] != null ||
+                            ctx[OpenPaneKey] != null || ctx[ChannelNow] != null || leaveRunning
+                        val meter = com.billmongan.herdrdroid.diag.ReadMeter()
+                        val place = take(opened, background = optional || gives || !action, gives = gives)
+                        admitted()
+                        try {
+                            ctx.ensureActive()
+                            if (ctx[StillWanted]?.ok?.invoke() == false) throw StillWanted.No()
+                            // Never interrupt SSHJ halfway through a write or during channel setup.
+                            val job = if (cancelInFlight) ctx[Job] else null
+                            val r = runOn(job, place, meter, command, input, timeoutSeconds, maxOut, label, trace, permit, leaveRunning)
+                            // It was ended to make room: what it printed is no answer.
+                            if (place.given) throw ChannelRefused()
+                            return r
+                        } catch (e: Exception) {
+                            if (place.given && e !is kotlinx.coroutines.CancellationException) throw ChannelRefused()
+                            throw e
+                        } finally {
+                            leave(opened, place)
+                        }
+                    } finally {
+                        endCommand(opened)
+                    }
+                } catch (e: UnconfirmedHostKey) {
+                    throw e
+                } catch (e: HostKeyChanged) {
+                    throw e
+                } catch (e: AuthRejected) {
+                    throw e
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: CommandTimeout) {
+                    throw e
+                } catch (e: OutputTooLarge) {
+                    throw e
+                } catch (e: ConnectionChanged) {
+                    // Replaced between taking it and starting on it: nothing ran, so a command that may use any connection takes the new one.
+                    if (connection == null || expectedConnection != null && expectedConnection !== connectionIdentity) throw e
+                } catch (e: StillWanted.No) {
+                    throw e
+                } catch (e: com.billmongan.herdrdroid.herdr.WriteRevoked) {
+                    throw e
+                } catch (e: ChannelRefused) {
+                    // One command that didn't run, not a lost link: the other channels go on. It never
+                    // left the phone, so asking again can't send it twice.
+                    if (gives || connection == null) throw e
+                    if (ctx[ChannelNow] != null) { giveWay(connection); throw e }
+                    refused = waitForPlace(connection, refused, action = write) ?: throw e
+                    if (permit?.revoked == true) throw com.billmongan.herdrdroid.herdr.WriteRevoked()
+                } catch (e: AfterStart) {
+                    if (cancelInFlight) ctx.ensureActive()
+                    // It reached the computer: the connection is suspect, but the command is not sent again.
+                    discard(connection)
+                    throw LinkDown(e.cause ?: e)
+                } catch (e: Exception) {
+                    if (cancelInFlight) ctx.ensureActive()
+                    discard(connection)
+                    // A permitted write is never replayed: the permit is claimed once.
+                    if (expectedConnection != null || permit != null || ++attempt > 1) throw (e as? LinkDown ?: LinkDown(e))
+                }
+            }
+        } finally {
+            admitted()
         }
     }
 

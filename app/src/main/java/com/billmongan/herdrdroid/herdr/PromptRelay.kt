@@ -12,6 +12,7 @@ internal interface PromptRelayPort {
     /** 2.3.0: [viewport] as the guards judge it ([Herdr.withoutProvenSuggestion]). */
     suspend fun settled(pane: Pane, viewport: String, connection: Any, allowed: () -> Boolean): String = viewport
     suspend fun send(pane: Pane, text: String, connection: Any)
+    suspend fun background(pane: Pane, screen: String, connection: Any, permit: WritePermit): Boolean = false
     suspend fun noticeHistory(pane: Pane, cursor: String, connection: Any):
         com.billmongan.herdrdroid.transcript.TranscriptRead? = null
 
@@ -214,6 +215,7 @@ internal class PromptRelay(
         refused: (RelayRefusal) -> Unit = {}, force: Boolean = false, from: String? = null,
         /** 2.3.5: given the screen read right before the write: what to type over it, or null for nothing. */
         atScreen: (suspend (String, Pane) -> String?)? = null,
+        queued: (Pane, String) -> Unit = { _, _ -> },
         allowed: () -> Boolean,
     ): RelayResult {
         val key = target.server to target.pane.id
@@ -303,6 +305,15 @@ internal class PromptRelay(
             }
             invalid()?.let { return refuse(it) }
             screenRefusal(viewport, fresh.agent)?.let { return refuse(it) }
+            if (force && backgroundStep(fresh.agent, viewport) == BackgroundStep.CLAUDE &&
+                claudeKeyOffer(viewport, null, false) is ClaudeOffer.Ready) {
+                val move = gate.open(key, WritePermit { !permit.revoked && invalid() == null })
+                    ?: return refuse(RelayRefusal.CLOSING)
+                try {
+                    port.background(fresh, viewport, target.connection, move)
+                } finally { gate.finish(key, move) }
+                invalid()?.let { return refuse(it) }
+            }
             var last = viewport
             // This recheck narrows, but does not eliminate, the server-side read/write race.
             val ready = idlePane() ?: return refuse(notIdle)
@@ -324,6 +335,9 @@ internal class PromptRelay(
                 else port.sendForced(ready, typed, target.connection, permit)
             } else if (from != null) port.sendRelayed(ready, typed, target.connection, permit, force = false)
             else port.send(ready, typed, target.connection, permit)
+            // An accepted write to a running Claude joins its queue. It has not taken the message yet.
+            if (from != null && ready.agent.equals("claude", true) &&
+                (force && ready.status == Status.WORKING || claudeTurnRunning(last))) queued(ready, typed)
             return RelayResult.SENT
         } catch (c: CancellationException) {
             // Cancelled after the write started: it may have arrived, so it is reported and never

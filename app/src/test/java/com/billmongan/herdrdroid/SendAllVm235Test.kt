@@ -420,6 +420,98 @@ class SendAllVm235Test {
         unknownAfterOnePress()
     }
 
+    private val one = "/screens/claude/captured-2.1.346-queued/one-queued.ansi"
+    private val first = "queued one: then summarize it in one line"
+    private val longText = (1..10).joinToString("\n") { "Line $it " + "check this ".repeat(8).trim() }
+
+    @Test fun terminalQueueAppearsWithoutAPhoneSendAndLeavesWhenTaken() = fixture("claude", res(one)) {
+        frame = frame.replace(first, longText.replace("\n", "\n  "))
+        vm.recordPaneRead(frame, "p1")
+        val parsed = com.billmongan.herdrdroid.herdr.claudeQueuedMessages(frame).single()
+        assertTrue(com.billmongan.herdrdroid.herdr.claudeQueuedIs(parsed, longText))
+        assertEquals(1, vm.pendingFor("p1").size)
+        val row = vm.pendingSendsShown("p1").single()
+        assertTrue(com.billmongan.herdrdroid.herdr.claudeQueuedIs(row.text, longText))
+        vm.recordPaneRead(res("/screens/claude/captured-2.1.346-queued/one-cleared.ansi"), "p1")
+        assertTrue(vm.pendingFor("p1").isEmpty())
+        assertTrue(vm.pendingSends.isEmpty())
+    }
+
+    @Test fun relayedQueueSendsOnceWithTheConfirmedKey() = fixture("claude", res(one)) {
+        val relay = com.billmongan.herdrdroid.herdr.RelayText.framed("Helper", longText)
+        frame = frame.replace(first, relay.replace(" ⏎ ", "\n  ⏎ "))
+        vm.recordPaneRead(frame, "p1")
+        val row = vm.pendingSendsShown("p1").single()
+        assertTrue(com.billmongan.herdrdroid.herdr.claudeQueuedIs(row.text, relay))
+        vm.sendPendingImmediately(row.text, row.at)
+        drain()
+        assertNotNull(vm.claudeSendNowAsk)
+        afterCtrlB = res("/screens/claude/captured-2.1.346-queued/one-cleared.ansi")
+        vm.confirmClaudeSendNow("p1")
+        vm.confirmClaudeSendNow("p1")
+        drain()
+        assertEquals(1, keys.size)
+    }
+
+    @Test fun bothQueuedMessagesKeepTheirOrderAndDoNotDuplicatePhoneRows() =
+        fixture("claude", res("/screens/claude/captured-2.1.346-queued/q-two-queued.ansi")) {
+            vm.recordPaneRead(frame, "p1")
+            pending(5, first)
+            assertEquals(listOf(first, "queued two: and give it a title"), vm.pendingFor("p1").map { it.first })
+        }
+
+    @Test fun aDifferentQueueAtTheTapCannotBeSent() = fixture("claude", res(one)) {
+        vm.recordPaneRead(frame, "p1")
+        val row = vm.pendingSendsShown("p1").single()
+        frame = frame.replace(first, "another message")
+        vm.sendPendingImmediately(row.text, row.at)
+        drain()
+        assertNull(vm.claudeSendNowAsk)
+        assertTrue(keys.isEmpty())
+    }
+
+    @Test fun otherAgentsIgnoreClaudeRows() = fixture("grok", res(one)) {
+        vm.recordPaneRead(frame, "p1")
+        assertTrue(vm.pendingFor("p1").isEmpty())
+    }
+
+    private val runningQueue = "/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi"
+
+    private fun Fixture.forceQueue() {
+        vm.recordPaneRead(frame, "p1")
+        vm.askClaudeSendNow("p1")
+        assertNotNull(vm.claudeSendNowAsk)
+        vm.confirmClaudeSendNow("p1")
+        drain(100, 80)
+    }
+
+    @Test fun moveTaskFirstThenUseTheNamedKeyEvenIfHintRemains() = fixture("claude", res(runningQueue)) {
+        forceQueue()
+        assertEquals(listOf("ctrl+b", "ctrl+enter"), keys)
+    }
+
+    @Test fun unreadableScreenAfterMovingNeverRestartsTheMove() = fixture("claude", res(runningQueue)) {
+        afterKey = {
+            frame = ""
+            val unreadable = reads + 1
+            beforeNthRead = { n -> if (n > unreadable) frame = res(runningQueue) }
+        }
+        forceQueue()
+        assertEquals(listOf("ctrl+b"), keys)
+    }
+
+    @Test fun takenWhileMovingNeedsNoFurtherKey() = fixture("claude", res(runningQueue)) {
+        afterKey = { frame = res("/screens/claude/captured-2.1.334-queued/after-ctrl-enter.ansi") }
+        forceQueue()
+        assertEquals(listOf("ctrl+b"), keys)
+    }
+
+    @Test fun questionAfterBackgroundStopsSendNow() = fixture("claude", res(runningQueue)) {
+        afterKey = { status(Status.NEEDS_YOU) }
+        forceQueue()
+        assertEquals(listOf("ctrl+b"), keys)
+    }
+
     @Test fun claudeRefusalStopsImmediately() = fixture("claude", res("/screens/claude/captured-2.1.346-queued/one-queued.ansi")) {
         vm.recordPaneRead(frame, "p1")
         pending(1, "queued one: then summarize it in one line")

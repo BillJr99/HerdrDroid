@@ -19,6 +19,11 @@ class ForceRelay222Test {
         var error: Exception? = null
         var work = true
         val writes = mutableListOf<String>()
+        override suspend fun background(pane: Pane, screen: String, connection: Any, permit: WritePermit): Boolean {
+            permit.admit()
+            writes += "ctrl+b"
+            return true
+        }
         override val connectionIdentity get() = connection
         override suspend fun pane(id: String, connection: Any) = pane.takeIf { it.id == id && this.connection === connection }
         override suspend fun hasWork(pane: Pane, connection: Any) = work
@@ -43,6 +48,19 @@ class ForceRelay222Test {
         val target = checkNotNull(relay.bind("remote", host.pane))
         var why: RelayRefusal? = null
         relay.send(target, "hello", refused = { why = it }, force = force) { true } to why
+    }
+
+    @Test fun forcedRelayMovesOnlyAnAdvertisedCommandAndChecksAgain() {
+        val host = Host(pane("claude"))
+        val running = "● Check seconds\n  ⎿  \$ sleep 99 (4s · 1 line)\n     (ctrl+b to run in background)\n" + working
+        host.next.add(running)
+        host.viewport = working
+        assertEquals(RelayResult.SENT to null, send(host, force = true))
+        assertEquals(listOf("ctrl+b", "hello"), host.writes)
+        host.next.add(running)
+        host.viewport = "❯ unsent draft"
+        assertEquals(RelayResult.DRAFT to RelayRefusal.DRAFT, send(host, force = true))
+        assertEquals(listOf("ctrl+b", "hello", "ctrl+b"), host.writes)
     }
 
     @Test fun aWorkingClaudeIsRefusedUnforcedAndTypedIntoOnceForced() {

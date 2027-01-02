@@ -20,7 +20,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.7.4"
+VERSION = "1.7.5"
 #: Non-priority retries: first at once, second after 300 s, then every 600 s until a file, an answer or a
 #: clear reason ends the item.
 RETRY_AGAIN_S = 600
@@ -1380,7 +1380,10 @@ def advisors(panes, doc, holds, mode, pull=False, *, allow_busy_standin=False):
     shared = {p["agent"] for p in panes.values() if p["tab"] in held} - {"agy", "gemini"}
     start = order.index(lead) + 1 if lead in order else 0
     for name in dict.fromkeys([lead] + order[start:] + order[:start]):
-        if name in public or name in held or name.startswith("-") or (name != lead and name == doc.get("previous")):
+        if name in public or name in held or name.startswith("-"):
+            continue
+        # The previous coordinator helps only while the coordinator's own dialog is open and nobody else may be left.
+        if name != lead and name == doc.get("previous") and not allow_busy_standin:
             continue
         targets = [p for p in panes.values() if p["tab"] == name]
         if len(targets) != 1:

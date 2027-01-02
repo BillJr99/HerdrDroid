@@ -84,6 +84,10 @@ class HeldBashMode2220Test {
     @Test fun aForcedMessageTheComputerHadNoChannelForLeavesTheEmptyShellModeFirst() {
         fake.screen = box("\u276f half a thought")
         send()
+        vm.forceSendPending(row.id)
+        idle()
+        assertTrue("Force send must leave the draft alone", row.waiting && fake.writes.isEmpty())
+        fake.screen = composer
         fake.exits += -3
         vm.forceSendPending(row.id)
         idle()

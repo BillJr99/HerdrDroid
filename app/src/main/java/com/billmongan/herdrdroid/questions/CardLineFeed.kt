@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
  * The feed is told what each source asks right now: [fileDialog] the live dialog on the pane's screen,
  * [fileChat] the question in the agent's own message, [fileApprovals] the requests in that pane's server
  * queue. A source that stops asking withdraws its card. A card that is open while its source goes away stays
- * visible, marked gone, so its typed words survive and nothing answers it by accident ([CardLine.markGone]).
+ * in memory, marked gone, so its typed words survive and nothing answers it by accident ([CardLine.markGone]).
  *
  * Nothing here touches Android or SSH; [tick] is bumped on every change so Compose recomposes, and the rules
  * are plain Kotlin and tested on their own.
@@ -42,6 +42,7 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
 
     private val lines = LinkedHashMap<String, CardLine>()
     private val dialogIds = HashMap<String, String>()
+    private val confirmedDialogs = androidx.compose.runtime.mutableStateMapOf<String, () -> Unit>()
     private val chatIds = HashMap<String, MutableSet<String>>()
     private val approvals = HashMap<String, MutableSet<String>>()
 
@@ -61,7 +62,15 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
         val id = question?.let { "$paneId|${cardQuestionKey(it)}" }
         val was = dialogIds[lineKey]
         var done = false
-        if (was != null && was != id) done = withdraw(lineKey, was, visible = true) || done
+        if (was != null && was != id) {
+            val received = confirmedDialogs.remove(lineKey)
+            if (received == null) done = withdraw(lineKey, was, visible = true)
+            else {
+                line(lineKey).remove(was)
+                received()
+                done = true
+            }
+        }
         if (id == null) {
             dialogIds.remove(lineKey)
         } else {
@@ -84,8 +93,6 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
         val id = question?.let { "$paneId|${cardQuestionKey(it)}" }
         val had = chatIds.getOrPut(lineKey) { HashSet() }
         var done = false
-        // A question the pane no longer asks leaves the old card on screen, marked gone, so its typed words
-        // survive; a chat with nothing asked any more drops its cards outright.
         for (old in had.toList()) {
             if (old == id) continue
             done = withdraw(lineKey, old, visible = id != null) || done
@@ -119,6 +126,13 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
         }
         for (c in cards.sortedBy { it.since }) {
             had += c.id
+            val prior = line(lineKey).item(c.id)
+            if (prior?.source == CardSource.CHAT && prior.state != CardState.ANSWERED &&
+                (prior.draft != c.draft || prior.pick != c.pick)) {
+                line(lineKey).setPick(c.id, c.pick)
+                line(lineKey).setDraft(c.id, c.draft)
+                done = true
+            }
             done = line(lineKey).arrive(CardItem(c.id, CardSource.CHAT, blocks = false, since = c.since,
                 title = c.question, draft = c.draft, pick = c.pick)) || done
         }
@@ -193,6 +207,36 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
     fun answer(lineKey: String, identity: String, generation: Long, draft: String = "", pick: String? = null): Boolean =
         changed { line(lineKey).confirm(identity, generation)?.let { line(lineKey).answer(it.identity, draft, pick) } != null }
 
+    /** Retire only the same withdrawal after a stable read. Leave unsent words selectable while the box is busy. */
+    fun retire(lineKey: String, card: CardItem, emptyBox: Boolean): String? {
+        val current = line(lineKey).item(card.identity)
+        if (current !== card || !card.gone) return null
+        val words = unsent(card)
+        if (words.isNotEmpty() && !emptyBox) return null
+        dismiss(lineKey, card.identity)
+        return words.ifEmpty { null }
+    }
+
+    fun unsent(card: CardItem): String =
+        listOfNotNull(card.draft.takeIf { it.isNotEmpty() }, card.pick).distinct().joinToString("\n")
+
+    internal fun awaitingDialogExit(lineKey: String) = lineKey in confirmedDialogs
+
+    /** A receipt alone may precede a redraw. Wait for this dialog to leave the live screen too. */
+    internal fun dialogSent(lineKey: String, id: String, onGone: () -> Unit) {
+        if (dialogIds[lineKey] == id && line(lineKey).item(id)?.source == CardSource.DIALOG)
+            confirmedDialogs[lineKey] = onGone
+    }
+
+    /** An answer that reached the pane must never be recovered as a new message. */
+    fun sent(lineKey: String, id: String) {
+        val line = line(lineKey)
+        if (line.item(id)?.source == CardSource.CHAT) {
+            line.remove(id)
+            tick++
+        }
+    }
+
     /** Takes a gone card off the screen and opens whatever follows it. */
     fun dismiss(lineKey: String, identity: String): Boolean = changed { line(lineKey).dismiss(identity); true }
 
@@ -216,7 +260,7 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
     private fun withdraw(lineKey: String, id: String, visible: Boolean): Boolean {
         val item = line(lineKey).item(id) ?: return false
         if (item.state == CardState.ANSWERED) return false
-        if (visible) line(lineKey).markGone(id) else line(lineKey).remove(id)
+        if (visible || item.draft.isNotEmpty() || item.pick != null) line(lineKey).markGone(id) else line(lineKey).remove(id)
         return true
     }
 

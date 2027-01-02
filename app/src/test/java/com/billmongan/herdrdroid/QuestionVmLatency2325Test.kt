@@ -1,0 +1,284 @@
+package com.billmongan.herdrdroid
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.*
+import com.billmongan.herdrdroid.ssh.ExecResult
+import com.billmongan.herdrdroid.ui.QuestionNavigation
+import kotlinx.coroutines.CompletableDeferred
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Real view model and answer sender, with a controllable reply at the Herdr command boundary. */
+@RunWith(AndroidJUnit4::class)
+class QuestionVmLatency2325Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
+    @get:Rule val rule = createComposeRule()
+
+    private val colors = listOf("Red", "Green", "Blue", "Gold")
+    private val questions = listOf(LoggedQuestion("Colors", "Which colors?", true, colors),
+        LoggedQuestion("Sizes", "Which size?", false, listOf("Large", "Small")))
+    private fun dialog() = ClaudeAskSim(questions.map { q ->
+        SimQ(checkNotNull(q.header), q.question, q.multi, q.labels.map { it to "" })
+    })
+
+    private class Link(val fixture: SuccessiveCardAnswerTest.Fixture) : Herdr.Commands by fixture {
+        var block: CompletableDeferred<Unit>? = null
+        var reads = 0
+        var batches = 0
+        var receipt = ""
+        var plan: JSONObject? = null
+
+        override suspend fun immediate(command: String, timeoutSeconds: Long, expectedConnection: Any?): ExecResult {
+            if (CLAUDE_BATCH_MARK in command) {
+                batches++
+                plan = JSONObject(command.substringAfterLast(" '{").let { "{$it" }.removeSuffix("'"))
+                fixture.frame = receipt
+                val proof = JSONArray(listOf(1, 2, 3))
+                val result = JSONObject().put("ok", true).put("row", 0).put("keys", 1)
+                    .put("herdrMs", 10).put("elapsedMs", 10).put("proof", proof).put("viewport", receipt)
+                return ExecResult(0, CLAUDE_BATCH_MARK + result, "")
+            }
+            if (batches == 0) reads++ // Exclude the refresh after a confirmed visit.
+            block?.await()
+            return fixture.immediate(command, timeoutSeconds, expectedConnection)
+        }
+    }
+
+    private fun exercise(screen: String, logged: List<LoggedQuestion> = questions, restart: Boolean = false,
+                         test: (Link, AppViewModel.CardTarget, Prompt, StructuredQuestion) -> Unit) {
+        val f = SuccessiveCardAnswerTest.Fixture("claude", screen)
+        try {
+            if (restart) f.status(Status.NEEDS_YOU, sessionId = "same-session")
+            f.foreground(true)
+            f.reconnected()
+            f.vm.holdReconnectForTest()
+            val link = Link(f)
+            val client = Herdr(checkNotNull(f.vm.clientFor("fixture")).ssh, "/fixture/herdr", Backend.TUI, null, link)
+            AppViewModel::class.java.getDeclaredField("herdr").apply { isAccessible = true }.set(f.vm, client)
+            val target = checkNotNull(f.vm.cardTarget("p1"))
+            val pane = target.pane
+            f.vm.claudeAskTail.entries["fixture" to "p1"] =
+                ClaudeAskTail.Entry(Occupant.of(pane), pane.namedSession, target.connection).apply { ask = LoggedAsk(logged); if (restart) callId = "original" }
+            val ask = (f.vm.logQuestionState("fixture", "p1", "claude") as LogQuestionState.Open).question
+            test(link, target, f.shown(), ask)
+        } finally {
+            rule.runOnUiThread { f.vm.clearForTest() }
+        }
+    }
+
+    @Test fun nextWhileHerdrTakesFiveSeconds() = slowRead(true)
+    @Test fun nextWhileHerdrNeverReplies() = slowRead(false)
+
+    private fun slowRead(reply: Boolean) = exercise(dialog().screen()) { link, target, prompt, _ ->
+        val vm = link.fixture.vm
+        val blocked = CompletableDeferred<Unit>()
+        link.block = blocked
+        rule.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                QuestionNavigation(vm, target.server, target.pane, prompt, false,
+                    { _, _ -> error("Unexpected fallback") }, target) { error("Missing question plan") }
+            }
+        }
+        rule.onNodeWithTag("card-step-next").performScrollTo()
+        rule.mainClock.autoAdvance = false
+        val start = rule.mainClock.currentTime
+        rule.onNodeWithTag("card-step-next").performClick()
+        rule.mainClock.advanceTimeBy(80)
+        rule.onNodeWithText("Which size?").assertExists()
+        assertTrue(rule.mainClock.currentTime - start <= 100)
+        val run = vm.questionRuns.getValue("fixture" to "p1")
+        assertTrue(run.driving)
+        assertEquals(1, link.reads)
+        rule.mainClock.advanceTimeBy(5000)
+        rule.onNodeWithText("Which size?").assertExists()
+        assertTrue(link.fixture.sent.isEmpty())
+        assertTrue(run.driving)
+        if (reply) {
+            link.fixture.afterKeys = { dialog().apply { press("right") }.screen() }
+            rule.runOnUiThread { blocked.complete(Unit) }
+            link.fixture.drainWithTime { !run.driving }
+            assertEquals(listOf("right"), link.fixture.sent)
+            assertEquals(1, run.plan?.remote)
+        }
+    }
+
+    @Test fun reopenShowsUnsentPicksButDoesNotStartAnAnswer() {
+        val seal = DraftSeal.seal
+        val open = DraftSeal.open
+        DraftSeal.seal = { it.reversedArray() }
+        DraftSeal.open = { it.reversedArray() }
+        try {
+            exercise(dialog().screen(), restart = true) { link, target, prompt, ask ->
+                val plan = AnswerPlan(ask, listOf(target.connection, Occupant.of(target.pane)), 0)
+                plan.checks(0, colors.take(2))
+                val run = QuestionRun().also { it.plan = plan }
+                link.block = CompletableDeferred()
+                rule.runOnUiThread { link.fixture.vm.driveQuestions(run, target, prompt) }
+                assertTrue(run.driving)
+                assertTrue(link.fixture.sent.isEmpty())
+            }
+            exercise(dialog().screen(), restart = true) { link, target, prompt, _ ->
+                val vm = link.fixture.vm
+                rule.setContent {
+                    QuestionNavigation(vm, target.server, target.pane, prompt, false,
+                        { _, _ -> error("Unexpected navigation") }, target) {}
+                }
+                rule.onNodeWithText("Send again").assertExists()
+                rule.onNodeWithText("Red, Green", substring = true).assertExists()
+                val run = vm.questionRuns.getValue("fixture" to "p1")
+                assertFalse(run.owns)
+                assertEquals(colors.take(2), run.plan?.answers?.get(0))
+                assertEquals(0, link.batches)
+                assertTrue(link.fixture.sent.isEmpty())
+                vm.claudeDraftStore.clear("fixture", "p1")
+            }
+        } finally {
+            DraftSeal.seal = seal
+            DraftSeal.open = open
+        }
+    }
+
+    @Test fun queuedSubmitReportsProgressThenReturnsPicksOnChangedQuestion() =
+        exercise(dialog().screen()) { link, target, prompt, ask ->
+            val vm = link.fixture.vm
+            val blocked = CompletableDeferred<Unit>()
+            link.block = blocked
+            val binding = listOf(target.connection, Occupant.of(target.pane), prompt.shownParts().tabs.map { it.title })
+            val plan = AnswerPlan(ask, binding, 0).apply {
+                checks(0, colors.take(3))
+                go(1, 0)
+                choose(1, 0, 100)
+            }
+            val run = QuestionRun().also { it.plan = plan }
+            vm.questionRuns["fixture" to "p1"] = run
+            rule.setContent {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    QuestionNavigation(vm, target.server, target.pane, prompt, false, { _, _ -> }, target) {}
+                }
+            }
+            rule.onNodeWithText("Submit answers").performScrollTo()
+            rule.mainClock.autoAdvance = false
+            rule.onNodeWithText("Submit answers").performClick()
+            rule.mainClock.advanceTimeBy(1900)
+            val progress = "0 of 2 answers sent"
+            rule.onNodeWithText("Sending your answers to", substring = true).assertExists()
+            rule.onNodeWithText(progress).assertDoesNotExist()
+            assertTrue(plan.submitting && run.driving)
+            assertEquals(1, link.reads)
+            rule.mainClock.advanceTimeBy(200)
+            rule.onNodeWithText(progress).assertExists()
+            link.fixture.frame = dialog().screen().replace("Which colors?", "Which shades?")
+            assertNotEquals(dialog().screen(), link.fixture.frame)
+            rule.runOnUiThread { blocked.complete(Unit) }
+            link.fixture.drainWithTime { !run.driving }
+            rule.mainClock.advanceTimeBy(80)
+            assertEquals(0, link.batches)
+            assertTrue(link.fixture.sent.isEmpty())
+            assertFalse(plan.submitting || plan.finished)
+            assertTrue(plan.returned.isNotEmpty())
+            assertEquals(mapOf(0 to colors.take(3), 1 to listOf("Large")), plan.answers)
+            rule.onNodeWithText(plan.returned).assertExists()
+            rule.onNodeWithText(plan.words()).assertExists()
+            rule.onNodeWithText(progress).assertDoesNotExist()
+        }
+
+    private fun send(link: Link, target: AppViewModel.CardTarget, shown: Prompt, plan: AnswerPlan) {
+        val vm = link.fixture.vm
+        val run = QuestionRun().also { it.plan = plan }
+        vm.questionRuns["fixture" to "p1"] = run
+        rule.runOnUiThread { vm.driveQuestions(run, target, shown) }
+        link.fixture.drainWithTime { !run.driving }
+        assertEquals(plan.returned, 1, link.batches)
+        // Herdr.Commands uses two reads where SSH combines pane and viewport in cardRead.
+        assertTrue("Expected at most two guard reads, got ${link.reads}", link.reads in 1..2)
+        assertTrue(link.fixture.sent.isEmpty())
+        assertEquals("", plan.returned)
+    }
+
+    @Test fun threeChecksAndNextUseOneBatch() = exercise(dialog().screen()) { link, target, shown, ask ->
+        val plan = AnswerPlan(ask, emptyList(), 0)
+        for (i in 1..3) plan.checks(0, colors.take(i))
+        plan.go(1, 0)
+        link.receipt = dialog().apply { press("1"); press("2"); press("3"); press("right") }.screen()
+        send(link, target, shown, plan)
+        val sent = checkNotNull(link.plan)
+        assertTrue(sent.getBoolean("next"))
+        val ticks = sent.getJSONObject("ticks")
+        assertEquals(3, ticks.length())
+        assertTrue((1..3).all { ticks.getBoolean(it.toString()) })
+        assertEquals(1, plan.remote)
+    }
+
+    @Test fun reviewRetryChecksTheCurrentAnswersWithoutSubmitting() {
+        fun screen(name: String) = checkNotNull(javaClass.getResource(
+            "/captures/hd2219/claude-other/q8-$name.visible.ansi")).readText()
+        val logged = listOf(LoggedQuestion("Channel", "Choose channel", false, listOf("Internal testers only", "All")),
+            LoggedQuestion("Notes", "Choose priority", false, listOf("Cost", "Quality")))
+        exercise(screen("submit"), logged) { link, target, shown, ask ->
+            val vm = link.fixture.vm
+            val identity = listOf(target.connection, Occupant.of(target.pane), shown.shownParts().tabs.map { it.title })
+            val plan = AnswerPlan(ask, identity, 2)
+            plan.answers = mapOf(0 to listOf("Internal testers only"), 1 to listOf("Speed first"))
+            plan.fail("No receipt")
+            val run = QuestionRun().also { it.plan = plan }
+            vm.questionRuns["fixture" to "p1"] = run
+            rule.setContent {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    QuestionNavigation(vm, target.server, target.pane, shown, false, { _, _ -> }, target) {}
+                }
+            }
+            rule.onNodeWithText("Send again").performScrollTo().performClick()
+            link.fixture.drainWithTime { !run.driving }
+            assertEquals(plan.answers, run.plan?.confirmed)
+            assertTrue(link.reads > 0)
+            assertEquals(0, link.batches)
+            assertTrue(link.fixture.sent.isEmpty())
+            assertFalse(checkNotNull(run.plan).submitting)
+            rule.onNodeWithText("Submit answers").assertExists()
+        }
+    }
+
+    @Test fun anotherCallNamesTheOldQuestionAndNeverOffersReplay() =
+        exercise(dialog().screen()) { link, target, shown, ask ->
+            val vm = link.fixture.vm
+            val old = ask.copy(callId = "old", question = "Choose an old color")
+            val plan = AnswerPlan(old, emptyList(), 0)
+            plan.checks(0, colors.take(2))
+            plan.fail("Not sent")
+            vm.questionRuns["fixture" to "p1"] = QuestionRun().also { it.plan = plan }
+            rule.setContent {
+                QuestionNavigation(vm, target.server, target.pane, shown, false, { _, _ -> }, target) {}
+            }
+            rule.onNodeWithText("Earlier question: Choose an old color").assertExists()
+            rule.onNodeWithText(plan.words()).assertExists()
+            rule.onNodeWithText("Send again").assertDoesNotExist()
+            assertTrue(link.fixture.sent.isEmpty())
+        }
+
+    @Test fun submitUsesOneBatch() {
+        fun screen(name: String) = checkNotNull(javaClass.getResource(
+            "/captures/hd2219/claude-other/q8-$name.visible.ansi")).readText()
+        val logged = listOf(LoggedQuestion("Channel", "Choose channel", false, listOf("Internal testers only", "All")),
+            LoggedQuestion("Notes", "Choose priority", false, listOf("Cost", "Quality")))
+        exercise(screen("submit"), logged) { link, target, shown, ask ->
+            val plan = AnswerPlan(ask, emptyList(), 2)
+            plan.answers = mapOf(0 to listOf("Internal testers only"), 1 to listOf("Speed first"))
+            plan.confirmed = plan.answers
+            plan.submit()
+            link.receipt = screen("after-done")
+            send(link, target, shown, plan)
+            assertTrue(checkNotNull(link.plan).getBoolean("submit"))
+            assertTrue(plan.finished)
+        }
+    }
+}

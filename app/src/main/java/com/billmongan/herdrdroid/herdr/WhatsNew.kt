@@ -25,6 +25,18 @@ data class WhatsNewVersion(val version: String, val items: List<WhatsNewItem>)
  */
 val WHAT_NEW: List<WhatsNewVersion> = listOf(
     WhatsNewVersion(
+        "2.3.25",
+        listOf(
+            WhatsNewItem("Get recommendations on the coordinator's own questions.", WhatsNewTarget.ADVICE),
+            WhatsNewItem("Update the Approval queue plugin without losing pending requests.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Move through Claude’s questions and pick answers while the terminal catches up.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("See Claude’s queue in chat. Send immediately tries to move a running command to the background first.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Tap a sent message in chat to read it. Cross-server messages show a card only when you need to act.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("Closed questions leave no bar. Keep your unsent answer as a draft.", WhatsNewTarget.QUESTIONS),
+            WhatsNewItem("See one question card even when the choices have scrolled off the screen.", WhatsNewTarget.QUESTIONS),
+        ),
+    ),
+    WhatsNewVersion(
         "2.3.24",
         listOf(
             WhatsNewItem("A question card stays until you answer it from the card or dismiss it, and comes back if the answer could not go.", WhatsNewTarget.QUESTIONS),
@@ -51,14 +63,6 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
             WhatsNewItem("Answer a confirmed Hermes request while other conversations load.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Find the latest open Hermes Telegram request even after new messages arrive.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("Review a held key or paste in Terminal if the question changes."),
-        ),
-    ),
-    WhatsNewVersion(
-        "2.3.22",
-        listOf(
-            WhatsNewItem("See pending approvals while the app checks Chat cards.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("See which panes need you before their questions load.", WhatsNewTarget.QUESTIONS),
-            WhatsNewItem("Keep queued messages with the same agent session when it changes folders."),
         ),
     ),
 )

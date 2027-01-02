@@ -11,6 +11,9 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
+import com.billmongan.herdrdroid.Screen
+import com.billmongan.herdrdroid.SuccessiveCardAnswerTest
+import com.billmongan.herdrdroid.clearForTest
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.QTab
 import com.billmongan.herdrdroid.herdr.Status
@@ -161,6 +164,44 @@ class MultiQuestionBacktrack2216UiTest {
         rule.onNodeWithText(UNANSWERED_SUBMIT_REASON).assertIsDisplayed()
         rule.onNodeWithTag("card-step-back").performClick()
         assertEquals(1, backed)
+    }
+
+    @Test fun previewPillUsesCurrentQuestionsTarget() = previewStep { it }
+    @Test fun previewNextUsesCurrentQuestionsTarget() = previewStep(next = true) { it }
+    @Test fun previewCannotFollowAnotherOccupant() = previewStep { it.copy(pane = it.pane.copy(terminalId = "other")) }
+    @Test fun previewCannotFollowAnotherPane() = previewStep { it.copy(pane = it.pane.copy(id = "other")) }
+    @Test fun previewCannotFollowAnotherServer() = previewStep { it.copy(serverId = "other") }
+    @Test fun previewCannotFollowAnotherConnection() = previewStep { it.copy(connection = Any()) }
+
+    private fun previewStep(next: Boolean = false, change: (QuestionSource) -> QuestionSource) {
+        val raw = twoQuestionScreen(tabIndex = 1, q1Done = true, q2Done = false)
+        val f = SuccessiveCardAnswerTest.Fixture("claude", raw)
+        try {
+            f.vm.screen = Screen.Questions
+            val target = checkNotNull(f.vm.questionsCardTarget("p1"))
+            val source = QuestionSource("fixture", "Server", true, target.pane, connection = target.connection)
+            val prompt = checkNotNull(detectPrompt(stripAnsi(raw), blocked = true, agent = "claude"))
+            val entry = QuestionEntry(change(source), EntryState.READY, 10_000L, prompt, readAt = 15_000L)
+            val visits = mutableListOf<Pair<Any?, Int>>()
+            rule.setContent {
+                QuestionsList(listOf(entry), 20_000L, sending = { false }, vm = f.vm, onOpen = {},
+                    onPress = { _, _ -> }, onChoice = { _, _, _ -> }, onKey = { _, _, _ -> },
+                    onType = { _, _, _ -> }, onStep = { e, i, _ -> visits += e.target to i })
+            }
+            if (entry.source == source) {
+                rule.onAllNodesWithTag("question-why").assertCountEquals(0)
+                if (next) rule.onNodeWithTag("card-step-next").performClick()
+                else rule.onNodeWithText("✓ Storage").performClick()
+                assertEquals(listOf(target to if (next) 2 else 0), visits)
+            } else {
+                rule.onAllNodesWithTag("question-pill-tappable").assertCountEquals(0)
+                rule.onAllNodesWithTag("card-step-next").assertCountEquals(0)
+                rule.onNodeWithTag("question-why").assertIsDisplayed()
+                assertEquals(0, visits.size)
+            }
+        } finally {
+            rule.runOnUiThread { f.vm.clearForTest() }
+        }
     }
 
     @Test fun questionsListTapsQuestionPillToStep() {

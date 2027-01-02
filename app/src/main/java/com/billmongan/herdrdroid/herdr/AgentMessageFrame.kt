@@ -133,6 +133,34 @@ internal fun standaloneFrame(frame: CrossServerFrame, items: List<Item>): Boolea
         parseFrame(lines, 0, head.removePrefix("HDMSG2 "))?.let { (found, next) -> found == frame && next == lines.size } == true
     }
 
+/** Display only. Leave the original transcript untouched for attribution and delivery checks. */
+internal data class RelayDisplay(val text: String, val frames: List<CrossServerFrame>)
+
+internal fun relayDisplay(text: String): RelayDisplay {
+    if ("HDMSG2 " !in text) return RelayDisplay(text, emptyList())
+    val raw = text.lines()
+    val lines = raw.map { frameLine(it).removePrefix("• ") }
+    val kept = mutableListOf<String>()
+    val frames = mutableListOf<CrossServerFrame>()
+    var i = 0
+    while (i < lines.size) {
+        val row = lines[i]
+        val parsed = if (row.startsWith("HDMSG2 ")) parseFrame(lines, i, row.removePrefix("HDMSG2 ")) else null
+        if (parsed == null) {
+            kept += raw[i++]
+            continue
+        }
+        frames += parsed.first
+        i = parsed.second
+        if (kept.lastOrNull()?.let { frameLine(it).removePrefix("• ").startsWith("```") } == true &&
+            lines.getOrNull(i) == "```") {
+            kept.removeAt(kept.lastIndex)
+            i++
+        }
+    }
+    return RelayDisplay(kept.joinToString("\n"), frames.distinct())
+}
+
 /** One frame starting at [start], with the index after its end line, or null. */
 private fun parseFrame(lines: List<String>, start: Int, code: String): Pair<CrossServerFrame, Int>? {
     if (!CrossServerCode.valid(code)) return null
@@ -184,7 +212,8 @@ private fun decodeMessage(encoded: String): String? {
  */
 internal class CrossServerCodeLedger(private val load: () -> String, private val save: (String) -> Unit) {
     private data class Entry(val firstSeen: Long, val spent: Boolean, val fingerprint: String?,
-        val binding: String? = null, val until: Long = 0L, val expired: Boolean = false)
+        val binding: String? = null, val until: Long = 0L, val expired: Boolean = false, val deliveredTo: String? = null,
+        val queueOwner: String? = null, val queueText: String? = null, val seenInQueue: Boolean = false)
 
     fun binding(key: String) = entries[key]?.binding
     fun expired(key: String) = entries[key]?.expired == true
@@ -208,17 +237,80 @@ internal class CrossServerCodeLedger(private val load: () -> String, private val
         val o = JSONObject(load().ifBlank { "{}" })
         o.keys().asSequence().associateWith { k ->
             o.getJSONObject(k).let { Entry(it.getLong("at"), it.getBoolean("spent"), it.optString("fingerprint").takeIf(String::isNotEmpty),
-                it.optString("binding").takeIf(String::isNotEmpty), it.optLong("until"), it.optBoolean("expired")) }
+                it.optString("binding").takeIf(String::isNotEmpty), it.optLong("until"), it.optBoolean("expired"),
+                it.optString("deliveredTo").takeIf(String::isNotBlank),
+                it.optString("queueOwner").takeIf(String::isNotBlank), it.optString("queueText").takeIf(String::isNotBlank),
+                it.optBoolean("seenInQueue")) }
         }.toMutableMap()
     }.getOrDefault(mutableMapOf())
 
+    private fun fingerprint(frame: CrossServerFrame) = frame.let {
+        MessageDigest.getInstance("SHA-256")
+            .digest((it.destination + "\u0000" + it.text).toByteArray(Charsets.UTF_8))
+            .let { bytes -> Base64.getEncoder().encodeToString(bytes) }
+    }
+
+    private fun owner(server: String, pane: Pane) =
+        sha256Hex("$server|${Occupant.of(pane)}".toByteArray())
+
+    private fun words(text: String) = sha256Hex(text.removePrefix("❯ ").trim().replace(Regex("""\s+"""), " ").toByteArray())
+
+    /** Keep only a session binding and a digest of the actual framed write, never another sendable copy. */
+    fun queued(key: String, server: String, pane: Pane, text: String, now: Long) {
+        val entry = entries[key]?.takeIf { it.spent } ?: return
+        entries[key] = entry.copy(queueOwner = owner(server, pane), queueText = words(text))
+        persist(now)
+    }
+
+    fun waiting(key: String) = entries[key]?.queueOwner != null
+
+    fun tracks(key: String, server: String, pane: Pane) =
+        pane.agent.equals("claude", true) && entries[key]?.queueOwner == owner(server, pane)
+
+    /** Return only receipts whose exact message is visible on this live, complete read. */
+    fun observe(server: String, pane: Pane, screen: String, now: Long): Set<String> {
+        if (entries.values.none { it.queueOwner != null } || pane.scrollOffset != 0) return emptySet()
+        val who = owner(server, pane)
+        val watching = entries.filterValues { it.queueOwner == who }
+        if (watching.isEmpty()) return emptySet()
+        val rows = claudeQueuedMessages(screen)
+        val held = claudeQueueHeld(screen) ?: return emptySet()
+        if (held < 0 || held > 0 && (!claudeQueueIsLive(screen) || !claudeQueueComplete(rows))) return emptySet()
+        val visible = rows.map(::words)
+        val present = mutableSetOf<String>()
+        var changed = false
+        for ((key, entry) in watching) {
+            val next = when {
+                entry.queueText in visible -> {
+                    present.add(key)
+                    entry.copy(seenInQueue = true)
+                }
+                entry.seenInQueue || held == 0 && idleForInput(pane) && !claudeTurnRunning(screen) ->
+                    entry.copy(queueOwner = null, queueText = null)
+                else -> continue
+            }
+            if (next != entry) {
+                entries[key] = next
+                changed = true
+            }
+        }
+        if (changed) persist(now)
+        return present
+    }
+
+    /** A spent code alone could also mean cancelled or uncertain. Record only confirmed delivery. */
+    fun delivered(key: String, destination: String, now: Long) {
+        val entry = entries[key]?.takeIf { it.spent } ?: return
+        entries[key] = entry.copy(deliveredTo = destination)
+        persist(now)
+    }
+
+    fun receipt(key: String, frame: CrossServerFrame): String? =
+        entries[key]?.takeIf { it.spent && it.fingerprint == fingerprint(frame) }?.deliveredTo
+
     /** The card's deadline when [key] may show a card now: not spent and not expired. Records the first sighting. */
     fun admit(key: String, now: Long, frame: CrossServerFrame? = null): Long? {
-        val fingerprint = frame?.let {
-            MessageDigest.getInstance("SHA-256")
-                .digest((it.destination + "\u0000" + it.text).toByteArray(Charsets.UTF_8))
-                .let { bytes -> Base64.getEncoder().encodeToString(bytes) }
-        }
+        val fingerprint = frame?.let(::fingerprint)
         val e = entries[key] ?: Entry(now, false, fingerprint).also { entries[key] = it; persist(now) }
         if (e.spent || e.fingerprint != fingerprint) return null
         if (e.binding != null) return if (now < e.until) e.until else renew(key, now)
@@ -250,7 +342,8 @@ internal class CrossServerCodeLedger(private val load: () -> String, private val
         entries.entries.removeAll { now - it.value.firstSeen > 30L * 24 * 3_600_000 }
         save(JSONObject().apply {
             entries.forEach { (k, e) -> put(k, JSONObject().put("at", e.firstSeen).put("spent", e.spent).put("fingerprint", e.fingerprint)
-                .put("binding", e.binding).put("until", e.until).put("expired", e.expired)) }
+                .put("binding", e.binding).put("until", e.until).put("expired", e.expired).put("deliveredTo", e.deliveredTo)
+                .put("queueOwner", e.queueOwner).put("queueText", e.queueText).put("seenInQueue", e.seenInQueue)) }
         }.toString())
     }
 }

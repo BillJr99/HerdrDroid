@@ -13,6 +13,59 @@ class AgentMessageFrameTest {
     private val code = "K7P3QX"
     private val text = "Check the build λ.\nPreserve  spaces.  \n"
 
+    @Test fun chatHidesFramesButPreservesSurroundingWordsAndOriginalMessage() {
+        val raw = fixtureMessageFrame(code, text)
+        val fenced = "Before\n```\n$raw\n```\nAfter"
+        val display = relayDisplay(fenced)
+        assertEquals("Before\nAfter", display.text)
+        assertEquals(text, display.frames.single().text)
+        assertEquals("", relayDisplay("• $raw").text)
+        assertEquals("HDMSG2 example", relayDisplay("HDMSG2 example").text)
+        assertEquals(display.frames, crossServerFrames(fenced))
+    }
+
+    @Test fun onlyConfirmedDeliveryOfTheSameFrameGetsAReceiptAfterRestart() {
+        var stored = ""
+        fun reopen() = CrossServerCodeLedger({ stored }, { stored = it })
+        val key = "server|pane|$code"
+        val frame = CrossServerFrame(code, "Helper", text)
+        val ledger = reopen()
+        assertNotNull(ledger.admit(key, 1L, frame))
+        ledger.spend(key, 2L)
+        assertNull(reopen().receipt(key, frame))
+        ledger.delivered(key, "Helper", 3L)
+        val again = reopen()
+        assertEquals("Helper", again.receipt(key, frame))
+        assertNull(again.receipt(key, frame.copy(text = "different")))
+        assertNull(again.receipt("other|pane|$code", frame))
+        assertNull(again.admit(key, 4L, frame))
+        assertFalse(stored.contains("Check the build"))
+    }
+
+    @Test fun workingReceiptSurvivesRestartAndOnlyItsOwnQueueCanClearIt() {
+        var stored = ""
+        fun reopen() = CrossServerCodeLedger({ stored }, { stored = it })
+        val key = "source|pane|$code"
+        val frame = CrossServerFrame(code, "Helper", text)
+        val pane = Pane("p1", "tab", "w", "claude", Status.WORKING, "", "/", terminalId = "t", scrollOffset = 0)
+        val relay = RelayText.framed("Helper", text)
+        val ledger = reopen()
+        ledger.admit(key, 1L, frame)
+        ledger.spend(key, 2L)
+        ledger.queued(key, "dest", pane, relay, 3L)
+        ledger.delivered(key, "Helper", 3L)
+        val again = reopen()
+        fun screen(name: String) = checkNotNull(javaClass.getResource("/screens/claude/captured-2.1.346-queued/$name.ansi")).readText()
+        again.observe("dest", pane, screen("one-queued").replace("queued one: then summarize it in one line", relay), 4L)
+        again.observe("dest", pane.copy(terminalId = "other"), screen("one-cleared"), 5L)
+        again.observe("dest", pane, "reading", 6L)
+        assertTrue(again.waiting(key))
+        again.observe("dest", pane, screen("one-cleared"), 7L)
+        assertFalse(reopen().waiting(key))
+        assertNull(reopen().admit(key, 8L, frame))
+        assertFalse(stored.contains("Check the build"))
+    }
+
     @Test fun validFrameGivesCodeDestinationAndExactText() {
         val frame = fixtureMessageFrame(code, text).prependIndent("  ")
         assertEquals(listOf(CrossServerFrame(code, "Hermes on server1", text)),

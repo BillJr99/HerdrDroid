@@ -89,6 +89,63 @@ class CrossServerHermesDestinationTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    @Test fun automaticDeliveryNeverShowsTheBlueCard() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        val original = runBlocking { frame("Hermes on server1") }
+        vm.crossServerCards = listOf(original.copy(state = AppViewModel.CrossServerState.SENDING))
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        rule.onNodeWithText(exact).assertDoesNotExist()
+        rule.runOnIdle { vm.crossServerCards = listOf(original.copy(state = AppViewModel.CrossServerState.SENT)) }
+        rule.onNodeWithText(exact).assertDoesNotExist()
+        rule.onNodeWithText("Close").assertDoesNotExist()
+    }
+
+    @Test fun deliveredUsesTheQuietNoticeAndFailureDoesNot() {
+        assertTrue(wentThrough("Delivered to Helper (pane p1)."))
+        assertTrue(!wentThrough("Delivery failed."))
+        assertTrue(!wentThrough("Delivery uncertain."))
+    }
+
+    @Test fun anUnreadableQueueShowsNoClaimAboutTheAgent() {
+        val frame = com.billmongan.herdrdroid.herdr.CrossServerFrame(code, "Helper", exact)
+        rule.setContent { androidx.compose.foundation.layout.Column { RelayReceipt(frame, "Helper", queued = null) } }
+        rule.onNodeWithText("Sent to Helper, not confirmed yet").assertIsDisplayed()
+        rule.onNodeWithText("Queued for Helper, it is working").assertDoesNotExist()
+        rule.onNodeWithText("Message sent to Helper").assertDoesNotExist()
+        assertTrue(server1.writes.isEmpty())
+    }
+
+    @Test fun receiptExpandsWithoutSending() {
+        val frame = com.billmongan.herdrdroid.herdr.CrossServerFrame(code, "Helper", exact)
+        rule.setContent { androidx.compose.foundation.layout.Column { RelayReceipt(frame, "Helper") } }
+        rule.onNodeWithText(exact).assertDoesNotExist()
+        rule.onNodeWithText("Message sent to Helper").performClick()
+        rule.onNodeWithText(exact).assertIsDisplayed()
+        rule.onNodeWithText("Message sent to Helper").performClick()
+        rule.onNodeWithText(exact).assertDoesNotExist()
+        assertTrue(server1.writes.isEmpty())
+    }
+
+    @Test fun permissionsHoldsAndDeliveryProblemsStayVisible() {
+        vm.changeAskBeforeAgentMessages(true)
+        vm.changeAgentMessaging(true)
+        val card = runBlocking { frame("Hermes on server1") }
+        rule.setContent { CrossServerPanel(vm, "p1") }
+        val cases = listOf(card, card.copy(hold = AppViewModel.RelayHold.SECRET),
+            card.copy(hold = AppViewModel.RelayHold.NOT_STANDALONE), card.copy(hold = AppViewModel.RelayHold.FLOOD),
+            card.copy(refusal = com.billmongan.herdrdroid.herdr.RelayRefusal.WORKING),
+            card.copy(refusal = com.billmongan.herdrdroid.herdr.RelayRefusal.UNREACHABLE),
+            card.copy(state = AppViewModel.CrossServerState.REFUSED),
+            card.copy(state = AppViewModel.CrossServerState.FAILED, note = "Delivery uncertain."),
+            card.copy(state = AppViewModel.CrossServerState.DRAFT))
+        for (proposal in cases) {
+            rule.runOnIdle { vm.crossServerCards = listOf(proposal) }
+            rule.onNodeWithContentDescription("Cross-server message card").assertExists()
+        }
+        assertTrue(server1.writes.isEmpty())
+    }
+
     @Test fun realHermesRowIsAnIdentifiableIdleAgent() = runBlocking {
         val hermes = server1.client.panes().single { it.id == "w2:p9" }
         assertEquals("hermes", hermes.agent)

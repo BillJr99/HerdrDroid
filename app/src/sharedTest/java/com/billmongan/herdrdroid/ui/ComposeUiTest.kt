@@ -177,7 +177,7 @@ class ComposeUiTest {
         rule.setContent {
             CrossServerForceDialog("CLAUDE2", "laptop", onSend = { answers += "send" }, onCancel = { answers += "cancel" })
         }
-        rule.onNodeWithText("CLAUDE2 on laptop is busy. Send anyway? It will be typed in while it works, and Claude will take the message after its current step.").assertIsDisplayed()
+        rule.onNodeWithText("CLAUDE2 on laptop is busy. Send anyway? Moves the running command to the background if possible, then sends.").assertIsDisplayed()
         rule.onNodeWithText("Cancel").performClick()
         rule.onNodeWithText("Send anyway").performClick()
         rule.runOnIdle { assertEquals(listOf("cancel", "send"), answers) }

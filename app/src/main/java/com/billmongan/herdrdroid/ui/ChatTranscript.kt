@@ -153,6 +153,7 @@ class ChatActions(
     val sendPendingNowBusy: ((String, Long) -> String?)? = null,
     /** 2.3.1: "Undo to here" on one of your messages, by its key; null where there is no pane to undo in. */
     val undo: ((String) -> UndoOffer)? = null,
+    val relayReceipts: (@Composable (String) -> Unit)? = null,
 )
 
 /**
@@ -607,6 +608,13 @@ private fun ItemView(item: Item, rows: List<ChatRow>, index: Int, size: Float, f
         is UserItem -> UserBubble(item.text, size, sending = item.sending, onQuote = actions.onQuote, found = actions.focusKey == item.key,
             undo = if (item.sending) null else actions.undo?.invoke(item.key))
         is TextItem -> {
+            val original = item
+            val item = if (actions.relayReceipts != null && "HDMSG2 " in original.text) {
+                actions.relayReceipts.invoke(original.text)
+                val plain = remember(original.text) { com.billmongan.herdrdroid.herdr.relayDisplay(original.text).text }
+                if (plain.isBlank()) return
+                original.copy(text = plain)
+            } else original
             val next = rows.nextMessageAfter(index)
             val files = remember(item.text) { mentionedFiles(item.text) }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

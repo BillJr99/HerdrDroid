@@ -1,6 +1,6 @@
 id = "herdrdroid.advice"
 name = "Coordinator recommendations"
-version = "1.7.4"
+version = "1.7.5"
 runs = "herdr"
 description = "Asks the coordinator for recommendations even while the phone is off."
 min_herdr_version = "0.9.5"
@@ -18,7 +18,7 @@ check = "info"
 
 [[files]]
 path = "advice.py"
-sha256 = "47f150e2dbe2cd138cdad1b189941706778afe8fe466f52c91028574a2ae132d"
+sha256 = "226313f0b7281517233a50a47f0a9bf3a46cc618d22f58e8030aa31215fedd74"
 
 [[files]]
 path = "private_panes.py"
@@ -26,11 +26,11 @@ sha256 = "f2d448364fca0fa4e0c0e1cffd350f04a8bf37dbf835460ccec4c3f944c1b793"
 
 [[files]]
 path = "herdr-plugin.toml"
-sha256 = "1ed7644b90b2e88d7a4ba7e5498ccadaa9860ed8be2707bda5dad0903a7c3fd6"
+sha256 = "34036723914c28f3663125967dd588a9cf8aff2b6cb69250281154f023ccc70e"
 
 [[files]]
 path = "README.md"
-sha256 = "028ffe6a31f113885970672020f15c093ebb233a5156ba164619a600201c930e"
+sha256 = "3b7e9ffc27cd4170ccff2ec710a2b2b23e273900c8c77ac9e066c261ae2db82c"
 [[settings]]
 key = "coordinator-advice"
 label = "Ask the coordinator for a recommendation"

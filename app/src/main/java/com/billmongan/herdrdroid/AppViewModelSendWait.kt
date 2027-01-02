@@ -154,7 +154,7 @@ private val PASSING_KEYS = setOf(KEY_VIEW_CHANGED, KEY_RELINKED, KEY_NOT_CONNECT
     com.billmongan.herdrdroid.herdr.KEY_UNREAD, com.billmongan.herdrdroid.herdr.KEY_SCROLLED, "Not sent: Claude's screen couldn't be read.")
 
 /**
- * A confirmed Send now for the messages Claude holds in its own queue. A result that passes by itself is tried again for
+ * A confirmed Send now for the messages Claude holds in its own queue. Before any background key attempt a temporary refusal is retried for
  * up to two minutes. Each try reads the pane afresh and needs the same agent and the very queue you were asked about, so
  * a new connection is no reason to ask again. After that the messages still go: Claude reads its queue after its step.
  */
@@ -164,14 +164,15 @@ internal fun AppViewModel.pressClaudeSendNow(asked: AppViewModel.ClaudeSendNowAs
         while (true) {
             var why = KEY_NOT_CONNECTED
             if (!linkDown && current?.id == asked.serverId) {
+                var moveAttempted = false
                 val first = CompletableDeferred<String>()
                 claudeTaskKey(asked.paneId, com.billmongan.herdrdroid.herdr.ClaudeTaskKey.CTRL_ENTER, { true }, queuedOnly = true,
-                    ask = asked.copy(connection = herdr?.connectionIdentity), expect = asked.occupant) { said ->
-                    if (said !in PASSING_KEYS) com.billmongan.herdrdroid.herdr.claudeKeyShown(said)?.let { paneFlash(asked.serverId, asked.paneId, it, null) }
+                    ask = asked.copy(connection = herdr?.connectionIdentity), expect = asked.occupant, onMoveAttempt = { moveAttempted = true }) { said ->
+                    if (moveAttempted || said !in PASSING_KEYS) com.billmongan.herdrdroid.herdr.claudeKeyShown(said)?.let { paneFlash(asked.serverId, asked.paneId, it, null) }
                     first.complete(said)
                 }
                 why = first.await()
-                if (why !in PASSING_KEYS) return@launch
+                if (moveAttempted || why !in PASSING_KEYS) return@launch
             }
             if (android.os.SystemClock.elapsedRealtime() >= until)
                 return@launch paneFlash(asked.serverId, asked.paneId, "$why The messages stay in Claude's queue, and Claude reads them after its current step.", null)

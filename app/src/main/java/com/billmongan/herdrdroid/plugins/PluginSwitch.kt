@@ -738,6 +738,17 @@ def do_switch(cfg):
     q_home = cfg["queue_home"]
     c_id = cfg["code_id"]
 
+    def queue_store(info):
+        reported = info.get("store_dir") or info.get("store")
+        if reported:
+            return str(reported)
+        # The shipped 1.0 and 1.1 tools use a fixed store but omit it from info.
+        canonical = os.path.join(HOME, q_home, q_tool)
+        if file_token(canonical) in cfg["known_queue"]:
+            return os.path.join(HOME, ".local", "state", q_tool)
+        return ""
+
+
     fd, lerr = acquire_lock()
     if lerr:
         emit({"ok": False, "code": "locked", "message": lerr}, 1)
@@ -839,13 +850,12 @@ def do_switch(cfg):
                 emit({"ok": False, "code": "server_own", "message": "This server uses its own approval plugin, so it was left alone."}, 4)
             qp = find_tool(q_tool)
             if qp:
-                q_ours = os.path.join(HOME, q_home, q_tool)
                 q_info = tool_info(qp)
                 if not (isinstance(q_info, dict) and q_info.get("plugin_id") == q_id):
                     msg = "Used by this server's own approval tool. The app leaves it as it is." if pid == c_id else "This server uses its own approval tool. The app leaves it as it is."
                     emit({"ok": False, "code": "server_own", "message": msg}, 4)
                 old_queue_present = True
-                old_queue_store = str(q_info.get("store_dir") or q_info.get("store") or "")
+                old_queue_store = queue_store(q_info)
                 if not old_queue_store and pid == q_id and any(fn == q_tool for fn, _ in file_specs):
                     emit({"ok": False, "message": "The original request store could not be verified, so the queue was left alone."}, 1)
             cp = find_tool(c_tool)
@@ -1123,7 +1133,7 @@ def do_switch(cfg):
                 nq_info = tool_info(new_qp)
                 if not (isinstance(nq_info, dict) and nq_info.get("plugin_id") == q_id):
                     fail("Checking approval tools", "Approval queue did not answer info with expected plugin_id.")
-                new_q_store = str(nq_info.get("store_dir") or nq_info.get("store") or "")
+                new_q_store = queue_store(nq_info)
                 if old_queue_store and new_q_store != old_queue_store:
                     fail("Checking approval tools", "Approval queue store changed after switch.")
             new_cp = find_tool(c_tool)
