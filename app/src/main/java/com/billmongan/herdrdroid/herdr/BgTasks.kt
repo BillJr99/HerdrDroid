@@ -145,7 +145,7 @@ private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     Regex("""(?i)\b(echo|printf)\s+([^\n|]*?)(?=\s*\|[^\n|]*(?:--password-stdin|sudo\s+-S|--with-token))""") to
         { m: MatchResult -> if (shellName(m.groupValues[2])) m.value else m.groupValues[1] + " •••" },
     // 2.3.24: curl/wget/http(s) -u name:VALUE and --user name:VALUE, in the same pipeline part.
-    Regex("""(?i)\b(?:curl|wget|https?)\b[^\n|;&]*?\s(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user[\s=]+)["']?[^\s"':]+:(?!\$)([^\s"']+)""") to
+    Regex("""(?i)\b(?:curl|wget|https?)\b(?:(?!&&)[^\n|;])*?\s(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user[\s=]+)["']?[^\s"':]+:(?!\$)([^\s"']+)""") to
         { m: MatchResult -> m.value.substring(0, m.groups[1]!!.range.first - m.range.first) + "•••" },
     // 2.3.24: -storepass/-keypass VALUE.
     Regex("""(?i)(-[a-z]*storepass|-[a-z]*keypass)([= ])([^\s]+)""") to

@@ -54,6 +54,7 @@
     {"command": "printf '%s\\n' hunter2xyz | tool --with-token", "value": "hunter2xyz", "keep": "--with-token"},
     {"command": "curl -u name:hunter2xyz https://x", "value": "hunter2xyz", "keep": "-u"},
     {"command": "curl --user name:hunter2xyz https://x", "value": "hunter2xyz", "keep": "--user"},
+    {"command": "curl \"https://x.test/?a=1&b=2\" -u bob:hunter2xyz", "value": "hunter2xyz", "keep": "-u"},
     {"command": "DB_PASS=hunter2xyz", "value": "hunter2xyz", "keep": "DB_PASS="},
     {"command": "MYSQL_PWD=hunter2xyz", "value": "hunter2xyz", "keep": "MYSQL_PWD="},
     {"command": "keytool -storepass hunter2xyz", "value": "hunter2xyz", "keep": "-storepass"},

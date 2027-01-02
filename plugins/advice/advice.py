@@ -56,7 +56,7 @@ _CODE = re.compile(r"(?i)\b(?:otp|totp|passcode|2fa|code|pin|check|verify)\b[\s:
 #: A secret piped in: echo/printf into --password-stdin, sudo -S or --with-token.
 _PIPE_VALUE = re.compile(r"""(?i)\b(echo|printf)\s+([^\n|]*?)(?=\s*\|[^\n|]*(?:--password-stdin|sudo\s+-S|--with-token))""")
 #: curl/wget/http(s) -u name:VALUE and --user name:VALUE, in the same pipeline part.
-_USERPASS = re.compile(r"""(?i)\b(?:curl|wget|https?)\b[^\n|;&]*?\s(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user[\s=]+)["']?[^\s"':]+:(?!\$)([^\s"']+)""")
+_USERPASS = re.compile(r"""(?i)\b(?:curl|wget|https?)\b(?:(?!&&)[^\n|;])*?\s(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user[\s=]+)["']?[^\s"':]+:(?!\$)([^\s"']+)""")
 #: A value that is only a shell variable is a name, not a secret.
 _SHELL_NAME = re.compile(r"""^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$""")
 
