@@ -1,6 +1,8 @@
 package com.billmongan.herdrdroid
 
 import android.os.Looper
+import com.billmongan.herdrdroid.herdr.StructuredQuestion
+import kotlinx.coroutines.runBlocking
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.fleet.Fleet
 import com.billmongan.herdrdroid.fleet.FleetState
@@ -174,6 +176,54 @@ class AnsweredRetire240Test {
             feed.publish()
             assertEquals(Status.NEEDS_YOU, vm.shownStatus(here, a))
         } finally { rig.close() }
+    }
+
+    @Test fun slowFeedReadCannotReopenASubmission() = readAcrossSubmit(feed = true)
+
+    @Test fun slowPaneReadCannotReopenASubmission() = readAcrossSubmit(feed = false)
+
+    private fun readAcrossSubmit(feed: Boolean) {
+        val f = SuccessiveCardAnswerTest.Fixture("agy", edit)
+        val vm = f.vm
+        try {
+            f.foreground(true)
+            f.reconnected()
+            val pane = checkNotNull(vm.pane("p1"))
+            val key = "fixture" to pane.id
+            val card = f.shown()
+            val plan = AnswerPlan(StructuredQuestion("call", card.question, emptyList(), false, true), emptyList(), 0)
+            vm.questionRuns[key] = QuestionRun().also { it.plan = plan }
+            fun read() {
+                if (feed) {
+                    vm.questionsFeed.reread("fixture|p1")
+                    runBlocking { vm.questionsFeed.refreshNow() }
+                } else f.readSelectedPane()
+            }
+            read()
+            // Finish Submit after the transport has started, before it returns the old screen.
+            var submitted = false
+            fun submit() {
+                if (submitted) return
+                submitted = true
+                plan.finished = true
+                vm.submittedQuestions[key] = pane to card
+            }
+            f.onPaneGet = ::submit
+            f.afterGuardedVisibleRead = ::submit
+            f.recentCapture = { submit(); edit }
+            read()
+            assertTrue("The transport must have started", submitted)
+            assertEquals("", plan.returned)
+            assertTrue(plan.finished)
+            assertEquals(Status.WORKING, vm.shownStatus(pane, key.first))
+            read()
+            assertTrue(plan.returned.contains("still open"))
+            assertTrue(!plan.finished)
+            assertEquals(Status.NEEDS_YOU, vm.shownStatus(pane, key.first))
+        } finally {
+            vm.clearForTest()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
     }
 
     @Test fun anAnsweredCardRetiresWithoutAnotherRead() {
