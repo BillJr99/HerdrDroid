@@ -4,6 +4,7 @@ Install **Coordinator recommendations** on the server from the Plugins page. Her
 the worker when it loads the plugin. The coordinator can then suggest answers while your
 phone is off. By default you decide what to send.
 
+Update the plugin to 1.7.5 on the Plugins page so the previous coordinator can advise on the coordinator's own question.
 Update the plugin to 1.7.4 on the Plugins page so an ordinary word no longer hides a command and only a real secret value in a command is masked.
 Update the plugin to 1.7.3 on the Plugins page so a question mark inside a web address is not read as a question.
 Update the plugin to 1.7.2 on the Plugins page for the retry-after-two fix, the spacing-stable question identity and the outcome record.
@@ -101,7 +102,8 @@ worker waits. Repair the file on the server, then tap **Try again**. The other k
 The worker reads the current coordinator and order from `~/.herdrdroid/coordinator.json`.
 It skips public-only recipients and checks for holds, drafts and dialogs. A coordinator
 can suggest an answer to its own request or prose question. If a dialog blocks it,
-the worker tries the next eligible advisor. After a handoff, it skips the previous coordinator on new requests and retries. Without a safe destination it waits.
+the worker tries the next eligible advisor. After a handoff, it skips the previous coordinator on new requests and retries, except while the
+current coordinator has its own dialog open: then the previous one may advise if it has quota left. Without a safe destination it waits.
 
 ## Commands
 

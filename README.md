@@ -1486,6 +1486,8 @@ Uninstalling erases server profiles, saved sign-ins, SSH keys held by the app, t
 The app has no backup or export that restores this data. Chat exports are for reading only.
 Server plugins, requests and cards stay on the servers. Both versions ship the same plugin files, so 2.3.24 can use them.
 
+**Recommendations on the coordinator's own questions.** When the coordinator asks you something, the previous coordinator can now recommend an answer if it has quota left. Before, such a card could get none. Update the Coordinator recommendations plugin to 1.7.5 on the Plugins page.
+
 ### 2.3.24
 
 **Typed answers go out at once.** On a question card, typing your own answer and tapping Send puts the held card up and takes the keyboard down in the same frame. Every key is checked against the screen right away; a slow redraw waits only short backoffs, with the same total patience. Next and Submit keep their names while your ticks are sent, and a second tap no longer cancels them.
