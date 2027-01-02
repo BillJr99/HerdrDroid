@@ -56,7 +56,7 @@ _CODE = re.compile(r"(?i)\b(?:otp|totp|passcode|2fa|code|pin|check|verify)\b[\s:
 #: A secret piped in: echo/printf into --password-stdin, sudo -S or --with-token.
 _PIPE_VALUE = re.compile(r"""(?i)\b(echo|printf)\s+[^\n|]*(?=\s*\|[^\n|]*(?:--password-stdin|sudo\s+-S|--with-token))""")
 #: curl -u name:VALUE and --user name:VALUE.
-_USERPASS = re.compile(r"""(?i)((?:-u|--user)[= ])([^\s:]+):([^\s@]+)""")
+_USERPASS = re.compile(r"""(?i)((?:-u|--user)[= ])([^\s:]*[A-Za-z][^\s:]*):([^\s@]+)""")
 #: -storepass/-keypass VALUE.
 _STOREPASS = re.compile(r"""(?i)(-[a-z]*storepass|-[a-z]*keypass)([= ])([^\s]+)""")
 #: -passin/-passout pass:VALUE.

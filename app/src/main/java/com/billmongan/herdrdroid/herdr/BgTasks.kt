@@ -141,7 +141,7 @@ private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     Regex("""(?i)\b(echo|printf)\s+[^\n|]*(?=\s*\|[^\n|]*(?:--password-stdin|sudo\s+-S|--with-token))""") to
         { m: MatchResult -> m.groupValues[1] + " •••" },
     // 2.3.24: curl -u name:VALUE and --user name:VALUE.
-    Regex("""(?i)((?:-u|--user)[= ])([^\s:]+):([^\s@]+)""") to
+    Regex("""(?i)((?:-u|--user)[= ])([^\s:]*[A-Za-z][^\s:]*):([^\s@]+)""") to
         { m: MatchResult -> m.groupValues[1] + m.groupValues[2] + ":•••" },
     // 2.3.24: -storepass/-keypass VALUE.
     Regex("""(?i)(-[a-z]*storepass|-[a-z]*keypass)([= ])([^\s]+)""") to
@@ -170,7 +170,7 @@ fun redactSecrets(text: String): String {
 
 /** A flag naming a secret, as SECRET_ARG in transcript.py (mask_args, mask_shell). */
 private val SHELL_SECRET_ARG =
-    Regex("""(?i)(token|secret|passw(or)?d|passwd|passphrase|(?<![a-z])pass(?![a-z])|(?<![a-z])pwd(?![a-z])|api[_-]?key|apikey|auth|bearer|credential|private[_-]?key|cookie|session[_-]?key|(?<![a-z])pin(?![a-z]))""")
+    Regex("""(?i)(token|secret|passw(or)?d|passwd|passphrase|(?<![a-z])pass(?![a-z])|(?<![a-z])pwd(?![a-z])|api[_-]?key|apikey|(?<![a-z])auth(?:orization)?(?![a-z])|bearer|credential|private[_-]?key|cookie|session[_-]?key|(?<![a-z])pin(?![a-z]))""")
 /** A --flag and the whole shell word after it (a quoted part, an escaped quote and an adjacent tail included). */
 private val FLAG_AND_VALUE =
     Regex("""(?<!\S)(-{1,2}[\w.-]+)(\s+|=)(?![-•\s])((?:"(?:[^"\\\r\n]|\\[^\r\n])*+"?|'[^'\r\n]*+'?|[^\s"']++)++)""")
