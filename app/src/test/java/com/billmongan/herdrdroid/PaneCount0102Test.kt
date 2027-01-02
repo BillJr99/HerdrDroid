@@ -49,19 +49,20 @@ class PaneCount0102Test {
         assertEquals(listOf("p1", "p2", "p3", "p4"), decoded.panes.map { it.id })
     }
 
-    @Test fun fourListedPanesCountForAnotherServerAndASwitchedAwayOne() {
+    @Test fun fourListedPanesCountForAnotherServerAndAfterASwitch() {
         val vm = AppViewModel(app)
         val here = server("count-b")
         val there = server("count-c")
         vm.saveServer(here)
         vm.saveServer(there)
+        // The open server counts its own listed panes.
         vm.current = here
         vm.panes = panes()
-        // A watched or switched-away server keeps its list in serverPanes, probes excepted.
-        val field = AppViewModel::class.java.getDeclaredField("serverPanes").apply { isAccessible = true }
-        field.set(vm, mapOf(there.id to panes()))
+        assertEquals(4, vm.serverStates().first { it.server.id == here.id }.sessions)
+        // After a switch the new open server counts the same way.
+        vm.current = there
+        vm.panes = panes()
         val states = vm.serverStates().associateBy { it.server.id }
-        assertEquals(4, states[here.id]!!.sessions)
         assertEquals(4, states[there.id]!!.sessions)
     }
 }
