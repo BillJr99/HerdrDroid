@@ -1,5 +1,7 @@
 package com.billmongan.herdrdroid.herdr
 
+import com.billmongan.herdrdroid.lookBackoff
+
 /**
  * 2.2.15 (the user, 2026-12-05: "Herdrdroid thinks there is a question on codex but there is not", then "Please fix
  * herdrdroid so it renders those hidden questions"): Codex 0.174 asks a question while a task keeps running by
@@ -30,7 +32,7 @@ internal object CodexQueuedQuestion {
     const val SKIP_LABEL = "Skip"
     const val OTHER_KEYS = "queued-other"
     const val OTHER_LABEL = "Other"
-    private const val LOOKS = 7
+    private const val LOOKS = 9
     const val USAGE = "Not sent. Choose one of the listed answers, or type one line for Other."
     const val STALE = "Not sent. Codex's picker did not show this same question and row. Send it again, or use the agent's keys in the chat."
     const val TYPED = "Not sent. The typed answer did not show on Codex's Other row. Check the terminal."
@@ -349,8 +351,12 @@ internal object CodexQueuedQuestion {
     }
 
     /** What the answer needs from the pane: keys sent under a screen check, and a fresh read (screen text and its check). */
-    class Io(val send: suspend (CardInput, CardGuard) -> Unit, val look: suspend () -> Pair<String, CardGuard>?)
-    fun io(send: suspend (CardInput, CardGuard) -> Unit, look: suspend () -> Pair<String, CardGuard>?) = Io(send, look)
+    class Io(val send: suspend (CardInput, CardGuard) -> Unit, val look: suspend () -> Pair<String, CardGuard>?,
+        /** 2.3.24: the wait before a retry, routed to the view model's [com.billmongan.herdrdroid.AppViewModel.submitReceiptPause]. */
+        val pause: suspend (Long) -> Unit = {})
+
+    fun io(send: suspend (CardInput, CardGuard) -> Unit, look: suspend () -> Pair<String, CardGuard>?,
+        pause: suspend (Long) -> Unit = {}) = Io(send, look, pause)
 
     /**
      * The answer sequence, each step under the check of the read before it; the refusal text when it stopped
@@ -362,12 +368,12 @@ internal object CodexQueuedQuestion {
     suspend fun answer(fresh: Prompt, choice: Choice, text: String?, first: CardGuard, io: Io): String? {
         if (!fresh.codexPickerOpen) {
             io.send(CardInput.Keys(listOf("shift+left")), first)
-            kotlinx.coroutines.delay(400)
+            // 2.3.24: no fixed wait before the first look; [look] reads at once.
         }
         suspend fun look(accept: (Picker) -> Boolean): Pair<Picker, CardGuard>? {
             // 2.2.32: a slow redraw is read again before anything is refused; nothing is sent meanwhile.
             repeat(LOOKS) { n ->
-                if (n > 0) kotlinx.coroutines.delay(300)
+                if (n > 0) io.pause(lookBackoff(n))
                 io.look()?.let { (plain, g) -> picker(plain)?.takeIf(accept)?.let { return it to g } }
             }
             return null
@@ -381,14 +387,13 @@ internal object CodexQueuedQuestion {
         val steps = row - pk.cursor
         if (steps != 0) {
             io.send(CardInput.Keys(List(kotlin.math.abs(steps)) { if (steps > 0) "down" else "up" }), g)
-            kotlinx.coroutines.delay(300)
             look { matches(fresh, it) && it.cursor == row }?.let { pk = it.first; g = it.second } ?: return STALE
         }
         if (text != null && pk.options.size == 1) {
             if (text == EMPTY_FIELD || text != text.trim()) return USAGE
             io.send(CardInput.Text(text, enter = false), g)
-            repeat(LOOKS) {
-                kotlinx.coroutines.delay(300)
+            repeat(LOOKS) { n ->
+                io.pause(lookBackoff(n))
                 val (plain, guard) = io.look() ?: return@repeat
                 val rows = plain.lines().map { it.trimEnd() }.toMutableList()
                 val title = rows.indexOfLast { it == TITLE }
@@ -405,7 +410,6 @@ internal object CodexQueuedQuestion {
         }
         if (text != null) {
             io.send(CardInput.Text(text, enter = false), g)
-            kotlinx.coroutines.delay(300)
             val before = pk
             g = look { it.position == before.position && it.cursor == row && it.options.size == before.options.size &&
                 it.options.dropLast(1) == before.options.dropLast(1) && norm(it.question) == norm(before.question) &&
