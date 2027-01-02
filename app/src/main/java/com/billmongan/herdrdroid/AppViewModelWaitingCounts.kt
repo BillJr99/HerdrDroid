@@ -100,7 +100,7 @@ internal fun AppViewModel.submissionStatus(server: String?, pane: Pane): Status?
         plan?.submitting == true -> plan.binding.getOrNull(1) == Occupant.of(pane) &&
             (logQuestionState(server, pane.id, pane.agent) as? LogQuestionState.Open)?.question == plan.ask &&
             (live == null || live.claudeAsk && live.shownParts().tabs.map { it.title } == plan.binding.getOrNull(2))
-        sent != null -> sent.first.sameCardOccupant(pane) && (live == null || sameAsk(sent.second, live))
+        sent != null -> sent.pane.sameCardOccupant(pane) && (live == null || sameAsk(sent.prompt, live))
         else -> false
     }
     if (!covers) return null

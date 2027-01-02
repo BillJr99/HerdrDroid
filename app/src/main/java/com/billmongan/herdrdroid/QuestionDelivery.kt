@@ -32,7 +32,7 @@ internal fun AppViewModel.driveQuestions(run: QuestionRun, target: AppViewModel.
                 }
                 plan.confirm(op)
                 if (op.submit) {
-                    submittedQuestions[lane] = target.pane to (sender.review ?: original)
+                    submittedQuestions[lane] = AppViewModel.SubmittedQuestion(target.pane, sender.review ?: original)
                     run.saved = ""
                     KeyWorker.save { claudeDraftStore.clear(lane.first, lane.second) }
                 }

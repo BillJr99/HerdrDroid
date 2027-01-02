@@ -8025,10 +8025,13 @@ class AppViewModel internal constructor(
     internal val questionsFeed by lazy { com.billmongan.herdrdroid.questions.QuestionsFeed(
         viewModelScope,
         sources = ::questionSources,
-        read = { src -> forWaiting(src, readQuestionSource(src)).also { read ->
-            if (read != null) waiting.preview.checked(src.key)
-            read?.prompt?.let { checkSubmitted(src.serverId, src.pane, it) }
-        } },
+        read = { src ->
+            val atStart = submittedQuestions[src.serverId to src.pane.id]
+            forWaiting(src, readQuestionSource(src)).also { read ->
+                if (read != null) waiting.preview.checked(src.key)
+                read?.prompt?.let { checkSubmitted(src.serverId, src.pane, it, atStart) }
+            }
+        },
         cached = { src -> forWaiting(src, cachedQuestionRead(src)) },
         dropCached = { key -> cardCache.dropKey(key) },
         targetFor = { src -> questionTargetFor(src) },
@@ -8797,7 +8800,9 @@ class AppViewModel internal constructor(
     /** 2.3.10: a choice drafted for a later step of one structured call, keyed by its verified identity. */
     internal val claudeDraftStore by lazy { ClaudeDraftStore(getApplication()) }
     internal val questionRuns = androidx.compose.runtime.mutableStateMapOf<Pair<String, String>, QuestionRun>()
-    internal val submittedQuestions = androidx.compose.runtime.mutableStateMapOf<Pair<String, String>, Pair<Pane, Prompt>>()
+    // Each submission has its own identity, even when the same answer is sent again.
+    internal class SubmittedQuestion(val pane: Pane, val prompt: Prompt)
+    internal val submittedQuestions = androidx.compose.runtime.mutableStateMapOf<Pair<String, String>, SubmittedQuestion>()
 
     internal fun answerStatusChanged(server: String, pane: Pane) {
         val key = server to pane.id
@@ -8813,10 +8818,11 @@ class AppViewModel internal constructor(
         refreshWaitingSummaryAndTile()
     }
 
-    internal fun checkSubmitted(server: String, pane: Pane, live: Prompt) {
+    internal fun checkSubmitted(server: String, pane: Pane, live: Prompt, atStart: SubmittedQuestion?) {
         val key = server to pane.id
-        val sent = submittedQuestions.remove(key) ?: return
-        if (pane.sameCardOccupant(sent.first) && sameAsk(sent.second, live)) {
+        if (atStart == null || submittedQuestions[key] !== atStart) return
+        submittedQuestions.remove(key)
+        if (pane.sameCardOccupant(atStart.pane) && sameAsk(atStart.prompt, live)) {
             val plan = questionRuns[key]?.plan
             if (plan?.finished == true) {
                 plan.finished = false

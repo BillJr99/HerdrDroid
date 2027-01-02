@@ -206,7 +206,7 @@ class AnsweredRetire240Test {
                 if (submitted) return
                 submitted = true
                 plan.finished = true
-                vm.submittedQuestions[key] = pane to card
+                vm.submittedQuestions[key] = AppViewModel.SubmittedQuestion(pane, card)
             }
             f.onPaneGet = ::submit
             f.afterGuardedVisibleRead = ::submit

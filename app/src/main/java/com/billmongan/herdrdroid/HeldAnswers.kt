@@ -472,7 +472,7 @@ private fun AppViewModel.forget(a: HeldAnswer, went: Boolean = false) {
     a.end(went)
     val key = a.server to a.pane.id
     if (heldAnswers[key] === a) {
-        if (went && a.endsDialog()) submittedQuestions[key] = a.pane to a.prompt
+        if (went && a.endsDialog()) submittedQuestions[key] = AppViewModel.SubmittedQuestion(a.pane, a.prompt)
         heldAnswers.remove(key)
         if (a.endsDialog()) answerStatusChanged(a.server, a.pane)
     }
