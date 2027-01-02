@@ -568,14 +568,6 @@ class AppViewModel internal constructor(
         return saved
     }
 
-    private fun paneHealth(server: String, list: List<Pane>, drafts: Set<String>, at: Long): ServerHealth {
-        val shown = list.map { it to shownStatus(it, server) }
-        val need = shown.count { (pane, status) -> status == Status.NEEDS_YOU && pane.id !in drafts }
-        val w = shown.count { it.second == Status.WORKING }
-        return if (need > 0) ServerHealth(Health.NEEDS_YOU, "${needText(need)} · $w working", at)
-            else ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", at)
-    }
-
     // ---- 2.2.6 link diagnostics ----------------------------------------------------------------
 
     /** 2.2.7: told on the main thread; the latest view model is the one listening. Kept for [onCleared]. */
@@ -7819,21 +7811,6 @@ class AppViewModel internal constructor(
     internal fun questionTargetFor(src: com.billmongan.herdrdroid.questions.QuestionSource): CardTarget? =
         questionsCardTarget(src.pane.id, src.serverId)?.takeIf { it.pane.sameCardOccupant(src.pane) }
 
-    /** Include agents that can ask while still working. Only confirmed questions appear. */
-    internal fun questionSources(): List<com.billmongan.herdrdroid.questions.QuestionSource> =
-        sessions().filterNot { it.pane.isProbe }.mapNotNull {
-            val waiting = it.waitsOnTerminal() || submissionStatus(it.server.id, it.pane) != null
-            // An asynchronous question can still be queued after Codex finishes the turn.
-            val queuedCodex = it.pane.agent.equals("codex", true) && it.status != Status.WORKING
-            val checkingMuse = it.pane.agent.equals("muse", true) && it.pane.status == Status.NEEDS_YOU &&
-                it.pane.goneOn == null && it.status == Status.WORKING
-            val candidate = !waiting && (queuedCodex || checkingMuse ||
-                it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS)
-            if (!waiting && !candidate) null
-            else com.billmongan.herdrdroid.questions.QuestionSource(it.server.id, it.server.label, it.current, it.pane, candidate = candidate,
-                connection = if (serverLive(it.server.id)) clientFor(it.server.id)?.connectionIdentity else null)
-        }
-
     /**
      * One pane read for the Questions view, over the server's shared connection: the target bound
      * first (open server only), then the pane's own record and its live viewport, read until the same
@@ -8026,7 +8003,7 @@ class AppViewModel internal constructor(
 
     internal val questionsFeed by lazy { com.billmongan.herdrdroid.questions.QuestionsFeed(
         viewModelScope,
-        sources = ::questionSources,
+        sources = { questionSources() },
         read = { src ->
             val atStart = submittedQuestions[src.serverId to src.pane.id]
             forWaiting(src, readQuestionSource(src)).also { read ->
@@ -8826,19 +8803,6 @@ class AppViewModel internal constructor(
         refreshWaitingSummaryAndTile()
     }
 
-    internal fun checkSubmitted(server: String, pane: Pane, live: Prompt, atStart: SubmittedQuestion?) {
-        val key = server to pane.id
-        if (atStart == null || submittedQuestions[key] !== atStart) return
-        submittedQuestions.remove(key)
-        if (pane.sameCardOccupant(atStart.pane) && sameAsk(atStart.prompt, live)) {
-            val plan = questionRuns[key]?.plan
-            if (plan?.finished == true) {
-                plan.finished = false
-                plan.fail("The question is still open. Check your answers before sending again.")
-            } else noteFailure(server, pane.id, "The question is still open. Check your answer.", known = true)
-        }
-        answerStatusChanged(server, pane)
-    }
     internal val structuredStepDrafts = androidx.compose.runtime.mutableStateMapOf<com.billmongan.herdrdroid.herdr.StructuredStepIdentity, StructuredStepDraft>()
 
     /** 2.3.8: a note typed for one option of one question, keyed by server|pane|question|option. */

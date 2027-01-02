@@ -1,6 +1,11 @@
 package com.billmongan.herdrdroid
 
 import android.app.Application
+import com.billmongan.herdrdroid.AppViewModel.Health
+import com.billmongan.herdrdroid.AppViewModel.ServerHealth
+import com.billmongan.herdrdroid.AppViewModel.SubmittedQuestion
+import com.billmongan.herdrdroid.herdr.Prompt
+import com.billmongan.herdrdroid.questions.QuestionSource
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.LogQuestionState
@@ -108,4 +113,41 @@ internal fun AppViewModel.submissionStatus(server: String?, pane: Pane): Status?
     if (waiting.lineOf(server, pane, list) != null || waiting.messages().any { it.serverId == server && it.paneId == pane.id } ||
         prose.of(server, pane) != null) return null
     return Status.WORKING
+}
+
+internal fun AppViewModel.paneHealth(server: String, list: List<Pane>, drafts: Set<String>, at: Long): ServerHealth {
+    val shown = list.map { it to shownStatus(it, server) }
+    val need = shown.count { (pane, status) -> status == Status.NEEDS_YOU && pane.id !in drafts }
+    val w = shown.count { it.second == Status.WORKING }
+    return if (need > 0) ServerHealth(Health.NEEDS_YOU, "${needText(need)} · $w working", at)
+        else ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", at)
+}
+
+/** Include agents that can ask while still working. Only confirmed questions appear. */
+internal fun AppViewModel.questionSources(): List<QuestionSource> =
+    sessions().filterNot { it.pane.isProbe }.mapNotNull {
+        val waiting = it.waitsOnTerminal() || submissionStatus(it.server.id, it.pane) != null
+        // An asynchronous question can still be queued after Codex finishes the turn.
+        val queuedCodex = it.pane.agent.equals("codex", true) && it.status != Status.WORKING
+        val checkingMuse = it.pane.agent.equals("muse", true) && it.pane.status == Status.NEEDS_YOU &&
+            it.pane.goneOn == null && it.status == Status.WORKING
+        val candidate = !waiting && (queuedCodex || checkingMuse ||
+            it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS)
+        if (!waiting && !candidate) null
+        else QuestionSource(it.server.id, it.server.label, it.current, it.pane, candidate = candidate,
+            connection = if (serverLive(it.server.id)) clientFor(it.server.id)?.connectionIdentity else null)
+    }
+
+internal fun AppViewModel.checkSubmitted(server: String, pane: Pane, live: Prompt, atStart: SubmittedQuestion?) {
+    val key = server to pane.id
+    if (atStart == null || submittedQuestions[key] !== atStart) return
+    submittedQuestions.remove(key)
+    if (pane.sameCardOccupant(atStart.pane) && sameAsk(atStart.prompt, live)) {
+        val plan = questionRuns[key]?.plan
+        if (plan?.finished == true) {
+            plan.finished = false
+            plan.fail("The question is still open. Check your answers before sending again.")
+        } else noteFailure(server, pane.id, "The question is still open. Check your answer.", known = true)
+    }
+    answerStatusChanged(server, pane)
 }
