@@ -34,9 +34,7 @@ internal val Pane.atPrompt: Boolean get() = status.over || backgroundBusy
 /** A question a finished agent asked in its message. [mark] names that message ([ProseQuestions.markOf]). [moved]: the agent went on since. [mustShow]: its answer goes only while the screen ends with it.
  *  [pick]: the answer that was tapped, which goes with the number it has now; null for words that you typed. */
 internal data class ProseWait(val serverId: String, val serverLabel: String, val pane: Pane, val question: TextQuestion, val mark: String, val since: Long,
-    val moved: Boolean = false, val working: Boolean = false, val mustShow: Boolean = false, val pick: TextQuestion.Choice? = null, val draft: String = "",
-    /** A newer, different question replaced it on screen; its answer still goes by name. */
-    val superseded: Boolean = false) {
+    val moved: Boolean = false, val working: Boolean = false, val mustShow: Boolean = false, val pick: TextQuestion.Choice? = null, val draft: String = "") {
     /** One pane's key: what the per-pane maps ([ProseQuestions.sending], [ProseQuestions.newest]) hang off. */
     val paneKey: String get() = "$serverId|${pane.id}"
     /** 2.3.24: the card's key, one per question, so two questions asked on one pane keep two cards. */
@@ -291,7 +289,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
 
     /** [w] still waits on [p], as the screen and the lists see it. */
     private fun visible(serverId: String, p: Pane, w: ProseWait): ProseWait? {
-        if (vm.locked || w.paneKey in sending || p.isProbe || w.superseded || !same(serverId, p, w.pane) || dismissed(w.key, w.mark) || receivedBefore(w.key, p, w.question, w.mark)) return null
+        if (vm.locked || w.paneKey in sending || p.isProbe || !same(serverId, p, w.pane) || dismissed(w.key, w.mark) || receivedBefore(w.key, p, w.question, w.mark)) return null
         if (vm.cardCache.get(serverId, p.id, p)?.prompt?.openCodePermission == true) return null
         val working = p.status == Status.WORKING && !p.backgroundBusy
         // 2.3.24: another message on its way leaves the card; only a send that names this question or is this
@@ -312,9 +310,6 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     fun of(serverId: String, p: Pane): ProseWait? = cardsOf(serverId, p).firstOrNull()
 
     /** Every card that waits so, on the servers the app is connected to, oldest first. */
-    /** Every held card, shown or superseded; tests and diagnostics read it. */
-    internal fun all(): List<ProseWait> = held.values.toList()
-
     fun open(): List<ProseWait> = if (vm.locked || held.isEmpty()) emptyList() else vm.sessions().flatMap { s ->
         cardsOf(s.server.id, s.pane.copy(status = s.status)).filter { !s.blocked && (it.moved || !s.paneDraft && !s.commandPending) }
     }
@@ -345,6 +340,9 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     }
 
     private fun dismissed(key: String, mark: String): Boolean {
+        // Up to 2.3.23 one mark was kept for a pane, with another hash: the message's name in the log still tells.
+        val message = mark.substringAfter('/')
+        if (message.isNotEmpty() && dismissedMarks.any { it.startsWith(key.substringBeforeLast('|').substringBeforeLast('|') + "|") && it.endsWith("/$message") }) return true
         val was = dismissedMarks.firstOrNull { it.startsWith("$key|") }?.removePrefix("$key|") ?: return false
         val (words, item) = was.split("/", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
         val (nowWords, nowItem) = mark.split("/", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
@@ -389,14 +387,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         }
         if (same != null && same.mark == mark && same.pane == p && same.moved == moved && same.since == since && kept === same.question) return
         val label = (vm.servers + listOfNotNull(vm.current)).firstOrNull { it.id == serverId }?.label ?: return
-        if (same == null) {
-            failures.remove(key)
-            // A newer, different question takes the one visible card on this pane; the older stays
-            // answerable by name but is no longer shown.
-            held.values.filter { it.serverId == serverId && it.pane.id == p.id && it.key != key }.forEach {
-                held[it.key] = it.copy(superseded = true)
-            }
-        }
+        if (same == null) failures.remove(key)
         held[key] = ProseWait(serverId, label, p, kept, mark, since, moved,
             draft = same?.takeIf { (it.mark == mark || it.question.sameAsk(q)) && it.pane.sameCardOccupant(p) }?.draft.orEmpty())
         if (same == null) vm.refreshWaitingSummaryAndTile()

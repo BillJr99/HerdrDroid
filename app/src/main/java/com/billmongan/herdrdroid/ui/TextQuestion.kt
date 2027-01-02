@@ -592,25 +592,8 @@ internal data class TextQuestion(val message: String, val question: String, val 
             }
         }
 
-        private fun lastAskRow(screen: String, agent: String?, q: TextQuestion): Int {
-            val rows = stripAnsi(withoutInputBox(screen, agent)).lines()
-            val ask = key(q.question).takeLast(40)
-            val said = StringBuilder()
-            var after = 0
-            var yours = false
-            rows.forEachIndexed { i, row ->
-                yours = SAID_BY_YOU.containsMatchIn(row) || yours && row.isNotBlank()
-                if (yours) return@forEachIndexed
-                val from = said.length
-                said.append(key(row))
-                if (said.indexOf(ask, maxOf(0, from - ask.length + 1)) >= 0) after = i + 1
-            }
-            return after
-        }
-
-        /** 2.3.0: whether [screen] shows a message of yours under [q], or anywhere when [q] has left the screen. */
-        internal fun answeredOnScreen(screen: String, agent: String?, q: TextQuestion): Boolean {
-            val rows = stripAnsi(withoutInputBox(screen, agent)).lines()
+        /** The row under the last place the agent asks [q], or 0 when none of [rows] has it. */
+        private fun lastAskRow(rows: List<String>, q: TextQuestion): Int {
             val ask = key(q.question).takeLast(40)
             val said = StringBuilder()
             var after = 0
@@ -623,10 +606,16 @@ internal data class TextQuestion(val message: String, val question: String, val 
                 said.append(key(row))
                 if (said.indexOf(ask, maxOf(0, from - ask.length + 1)) >= 0) after = i + 1
             }
+            return after
+        }
+
+        /** 2.3.0: whether [screen] shows a message of yours under [q], or anywhere when [q] has left the screen. */
+        internal fun answeredOnScreen(screen: String, agent: String?, q: TextQuestion): Boolean {
+            val rows = stripAnsi(withoutInputBox(screen, agent)).lines()
+            val after = lastAskRow(rows, q)
             return rows.drop(after).any { SAID_BY_YOU.containsMatchIn(it) && !NOT_AN_ANSWER.containsMatchIn(it) }
         }
 
-        /** 2.3.0: the answer to a question the agent has moved on from, which has to say what it answers. */
         private fun namedHead(q: TextQuestion): String {
             if (q.questions.size <= 1) {
                 val ask = redactCommandText(q.question.replace("**", "").replace("`", "").replace('"', '\'')).trim()
@@ -638,6 +627,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
             return "Answers to your earlier questions (first: \"" + shown + "\"):\n"
         }
 
+        /** 2.3.0: the answer to a question the agent has moved on from, which has to say what it answers. */
         internal fun named(q: TextQuestion, answer: String): String = namedHead(q) + answer
         private const val NAMED_MAX = 140
 
@@ -731,19 +721,18 @@ internal data class TextQuestion(val message: String, val question: String, val 
         internal fun namesIt(q: TextQuestion, text: String): Boolean = text.startsWith(namedHead(q))
 
         /**
-         * 2.3.24: [screen] shows your answer under the last place [q] is asked. A card ends only on that:
-         * either the named answer the card sends or your own words typed there, never an older message.
+         * 2.3.24: [screen] shows your answer to [q], under the last place it is asked: the one that names it, or [sent],
+         * the very words that are about to go, right under the question (a send that arrived and was not confirmed).
+         * Any other message of yours leaves the card.
          */
-        internal fun ownAnswerOnScreen(screen: String, agent: String?, q: TextQuestion): Boolean {
-            val head = lastAskRow(screen, agent, q)
-            if (head >= 0) {
-                val said = StringBuilder()
-                stripAnsi(withoutInputBox(screen, agent)).lines().drop(head).forEach { said.append(key(it)) }
-                if (said.indexOf(key(named(q, ""))) >= 0) return true
-            }
-            return stripAnsi(withoutInputBox(screen, agent)).lines().drop(head).any {
-                SAID_BY_YOU.containsMatchIn(it) && !NOT_AN_ANSWER.containsMatchIn(it)
-            }
+        internal fun ownAnswerOnScreen(screen: String, agent: String?, q: TextQuestion, sent: List<String> = emptyList()): Boolean {
+            val rows = stripAnsi(withoutInputBox(screen, agent)).lines()
+            val head = lastAskRow(rows, q)
+            val under = rows.drop(head)
+            if (key(named(q, "")) in key(under.joinToString(""))) return true
+            if (head == 0 || sent.isEmpty()) return false
+            val first = under.firstOrNull { SAID_AFTER.containsMatchIn(it) || SAID_BY_YOU.containsMatchIn(it) } ?: return false
+            return SAID_BY_YOU.containsMatchIn(first) && first.trimStart(' ', '┃', '│', '▌', '❯', '›', '>').trim() in sent
         }
 
         /** 2.3.24: you answered [q] in the log with the answer that names it, after its last asking. */
@@ -987,7 +976,7 @@ internal fun AppViewModel.replyToTextQuestion(pane: Pane, q: TextQuestion, text:
                     checkedScreen = true
                     val shown = sanitizeLivePaneText(screen)
                     val drawn = TextQuestion.onScreen(shown, agent)
-                    val other = if (log && drawn?.waits != true) TextQuestion.ownAnswerOnScreen(shown, agent, q)
+                    val other = if (log && drawn?.waits != true) TextQuestion.ownAnswerOnScreen(shown, agent, q, listOf(text))
                         else drawn == null || !q.sameAsk(drawn)
                     if (other || now.status == Status.NEEDS_YOU || detectPrompt(shown, blocked = false, agent = now.agent) != null) null
                     else if (open() || retry()) text else null

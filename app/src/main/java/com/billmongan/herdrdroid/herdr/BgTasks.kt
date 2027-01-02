@@ -25,8 +25,11 @@ import com.billmongan.herdrdroid.transcript.UserItem
  * names a count or a limit (input_tokens=1234, max_tokens: 4096), which is ordinary output.
  */
 private const val SECRET_KEY_WORDS =
-    """token|secret|passw(?:or)?d|passphrase|pass|pwd|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key"""
-private val STRONG_KEY = Regex("""(?i)token|secret|passw(?:or)?d|passphrase|pass[_-]?code|pass[_-]?key|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key""")
+    """token|secret|passw(?:or)?d|passphrase|pass|pwd|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key|(?<![a-z])pin(?![a-z])"""
+private val STRONG_KEY = Regex("""(?i)token|secret|passw(?:or)?d|passphrase|pass[_-]?code|pass[_-]?key|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key|(?<![a-z])pin(?![a-z])""")
+/** A value that is only a shell variable is a name, not a secret. */
+private val SHELL_NAME = Regex("""^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$""")
+private fun shellName(value: String): Boolean = SHELL_NAME.matches(value.trim('"', '\''))
 /** A key word ending in pass or pwd (DB_PASS, PGPASS, MYSQL_PWD) names a password; these words do not. */
 private val NOT_A_PASS = setOf("bypass", "compass", "surpass", "overpass", "underpass", "trespass", "encompass", "multipass",
     "onepass", "firstpass", "secondpass")
@@ -64,6 +67,7 @@ private fun keyValueSecret(m: MatchResult): Boolean {
     val value = m.groupValues[3]
     val parts = keyParts(key)
     val bare = valueParts(value).first
+    if (shellName(value)) return false // PASS=$PASS is a name, not a secret.
     if (!STRONG_KEY.containsMatchIn(key)) {
         val weak = parts.filter { (it.endsWith("pass") || it.endsWith("pwd")) && it !in NOT_A_PASS }
         if (weak.isEmpty()) return false // bypass=1, compass: north
@@ -134,6 +138,30 @@ private val SECRET_TEXT: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     // 2.2.33: the one-time code in an approval queue's answer line.
     Regex("""(\sanswer\s+)[0-9]{3}\s?[0-9]{3}\b""") to { m: MatchResult -> m.groupValues[1] + "•••" },
     Regex("""://[^/\s:@]+:[^/\s@]+@""") to { _: MatchResult -> "://•••@" },
+    // 2.3.24: a one-time code after a word that names it (otp, totp, code, pin, passcode, 2fa, check, verify).
+    Regex("""(?i)\b(?:otp|totp|passcode|2fa|code|pin|check|verify)\b[\s:=]{0,4}(?:(?:--?)[\w.-]+[\s:=]{0,4})?(\d{6,8}|\d{3}[ -]\d{3})\b""") to
+        { m: MatchResult -> m.value.substring(0, m.groups[1]!!.range.first - m.range.first) + "•••" },
+    // 2.3.24: a secret piped in (echo/printf into --password-stdin, sudo -S or --with-token).
+    Regex("""(?i)\b(echo|printf)\s+([^\n|]*?)(?=\s*\|[^\n|]*(?:--password-stdin|sudo\s+-S|--with-token))""") to
+        { m: MatchResult -> if (shellName(m.groupValues[2])) m.value else m.groupValues[1] + " •••" },
+    // 2.3.24: curl/wget/http(s) -u name:VALUE and --user name:VALUE, in the same pipeline part.
+    Regex("""(?i)\b(?:curl|wget|https?)\b(?:(?!&&)[^\n|;])*?\s(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user[\s=]+)["']?[^\s"':]+:(?!\$)([^\s"']+)""") to
+        { m: MatchResult -> m.value.substring(0, m.groups[1]!!.range.first - m.range.first) + "•••" },
+    // 2.3.24: -storepass/-keypass VALUE.
+    Regex("""(?i)(-[a-z]*storepass|-[a-z]*keypass)([= ])([^\s]+)""") to
+        { m: MatchResult -> if (shellName(m.groupValues[3])) m.value else m.groupValues[1] + m.groupValues[2] + "•••" },
+    // 2.3.24: -passin/-passout pass:VALUE.
+    Regex("""(?i)(-[a-z]*pass(?:in|out))([= ])(pass:)?([^\s]+)""") to
+        { m: MatchResult -> if (shellName(m.groupValues[4])) m.value else m.groupValues[1] + m.groupValues[2] + (m.groups[3]?.value ?: "") + "•••" },
+    // 2.3.24: aws_secret_access_key VALUE.
+    Regex("""(?i)(\baws_secret_access_key)([= ])([^\s]+)""") to
+        { m: MatchResult -> if (shellName(m.groupValues[3])) m.value else m.groupValues[1] + m.groupValues[2] + "•••" },
+    // 2.3.24: redis-cli -a VALUE.
+    Regex("""(?i)(\bredis-cli\b[^\n]*?-a)([= ])([^\s]+)""") to
+        { m: MatchResult -> if (shellName(m.groupValues[3])) m.value else m.groupValues[1] + m.groupValues[2] + "•••" },
+    // 2.3.24: zip -P VALUE.
+    Regex("""(?i)(\bzip\b[^\n]*?-P)([= ])([^\s]+)""") to
+        { m: MatchResult -> if (shellName(m.groupValues[3])) m.value else m.groupValues[1] + m.groupValues[2] + "•••" },
 )
 
 /** [text] with secret-looking tokens (PEM private keys, sk-, ghp_, xox, AKIA, Bearer, key=value with a secret-ish key) masked. */
@@ -146,7 +174,7 @@ fun redactSecrets(text: String): String {
 
 /** A flag naming a secret, as SECRET_ARG in transcript.py (mask_args, mask_shell). */
 private val SHELL_SECRET_ARG =
-    Regex("""(?i)(token|secret|passw(or)?d|passwd|passphrase|(?<![a-z])pass(?![a-z])|(?<![a-z])pwd(?![a-z])|api[_-]?key|apikey|auth|bearer|credential|private[_-]?key|cookie|session[_-]?key)""")
+    Regex("""(?i)(token|secret|passw(or)?d|passwd|passphrase|(?<![a-z])pass(?![a-z])|(?<![a-z])pwd(?![a-z])|api[_-]?key|apikey|auth(?!or(?!iz))|bearer|credential|private[_-]?key|cookie|session[_-]?key|(?<![a-z])pin(?![a-z]))""")
 /** A --flag and the whole shell word after it (a quoted part, an escaped quote and an adjacent tail included). */
 private val FLAG_AND_VALUE =
     Regex("""(?<!\S)(-{1,2}[\w.-]+)(\s+|=)(?![-•\s])((?:"(?:[^"\\\r\n]|\\[^\r\n])*+"?|'[^'\r\n]*+'?|[^\s"']++)++)""")

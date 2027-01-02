@@ -148,9 +148,11 @@ class Advice(unittest.TestCase):
             self.assertIn("not complete on screen", card("git status " + cut)["question"])
         missing = self.a.question(pane, self.permission("").replace("$ ", ""))
         self.assertIn("missing", missing["question"])
-        masked = card("echo Authorization: Bearer example")
-        self.assertNotIn("example", str(masked))
-        self.assertIn("masked", masked["question"])
+        masked = card("echo Authorization: Bearer fakeBearerToken123456")
+        self.assertNotIn("fakeBearerToken123456", str(masked))
+        self.assertIn("•••", masked["question"])
+        shown = card("git push origin main && gh pr create --title 'Freeze _layouts and pin the ical job'")
+        self.assertIn("Freeze _layouts and pin the ical job", shown["question"])
 
     def test_changed_command_refuses_saved_answer(self):
         pane = self.pane("opencode", "done")
@@ -335,10 +337,13 @@ class Advice(unittest.TestCase):
         body = a.execute("waiting", {})
         self.assertIn("This is your own request", body)
         self.assertNotIn("Which next", body)
-        self.assertNotIn("R-", body)
-        self.assertEqual(1, a.info()["waiting"])
+        # 2.3.24: a server-masked row travels as it came, with masked true.
+        self.assertIn("R-2", body)
+        self.assertIn('"masked":true', body)
+        self.assertEqual(2, a.info()["waiting"])
         q = self.w.questions["lead"]
         put(a.SUGGESTIONS / (q["id"] + ".json"), dict(q, v=2, by="lead", reason="Best.", answer="Red"))
+        put(a.SUGGESTIONS / "R-2.json", dict(v=1, id="R-2", digest="a" * 64, answer="no", reason="Own request.", by="lead"))
         self.assertEqual({"ok": True, "waiting": 0}, a.execute("waiting", {}))
         self.assertEqual(0, a.info()["oldest"])
 
@@ -1010,10 +1015,11 @@ class Advice(unittest.TestCase):
         self.assertIn("R-1", self.log())
 
     def test_command_as_listed(self):
-        # hd237-advice-approvals gap 2: a masked command never travels as text.
+        # 2.3.24: a word alone never hides a command; a server-masked row travels as it came.
         for command in ("git show " + "1"*6, "fetch [masked]"):
             item = self.a.request(row(command=command, masked=True, summary="Enter a code", reason="OTP"))
-            self.assertEqual(("the command is masked", "", ""), (item["command"], item["summary"], item["reason"]))
+            self.assertEqual((command, "", ""), (item["command"], item["summary"], item["reason"]))
+            self.assertTrue(item["masked"])
 
     def test_transitions(self):
         from unittest.mock import patch

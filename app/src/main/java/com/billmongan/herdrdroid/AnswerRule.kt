@@ -22,8 +22,8 @@ import com.billmongan.herdrdroid.ui.TextQuestion
  * 3. The question is there without its whole list, or nothing is open any more: never a number. The words go, with the
  *    question they answer; with [all] nothing goes. Late words that could do harm don't go either. An open question is never
  *    late: it ends the screen, or the log ends with it while the agent is at its prompt (a long message pushed it off the screen).
- * 4. A dialog, another agent or session, or the same words over another list of choices: nothing. Another
- *    prose question only makes an older card's tap late once it has moved on; typed words go by name.
+ * 4. A dialog is open, or the same words over another list of choices: nothing. 2.3.24: while another question waits, the
+ *    words go with the question they answer, and never as a number or a bare "Yes" that the other one would take.
  *
  * The same question means the same words above it too, for a tapped answer: "Which one?" may be about something else by now.
  *
@@ -44,9 +44,7 @@ internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String
     val here = drawn != null && TextQuestion.asksStill(q, drawn, tapped = pick != null)
     val known = items != null && TextQuestion.has(items, q)
     val open = items?.let { TextQuestion.openInLog(it, pane.atPrompt, agent) }
-    // A newer, different question makes an answer to an older card late only while that one has moved on;
-    // the answer itself still goes by name. A dialog, another agent or session, or the same words over
-    // another list of choices was refused above.
+    // 2.3.24: the other question that waits, on the screen or else in the log.
     val other = if (here) null else drawn?.takeIf { it.waits } ?: open?.question?.takeIf { !TextQuestion.asks(q, it, exact = false) }
     if (other != null && clashes(q, other)) return null to ProseQuestions.CHANGED
     if (here && pick == null && pane.atPrompt) return text to ""
@@ -56,11 +54,11 @@ internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String
         if (found.isNotEmpty() || drawn.wholeList) return null to ProseQuestions.CHANGED
     }
     if (all) return null to ProseQuestions.HIDDEN
-    if (!here && (TextQuestion.ownAnswerOnScreen(shown, agent, q) || known && TextQuestion.ownAnswerInLog(items!!, q))) return null to ProseQuestions.CHANGED
+    if (!here && (TextQuestion.ownAnswerOnScreen(shown, agent, q, if (pick == null) listOf(text) else listOf(pick.send, pick.full)) || known && TextQuestion.ownAnswerInLog(items!!, q))) return null to ProseQuestions.CHANGED
     if (pick == null) return TextQuestion.named(q, text) to ""
     val words = TextQuestion.paragraphOf(q) + " " + pick.full
-    // Only a risky tap is too late when another, newer question waits; typed words go by name.
-    val late = pick != null && !here && (!after || open == null || open.moved || !known)
+    // An open one in the log is this one, unless another waits or the log does not have it yet.
+    val late = !here && (other != null || !after || open == null || open.moved || !known)
     if (late && (highRisk(words) || LATE_RISK.containsMatchIn(words))) return null to ProseQuestions.TOO_LATE
     return TextQuestion.named(q, pick.label) to ""
 }
@@ -130,7 +128,7 @@ internal class TypedProseCheck(private val w: ProseWait, private val text: Strin
             return null to ProseQuestions.DIALOG
         val drawn = TextQuestion.onScreen(shown, agent)
         val here = drawn != null && w.question.sameAsk(drawn)
-        if (!here && TextQuestion.ownAnswerOnScreen(shown, agent, w.question))
+        if (!here && TextQuestion.ownAnswerOnScreen(shown, agent, w.question, listOf(text)))
             return null to ProseQuestions.CHANGED
         if (w.mustShow && !here) return null to ProseQuestions.HIDDEN
         val pinned = w.mark.substringAfter('/').isNotEmpty()
