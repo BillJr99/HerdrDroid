@@ -143,31 +143,84 @@ class CardLineFeedTest {
         assertTrue(feed.tick > afterOne)
     }
 
-    @Test fun aQueueRowJoinsTheSameLineAndMergesWithTheSameWordsFromChat() {
+    @Test fun aQueueRowHidesTheChatCardWithTheSameWords() {
         val feed = feed()
         assertTrue(feed.fileChat(key, pane, "Ship it?", since = 1))
-        assertFalse(feed.fileQueue(key, listOf(CardQueue("$pane|Shipit", since = 2, blocks = false, title = "Ship it?"))))
-        assertEquals(listOf("$pane|Shipit"), identities(feed, key))
-        // The first exact source keeps the card; the queue did not open a second one.
-        assertEquals(CardSource.CHAT, feed.line(key).open()!!.source)
+        val row = CardQueue("qn|srv|QN-00000001|abc", since = 2, blocks = false, title = "Ship it?")
+        assertTrue(feed.fileQueue(key, listOf(row)))
+        // One card, and it is the queue's own: the agent waits on that request, so the answer goes to it.
+        assertEquals(listOf(row.identity), identities(feed, key))
+        assertEquals(CardSource.QUEUE, feed.line(key).open()!!.source)
+
+        // Answer once, then refresh twice: the still-open queue row never becomes a second question.
+        val item = feed.line(key).open()!!
+        assertTrue(feed.answer(key, item.identity, item.generation, pick = "yes"))
+        repeat(2) {
+            assertFalse(feed.fileChat(key, pane, null, since = 3L + it))
+            assertFalse(feed.fileQueue(key, listOf(row)))
+        }
+        assertEquals(listOf(row.identity), identities(feed, key))
+        assertEquals(CardState.ANSWERED, feed.line(key).item(row.identity)!!.state)
     }
 
-    @Test fun aQueueRowForWordsAlreadyInChatIsOneCardEitherWay() {
+    @Test fun aQueueRowThatArrivesFirstStillHidesTheChatCopy() {
         val feed = feed()
-        assertTrue(feed.fileChat(key, pane, "Ship it?", since = 1))
-        assertFalse(feed.fileQueue(key, listOf(CardQueue("qn|srv|QN-00000001|abc", since = 2, blocks = false, title = "Ship it?"))))
-        assertEquals(listOf("$pane|Shipit"), identities(feed, key))
+        val row = CardQueue("qn|srv|QN-00000002|def", since = 1, blocks = false, title = "Go now?")
+        assertTrue(feed.fileQueue(key, listOf(row)))
+        assertFalse(feed.fileChat(key, pane, "Go now?", since = 2))
+        assertEquals(listOf(row.identity), identities(feed, key))
         assertEquals(1, feed.line(key).openableCount())
-        assertEquals(CardSource.CHAT, feed.line(key).open()!!.source)
+        assertEquals(CardSource.QUEUE, feed.line(key).open()!!.source)
 
-        val other = feed()
-        assertTrue(other.fileQueue(key, listOf(CardQueue("qn|srv|QN-00000002|def", since = 1, blocks = false, title = "Go now?"))))
-        assertTrue(other.fileChat(key, pane, "Go now?", since = 2))
-        assertEquals(listOf("$pane|Gonow"), identities(other, key))
-        assertEquals(1, other.line(key).openableCount())
-        // A later queue poll does not put a second card back.
-        other.fileQueue(key, listOf(CardQueue("qn|srv|QN-00000002|def", since = 1, blocks = false, title = "Go now?")))
-        assertEquals(1, other.line(key).openableCount())
+        val item = feed.line(key).open()!!
+        assertTrue(feed.answer(key, item.identity, item.generation, pick = "yes"))
+        repeat(2) {
+            assertFalse(feed.fileChat(key, pane, "Go now?", since = 3L + it))
+            assertFalse(feed.fileQueue(key, listOf(row)))
+        }
+        assertEquals(listOf(row.identity), identities(feed, key))
+        assertEquals(CardState.ANSWERED, feed.line(key).item(row.identity)!!.state)
+    }
+
+    @Test fun aQueueRowJoinsTheLiveDialogAndReturnsUnderItsOwnIdentityAfterTheAnswer() {
+        val feed = feed()
+        assertTrue(feed.fileDialog(key, pane, "Ship it?", since = 1))
+        val row = CardQueue("qn|srv|QN-00000003|ghi", since = 2, blocks = false, title = "Ship it?")
+        assertFalse(feed.fileQueue(key, listOf(row)))
+        assertEquals(listOf("$pane|Shipit"), identities(feed, key))
+        // The real menu on the screen keeps the card while the dialog is open.
+        assertEquals(CardSource.DIALOG, feed.line(key).open()!!.source)
+
+        val item = feed.line(key).open()!!
+        assertTrue(feed.answer(key, item.identity, item.generation, pick = "yes"))
+        // The dialog leaves the screen; the server still lists the row, so the queue card may show again.
+        feed.fileDialog(key, pane, null, since = 3)
+        assertTrue(feed.fileQueue(key, listOf(row)))
+        repeat(2) {
+            feed.fileDialog(key, pane, null, since = 4L + it)
+            assertFalse(feed.fileQueue(key, listOf(row)))
+        }
+        assertEquals(setOf("$pane|Shipit", row.identity), identities(feed, key).toSet())
+        assertEquals(1, feed.line(key).openableCount())
+        assertEquals(row.identity, feed.line(key).shown()?.identity)
+        assertEquals(CardSource.QUEUE, feed.line(key).shown()?.source)
+    }
+
+    @Test fun twoQuestionsWithDifferentWordsStayTwoCards() {
+        val feed = feed()
+        feed.fileChat(key, pane, "Ship it?", since = 1)
+        feed.fileQueue(key, listOf(CardQueue("qn|srv|QN-00000004|jkl", since = 2, blocks = false, title = "Go now?")))
+        assertEquals(2, feed.line(key).openableCount())
+        assertEquals(setOf("$pane|Shipit", "qn|srv|QN-00000004|jkl"), identities(feed, key).toSet())
+    }
+
+    @Test fun aPrivateQueueRowNeverMergesWithTheChatQuestion() {
+        val feed = feed()
+        feed.fileChat(key, pane, "Ship it?", since = 1)
+        val row = CardQueue("qn|srv|QN-00000005|mno", since = 2, blocks = false, title = "Ship it?", private = true)
+        feed.fileQueue(key, listOf(row))
+        assertEquals(listOf("$pane|Shipit", row.identity), identities(feed, key))
+        assertEquals(2, feed.line(key).openableCount())
     }
 
     @Test fun aHoldsWorkQueueCardSortsFirstAndAPrivateOneHasNoWordsInItsIdentity() {

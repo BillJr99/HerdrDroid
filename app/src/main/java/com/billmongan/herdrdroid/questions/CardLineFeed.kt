@@ -45,6 +45,7 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
     private val confirmedDialogs = androidx.compose.runtime.mutableStateMapOf<String, () -> Unit>()
     private val chatIds = HashMap<String, MutableSet<String>>()
     private val approvals = HashMap<String, MutableSet<String>>()
+    private val privateQueues = HashMap<String, MutableSet<String>>()
 
     /** The pane's line, made on first use. */
     fun line(key: String): CardLine = lines.getOrPut(key) { CardLine(clock) }
@@ -92,7 +93,7 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
         draft: String = "", pick: String? = null): Boolean = changed {
         val id = question?.let { "$paneId|${cardQuestionKey(it)}" }
         val had = chatIds.getOrPut(lineKey) { HashSet() }
-        var done = if (id != null) replaceQueueForWords(lineKey, question.orEmpty()) else false
+        var done = false
         for (old in had.toList()) {
             if (old == id) continue
             done = withdraw(lineKey, old, visible = id != null) || done
@@ -101,9 +102,19 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
         if (id == null) {
             chatIds.remove(lineKey)
         } else {
-            had += id
-            done = line(lineKey).arrive(CardItem(id, CardSource.CHAT, blocks = false, since = since,
-                title = question.orEmpty(), draft = draft, pick = pick)) || done
+            val queued = queueCardId(lineKey, question.orEmpty())
+            if (queued != null) {
+                // The queue's own card is the one that waits and is answered; the chat copy stays hidden.
+                had -= id
+                if (id != queued && line(lineKey).item(id) != null) {
+                    line(lineKey).remove(id)
+                    done = true
+                }
+            } else {
+                had += id
+                done = line(lineKey).arrive(CardItem(id, CardSource.CHAT, blocks = false, since = since,
+                    title = question.orEmpty(), draft = draft, pick = pick)) || done
+            }
         }
         done
     }
@@ -125,8 +136,17 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
             had -= old
         }
         for (c in cards.sortedBy { it.since }) {
+            val queued = queueCardId(lineKey, c.question)
+            if (queued != null) {
+                // The queue card for these words is the one that answers; this chat copy stays hidden.
+                had -= c.id
+                if (c.id != queued && line(lineKey).item(c.id) != null) {
+                    line(lineKey).remove(c.id)
+                    done = true
+                }
+                continue
+            }
             had += c.id
-            done = replaceQueueForWords(lineKey, c.question) || done
             val prior = line(lineKey).item(c.id)
             if (prior?.source == CardSource.CHAT && prior.state != CardState.ANSWERED &&
                 (prior.draft != c.draft || prior.pick != c.pick)) {
@@ -176,6 +196,7 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
     fun fileQueue(lineKey: String, rows: List<CardQueue>): Boolean = changed {
         var done = false
         val want = rows.map { it.identity }.toHashSet()
+        privateQueues[lineKey] = rows.filter { it.private }.map { it.identity }.toHashSet()
         for (id in line(lineKey).identities().toList()) {
             val item = line(lineKey).item(id) ?: continue
             if (item.source != CardSource.QUEUE || id in want || item.state == CardState.ANSWERED) continue
@@ -183,9 +204,12 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
             done = true
         }
         for (row in rows) {
-            // A question already filed from this pane's own chat or dialog is the same card, whatever the
-            // server calls the queue row; a second identity here would count and show the question twice.
-            val id = if (row.private) row.identity else chatIdForWords(lineKey, row.title) ?: row.identity
+            // A question already filed from this pane's own live dialog is the same card, whatever the server
+            // calls the queue row. A chat copy never wins: the queue's own card shows, so the answer goes to it.
+            val id = if (row.private) row.identity else queueJoinId(lineKey, row.title) ?: run {
+                done = hideChatForWords(lineKey, row.title) || done
+                row.identity
+            }
             done = line(lineKey).arrive(CardItem(id, CardSource.QUEUE, blocks = row.blocks, since = row.since,
                 exact = true, title = row.title)) || done
         }
@@ -274,14 +298,55 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
         return took
     }
 
-    /** The identity of this pane's own card for [title], when there is one already. */
-    private fun chatIdForWords(lineKey: String, title: String): String? {
+    /**
+     * The card a queue row joins: this pane's live dialog with the same words, else the queue's own card.
+     * Never the chat copy, which the queue card hides instead.
+     */
+    private fun queueJoinId(lineKey: String, title: String): String? {
         val key = cardQuestionKey(title)
         if (key.isEmpty()) return null
-        return line(lineKey).order().firstOrNull {
-            it.openable && (it.source == CardSource.CHAT || it.source == CardSource.DIALOG) &&
+        val privates = privateQueues[lineKey].orEmpty()
+        val order = line(lineKey).order()
+        val dialog = order.firstOrNull {
+            it.source == CardSource.DIALOG && it.openable && it.title.isNotBlank() &&
+                cardQuestionKey(it.title) == key
+        }
+        if (dialog != null) return dialog.identity
+        return order.firstOrNull {
+            it.source == CardSource.QUEUE && !it.gone && it.identity !in privates &&
                 it.title.isNotBlank() && cardQuestionKey(it.title) == key
         }?.identity
+    }
+
+    /** The queue's own card for [title], when one is listed: the chat copy stays hidden behind it. */
+    private fun queueCardId(lineKey: String, title: String): String? {
+        val key = cardQuestionKey(title)
+        if (key.isEmpty()) return null
+        val privates = privateQueues[lineKey].orEmpty()
+        return line(lineKey).order().firstOrNull {
+            it.source == CardSource.QUEUE && !it.gone && it.identity !in privates &&
+                it.title.isNotBlank() && cardQuestionKey(it.title) == key
+        }?.identity
+    }
+
+    /** Takes the pane's chat cards off when the queue carries the same words and no queue card stands in yet. */
+    private fun hideChatForWords(lineKey: String, title: String): Boolean {
+        val key = cardQuestionKey(title)
+        if (key.isEmpty()) return false
+        val order = line(lineKey).order()
+        if (order.any {
+            it.source == CardSource.QUEUE && !it.gone && it.title.isNotBlank() && cardQuestionKey(it.title) == key
+        }) return false
+        var hid = false
+        for (item in order.toList()) {
+            if (item.source == CardSource.CHAT && item.state != CardState.ANSWERED &&
+                item.title.isNotBlank() && cardQuestionKey(item.title) == key
+            ) {
+                line(lineKey).remove(item.identity)
+                hid = true
+            }
+        }
+        return hid
     }
 
     /**
