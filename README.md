@@ -1470,6 +1470,7 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 ### 2.3.25
 
+- **Chat questions.** Next and Skip appear only for two or more questions. When a question closes, your unsent answer goes into the empty message box. If you already have a draft, you can copy the answer above it.
 - **Approval queue updates.** You can update the app’s Approval queue plugin even when the old version omits the request folder from its status report. Pending requests and answers stay in place.
 - **One card per question.** When the choices scroll off the screen, the app keeps the question and its choices together on the same card.
 

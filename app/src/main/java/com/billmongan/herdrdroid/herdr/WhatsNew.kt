@@ -28,6 +28,7 @@ val WHAT_NEW: List<WhatsNewVersion> = listOf(
         "2.3.25",
         listOf(
             WhatsNewItem("Update the Approval queue plugin without losing pending requests.", WhatsNewTarget.PLUGINS),
+            WhatsNewItem("Closed questions leave no bar. Keep your unsent answer as a draft.", WhatsNewTarget.QUESTIONS),
             WhatsNewItem("See one question card even when the choices have scrolled off the screen.", WhatsNewTarget.QUESTIONS),
         ),
     ),

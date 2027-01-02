@@ -592,26 +592,41 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // card says where the open card is and offers Next and Skip.
     val cardLineTick = vm.waiting.cardLine.tick
     val cardKey = cardLineKey(vm.current?.id, paneId)
-    val drawnCard: CardItem? = remember(cardLineTick, questionCard?.question) {
+    val drawnCard: CardItem? = remember(cardKey, cardLineTick, questionCard?.question) {
         questionCard?.let { vm.waiting.cardLine.line(cardKey).item(cardIdentity(paneId, it.question)) }
     }
     val drawnIdentity = drawnCard?.identity
     val drawnGeneration = drawnCard?.generation ?: -1L
     // The card the line shows: its open one, or the next waiting one once that card is gone. A question
     // behind a live open card waits; a question whose predecessor left the screen takes the display.
-    val cardShownIdentity = remember(cardLineTick) { vm.waiting.cardLine.line(cardKey).shown()?.identity }
+    val cardShownIdentity = remember(cardKey, cardLineTick) { vm.waiting.cardLine.line(cardKey).shown()?.identity }
     // 2.3.24: every question this pane waits with is a card in its line; a newer one waits behind the open card.
     val proseCards = pane?.let { com.billmongan.herdrdroid.proseCards(paneId, vm.prose.cardsOf(vm.current?.id.orEmpty(), it)) }.orEmpty()
     val cardTapConfirmed = {
         drawnIdentity != null && vm.confirmCardTap(vm.current?.id, paneId, drawnIdentity, drawnGeneration)
     }
-    LaunchedEffect(paneId, vm.current?.id, questionCard?.question) {
-        vm.fileCardDialog(paneId, questionCard?.question, System.currentTimeMillis())
+    val settled = !vm.locked && vm.inFront && shownTarget != null && openingPreview == null && pane != null && vm.link == Link.CONNECTED &&
+        (questionView.state == com.billmongan.herdrdroid.herdr.QuestionState.NONE || questionCard != null)
+    LaunchedEffect(cardKey, settled, questionCard?.question) {
+        if (settled || questionCard != null) vm.fileCardDialog(paneId, questionCard?.question, System.currentTimeMillis())
     }
-    LaunchedEffect(paneId, vm.current?.id, proseCards.map { (id, w) -> Triple(id, w.draft, w.pick?.send) }) {
-        if (proseCards.isEmpty()) vm.fileCardChat(paneId, null, System.currentTimeMillis())
-        else vm.fileCardChats(paneId, proseCards.map { (id, w) ->
+    val heldCards = com.billmongan.herdrdroid.proseCards(paneId,
+        vm.prose.paneCards(draftServer.orEmpty(), paneId).sortedBy { it.since })
+    LaunchedEffect(cardKey, settled, heldCards.map { (id, w) -> Triple(id, w.draft, w.pick?.send) }) {
+        if (settled || heldCards.isNotEmpty()) vm.fileCardChats(paneId, heldCards.map { (id, w) ->
             com.billmongan.herdrdroid.questions.CardLineFeed.CardChat(id, w.question.words, w.since, w.draft, w.pick?.send) })
+    }
+    val feed = vm.waiting.cardLine
+    val withdrawn = remember(cardKey, cardLineTick) { feed.line(cardKey).order().filter { it.gone } }
+    val emptyBox = normalMessage.isEmpty() && answerDraft == null
+    LaunchedEffect(cardKey, settled, withdrawn, emptyBox) {
+        if (!settled || withdrawn.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.delay(1500)
+        if (draftServer != vm.current?.id || vm.paneTextPane != paneId) return@LaunchedEffect
+        for (card in withdrawn) {
+            feed.retire(cardKey, card, normalMessage.isEmpty() && vm.chatAnswerDraft(draftServer, paneId) == null)
+                ?.let { normalMessage = it }
+        }
     }
     androidx.compose.runtime.SideEffect {
         rawAnswerOn = rawAnswerWanted
@@ -820,6 +835,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // 2.2.33 (asked for: "don't show question cards in terminal view"): no card of any kind stands in Terminal view.
     val cardState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val promptCard: @Composable () -> Unit = { CardsInChat(fullTerminal, paneId, cardState) { WithQuestionAdvice(vm, vm.current?.id, paneId) {
+        if (!emptyBox) withdrawn.forEach { card ->
+            val words = feed.unsent(card)
+            if (words.isNotEmpty()) androidx.compose.foundation.text.selection.SelectionContainer { Text(words) }
+        }
         CardLineBar(vm, vm.current?.id, paneId)
         // 2.2.12: a prompt one of Hermes's messaging conversations (Telegram and the like) waits on is on no
         // pane's screen, so the Hermes pane's chat shows it as its own card.
@@ -2769,32 +2788,26 @@ internal fun CardsInChat(showingTerminal: Boolean, paneId: String, state: androi
 }
 
 /**
- * hd-async-questions-1231 part 7: where the pane's open card sits in its line, and the Next and Skip that
- * move it without answering. One card is open at a time, so a new question waits behind it. A card whose
- * source went away stays, marked "No longer asked", with its typed words and nothing to answer.
+ * Show Next and Skip only for two or more answerable cards. A withdrawn question leaves no bar.
+ * AgentScreen recovers unsent words after the pane has settled.
  */
 @Composable
 internal fun CardLineBar(vm: AppViewModel, serverId: String?, paneId: String) {
     vm.waiting.cardLine.tick
     val line = vm.waiting.cardLine.line(cardLineKey(serverId, paneId))
-    val shown = line.shown()
-    val open = line.open()
+    val shown = line.shown() ?: return
     val count = line.openableCount()
-    if (shown == null && open == null) return
-    // A gone open card with nothing left to answer is the bar's own trace: it says so and offers Dismiss.
-    val gone = shown == null && open?.gone == true
+    if (count < 2) return
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (gone) "No longer asked" else "${shown?.let { line.place(it.identity) } ?: 0} of $count",
-            color = if (gone) Palette.Muted else Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+        Text("${line.place(shown.identity)} of $count",
+            color = Palette.OrangeInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.testTag("card-line-place"))
         Spacer(Modifier.weight(1f))
         TextButton(onClick = { vm.cardLineNext(serverId, paneId) }, enabled = count > 1,
             modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-next")) { Text("Next") }
         TextButton(onClick = { vm.cardLineSkip(serverId, paneId) }, enabled = count > 0,
             modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-skip")) { Text("Skip") }
-        if (gone) TextButton(onClick = { vm.cardLineDismiss(serverId, paneId, open!!.identity) },
-            modifier = Modifier.heightIn(min = 44.dp).testTag("card-line-dismiss")) { Text("Dismiss") }
     }
 }
 

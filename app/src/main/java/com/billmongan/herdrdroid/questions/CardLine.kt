@@ -19,7 +19,7 @@ package com.billmongan.herdrdroid.questions
  *    app going to the background.
  *  - [CardItem.generation] counts every change to what a card shows, so a tap that was aimed at the old card
  *    can tell that the card moved under it and not land ([confirm]).
- *  - A card whose source went away stays visible with [CardItem.gone] when it was the open one, so its typed
+ *  - A card whose source went away waits briefly with [CardItem.gone] if open or edited, so its typed
  *    words are not lost; it is never answered again ([markGone], [dismiss]).
  *  - Part 9: a card answered here waits in [CardState.ANSWERED] with its pick, and [sendAll] hands the whole
  *    batch to one Send with one code.
@@ -294,13 +294,13 @@ class CardLine(private val clock: () -> Long = System::currentTimeMillis) {
     }
 
     /**
-     * Its source went away. A card that is not open leaves the line at once; the open one stays visible,
+     * Keep an open or edited card through a brief gap in the source,
      * marked [CardItem.gone], so its typed words are still there and nothing can answer it by accident.
      */
     fun markGone(identity: String): CardItem? {
         val it = items[identity] ?: return null
         if (it.gone) return it
-        if (openId == identity && it.openable) {
+        if (it.openable && (openId == identity || it.draft.isNotEmpty() || it.pick != null)) {
             val gone = it.copy(gone = true)
             items[identity] = gone
             return gone
