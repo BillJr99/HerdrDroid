@@ -18,6 +18,7 @@ import com.billmongan.herdrdroid.ui.QuestionField
 import com.billmongan.herdrdroid.ui.withRecommendations
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
