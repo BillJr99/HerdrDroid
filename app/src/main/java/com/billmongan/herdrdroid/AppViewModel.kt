@@ -8818,6 +8818,7 @@ class AppViewModel internal constructor(
     internal val chatAnswerDrafts = androidx.compose.runtime.mutableStateMapOf<Pair<String?, String>, ChatAnswerDraft>()
 
     /** 2.3.10: a choice drafted for a later step of one structured call, keyed by its verified identity. */
+    internal val questionRuns = mutableMapOf<Pair<String, String>, QuestionRun>()
     internal val structuredStepDrafts = androidx.compose.runtime.mutableStateMapOf<com.billmongan.herdrdroid.herdr.StructuredStepIdentity, StructuredStepDraft>()
 
     /** 2.3.8: a note typed for one option of one question, keyed by server|pane|question|option. */
