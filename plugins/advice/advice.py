@@ -20,7 +20,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.7.3"
+VERSION = "1.7.4"
 #: Non-priority retries: first at once, second after 300 s, then every 600 s until a file, an answer or a
 #: clear reason ends the item.
 RETRY_AGAIN_S = 600
@@ -42,6 +42,106 @@ SENSITIVE = re.compile(
     r"|\b(?:enter|type|send|provide|paste|give|need|your|the|digit|verification|login|security|approval|access|one[- ]time)\b[^.?\n]{0,32}\bcode" + END +
     r"|\bcode\s*[:?]|\b\d{3}[- ]?\d{3}\b|•••|\*{3}|\[masked]|\[hidden]|\.herdrdroid/secrets/"
     r"|--(?:token|secret|authorization)(?:\s|=)|\b(?:bearer\s+|(?:secret|token|authorization)\s*[:=]|sk-|gh[pousr]_|github_pat_)|://[^/\s]+:[^/\s]+@", re.I)
+#: Real secret values in a command, the same shapes redactCommandText and Redact.holdsSecret mask on the phone.
+#: Plain words (pin, password, otp, code, redacted, 3+3 digits) never hide a command.
+MASK = "•••"
+_FLAG = re.compile(r"(?i)--(?:token|secret|authorization)(?:\s|=)")
+_SECRET_ARG = re.compile(r"(?i)^--?(?:token|secret|passw(?:or)?d|passwd|passphrase|pass|pwd|api[_-]?key|apikey|(?:[a-z]+[_-]?)?auth(?:orization|[_-]?token)?|bearer|credential|private[_-]?key|cookie|session[_-]?key|(?<![a-z])pin(?![a-z]))$")
+_FLAG_VALUE = re.compile(r"""(?<![\w-])(-{1,2}[A-Za-z0-9_.-]+)(\s+|=)(?![-•\s])(?:"(?:[^"\\\r\n]|\\[^\r\n])*"?|'[^'\r\n]*'?|[^\s"']+)""")
+_KEY_VALUE = re.compile(r"""(?i)(?<![\w.-])([A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|passwd|passphrase|api[_-]?key|apikey|credential|private[_-]?key|cookie|session[_-]?key|(?<![a-z])pass(?![a-z])|(?<![a-z])pwd(?![a-z])|(?<![a-z])pin(?![a-z]))[A-Za-z0-9_.-]*)(["']?\s*[=:]\s*)(?!\s|•+(?:\s|$))("(?:[^"\\\r\n]|\\[^\r\n])*"?|'[^'\r\n]*'?|[^\s"',;&]+)""")
+_MYSQL_P = re.compile(r"""(?i:\b(?:mysql|mysqladmin|mysqldump|mysqlimport|mysqlcheck|mysqlshow|mysqlpump|mariadb|mariadb-admin|mariadb-dump|mariadb-import|mariadb-check|mariadb-show))(?!\w)(?:'[^'\r\n]*'|"[^"\r\n]*"|[^\r\n|;&'"]){0,200}?\s-p(?!\s|•+(?:\s|$)|thread\b)("(?:[^"\\\r\n]|\\[^\r\n])*"?|'(?:[^'\\\r\n]|\\[^\r\n])*'?|[^\s"']+)""")
+_SSHPASS_P = re.compile(r"""(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*(?:\s+[^\s-]\S*)?){0,8}\s+-p\s*)(?!\s|•+(?:\s|$))("(?:[^"\\\r\n]|\\[^\r\n])*"?|'(?:[^'\\\r\n]|\\[^\r\n])*'?|[^\s"']+)""")
+#: A one-time code after a word that names it (otp, totp, code, pin, passcode, 2fa, check, verify).
+_CODE = re.compile(r"(?i)\b(?:otp|totp|passcode|2fa|code|pin|check|verify)\b[\s:=]{0,4}(?:(?:--?)[\w.-]+[\s:=]{0,4})?(\d{6,8}|\d{3}[ -]\d{3})\b")
+#: A secret piped in: echo/printf into --password-stdin, sudo -S or --with-token.
+_PIPE_VALUE = re.compile(r"""(?i)\b(echo|printf)\s+([^\n|]*?)(?=\s*\|[^\n|]*(?:--password-stdin|sudo\s+-S|--with-token))""")
+#: curl/wget/http(s) -u name:VALUE and --user name:VALUE, in the same pipeline part.
+_USERPASS = re.compile(r"""(?i)\b(?:curl|wget|https?)\b(?:(?!&&)[^\n|;])*?\s(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user[\s=]+)["']?[^\s"':]+:(?!\$)([^\s"']+)""")
+#: A value that is only a shell variable is a name, not a secret.
+_SHELL_NAME = re.compile(r"""^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$""")
+
+
+def _name_only(value):
+    return bool(_SHELL_NAME.match(value.strip("\"'")))
+#: -storepass/-keypass VALUE.
+_STOREPASS = re.compile(r"""(?i)(-[a-z]*storepass|-[a-z]*keypass)([= ])([^\s]+)""")
+#: -passin/-passout pass:VALUE.
+_PASSINOUT = re.compile(r"""(?i)(-[a-z]*pass(?:in|out))([= ])(pass:)?([^\s]+)""")
+#: aws_secret_access_key VALUE.
+_AWS_KEY = re.compile(r"""(?i)(\baws_secret_access_key)([= ])([^\s]+)""")
+#: redis-cli -a VALUE.
+_REDIS_A = re.compile(r"""(?i)(\bredis-cli\b[^\n]*?-a)([= ])([^\s]+)""")
+#: zip -P VALUE.
+_ZIP_P = re.compile(r"""(?i)(\bzip\b[^\n]*?-P)([= ])([^\s]+)""")
+
+
+def _key_value(m):
+    key, sep, value = m.group(1), m.group(2), m.group(3)
+    if _name_only(value):
+        return m.group(0)
+    # PWD=/srv/app and OLDPWD=/tmp are the working folder, not a password.
+    if re.sub(r"[^a-z]", "", key.lower()) in ("pwd", "oldpwd") and value.strip("\"'")[:1] in ("/", "~"):
+        return m.group(0)
+    return key + sep + MASK
+
+
+def _mask_flags(text):
+    def hide(m):
+        return m.group(1) + m.group(2) + MASK if _SECRET_ARG.match(m.group(1)) else m.group(0)
+    return _FLAG_VALUE.sub(hide, text)
+
+
+_QUOTED = re.compile(r'"((?:[^"\\\r\n]|\\.)*)"|\'([^\'\r\n]*)\'')
+
+
+def _mask_quoted(text):
+    def hide(m):
+        inner = m.group(1) if m.group(1) is not None else m.group(2)
+        masked = mask_command(inner)
+        if masked == inner:
+            return m.group(0)
+        q = '"' if m.group(1) is not None else "'"
+        return q + masked + q
+    return _QUOTED.sub(hide, text)
+
+
+def mask_command(text):
+    """Mask only the secret value; keep the rest of the command as written."""
+    if not text:
+        return text
+    out = _mask_quoted(text)
+    out = re.sub(r"(?s)(-----BEGIN [A-Z ]*PRIVATE KEY-----)([\s\S]*?)(-----END [A-Z ]*PRIVATE KEY-----|\Z)",
+                 lambda m: m.group(1) + "\n" + MASK + "\n" + m.group(3), out)
+    out = re.sub(r"(?i)\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{8,})", "sk-" + MASK, out)
+    out = re.sub(r"\b(gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})", "gh" + MASK, out)
+    out = re.sub(r"\b(xox[abposr]-[A-Za-z0-9-]{8,})", "xox" + MASK, out)
+    out = re.sub(r"\b((?:AKIA|ASIA)[0-9A-Z]{16})\b", "AKIA" + MASK, out)
+    out = re.sub(r"\b(AIza[0-9A-Za-z_-]{30,})", "AIza" + MASK, out)
+    out = re.sub(r"\b(eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,})", MASK, out)
+    out = re.sub(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}", r"\1" + MASK, out)
+    out = re.sub(r"(?i)\b(basic\s+)(?=\S*[0-9=])[A-Za-z0-9+/]{12,}={0,2}", r"\1" + MASK, out)
+    out = re.sub(r"(?i)\b((?:proxy-)?authorization[\"']?\s*[:=]\s*[\"']?(?:basic|token|digest|negotiate|ntlm|apikey|key)\s+)(?![•\s])[^\s\"']+", r"\1" + MASK, out)
+    out = re.sub(r"(?i)\b((?:proxy-)?authorization[\"']?\s*[:=]\s*[\"']?)(?!•)[A-Za-z0-9._~+/=-]{16,}", r"\1" + MASK, out)
+    out = _mask_flags(out)
+    out = _SSHPASS_P.sub(lambda m: m.group(1) + MASK, out)
+    out = _MYSQL_P.sub(lambda m: m.group(0)[:-len(m.group(1))] + MASK, out)
+    out = _CODE.sub(lambda m: m.group(0)[:m.start(1) - m.start()] + MASK, out)
+    out = _KEY_VALUE.sub(_key_value, out)
+    out = _PIPE_VALUE.sub(lambda m: m.group(0) if _name_only(m.group(2)) else m.group(1) + " " + MASK, out)
+    out = _USERPASS.sub(lambda m: m.group(0)[:m.start(1) - m.start()] + MASK, out)
+    out = _STOREPASS.sub(lambda m: m.group(0) if _name_only(m.group(3)) else m.group(1) + m.group(2) + MASK, out)
+    out = _PASSINOUT.sub(lambda m: m.group(0) if _name_only(m.group(4)) else m.group(1) + m.group(2) + (m.group(3) or "") + MASK, out)
+    out = _AWS_KEY.sub(lambda m: m.group(0) if _name_only(m.group(3)) else m.group(1) + m.group(2) + MASK, out)
+    out = _REDIS_A.sub(lambda m: m.group(0) if _name_only(m.group(3)) else m.group(1) + m.group(2) + MASK, out)
+    out = _ZIP_P.sub(lambda m: m.group(0) if _name_only(m.group(3)) else m.group(1) + m.group(2) + MASK, out)
+    out = re.sub(r"(?<=://)[^/\s:@]+:[^/\s@]+@", MASK + "@", out)
+    return out
+
+
+def command_holds_secret(text):
+    return bool(text) and (mask_command(text) != text or bool(_FLAG.search(text)))
+
+
 #: Every message this plugin sends to a pane names the sender, so a relay is never read as the user himself.
 FROM_TAG = "[FROM:herdrdroid] "
 ADVICE_FROM = (FROM_TAG + 'From the user\'s HerdrDroid app, by its setting "Ask the coordinator for a recommendation": '
@@ -612,10 +712,8 @@ def dialog(p, rows):
             picks.append(match[1])
         if len(picks) < 2:
             return None
-        if SENSITIVE.search(command or ""):
-            # The question echoes the command, so the title asks alone and masked.
-            return title, picks, "the command is masked", True
-        return title, picks, command, True
+        # Keep the command's words; only a real secret value is masked.
+        return title, picks, mask_command(command or ""), True
     if agent == "agy" and "Your answer:" in lines and lines[-1].startswith("esc to cancel"):
         lines = lines[:last(lines, "^Your answer:$")]
     # Numbered menus and radio lists have one contiguous option area.
@@ -1006,10 +1104,15 @@ def question(p, text, *, worker=False, why=None):
         context = command
         if permission:
             perm_reason = ""
-            if command == "the command is masked" or SENSITIVE.search(command):
+            if command == "the command is masked":
                 restricted = True
                 perm_reason = "secret in the text"
                 context = "the command is masked"
+            elif command and ("[masked]" in command or MASK in command or command_holds_secret(command)):
+                # A masked value or a server [masked] marker stays as it came; the rest of the command travels.
+                restricted = True
+                perm_reason = "secret in the text"
+                context = mask_command(command)
             elif not command:
                 restricted = True
                 perm_reason = "cut"
@@ -1121,9 +1224,10 @@ def request(row, *, why=None):
         if SENSITIVE.search(fields[k]):
             fields[k] = ""
     cut = row.get("cut") is not False
-    if masked or SENSITIVE.search(fields["command"] or ""):
-        # A masked or secret-holding command never travels as text.
-        fields["command"] = "the command is masked"
+    command = fields["command"] or ""
+    if masked or "[masked]" in command or command_holds_secret(command):
+        # Hide only a real secret value; a row the server already masked travels as it came.
+        fields["command"] = mask_command(command)
         fields["summary"] = fields["reason"] = fields["cwd"] = ""
         masked = True
     elif len(fields["command"]) > 8192:
@@ -1432,7 +1536,8 @@ def auto_answer_eligible(cfg, kind, item, suggestion, own):
             return "no valid recommendation"
         if suggestion.get("answer") == "yes" and (item.get("masked") or item.get("cut")):
             return "the command is masked or cut"
-        if SENSITIVE.search(" ".join(str(item.get(k, "")) for k in ("command", "reason", "summary"))):
+        if mask_command(str(item.get("command", ""))) != str(item.get("command", "")) or SENSITIVE.search(
+                " ".join(str(item.get(k, "")) for k in ("reason", "summary"))):
             return "the request looks like a code"
         return ""
     asked = item.get("question", "")
@@ -1467,7 +1572,7 @@ def auto_key(pane, text, pick, cfg):
         return None
     if permission:
         if (cfg.get("auto_answer_approvals") is not True or not command or
-                command == "the command is masked" or CUT.search(command)):
+                "•••" in command or "[masked]" in command or command == "the command is masked" or CUT.search(command)):
             return None
         if agent == "opencode":
             return "y" if options == ["y", "a", "n"] and pick == "y" else None
@@ -2323,7 +2428,7 @@ class Worker:
                 if "question" in item:
                     if item not in self.question_sets.get(item["pane"], []):
                         continue
-                elif item["masked"] or SENSITIVE.search(item["command"]):
+                elif mask_command(item["command"]) != item["command"]:
                     continue
                 # Publishing offers the item to the lead even without a push. Its valid
                 # recommendation resolves the item for both the phone and the worker.
