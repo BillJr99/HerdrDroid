@@ -78,6 +78,7 @@ import com.billmongan.herdrdroid.plugins.PluginAct
 import com.billmongan.herdrdroid.plugins.PluginState
 import com.billmongan.herdrdroid.plugins.pluginChecks
 import com.billmongan.herdrdroid.questions.EntryState
+import com.billmongan.herdrdroid.questions.questionAdvice
 import com.billmongan.herdrdroid.questions.HermesPromptActivity
 import com.billmongan.herdrdroid.AnswerAct
 import com.billmongan.herdrdroid.AnswerPhase
@@ -257,7 +258,12 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         vm = vm,
         onStepNote = { e, msg -> feed.note(e.key, msg) },
         boards = boards,
-        top = if (recommended.shows || vm.recommendedRun.line != null) { -> RecommendedBar(vm, recommended, place, leftOut) } else null,
+        top = if (recommended.shows || vm.recommendedRun.line != null) { -> RecommendedBar(vm, recommended, place, leftOut, vm.recommendedRun.line) } else null,
+        resultLine = vm.recommendedRun.line,
+        sendsRecommended = { e ->
+            val p = e.prompt
+            p != null && vm.questionAdvice(e.source.serverId, e.source.pane.id, p)?.let { advice -> recommendedOption(p, advice) } != null
+        },
         entries = vm.visibleInboxQuestions().filterNot { vm.submittingCard(it.source.serverId, it.source.pane, it.prompt) }, now = now,
         policyProposer = { sid -> vm.policyProposerFor(sid) },
         policyCard = { sid, paneLabel -> vm.activeCardForPane(sid, paneLabel) },
@@ -268,7 +274,7 @@ internal fun ColumnScope.WaitingList(vm: AppViewModel, place: String, own: ChatO
         onReconnect = { vm.reconnectServer(it) },
         carriedAnswer = { vm.carriedAnswerFor(it) }, carriedChange = { vm.carriedChange },
         cachedCard = { e -> vm.cardCache.get(e.source.serverId, e.source.pane.id, e.source.pane) },
-        whole = { e -> vm.wholeQuestionFor(e.source.serverId, e.source.pane.id, null) },
+        whole = { e -> vm.wholeQuestionFor(e.source.serverId, e.source.pane.id, null, e.prompt) },
         scanningTallAsk = { vm.isScanningTallAsk(it.source.serverId, it.source.pane.id) },
         onScanTallAsk = { vm.scanTallClaudeAskForQuestion(it) },
         onOpen = { e -> vm.openFromWaiting(e.source.serverId, e.source.pane.id) },
@@ -509,6 +515,10 @@ internal fun QuestionsList(
     carriedChange: () -> String? = { null },
     cachedCard: (QuestionEntry) -> com.billmongan.herdrdroid.CachedCard? = { null },
     whole: (QuestionEntry) -> com.billmongan.herdrdroid.herdr.LoggedQuestion? = { null },
+    /** hd-question-twice-0101: the last tap's result line, kept when the single waiting card already sends it. */
+    resultLine: String? = null,
+    /** hd-question-twice-0101: whether this entry's own card draws the "Send recommended" button. */
+    sendsRecommended: (QuestionEntry) -> Boolean = { false },
     /** 2.2.15: the Reconnect action on the card of an entry whose own server dropped. */
     onReconnect: (String) -> Unit = {},
     /** 2.2.15: "!" commands agents asked you to run on the open server, each drawn by [bangCard]. */
@@ -592,10 +602,13 @@ internal fun QuestionsList(
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val cards = rememberCardPlace(listState)
+    // hd-question-twice-0101: one waiting question whose own card shows "Send recommended": the bar would repeat the
+    // question and its answer under the card, so no bar; the last tap's result line stays.
+    val aloneSends = (rows.singleOrNull() as? Waiting.Question)?.let { w -> sendsRecommended(w.entry) } == true
     val topFirst = remember { top != null && rows.singleOrNull() !is Waiting.Approval }
     val fresh = buildList<Slot> {
         // 2.3.4: a request that waits alone comes first, so that its three answers are in view on a short phone too.
-        if (top != null && topFirst) add(Slot("recommended") { top() })
+        if (top != null && topFirst) add(Slot("recommended") { if (aloneSends) RecommendedResult(resultLine) else top() })
         // hd238-waiting-has-queue: what the page holds before anything is listed, and why a server is not counted.
         statuses.forEach { s -> add(Slot("queue-status:" + s.serverId) { QueueStatusLine(s, queueRetry) }) }
         var lastHeader: String? = null
@@ -683,7 +696,7 @@ internal fun QuestionsList(
                 if (w !is Waiting.Question || w.entry.state != EntryState.READING) remind(w)
             })
         }
-        if (top != null && !topFirst) add(Slot("recommended") { top() })
+        if (top != null && !topFirst) add(Slot("recommended") { if (aloneSends) RecommendedResult(resultLine) else top() })
         expired.forEach { r -> add(Slot("ran-out:" + r.noteKey) { RanOutRow(r, onDismissExpired) }) }
         if (hermesActivity.isNotEmpty()) add(Slot("hermes-activity") { HermesPromptActivityList(hermesActivity, now) })
         if (askOffer != null) add(Slot("ask-offer") { askOffer() })

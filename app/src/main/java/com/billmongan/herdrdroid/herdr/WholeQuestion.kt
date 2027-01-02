@@ -90,3 +90,27 @@ private fun showsPartOf(rows: List<String>, q: LoggedQuestion): Boolean {
 private const val MIN_WORDS = 15
 private const val HEAD = 20
 private const val TAIL = 40
+
+/**
+ * hd-question-twice-0101: whether the card already draws all of [q]: its question against the question and blocks the card
+ * lays out, every label against a choice of this card, and each non-blank description against that choice's note or those
+ * blocks. White space and line wraps are ignored. The whole-question box is only needed when something is missing or clipped.
+ */
+internal fun Prompt.drawsWholeQuestion(q: LoggedQuestion): Boolean {
+    val laid = flat(displayQuestion() + "\n" + displayParts().blocks.joinToString("\n") { it.text })
+    if (flat(q.question) !in laid) return false
+    val free = choices.toMutableList()
+    q.labels.indices.forEach { i ->
+        val label = flat(q.labels[i])
+        val at = free.indexOfFirst { c ->
+            val drawn = flat(displayChoiceLabel(c))
+            drawn == label || drawn.startsWith(label)
+        }
+        if (at < 0) return false
+        val choice = free.removeAt(at)
+        val description = q.descriptions.getOrNull(i)?.takeIf { it.isNotBlank() } ?: return@forEach
+        val note = displayChoiceNote(choice)
+        if (flat(description) !in flat(note.orEmpty()) && flat(description) !in laid) return false
+    }
+    return true
+}

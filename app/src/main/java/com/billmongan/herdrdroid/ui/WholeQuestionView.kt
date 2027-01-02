@@ -22,8 +22,10 @@ import com.billmongan.herdrdroid.herdr.LoggedQuestion
 
 /** [WholeQuestion] under the open pane's card, when the live [screen] shows only a part of it. */
 @Composable
-internal fun PaneWholeQuestion(vm: AppViewModel, paneId: String, screen: String) {
-    val whole = remember(screen, vm.transcriptItems) { if (screen.isBlank()) null else vm.wholeQuestionFor(vm.current?.id, paneId, screen) }
+internal fun PaneWholeQuestion(vm: AppViewModel, paneId: String, screen: String, card: com.billmongan.herdrdroid.herdr.Prompt?) {
+    val whole = remember(screen, vm.transcriptItems, card) {
+        if (screen.isBlank()) null else vm.wholeQuestionFor(vm.current?.id, paneId, screen, card)
+    }
     if (whole != null) WholeQuestion(whole)
 }
 
