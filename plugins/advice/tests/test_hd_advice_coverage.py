@@ -281,11 +281,15 @@ class Point5ProseQuestions(CoverageRig):
         update = "● Two updates. - The build passed.\n" + item
         self.assertIsNone(self.a.question(pane, update, worker=True))
         self.assertIsNone(self.a._last_question_sentence(item))
+        for quote in ('“Ready?”', "'Ready?'", '‘Ready?’', '`Ready?`'):
+            self.assertIsNone(self.a._last_question_sentence(f"The {quote} label stays."))
 
     def test_closing_question_keeps_the_quoted_words(self):
         pane = self.pane("q", "claude", "done")
         ask = 'Should I hide the "How is Claude doing this session?" survey?'
         self.assertEqual(ask, self.a.question(pane, "● " + ask, worker=True)["question"])
+        ask = 'Should I keep "Ready? Go!" in the title?'
+        self.assertEqual(ask, self.a._last_question_sentence("Done. " + ask + " I can wait."))
 
 
     def test_prose_question_up_to_1000_chars_and_trailing_sentence(self):

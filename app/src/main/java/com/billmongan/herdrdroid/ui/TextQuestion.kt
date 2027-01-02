@@ -116,7 +116,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
     companion object {
         private val NUMBERED = Regex("""^\s{0,3}(?:[-*•]\s+)?\*{0,2}(\d{1,2}|[A-Ha-h])[.)]\*{0,2}\s+(\S.*)$""")
         private val BULLET = Regex("""^\s{0,3}[-*•]\s+(\S.*)$""")
-        private val QUOTED = Regex(""""[^"]*"|“[^”]*”|`[^`]*`""")
+        private val QUOTED = Regex(""""[^"]*"|“[^”]*”|(?<!\w)'[^']*'(?!\w)|‘[^’]*’|`[^`]*`""")
         /** Not before a small letter ("e.g. the roses") or a bracket ("(yes/no)"). */
         private val SENTENCE_END = Regex("""(?<=[.!?])\s+(?![\p{Ll}(])""")
         private val ASIDE = Regex("""(?<=\?)\s*\([^()]*\)$""")

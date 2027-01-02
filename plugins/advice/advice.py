@@ -810,17 +810,22 @@ def _last_question_mark(text):
     return -1
 
 
+# Match the app's prose parser. Preserve offsets so the card keeps the original words.
+_PROSE_QUOTES = re.compile(r""""[^"]*"|“[^”]*”|(?<!\w)'[^']*'(?!\w)|‘[^’]*’|`[^`]*`""")
+
+
 def _last_question_sentence(text):
     if not text or "?" not in text:
         return None
     if text.endswith("?") and len(text) <= 1000:
         return text
-    end = _last_question_mark(text)
+    said = _PROSE_QUOTES.sub(lambda m: "_" * len(m[0]), text)
+    end = _last_question_mark(said)
     if end < 0:
         return None
-    prefix = text[:end + 1]
+    prefix = said[:end + 1]
     cut = max(prefix.rfind(". ", 0, end), prefix.rfind("! ", 0, end), prefix.rfind("? ", 0, end))
-    return prefix[cut + 2:].strip() if cut >= 0 else prefix.strip()
+    return text[cut + 2 if cut >= 0 else 0:end + 1].strip()
 
 
 ASK_TOOL_NAMES = {"AskUserQuestion", "ask", "question", "ask_user", "request_user_input", "request_user_input_async"}
