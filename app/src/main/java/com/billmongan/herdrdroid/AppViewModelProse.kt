@@ -128,7 +128,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
             val (whole, part) = if (item == null) w.question to q else q to w.question
             (item == null || w.mark.endsWith("/")) && TextQuestion.asks(whole, part, exact = false) &&
                 (part.clipped || TextQuestion.key(whole.question) == TextQuestion.key(part.question)) &&
-                (TextQuestion.sameChoices(whole, part) || !part.wholeList && part.choices.isNotEmpty() &&
+                (TextQuestion.sameChoices(whole, part) || !part.wholeList && (part.clipped || part.choices.isNotEmpty()) &&
                     TextQuestion.sameChoices(whole.copy(choices = whole.choices.takeLast(part.choices.size)), part))
         }
 

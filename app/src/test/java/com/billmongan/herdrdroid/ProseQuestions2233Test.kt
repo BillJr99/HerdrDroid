@@ -1012,4 +1012,47 @@ class ProseQuestions2233Test {
         vm.prose.answered(server.id, pane().id, part, null, "3. Wait")
         assertTrue("answering either reading ends the one card", vm.prose.open().isEmpty())
     }
+
+    /** 2.3.24 review F5: a screen that starts after a list above the question reads it with no list; the log has the
+     *  list. One question, one card. */
+    @Test fun aScreenAfterTheListAboveAndTheLogsWholeQuestionAreOneCard() = away(listOf(pane())) { vm, _, _ ->
+        val whole = "1. Review\n2. Publish\n\nWhich one first?"
+        // The screen starts after the list: its first row is the question with no message mark, so the reading is
+        // clipped and has no choices.
+        val full = screen("claude", whole, 80).lines()
+        val q = full.indexOfFirst { it.contains("Which one first?") }
+        val cut = (listOf(full[q]) + full.drop(q + 1)).joinToString("\n")
+        val part = checkNotNull(TextQuestion.onScreen(cut, "claude"))
+        assertEquals("Which one first?", part.question)
+        assertTrue("the list is off the screen, so the reading has no choices", part.choices.isEmpty())
+        assertTrue("the top of the message is off the screen", part.clipped)
+        vm.prose.note(server.id, pane(), part, null)
+        assertEquals(1, vm.prose.open().size)
+        runBlocking { vm.prose.logged(server.id, pane(), listOf(TextItem("m1", whole)), emptyMap(), 0) }
+        assertEquals("one card for the two readings", 1, vm.prose.open().size)
+        assertEquals(listOf("Review", "Publish"), vm.prose.open().single().question.choices.map { it.label })
+    }
+
+    /** The same words over a different list are another question: the two cards stay. */
+    @Test fun theSameWordsOverADifferentListStayTwoCards() = away(listOf(pane())) { vm, _, _ ->
+        val first = "Which one first?\n\n1. Review\n2. Publish"
+        val second = "Which one first?\n\n1. Delete\n2. Publish"
+        val part = checkNotNull(TextQuestion.onScreen(screen("claude", first, 80), "claude"))
+        assertEquals(listOf("Review", "Publish"), part.choices.map { it.label })
+        vm.prose.note(server.id, pane(), part, null)
+        runBlocking { vm.prose.logged(server.id, pane(), listOf(TextItem("m1", second)), emptyMap(), 0) }
+        assertEquals(2, vm.prose.open().size)
+    }
+
+    /** A question that truly has no list stays its own card beside a reading that has one. */
+    @Test fun aQuestionWithNoListStaysItsOwnCard() = away(listOf(pane())) { vm, _, _ ->
+        val listless = "Which one first?"
+        val listed = "Which one first?\n\n1. Review\n2. Publish"
+        val part = checkNotNull(TextQuestion.onScreen(screen("claude", listless, 80), "claude"))
+        assertTrue(part.choices.isEmpty())
+        assertFalse("the whole message is on the screen", part.clipped)
+        vm.prose.note(server.id, pane(), part, null)
+        runBlocking { vm.prose.logged(server.id, pane(), listOf(TextItem("m1", listed)), emptyMap(), 0) }
+        assertEquals(2, vm.prose.open().size)
+    }
 }
