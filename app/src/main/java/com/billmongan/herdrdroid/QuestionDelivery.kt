@@ -56,6 +56,9 @@ private class QuestionDelivery(
     val lane = target.server to id
     private var laneMs = 0L
     var reason = "The question changed. Your answers are still on this phone."
+    private val logged = LoggedAsk(plan.ask.steps.map { step ->
+        LoggedQuestion(step.header, step.question, step.multi, step.options.map { it.label }, step.options.map { it.note.orEmpty() })
+    })
     private val titles = original.shownParts().tabs.map { it.title }
     private fun same(): Boolean = active() && vm.run { target.isCurrent(h) } &&
         (vm.logQuestionState(target.server, id, "claude") as? LogQuestionState.Open)?.question == plan.ask &&
@@ -89,7 +92,8 @@ private class QuestionDelivery(
                 if (!same()) throw CardChanged()
                 h.claudeAnswerBatch(id, target.connection, permit, screen.guard, screen.p,
                     ticks, pick, op.answer?.singleOrNull()?.takeIf { op.typed },
-                    next = screen.p.multi && op.to == op.at + 1, submit = op.submit, raw = screen.raw)
+                    next = screen.p.multi && op.to == op.at + 1, submit = op.submit, raw = screen.raw,
+                    ask = logged, before = plan.ask.steps.getOrNull(op.at)?.visibleTicks(screen.p))
             } finally { vm.writeGate.finish(lane, permit) }
         } finally { release() }
     }
@@ -104,15 +108,14 @@ private class QuestionDelivery(
         } else if (op.answer == null) return move(screen, op)
         val step = plan.ask.steps.getOrNull(op.at)
         val labels = step?.options.orEmpty().map { it.label }
-        val ticks = if (step?.multi == true && !op.typed) labels.indices.associate { it + 1 to (labels[it] in op.answer.orEmpty()) } else emptyMap()
+        val previous = plan.confirmed[op.at].orEmpty()
+        val ticks = if (step?.multi == true && !op.typed) step.changes(previous, op.answer.orEmpty()) else emptyMap()
         val pick = if (step?.multi == false && !op.typed) labels.indexOf(op.answer?.single()) + 1 else null
         if (pick == 0) return false
-        if (ticks.isNotEmpty()) {
-            val rows = step?.liveChoices(screen.p) ?: return false
-            val checked = screen.p.tickState().ticks
-            if (rows.any { it.keys !in checked }) return false
-            val before = rows.mapIndexedNotNull { i, row -> labels[i].takeIf { checked[row.keys] == true } }
-            if (before != plan.confirmed[op.at].orEmpty()) return false
+        if (step?.multi == true && !op.typed) {
+            val visible = step.visibleTicks(screen.p) ?: return false
+            if (visible.any { (i, value) -> value != (labels[i-1] in previous) }) return false
+            if (ticks.isEmpty() && op.at == op.to) return true
         }
         val result = guarded(screen, op, ticks, pick)
         if (result == null) {
@@ -127,7 +130,8 @@ private class QuestionDelivery(
         }
         if (op.submit) return true
         if (!same() || !result.proof.containsAll(ticks.keys) || pick != null && pick !in result.proof) return false
-        val after = detectPrompt(sanitizeStyledLivePaneText(result.viewport), true, "claude") ?: return false
+        val viewport = sanitizeStyledLivePaneText(result.viewport)
+        val after = ClaudeCompactAsk.card(viewport, logged) ?: detectPrompt(viewport, true, "claude") ?: return false
         return matches(after, op.to)
     }
 
@@ -167,7 +171,8 @@ private class QuestionDelivery(
         val step = plan.ask.steps[op.at]
         for ((i, wanted) in ticks) {
             val c = step.liveChoices(p)?.getOrNull(i-1) ?: return false
-            if (p.tickState().ticks[c.keys] == wanted) continue
+            val checked = p.tickState().ticks[c.keys] ?: return false
+            if (checked == wanted) continue
             if (!once(p, AnswerAct.Pick(c))) return false
             p = read(op.at)?.p ?: return false
             if (p.tickState().ticks[c.keys] != wanted) return false

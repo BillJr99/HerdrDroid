@@ -142,3 +142,16 @@ internal class AnswerPlan(val ask: StructuredQuestion, val binding: List<Any?>, 
         drawn = remote
     }
 }
+
+/** Hidden rows have no known value. Never infer an unchecked box from missing text. */
+internal fun StructuredStep.visibleTicks(p: Prompt): Map<Int, Boolean>? {
+    val rows = liveChoices(p) ?: return null
+    val visible = p.tickState().ticks
+    return rows.mapIndexedNotNull { i, row -> visible[row.keys]?.let { i + 1 to it } }.toMap()
+}
+
+internal fun StructuredStep.changes(before: List<String>, wanted: List<String>) =
+    options.mapIndexedNotNull { i, option ->
+        val checked = option.label in wanted
+        if (checked == (option.label in before)) null else i + 1 to checked
+    }.toMap()
