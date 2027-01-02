@@ -275,6 +275,19 @@ class Point4DeliverPartialBatch(CoverageRig):
 
 
 class Point5ProseQuestions(CoverageRig):
+    def test_quoted_survey_inside_an_update_is_not_an_ask(self):
+        pane = self.pane("q", "claude", "done")
+        item = """- HerdrDroid: Claude's "How is Claude doing this session?" survey will no longer count as a question waiting for you. I've read that fix and it's right. It still needs a full test run before it merges."""
+        update = "● Two updates. - The build passed.\n" + item
+        self.assertIsNone(self.a.question(pane, update, worker=True))
+        self.assertIsNone(self.a._last_question_sentence(item))
+
+    def test_closing_question_keeps_the_quoted_words(self):
+        pane = self.pane("q", "claude", "done")
+        ask = 'Should I hide the "How is Claude doing this session?" survey?'
+        self.assertEqual(ask, self.a.question(pane, "● " + ask, worker=True)["question"])
+
+
     def test_prose_question_up_to_1000_chars_and_trailing_sentence(self):
         p = self.pane("q", "claude", "done")
         # Trailing sentence after '?'
