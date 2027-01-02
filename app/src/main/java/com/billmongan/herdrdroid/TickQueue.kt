@@ -40,6 +40,8 @@ internal class TickQueue<A>(
 
     fun add(edit: TickEdit<A>) {
         if (failure != null || writing?.submit == true) return
+        // 2.3.24: a second tap on the pending Next or Submit does nothing. It neither cancels nor queues twice.
+        if (edit.submit && edits.any { it.submit && it.key == edit.key }) return
         val old = edits.lastOrNull { it !== writing && it.key == edit.key }
         if (old != null) edits.remove(old)
         if (old == null || !edit.toggle && !edit.submit) {
