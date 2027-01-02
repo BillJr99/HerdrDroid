@@ -860,7 +860,7 @@ class ProseQuestions2233Test {
 
     // ---- 2.3.24: the same question asked again is the same question ----
 
-    /** Bill's log: one question four times, alone and under a lead-in, with an advice notice and a "!" line between. */
+    /** the user's log: one question four times, alone and under a lead-in, with an advice notice and a "!" line between. */
     private val calibre = "Would you like me to change those three wrong authors to \"Unknown\" in Calibre?"
     private val calibreLead = "One question is still open. $calibre"
 
