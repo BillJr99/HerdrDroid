@@ -54,6 +54,7 @@ import com.billmongan.herdrdroid.questions.ADVICE_OFF
 import com.billmongan.herdrdroid.questions.QuestionAdvice
 import com.billmongan.herdrdroid.questions.inertLine
 import com.billmongan.herdrdroid.questions.onCard
+import com.billmongan.herdrdroid.questions.ownRecommendation
 import com.billmongan.herdrdroid.questions.questionAdvice
 import com.billmongan.herdrdroid.questions.questionNote
 import com.billmongan.herdrdroid.questions.recommendedOf
@@ -231,7 +232,13 @@ internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>,
         }
         Column(Modifier.fillMaxWidth().polite()) {
             showNote()
-            Text("Agent recommends: ${inertLine(other.withoutRecommendation())}", color = Palette.Muted, fontSize = 13.sp)
+            val display = other.withoutRecommendation()
+            if (onSend == null) {
+                Text("Agent recommends: ${inertLine(display)}", color = Palette.Muted, fontSize = 13.sp)
+            } else {
+                Text("Agent recommends: ${inertLine(display)}", color = Palette.Green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                SendRecommended(display, !sending, card to other, onSend)
+            }
         }
         return
     }
@@ -263,8 +270,9 @@ internal fun SendRecommended(answer: String, enabled: Boolean, identity: Any, on
  * ticks or words to fill in has none, and an answer that also allows what comes later is tapped on its own.
  */
 internal fun recommendedOption(p: Prompt, advice: QuestionAdvice?): Choice? {
-    val label = advice?.answers?.singleOrNull() ?: return null
     if (addsUp(p)) return null
+    if (advice == null && (p.terminalReview || p.clipped || p.topOffScreen || p.recoveredClippedApproval || p.unreadQuestion)) return null
+    val label = (advice ?: ownRecommendation(p))?.answers?.singleOrNull() ?: return null
     return p.choices.singleOrNull { it.label == label }?.takeUnless {
         it.approvalScope() == ApprovalScope.STANDING || isTypedAnswerChoice(it.label) || cardChoiceBlockedReason(p, it) != null || approveAllAsk(p, it) != null
     }

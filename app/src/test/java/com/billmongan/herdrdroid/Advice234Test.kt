@@ -413,7 +413,7 @@ class Advice234Test {
             WithQuestionAdvice(vm, a.server.id, "p1") { PromptCard(checkNotNull(entry(a).prompt), "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {}) }
             ApprovalForm(vm, "chat", vm.waiting.open(), 1900.dp)
         } }
-        rule.onAllNodesWithTag("send-recommended").assertCountEquals(0)
+        rule.onNodeWithTag("send-recommended").assertTextContains("Send recommended: Approve both")
         for (tag in listOf("question-advice", "ask-advice")) rule.onAllNodesWithTag(tag).assertCountEquals(0)
         // One is set, and no pane of it is there: both cards say so.
         rule.runOnUiThread { vm.coordinatorSync.files[a.server.id] = CoordinatorFile(name = "gone") }
