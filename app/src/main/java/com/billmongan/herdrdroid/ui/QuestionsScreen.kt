@@ -475,6 +475,17 @@ internal fun TypedAnswerDialog(t: TypedAnswer, submitted: Boolean, sending: Bool
     )
 }
 
+/** Bind a Claude preview to this visit only if the same pane and occupant are still connected. */
+private fun QuestionEntry.forNavigation(vm: AppViewModel?): QuestionEntry {
+    val p = prompt ?: return this
+    if (vm == null || target != null || state != EntryState.READY || source.pane.agent != "claude" ||
+        !p.claudeAsk || p.readingQuestion || !com.billmongan.herdrdroid.herdr.QuestionPills.tappable(source.pane.agent, p) ||
+        !com.billmongan.herdrdroid.herdr.hasStableOccupant(source.pane)) return this
+    val live = vm.questionTargetFor(source) ?: return this
+    if (source.connection != null && source.connection !== live.connection) return this
+    return copy(target = live)
+}
+
 /** The list itself, grouped by server; stateless, for the tests. */
 @Composable
 internal fun QuestionsList(
@@ -650,7 +661,7 @@ internal fun QuestionsList(
                             Text("Checking this question…", color = Palette.Muted, fontSize = 13.sp)
                         }
                     }
-                } else KeepGuard { w.entry.let { e -> entryScope(e.source.serverId, e.source.pane.id) {
+                } else KeepGuard { w.entry.forNavigation(vm).let { e -> entryScope(e.source.serverId, e.source.pane.id) {
                     QuestionEntryCard(e, now, sending(e), ticks = e.prompt?.let { ticks(e, it) },
                         cardScreen = cachedCard(e)?.takeIf { it.prompt == e.prompt }?.screen,
                         whole = remember(e.prompt, e.state, e.readAt, now) { whole(e) }, policyProposer = policyProposer, policyCard = policyCard, scanningTallAsk = scanningTallAsk(e),
@@ -951,7 +962,10 @@ internal fun QuestionEntryCard(
                 }
                 else -> {
                     // 2.2.13: always the whole question; a long one scrolls inside the card (CardBody).
-                    val stepHandler = onStep?.takeIf { com.billmongan.herdrdroid.herdr.QuestionPills.tappable(pane.agent, p) }
+                    val stepHandler = onStep?.takeIf {
+                        (pane.agent != "claude" || e.target != null) &&
+                            com.billmongan.herdrdroid.herdr.QuestionPills.tappable(pane.agent, p)
+                    }
                     QuestionNavigation(vm, e.source.serverId, pane, p,
                         sending || !ticks?.sending.isNullOrEmpty() || ticks?.submit != null,
                         stepHandler, e.target as? AppViewModel.CardTarget, logged) { stepHandler ->
