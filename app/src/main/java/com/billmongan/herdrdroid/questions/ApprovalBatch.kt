@@ -59,7 +59,12 @@ internal const val ASK_NO_CODE_WAY = "Nothing was decided. The queue on this com
  * lists are read again. A changed request cancels a frozen confirmation. A code is used for one call and kept nowhere. Nothing
  * here is saved.
  */
-internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: WaitingOnYou) {
+internal class ApprovalBatch(
+    private val vm: AppViewModel,
+    private val waiting: WaitingOnYou,
+    private val phoneAnswer: suspend (String, List<AskAnswer>, (String) -> Unit) -> Map<String, String>? =
+        { server, group, taken -> vm.phones.answer(server, group, taken) },
+) {
     /** By row key, which has the digest in it: another text under the same id has no choice. */
     private val picks = mutableStateMapOf<String, AskPick>()
     // A batch mark is the explicit answer itself. A missing pick never implies a denial.
@@ -76,8 +81,25 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     })
 
     fun sendMarked(place: String, rows: List<AskRow>, shown: Selection) {
-        if (busy || pending.isNotEmpty() || shown != selection(rows)) return
-        send(place, shown.answers)
+        if (vm.locked || !vm.inFront || busy || pending.isNotEmpty() || shown != selection(rows)) return
+        enqueue(place, shown.answers, phoneTap = true)
+    }
+
+    /** Keep the batch picker when several cards are waiting. Only a tap on this card may skip Send. */
+    fun singleTap(row: AskRow): Boolean {
+        if (!row.batchCode || row.item.toolId == null || waiting.open().singleOrNull()?.key != row.key) return false
+        val pair = vm.phones.pair(row.serverId) ?: return false
+        return pair.created > 0 && pair.tool == row.item.toolId
+    }
+
+    fun tap(place: String, row: AskRow, pick: AskPick, direct: Boolean) {
+        if (vm.locked || !vm.inFront || direct != singleTap(row)) return
+        if (direct && (busy || pending.isNotEmpty() || waiting.refusal(row, pick == AskPick.YES) != null)) return
+        choose(place, row, pick)
+        if (direct && pick == AskPick.YES) {
+            val rows = listOf(row)
+            sendMarked(place, rows, selection(rows))
+        }
     }
 
     /** Put off with Not now: one line until the page is opened again. */
@@ -110,6 +132,8 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
 
     fun locked() {
         active?.cancel()
+        confirming = emptyList()
+        phoneNotes.clear()
         forgetDigits()
         next.clear()
         sending.clear()
@@ -122,9 +146,14 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         phase = Phase.Choosing
     }
 
-    /** Why the last code was not taken. */
-    var codeNote by mutableStateOf<String?>(null)
+    var confirming by mutableStateOf<List<AskAnswer>>(emptyList())
         private set
+    private val phoneNotes = mutableMapOf<String, String>()
+    private var notice by mutableStateOf<String?>(null)
+    /** A failed phone prompt belongs only to the server now asking for a code. */
+    var codeNote: String?
+        get() = notice ?: pending.firstOrNull()?.let { phoneNotes[it.row.serverId] }
+        private set(value) { notice = value }
     /** 2.3.2: the code half typed, by the server it is for, so a turn of the phone keeps it. Memory only. */
     private var typed by mutableStateOf("" to "")
     fun digits(server: String): String = typed.second.takeIf { typed.first == server }.orEmpty()
@@ -255,7 +284,9 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     }
 
     /** Sends [answers], each once. Where a server wants a code, they wait in [pending] for it, with those that wait already. */
-    fun send(place: String, answers: List<AskAnswer>) {
+    fun send(place: String, answers: List<AskAnswer>) = enqueue(place, answers, phoneTap = false)
+
+    private fun enqueue(place: String, answers: List<AskAnswer>, phoneTap: Boolean) {
         if (frozen) return
         val go = answers.filter { it.row.noteKey !in sending }
         if (go.isEmpty()) return
@@ -266,17 +297,24 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         // Answering a request again takes the place of what was said of it before.
         results.removeAll { old -> go.any { it.row.noteKey == old.row.noteKey } }
         next.add(go)
-        if (!busy) sendNext()
+        if (!busy) sendNext(phoneTap)
     }
 
-    private fun sendNext() {
+    private fun sendNext(phoneTap: Boolean = false) {
         val chosen = next.removeFirstOrNull() ?: return
+        if (pending.isEmpty()) phoneNotes.clear()
         run(chosen) {
             // One that is given again with the same choice, or another, is not in it twice.
             transition(pending.filter { old -> chosen.none { it.row.noteKey == old.row.noteKey } })
             val answers = fit(chosen)
             if (answers.isEmpty()) return@run
-            val came = coroutineScope { answers.groupBy { it.row.serverId }.map { (server, some) -> async { sendTo(server, some) } }.awaitAll() }.flatten().associateBy { it.row.key }
+            val groups = answers.groupBy { it.row.serverId }
+            // Android can show one biometric prompt at a time. A queued retry never gets the tap.
+            val replied = if (phoneTap) groups.flatMap { (server, some) ->
+                if (some.any { it.approve }) sendByPhone(server, some) else sendTo(server, some)
+            } else coroutineScope { groups.map { (server, some) -> async { sendTo(server, some) } }.awaitAll() }.flatten()
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val came = replied.associateBy { it.row.key }
             // In the order of the list, whichever server was first.
             keep(answers.mapNotNull { came[it.row.key] })
             transition(pending + answers.filter { it.row.key !in came })
@@ -285,11 +323,28 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         }
     }
 
+    private suspend fun sendByPhone(server: String, answers: List<AskAnswer>): List<AskResult> {
+        if (vm.locked || !vm.inFront || gone != null || leaving != null) return emptyList()
+        val accepted = mutableSetOf<String>()
+        confirming = answers
+        val result = try {
+            phoneAnswer(server, answers) { accepted += it }
+        } catch (e: PhoneFallback) {
+            e.message?.let { phoneNotes[server] = it }
+            null
+        } finally {
+            confirming = emptyList()
+        } ?: return emptyList()
+        // An uncertain write is a result. Never offer the same batch for automatic resubmission.
+        return answers.map { AskResult(it.row, it.approve, result[it.row.key] ?: ASK_UNSURE, it.row.key in accepted) }
+    }
+
     /** [code] for the first server that waits for one, sent once with all of its answers. */
     fun code(code: String) {
         val server = pending.firstOrNull()?.row?.serverId ?: return
         if (busy || !Regex("[0-9]{6}").matches(code)) return
         val some = pending.filter { it.row.serverId == server }
+        phoneNotes.remove(server)
         codeNote = null
         forgetDigits()
         checkingCode = code

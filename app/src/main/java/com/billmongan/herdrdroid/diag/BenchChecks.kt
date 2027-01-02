@@ -74,8 +74,12 @@ val benchChecks: List<BenchCheck> = listOf(
     ),
     BenchCheck(
         "B04", "Approval allow and deny", "Chat",
-        "Trigger an approval. Tap Allow once and confirm the action continues. Trigger another approval, tap Deny and confirm it stops.",
-        "Allow reaches the agent once; Deny reaches the agent once.",
+        "Try Allow and Deny on harmless requests. Pair two test servers in Plugins > Approval code. Test each pair. " +
+            "Try a routine tap and an override. Cancel a fingerprint prompt and check the code box. " +
+            "Switch servers during a prompt, lock the app and the phone, then try a changed card under a held finger. " +
+            "On a test device change fingerprint enrollment and check the fallback. Remove one server and test the other.",
+        "Each decision reaches only its own server once. Cancellation, changed cards and locks send nothing. " +
+            "A new fingerprint requires setup again. The other server still works.",
         pendingPreloaded = true,
     ),
     BenchCheck(

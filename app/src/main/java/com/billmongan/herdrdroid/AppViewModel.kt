@@ -927,6 +927,7 @@ class AppViewModel internal constructor(
     private var drawerShown by mutableStateOf(false)
     /** 2.2.33: approval queues and unsent messages. Before `init`, which starts its reads. */
     internal val waiting by lazy { com.billmongan.herdrdroid.questions.WaitingOnYou(this) }
+    internal val phones by lazy { com.billmongan.herdrdroid.questions.PhoneApprovals(this) }
     /** 2.2.33: finished agents whose message ends with a question ([ProseQuestions]). */
     internal val prose by lazy { ProseQuestions(this) }
     /** The app is in front (the screens' own loops read nothing while it isn't, 1.4.0). */
@@ -1051,6 +1052,7 @@ class AppViewModel internal constructor(
     }
 
     fun deleteServer(server: Server) {
+        phones.remove(server.id)
         // Its kept chats go with it, from memory and from the phone (1.2.9).
         transcriptCache.keys.filter { it.startsWith("${server.id}|") }.forEach(::dropCached)
         deletedServers += server.id

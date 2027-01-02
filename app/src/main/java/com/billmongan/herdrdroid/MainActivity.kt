@@ -294,6 +294,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        vm.phones.host = java.lang.ref.WeakReference(this)
         // M2: a doze or background pause is not a main-thread freeze.
         CrashReport.onWake()
         vm.onForeground(HandsFreeService.active && HandsFreeService.command === handsFreeCommand)
@@ -302,6 +303,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStop() {
+        if (vm.phones.host?.get() === this) vm.phones.host = null
         CrashReport.onSleep()
         vm.onBackground()
         super.onStop()

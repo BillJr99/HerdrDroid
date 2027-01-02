@@ -995,6 +995,12 @@ fi
 
 ### Approval code
 
+To enable phone approvals, open **Plugins > Approval code** on Android 9 or later. Under the server name, tap **Set up phone approvals**, name this phone, enter your current code and confirm with a strong biometric such as a fingerprint. Tap **Test** to check both keys. If the connection drops during confirmation, tap **Check setup**.
+
+On a single paired card, tap **Approve**. For several cards, mark your choices and tap **Send**. Each server checks its own group. An override prompts for that server’s fingerprint check. Cancel to use a six-digit code instead. If the clocks differ by more than two minutes, correct the time and review the requests again.
+
+Use **Remove** before deleting a server. If the server is offline, finish revocation over SSH as shown on screen. Pair again after a restore or a change to fingerprint enrollment. The phone keeps the two signing keys in Android Keystore. The authenticator key stays on the server.
+
 Version 1.2.0 of **Approval queue** and **Approval code** supports [phone approvals](docs/approval-code.md#phone-approval-contract-version-1). Pair each server separately. The bundled queue treats every approval as an override, so it requires a strong biometric check or your six-digit code. A queue with a trusted policy can also allow a tap for routine requests.
 
 A server can ask for a 6-digit code from your authenticator app before it takes an approval, and **Run as me** always does. Both need the **Approval code** plugin. **Plugins > Approval code** shows for each server whether a code is set up, with the **Run as me** switch. A server has these lines when it has the plugin or a code tool of its own, or when **Run as me** is turned on. A turn of the phone keeps a half-typed code, in memory only.

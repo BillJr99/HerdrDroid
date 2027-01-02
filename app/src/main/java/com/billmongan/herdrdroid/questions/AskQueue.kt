@@ -24,6 +24,8 @@ internal data class AskItem(
     val command: String, val cut: Boolean, val summary: String, val reason: String, val undo: Undo,
     /** A part of [command] is hidden, so nobody can judge it from here: never approved in the app. */
     val masked: Boolean = false,
+    val toolId: String? = null,
+    val overrideRequired: Boolean = true,
 )
 
 /** How a request that is no longer open ended: its [status], and [by] whom it was decided ("app", "telegram", "shell"). */
@@ -33,7 +35,7 @@ internal data class AskDecided(val status: String, val by: String) {
 
 /** A read of the queue: its open requests, how the others ended, and the server's clock (seconds). */
 internal data class AskList(val now: Long, val items: List<AskItem>, val decided: Map<String, AskDecided> = emptyMap(),
-    val batchCode: Boolean = false, val expired: Set<String> = emptySet())
+    val batchCode: Boolean = false, val expired: Set<String> = emptySet(), val toolId: String? = null)
 
 private val ASK_ID = Regex("""[A-Za-z0-9][A-Za-z0-9._-]{0,63}""")
 private val ASK_DIGEST = Regex("""[0-9a-fA-F]{16,128}""")
@@ -52,6 +54,7 @@ private fun askItem(o: JSONObject): AskItem? {
         o.text("host"), o.text("cwd"), o.text("command"), cut, o.text("summary").trim(), o.text("reason").trim(),
         when (o.text("undo")) { "yes" -> Undo.YES; "no" -> Undo.NO; else -> Undo.UNKNOWN },
         masked = o.has("masked") && o.opt("masked") != false,
+        overrideRequired = o.opt("override") != false,
     )
 }
 
@@ -60,8 +63,12 @@ internal fun parseAskList(json: String): AskList? = runCatching {
     val o = JSONObject(json.trim())
     val items = o.getJSONArray("items")
     val all = (0 until items.length()).mapNotNull(items::optJSONObject)
-    if (o.optInt("v") != 1) null else AskList(o.getLong("now"), all.mapNotNull(::askItem).distinctBy { it.id },
-        all.filter { it.text("status") !in setOf("", "open", "expired") }.associate { it.text("id") to AskDecided(it.text("status"), it.text("decided_by")) },
+    val tool = (o.opt("tool_id") as? String)?.takeIf {
+        o.opt("answer_signed") == 1 && o.opt("batch_code") == true && it.matches(Regex("[0-9a-f]{32}"))
+    }
+    if (o.optInt("v") != 1) null else AskList(o.getLong("now"), all.mapNotNull { askItem(it)?.copy(toolId = tool) }.distinctBy { it.id },
+        toolId = tool,
+        decided = all.filter { it.text("status") !in setOf("", "open", "expired") }.associate { it.text("id") to AskDecided(it.text("status"), it.text("decided_by")) },
         batchCode = o.opt("batch_code") == true,
         expired = all.filter { it.text("status") == "expired" }.map { it.text("id") }.toSet())
 }.getOrNull()
