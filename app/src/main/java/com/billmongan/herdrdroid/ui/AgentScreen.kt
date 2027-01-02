@@ -249,7 +249,9 @@ private fun TrackChatCards(vm: AppViewModel, paneId: String, question: String?, 
     val draftServer = vm.current?.id
     val cardKey = cardLineKey(draftServer, paneId)
     val cardLineTick = vm.waiting.cardLine.tick
-    LaunchedEffect(cardKey, settled, question) {
+    // A half-drawn dialog and a complete composer can both have no question.
+    val exitRead = if (settled && question == null && vm.waiting.cardLine.awaitingDialogExit(cardKey)) vm.paneTextAt else 0L
+    LaunchedEffect(cardKey, settled, question, exitRead) {
         if (settled || question != null) vm.fileCardDialog(paneId, question, System.currentTimeMillis())
     }
     val heldCards = com.billmongan.herdrdroid.proseCards(paneId,

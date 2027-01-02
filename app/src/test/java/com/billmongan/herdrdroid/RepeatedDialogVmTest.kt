@@ -57,6 +57,32 @@ class RepeatedDialogVmTest {
         assertFalse(vm.confirmCardTap("fixture", "p1", old.identity, old.generation))
     }
 
+    @Test fun aReceiptStillNeedsALiveComposerBeforeWithdrawal() = fixture {
+        val key = cardLineKey("fixture", "p1")
+        val feed = vm.waiting.cardLine
+        val card = question()
+        val drawn = checkNotNull(feed.line(key).shown())
+        var released = 0
+        feed.dialogSent(key, drawn.identity) { released++ }
+        vm.recordPaneRead(capture("receipt"), "p1")
+        vm.paneReadProblem = "Read timed out"
+        assertFalse(vm.fileCardDialog("p1", null, 1))
+        vm.paneReadProblem = null
+        for (partial in listOf("", "Preparing a reply", capture("question").lines().take(4).joinToString("\n"))) {
+            vm.recordPaneRead(partial, "p1")
+            assertFalse(vm.fileCardDialog("p1", null, 2))
+        }
+        vm.recordPaneRead(capture("question"), "p1")
+        vm.fileCardDialog("p1", card.question, System.currentTimeMillis())
+        assertEquals(0, released)
+        assertEquals(drawn, feed.line(key).shown())
+
+        vm.recordPaneRead(capture("receipt"), "p1")
+        assertTrue(vm.fileCardDialog("p1", null, 3))
+        assertEquals(1, released)
+        assertNull(feed.line(key).shown())
+    }
+
     @Test fun aGapWithoutAReceiptDoesNotSendAgain() = fixture {
         val first = question()
         failAfterSend = true

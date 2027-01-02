@@ -25,10 +25,20 @@ internal fun cardLineKey(serverId: String?, paneId: String): String = "$serverId
 internal fun cardIdentity(paneId: String, question: String): String =
     "$paneId|${com.billmongan.herdrdroid.questions.cardQuestionKey(question)}"
 
-/** Files the live dialog [question] of [paneId]; a null question withdraws it. */
+/** A missing parse during a redraw cannot release a confirmed dialog's duplicate-send guard. */
 internal fun AppViewModel.fileCardDialog(paneId: String, question: String?, since: Long,
-    exact: Boolean = true, title: String = ""): Boolean =
-    waiting.cardLine.fileDialog(cardLineKey(current?.id, paneId), paneId, question, since, exact, title)
+    exact: Boolean = true, title: String = ""): Boolean {
+    val key = cardLineKey(current?.id, paneId)
+    val feed = waiting.cardLine
+    if (question == null && feed.awaitingDialogExit(key)) {
+        val target = paneTextTarget ?: return false
+        if (paneReadProblem != null || paneTextPane != paneId || target.pane.id != paneId ||
+            !target.isCurrent(target.client) || target.pane.scrollOffset != 0 || target.pane.agent != "claude" ||
+            !com.billmongan.herdrdroid.herdr.claudeComposerConfirmedEmpty(paneText) ||
+            com.billmongan.herdrdroid.herdr.hasRealDialogSignal(paneText, "claude")) return false
+    }
+    return feed.fileDialog(key, paneId, question, since, exact, title)
+}
 
 /**
  * Files the question in the agent's own message. It waits until it is answered, you write something newer in

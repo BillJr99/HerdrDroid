@@ -42,7 +42,7 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
 
     private val lines = LinkedHashMap<String, CardLine>()
     private val dialogIds = HashMap<String, String>()
-    private val confirmedDialogs = HashMap<String, () -> Unit>()
+    private val confirmedDialogs = androidx.compose.runtime.mutableStateMapOf<String, () -> Unit>()
     private val chatIds = HashMap<String, MutableSet<String>>()
     private val approvals = HashMap<String, MutableSet<String>>()
 
@@ -219,6 +219,8 @@ class CardLineFeed(private val clock: () -> Long = System::currentTimeMillis) {
 
     fun unsent(card: CardItem): String =
         listOfNotNull(card.draft.takeIf { it.isNotEmpty() }, card.pick).distinct().joinToString("\n")
+
+    internal fun awaitingDialogExit(lineKey: String) = lineKey in confirmedDialogs
 
     /** A receipt alone may precede a redraw. Wait for this dialog to leave the live screen too. */
     internal fun dialogSent(lineKey: String, id: String, onGone: () -> Unit) {
