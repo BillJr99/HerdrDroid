@@ -88,7 +88,12 @@ internal class Backgrounder(private val agent: String?, private val port: Port, 
             if (port.blocked(screen)) return Outcome.BLOCKED
             if (port.done(screen)) return Outcome.DONE
             val step = backgroundStep(agent, screen)
-            if (limits.immediate && step == null && presses == 0) return Outcome.TIMED_OUT
+            if (limits.immediate) {
+                if (step == null && presses == 0) return Outcome.TIMED_OUT
+                // Only Agy's confirmation calls for a second key. Never arm twice.
+                if (presses > 0 && step != BackgroundStep.AGY_CONFIRM && step != pressedStep) continue
+                if (step == BackgroundStep.AGY_ARM && presses > 0) continue
+            }
             if (step == null) { pressedAt = -1; pressedStep = null; continue }
             // Agy's first press only shows its confirmation when a command runs: at most once in 6 reads.
             if (step == BackgroundStep.AGY_ARM && read - armedAt < 6) continue
@@ -511,19 +516,12 @@ internal fun backgroundSupport(agent: String?, agentName: String, manual: Boolea
     else -> "$agentName has no key that moves a running task to the background, so this waits until it is ready."
 }
 
-/**
- * 2.2.18: whether a greyed (agent-queued) message offers Send immediately at all. Agents with no key that sends a
- * queued message sooner (Codex, whose working-turn messages are already delivered by its steering Enter, and the
- * rest of [backgroundSupport]'s last group) do not show the item; OpenCode keeps it with their reason.
- */
-/**
- * 2.2.18: what Send immediately does, under the item. Claude: its own Ctrl+Enter sends the queue into the running
- * turn (after a confirmation); the others: the background key, pressed until the message goes.
- */
+/** What Send immediately tries after the user confirms. Only Claude advertises a separate queue key. */
 internal fun sendImmediatelyNote(agent: String?): String =
     if (ruleAgent(agent) == "claude") "Moves the running command to the background if possible, then uses Claude's send-now key"
     else "Tries to move the running command to the background"
 
+/** Codex steers on entry. OpenCode shows why its queued message must wait. */
 internal fun sendImmediatelyOffered(agent: String?): Boolean = ruleAgent(agent) in setOf("claude", "grok", "agy", "opencode", "muse")
 
 /** True when [screen] shows [agent] running a command in the foreground that Ctrl+B can move (agy: its confirmation). */
