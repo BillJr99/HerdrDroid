@@ -4,6 +4,7 @@ Install **Coordinator recommendations** on the server from the Plugins page. Her
 the worker when it loads the plugin. The coordinator can then suggest answers while your
 phone is off. By default you decide what to send.
 
+Update the plugin to 1.7.4 on the Plugins page so an ordinary word no longer hides a command and only a real secret value in a command is masked.
 Update the plugin to 1.7.2 on the Plugins page for the retry-after-two fix, the spacing-stable question identity and the outcome record.
 Update the plugin to 1.6.0 on the Plugins page for the event-driven notice, the busy card and the permission recommendations and automatic-answer settings below.
 Use HerdrDroid 2.3.23 or later with 1.6.0 for the busy coordinator line and the final Submit answers page. You decide whether to submit unless you enable automatic answers to questions.

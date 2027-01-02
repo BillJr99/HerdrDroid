@@ -58,7 +58,9 @@ class AdviceQuestion231Test {
         val cut = adviceForPrompt("a", pane, permission.copy(topOffScreen = true)).single()
         assertTrue("says not complete", "not complete" in cut.question)
         val masked = adviceForPrompt("a", pane, permission.copy(approvalIdentity = "login --password abc")).single()
-        assertEquals("Permission required\nthe command is masked", masked.question)
+        assertEquals("Permission required\nlogin --password •••", masked.question)
+        val word = adviceForPrompt("a", pane, permission.copy(approvalIdentity = "git push origin main && gh pr create --title \"Freeze _layouts and pin the ical job\"")).single()
+        assertTrue("a word alone keeps the command", "pin the ical job" in word.question)
         assertTrue("a hash says nothing", adviceForPrompt("a", pane, permission.copy(approvalIdentity = "a".repeat(64))).isEmpty())
         assertTrue(adviceForPrompt("a", pane, permission.copy(openCodePermission = false, approvalIdentity = null)).isEmpty())
     }
@@ -111,5 +113,28 @@ class AdviceQuestion231Test {
         assertEquals(2, qs.size)
         assertEquals(listOf("Red", "Blue"), qs.first().options)
         assertTrue(qs.last().options.isEmpty())
+    }
+
+    @Test fun sharedCommandMaskingTable() {
+        val file = listOf(java.io.File("../plugins/advice/tests/masking-commands.json"),
+            java.io.File("plugins/advice/tests/masking-commands.json")).first { it.exists() }
+        val table = org.json.JSONObject(file.readText())
+        fun item(command: String) = AskItem("1", "a".repeat(64), 0, 0, "p", "t", "a", "", "/w", command, false, "", "", Undo.UNKNOWN)
+        val whole = table.getJSONArray("whole")
+        for (i in 0 until whole.length()) {
+            val command = whole.getString(i)
+            val shown = shareableCommand(item(command))
+            assertFalse("a word alone hid: $command", shown.masked)
+            assertEquals(command, shown.command)
+        }
+        val hide = table.getJSONArray("hide")
+        for (i in 0 until hide.length()) {
+            val row = hide.getJSONObject(i)
+            val command = row.getString("command")
+            val shown = shareableCommand(item(command))
+            assertTrue("secret value not masked: $command", shown.masked)
+            assertFalse("secret leaked: $command", row.getString("value") in shown.command)
+            assertTrue("rest of command missing: $command", row.getString("keep") in shown.command)
+        }
     }
 }

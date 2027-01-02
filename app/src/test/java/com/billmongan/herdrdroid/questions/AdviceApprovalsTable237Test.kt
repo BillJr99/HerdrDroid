@@ -56,20 +56,22 @@ class AdviceApprovalsTable237Test {
         assertTrue("whole text is not sent", long !in line)
     }
 
-    @Test fun `a masked command is replaced`() {
-        // Step 2 gap 2: ask with "the command is masked", never the text.
+    @Test fun `a masked command keeps the rest`() {
+        // Step 2 gap 2 (2.3.24): hide only the value; a server-masked row travels as it came.
         val batch = requestNotice(target, listOf(row("q1", command = "deploy --token s3cret", masked = true)))
         val line = checkNotNull(batch).notice.lines().single { it.startsWith("{") }
-        assertTrue("masked command replaced", "the command is masked" in line)
+        assertTrue("masked command value is hidden", "deploy --token " in line)
         assertTrue("secret never reaches the notice", "s3cret" !in line)
+        assertTrue("masked flag stays true", "\"masked\":true" in line)
     }
 
-    @Test fun `a secret word in the command is replaced`() {
+    @Test fun `a secret value in the command keeps the rest`() {
         // Step 2 gap 2: same rule as masked, both sides.
         val batch = requestNotice(target, listOf(row("q1", command = "login --password hunter2")))
         val line = checkNotNull(batch).notice.lines().single { it.startsWith("{") }
-        assertTrue("secret command replaced", "the command is masked" in line)
+        assertTrue("secret command value is hidden", "login --password " in line)
         assertTrue("secret never reaches the notice", "hunter2" !in line)
+        assertTrue("masked flag is set", "\"masked\":true" in line)
     }
 
     @Test fun `a cut row keeps its flag`() {

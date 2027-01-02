@@ -56,18 +56,18 @@ class ApprovalsTable(unittest.TestCase):
         self.assertTrue(got["cut"])
         self.assertTrue(got["command"] and ("x" * 9000).startswith(got["command"]))
 
-    def test_masked_command_is_replaced(self):
-        # Step 2 gap 2: ask with "the command is masked", never the text.
+    def test_masked_command_keeps_the_rest(self):
+        # Step 2 gap 2 (2.3.24): hide only the value, keep the rest of the command.
         got = a.request(row(command="deploy --token s3cret", masked=True))
         self.assertIsNotNone(got)
-        self.assertEqual(got["command"], "the command is masked")
+        self.assertEqual(got["command"], "deploy --token •••")
         self.assertTrue(got["masked"])
 
-    def test_secret_word_in_command_is_replaced(self):
+    def test_secret_word_in_command_keeps_the_rest(self):
         # Step 2 gap 2, same rule on both sides.
         got = a.request(row(command="login --password hunter2"))
         self.assertIsNotNone(got)
-        self.assertEqual(got["command"], "the command is masked")
+        self.assertEqual(got["command"], "login --password •••")
         self.assertTrue(got["masked"])
 
     def test_cut_flag_survives(self):
