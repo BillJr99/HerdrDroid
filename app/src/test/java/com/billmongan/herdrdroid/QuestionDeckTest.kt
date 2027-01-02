@@ -338,4 +338,20 @@ class QuestionDeckTest {
         rule.setContent { QuestionDeck(vm) }
         rule.onNodeWithText("skipped", substring = true).assertExists()
     }
+
+    @Test fun sendRecommendedOnTheFirstMarksOnlyTheFirstAndDoesNotSend() = rig { tool, _ ->
+        tool.page = tool.list("""{"id":"QN-00000001","digest":"${"a".repeat(64)}","state":"open","created":1,"expires":200,
+            "pane":"p1","private":false,"questions":[
+            {"header":"One","text":"First?","options":[{"label":"A","description":""},{"label":"B","description":""}],"multi":false,"free_text":false,"recommended":"A","recommended_reason":"first"},
+            {"header":"Two","text":"Second?","options":[{"label":"C","description":""},{"label":"D","description":""}],"multi":false,"free_text":false,"recommended":"C","recommended_reason":"second"}]}""")
+        load(tool)
+        rule.setContent { QuestionDeck(vm) }
+        rule.onAllNodesWithTag("send-recommended")[0].performClick()
+        val row = deck.visible().single()
+        val draft = deck.drafts[row.identity]
+        assertEquals(setOf("A"), draft?.picks?.get(0))
+        assertTrue(draft?.picks?.get(1).isNullOrEmpty())
+        assertTrue(tool.calls.none { "'answer'" in it })
+        rule.onNodeWithText("Question 1 chosen", substring = true).assertExists()
+    }
 }
