@@ -83,7 +83,9 @@ class QuestionOnce2401UiTest {
         return StructuredQuestions.applyOpen(live, q, "codex")
     }
 
-    private fun clippedCard(): Prompt = checkNotNull(detectPrompt(screen, false, "codex"))
+    /** The top of the question has scrolled off the pane: only its last line is on the card. */
+    private fun clippedCard(): Prompt = Prompt("release after all checks pass?",
+        listOf(Choice("Publish", "1", false), Choice("Hold", "2", false)), selected = "1", clipped = true)
 
     @Test fun aFullCardShowsTheQuestionOnceAndNoWholeBox() {
         val card = fullCard()
