@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.herdr.Pane
 import com.billmongan.herdrdroid.herdr.Status
 import com.billmongan.herdrdroid.store.Server
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -17,6 +18,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class PaneCount0102Test {
+    @get:Rule(order = OUTERMOST_RULE) val idleMainLooper = IdleMainLooperRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     private fun server(id: String) = Server(id = id, name = id, host = "localhost", port = 22,
@@ -56,7 +58,8 @@ class PaneCount0102Test {
         vm.current = here
         vm.panes = panes()
         // A watched or switched-away server keeps its list in serverPanes, probes excepted.
-        vm.serverPanes = mapOf(there.id to panes())
+        val field = AppViewModel::class.java.getDeclaredField("serverPanes").apply { isAccessible = true }
+        field.set(vm, mapOf(there.id to panes()))
         val states = vm.serverStates().associateBy { it.server.id }
         assertEquals(4, states[here.id]!!.sessions)
         assertEquals(4, states[there.id]!!.sessions)

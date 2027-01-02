@@ -12294,7 +12294,7 @@ class AppViewModel internal constructor(
         questionsFeed.poke()
     }
 
-    /** Each server's state for the drawer: reachable or not, how long ago it was seen, how many agents. */
+    /** Each server's state for the drawer: reachable or not, how long ago it was seen, how many listed panes. */
     data class ServerState(val server: Server, val reachable: Boolean?, val sessions: Int, val seenAt: Long?)
 
     fun serverStates(): List<ServerState> = servers.map { s ->
