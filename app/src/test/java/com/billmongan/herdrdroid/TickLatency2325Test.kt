@@ -81,7 +81,10 @@ class TickLatency2325Test {
                 f.drainWithTime { sim.tab == 1 || f.vm.tickCards.values.any { !it.active } }
                 assertEquals(f.sent.toString(), 1, sim.tab)
                 assertEquals(options.take(3), sim.checked.first().toList())
-                links.forEach { it.show("visible") }
+                links.forEach {
+                    it.show("visible")
+                    assertTrue("Visible commands ${it.commands}", it.commands in 1..58)
+                }
             } finally {
                 f.vm.clearForTest()
                 shadowOf(Looper.getMainLooper()).idle()
@@ -123,12 +126,15 @@ class TickLatency2325Test {
                 queue.add(TickEdit("next", want.actionRow, submit = true))
                 queue.drain()
                 if (link.timedOut) {
+                    assertEquals(1, link.commands)
                     assertTrue(sim.log.isEmpty())
                     assertNotNull(queue.failure)
                 } else {
                     assertEquals(1, sim.tab)
                     assertEquals(options.take(3), sim.checked[0].toList())
                     assertNull(queue.failure)
+                    assertTrue("Compact commands ${link.commands}", link.commands in 1..26)
+                    assertTrue("Retry delay ${link.backoff}", link.backoff <= 50)
                 }
                 link.show("compact")
             }

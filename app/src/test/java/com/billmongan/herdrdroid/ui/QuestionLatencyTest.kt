@@ -62,11 +62,18 @@ class QuestionLatencyTest {
         }
         val ask = StructuredQuestion("call", steps[0].question, steps[0].options, steps[0].multi, true, steps)
 
+        val visits = mutableListOf<Int>()
+        var replied = false
         rule.setContent {
             var remote by remember { mutableStateOf(card(0)) }
             val scope = rememberCoroutineScope()
             val step: (Int, QTab) -> Unit = { i, _ ->
-                scope.launch { delay(roundTrip); remote = card(i) }
+                visits.add(i)
+                scope.launch {
+                    delay(roundTrip)
+                    replied = true
+                    remote = card(i)
+                }
             }
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (waiting) QuestionEntryCard(QuestionEntry(source, EntryState.READY, 0, remote, Any()), 0, false,
@@ -87,7 +94,9 @@ class QuestionLatencyTest {
             if (rule.onAllNodesWithText("Choose a color", substring = true).fetchSemanticsNodes().isNotEmpty()) {
                 val elapsed = rule.mainClock.currentTime - tap
                 println("LATENCY rtt=$roundTrip waiting=$waiting kind=$kind ms=$elapsed")
-                check(elapsed <= 100) { "LATENCY rtt=$roundTrip waiting=$waiting kind=$kind ms=$elapsed" }
+                check(visits == listOf(1)) { "Expected one step to question two, got $visits" }
+                check(!replied) { "Navigation waited for the remote question" }
+                check(elapsed < 100) { "LATENCY rtt=$roundTrip waiting=$waiting kind=$kind ms=$elapsed" }
                 return
             }
         }

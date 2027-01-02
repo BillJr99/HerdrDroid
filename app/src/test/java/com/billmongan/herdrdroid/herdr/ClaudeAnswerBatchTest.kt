@@ -19,6 +19,7 @@ class ClaudeAnswerBatchTest {
         proc.outputStream.bufferedWriter().use { it.write(fake + "\n" + CLAUDE_ANSWER_BATCH) }
         val out = proc.inputStream.bufferedReader().readText()
         assertEquals(out, 0, proc.waitFor())
+        assertEquals("Expected one batch receipt", 1, out.lineSequence().count { it.startsWith(CLAUDE_BATCH_MARK) })
         return JSONObject(out.substringAfterLast(CLAUDE_BATCH_MARK))
     }
 
@@ -30,7 +31,10 @@ class ClaudeAnswerBatchTest {
             assertEquals("[1,2,3]", result.getJSONArray("proof").toString())
             assertEquals(9, result.getInt("keys")) // 3 spaces, 5 down arrows, Enter
             assertTrue(result.getLong("herdrMs") > 0)
-            if (ms == 50) assertTrue(result.getLong("elapsedMs") + 300 < 2000)
+            // Allow one guard read and one batch at 300 ms each, plus the collection window.
+            val total = result.getLong("elapsedMs") + 2 * 300 + 120
+            val ceiling = when (ms) { 50 -> 2000; 150 -> 2700; else -> 4000 }
+            assertTrue("Checks and Next took $total ms at $ms ms redraw", total < ceiling)
         }
     }
 
@@ -60,6 +64,7 @@ class ClaudeAnswerBatchTest {
         proc.outputStream.bufferedWriter().use { it.write(playback + "\n" + CLAUDE_ANSWER_BATCH) }
         val out = proc.inputStream.bufferedReader().readText()
         assertEquals(out, 0, proc.waitFor())
+        assertEquals("Expected one batch receipt", 1, out.lineSequence().count { it.startsWith(CLAUDE_BATCH_MARK) })
         return JSONObject(out.substringAfterLast(CLAUDE_BATCH_MARK))
     }
 
@@ -83,6 +88,8 @@ class ClaudeAnswerBatchTest {
             timing("submit", ms, submit)
             assertTrue(submit.toString(), submit.getBoolean("ok"))
             assertEquals(1, submit.getInt("keys"))
+            val total = submit.getLong("elapsedMs") + 2 * 300 + 100
+            assertTrue("Submit took $total ms at $ms ms redraw", total < 2000)
         }
     }
 
