@@ -1011,6 +1011,8 @@ A server can ask for a 6-digit code from your authenticator app before it takes 
 
 The code tool is part of the [Approval code plugin](plugins/approval-code/README.md). [docs/approval-code.md](docs/approval-code.md) has its commands and replies. The QR code is drawn with [ZXing](https://github.com/zxing/zxing) (Apache 2.0).
 
+The [proposed phone approval contract](docs/approval-code.md#proposed-phone-approval-contract-version-1) describes routine taps, biometric checks for overrides and the fallback to a typed code. This is a specification for review. The feature is not available yet.
+
 ### Approval queue
 
 An agent that needs your yes files a request in an approval queue and goes on with other work. The request is a card under **Waiting on you**. If the same pane already asks you to approve that command, you see it once. A menu that mentions the command leaves the request visible. A server that has no queue can install the **Approval queue** plugin. A server's own queue stays. Once the Approval code plugin has a code set up, every answer needs a code, also in a terminal. The [plugin's README](plugins/approval-queue/README.md) says how an agent files a request, and what the queue does not stop.
