@@ -68,7 +68,7 @@ class QuestionCardsUiTest {
         assertTrue(sent)
     }
 
-    @Test fun sendingTheRecommendationFillsEveryQuestionThatHasNone() {
+    @Test fun sendRecommendedOnTheFirstMarksOnlyTheFirst() {
         val item = QuestionItem("QN-0123abcd", "0".repeat(64), "w9:p1", "w9:t1", "helper", "", false,
             1, 2, "open", listOf(
                 QuestionPrompt("One", "First?", listOf(QuestionOption("A", ""), QuestionOption("B", "")),
@@ -77,7 +77,13 @@ class QuestionCardsUiTest {
                     multi = false, freeText = false, default = null, recommended = listOf("C"), recommendedReason = "second")),
             emptyList(), null, delivered = false, acked = false, private = false)
         val filled = QuestionDraft().withRecommendations(item, 0)
-        assertEquals(listOf("A", "C"), filled.answers(item)?.map { it.label })
+        assertEquals(listOf("A"), filled.picks[0]?.toList())
+        assertTrue(filled.picks[1].isNullOrEmpty())
+        // The second is still open, so nothing is sent.
+        assertNull(filled.answers(item))
+        // A draft the user already made on the second counts as answered, so the set can send.
+        val both = filled.copy(picks = filled.picks + (1 to setOf("C")))
+        assertEquals(listOf("A", "C"), both.answers(item)?.map { it.label })
     }
 
     @Test fun sendingTheRecommendationClearsASkipOnThatQuestion() {

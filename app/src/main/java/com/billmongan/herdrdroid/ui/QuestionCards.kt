@@ -176,17 +176,12 @@ internal fun QuestionDefaulted(item: QuestionItem) {
         color = Palette.Ink, fontSize = 13.sp, modifier = Modifier.testTag("question-defaulted-${item.id}"))
 }
 
-/** The draft with the recommended option(s) filled for [index] and for every other open question that has one. */
+/** The draft with the recommended option(s) filled for [index] alone; the other questions are left as they are. */
 internal fun QuestionDraft.withRecommendations(item: QuestionItem, index: Int): QuestionDraft {
-    var d = this
-    item.questions.forEachIndexed { i, q ->
-        if (q.recommended.isEmpty()) return@forEachIndexed
-        if (i == index || d.unanswered(item, i)) {
-            d = d.copy(picks = d.picks + (i to q.recommended.toSet()), texts = if (!q.multi) d.texts - i else d.texts,
-                skipped = if (i == index) d.skipped - i else d.skipped)
-        }
-    }
-    return d
+    val q = item.questions[index]
+    if (q.recommended.isEmpty()) return this
+    return copy(picks = picks + (index to q.recommended.toSet()),
+        texts = if (!q.multi) texts - index else texts, skipped = skipped - index)
 }
 
 /** Whether question [index] still has no answer and no skip. */
