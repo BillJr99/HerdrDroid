@@ -1468,6 +1468,11 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 ## Version history
 
+### 2.3.25
+
+- **Approval queue updates.** You can update the app’s Approval queue plugin even when the old version omits the request folder from its status report. Pending requests and answers stay in place.
+- **One card per question.** When the choices scroll off the screen, the app keeps the question and its choices together on the same card.
+
 ### 2.3.24
 
 **Typed answers go out at once.** On a question card, typing your own answer and tapping Send puts the held card up and takes the keyboard down in the same frame. Every key is checked against the screen right away; a slow redraw waits only short backoffs, with the same total patience. Next and Submit keep their names while your ticks are sent, and a second tap no longer cancels them.

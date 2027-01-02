@@ -7,6 +7,7 @@ import com.billmongan.herdrdroid.IdleMainLooperRule
 import com.billmongan.herdrdroid.OUTERMOST_RULE
 import com.billmongan.herdrdroid.herdr.Backend
 import com.billmongan.herdrdroid.herdr.Herdr
+import com.billmongan.herdrdroid.herdr.shq
 import com.billmongan.herdrdroid.ui.PluginButton
 import com.billmongan.herdrdroid.ui.pluginButton
 import com.billmongan.herdrdroid.ui.pluginStateText
@@ -300,6 +301,80 @@ sys.exit(2)
         override fun close() {
             if (Files.isSymbolicLink(alias.toPath())) alias.delete()
             temp.deleteRecursively()
+        }
+    }
+
+    @Test fun allShippedCopiesUpdateInPlaceAndThenHaveNothingToReplace() {
+        val repo = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
+        val fixtures = File(repo, "app/src/test")
+        val archive = java.util.zip.GZIPInputStream(File(fixtures, "plugin-history.json.gz").inputStream())
+            .bufferedReader().use { JSONObject(it.readText()) }
+        val blobs = archive.getJSONObject("files")
+        val isolation = File(fixtures, "plugin-home.py").readText()
+        val program = shq(PluginSwitch.PYTHON_PROGRAM)
+        val isolated = shq(isolation + "\n" + PluginSwitch.PYTHON_PROGRAM)
+        for (p in AppPlugin.entries) {
+            val copies = archive.getJSONObject("plugins").getJSONArray(p.key)
+            val current = p.files.associateWith { File(repo, "${p.source}/$it").readText() }
+            val version = manifestVersion(current.getValue(p.manifest))!!
+            for (i in 0 until copies.length()) {
+                val copy = copies.getJSONArray(i)
+                val label = "${p.key} at ${copy.getString(0)}"
+                val hashes = copy.getJSONObject(1)
+                val old = hashes.keys().asSequence().associateWith { name ->
+                    check(File(name).name == name && name != "..")
+                    val hash = hashes.getString(name)
+                    val text = blobs.getString(hash)
+                    assertEquals(label, hash, sha256(text.toByteArray()))
+                    assertTrue("$label $name", ShippedPlugins.has(p, name, hash))
+                    text
+                }
+                if (p.files.all { old[it] == current[it] }) continue
+                RealHarness().use { h ->
+                    val root = File(h.home, p.home).apply { mkdirs() }
+                    for ((name, text) in old) File(root, name).apply { writeText(text); setExecutable(true) }
+                    val bin = File(h.home, ".local/bin").apply { mkdirs() }
+                    val requests = File(h.home, ".local/state/user-ask-queue").apply { mkdirs() }
+                    File(requests, "requests.json").writeText("""{"requests":{"sample":{"status":"open"}}}""")
+                    fun snapshot() = requests.listFiles()!!.associate { it.name to sha256(it.readBytes()) }
+                    val before = snapshot()
+                    for (link in p.links) {
+                        val target = File(root, link.file)
+                        if (target.isFile) Files.createSymbolicLink(File(bin, link.name).toPath(), target.toPath())
+                    }
+                    h.setRegistry(mapOf(p.id to Triple(root.path, true, old[p.manifest]?.let(::manifestVersion).orEmpty())))
+                    if (p.host == PluginHost.HERMES) {
+                        File(bin, "hermes").apply {
+                            writeText("""#!/bin/sh
+echo '[{"name":"herdr-bridge","version":"$version","status":"enabled"}]'
+""")
+                            setExecutable(true)
+                        }
+                    }
+                    val env = mapOf(
+                        "PATH" to "${bin.path}:/usr/local/bin:/usr/bin:/bin",
+                        "HERDR_PLUGIN_STATE_DIR" to File(h.home, "state").path,
+                        "HERDR_PLUGIN_CONFIG_DIR" to File(h.home, "config").path,
+                    )
+                    repeat(2) { pass ->
+                        val (id, sums) = h.stage(p, current)
+                        val cmd = PluginSwitch.switchCommand(h.herdr, p, id, sums, true, false, version, false)
+                        check(program in cmd)
+                        val (exit, out) = h.sh(cmd.replace(program, isolated), env)
+                        assertEquals("$label $out", 0, exit)
+                        val result = checkNotNull(PluginSwitch.parseResult(out)) { "$label $out" }
+                        assertTrue(label, result.getBoolean("ok"))
+                        if (pass == 1) assertEquals(label, "", result.getString("kept"))
+                        assertEquals(label, before, snapshot())
+                        for ((name, text) in current) assertEquals("$label $name", text, File(root, name).readText())
+                        for (link in p.links) {
+                            val slot = File(bin, link.name)
+                            assertEquals(label, File(root, link.file).toPath(), Files.readSymbolicLink(slot.toPath()))
+                            assertTrue(label, slot.canExecute())
+                        }
+                    }
+                }
+            }
         }
     }
 
