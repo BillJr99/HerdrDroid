@@ -220,4 +220,35 @@ class CardLineFeedTest {
         assertEquals("Second?", f.line(key).shown()!!.title)
         assertEquals(1, f.line(key).openableCount())
     }
+
+    @Test fun confirmedDialogMustLeaveBeforeTheSameWordsCanBeAnsweredAgain() {
+        val feed = feed()
+        feed.fileDialog(key, pane, "Which color?", since = 1)
+        val old = feed.line(key).shown()!!
+        assertTrue(feed.answer(key, old.identity, old.generation, pick = "blue"))
+        feed.fileDialog(key, pane, null, since = 2)
+        feed.fileDialog(key, pane, old.title, since = 3)
+        assertNull(feed.line(key).shown())
+        assertFalse(feed.answer(key, old.identity, old.generation, pick = "red"))
+        feed.sent(key, old.identity)
+        feed.fileDialog(key, pane, old.title, since = 4)
+        assertNull(feed.line(key).shown())
+        feed.fileDialog(key, pane, null, since = 5)
+        feed.fileDialog(key, pane, old.title, since = 6)
+        val fresh = checkNotNull(feed.line(key).shown())
+        assertEquals(6L, fresh.since)
+        assertNull(fresh.pick)
+        assertFalse(feed.answer(key, old.identity, old.generation, pick = "red"))
+        assertTrue(feed.answer(key, fresh.identity, fresh.generation, pick = "green"))
+    }
+
+    @Test fun retireNeverReusesTheGenerationOfAnOldTap() {
+        val feed = feed()
+        feed.fileDialog(key, pane, "Which color?", since = 1)
+        val old = feed.line(key).shown()!!
+        feed.fileDialog(key, pane, null, since = 2)
+        feed.retire(key, feed.line(key).item(old.identity)!!, true)
+        feed.fileDialog(key, pane, old.title, since = 3)
+        assertNull(feed.line(key).confirm(old.identity, old.generation))
+    }
 }
