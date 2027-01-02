@@ -165,6 +165,11 @@ internal class ProseQuestions(private val vm: AppViewModel) {
         fun back(why: String) {
             record(w, if (why == UNSURE) typed[w.key] ?: text else text, if (why == UNSURE) com.billmongan.herdrdroid.herdr.Arrival.UNCONFIRMED else com.billmongan.herdrdroid.herdr.Arrival.NOT_SENT)
             if (why == CHANGED) {
+                // 2.3.24: refused at the send's own last look, when [answered] had ended the card already. Nothing went, so it is back.
+                if (answeredMarks[w.key]?.let { it.mark == w.mark && it.text == text } == true) {
+                    answeredMarks.remove(w.key)
+                    if (held[w.key] == null) held[w.key] = w
+                }
                 if (pick == null && AnswerLog.plainAnswer(w.question.message, text)) {
                     val now = held[w.key]
                     if (now != null && now.pane.sameCardOccupant(w.pane)) {

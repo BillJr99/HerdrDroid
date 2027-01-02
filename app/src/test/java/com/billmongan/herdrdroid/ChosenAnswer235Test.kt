@@ -289,6 +289,10 @@ class ChosenAnswer235Test {
             settle { if (sent.isEmpty()) vm.notice == TEXT_QUESTION_NEW else side.typed.isNotEmpty() }
             side.onRead = null
             assertEquals("${side.server.id}: $then", sent, side.typed)
+            if (sent.isEmpty()) {
+                assertEquals("${side.server.id}: nothing went", TEXT_QUESTION_NEW, vm.notice)
+                assertTrue("${side.server.id}: its card stays", vm.prose.open().any { it.key == w.key })
+            }
             if (sent.isEmpty()) assertTrue(vm.prose.open().any { it.serverId == side.server.id && it.key != w.key && it.question.question == ask && it.question.choices.none { c -> c.label == "Review" } })
             settle { vm.notice == null }
         }
@@ -312,6 +316,8 @@ class ChosenAnswer235Test {
         tap(a, w, "Review")
         settle { vm.notice == TEXT_QUESTION_NEW }
         assertEquals(emptyList<String>(), a.typed)
+        assertEquals(TEXT_QUESTION_NEW, vm.notice)
+        assertTrue("its card stays, as nothing went", vm.prose.open().any { it.key == w.key })
         assertEquals(listOf("Delete", "Publish"), vm.prose.open().single { it.key != w.key }.question.choices.map { it.label })
         assertEquals("nothing is left in the message box", "", vm.composerDraft("p1"))
     }
