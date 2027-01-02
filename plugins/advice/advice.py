@@ -20,12 +20,15 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import private_panes
 
-VERSION = "1.7.6"
+VERSION = "1.7.7"
 #: Non-priority retries: first at once, second after 300 s, then every 600 s until a file, an answer or a
 #: clear reason ends the item.
 RETRY_AGAIN_S = 600
 #: The one reason a card can show for a question that cannot be asked anywhere.
 OWN_QUESTION = "the asker cannot advise itself"
+#: An option the asking agent marked itself. Advice already exists, so the worker asks for none.
+RECOMMENDED = re.compile(r"(?i)\(recommended\)")
+OWN_RECOMMENDATION = "the asker already marked its own recommendation"
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 STATE = HOME / ".local/state/herdr-advice"
 STARTUP = HOME / ".config/herdr/agent-startup.json"
@@ -1071,7 +1074,8 @@ def session_questions(p, screen_text="", *, why=None):
         # Point 9(c): cache by digest of the question itself (text, options, multi, agent, session, call_id).
         key = digest(json.dumps([p["pane_id"], ask, picks, multi, p["agent"], sid, call_id]))
         item = dict(id="P-" + key[:16], digest=key, pane=p["pane_id"], question=ask,
-                    options=picks, context=header, multi=multi, call_id=call_id)
+                    options=picks, context=header, multi=multi, call_id=call_id,
+                    recommended=any(RECOMMENDED.search(x) for x in picks))
         items.append(item)
     if not items:
         return None
@@ -1202,7 +1206,8 @@ def question(p, text, *, worker=False, why=None):
         ask = sentence
         picks, context = [], ""
         key = digest(json.dumps([p["pane_id"], qtext(ask)]))
-    item = dict(id="P-" + key[:16], digest=key, pane=p["pane_id"], question=ask, options=picks, context=context)
+    item = dict(id="P-" + key[:16], digest=key, pane=p["pane_id"], question=ask, options=picks, context=context,
+                recommended=any(RECOMMENDED.search(x) for x in picks))
     if restricted:
         item["restricted"] = True
     return item
@@ -2115,6 +2120,12 @@ class Worker:
                            invalid_name="invalid pane name", excluded_source="private pane", excluded_request="private pane")
         for item in list(self.requests.values()) + self.all_questions():
             key = digest(item["id"] + ":" + item["digest"])
+            if item.get("recommended") and lead and (
+                    lead["pane_id"] == item["pane"] or lead["tab"] in (item["pane"], item.get("tab"))):
+                # The coordinator's own marked choice wins: no advice request. Another agent's marked question still
+                # goes to the coordinator, whose view wins over that agent's mark.
+                self.reasons[key] = OWN_RECOMMENDATION
+                continue
             if "question" not in item:
                 why = "list_failed" if self.list_error else request_exclusion(item, panes, cfg, setup)
                 if why:
@@ -2239,9 +2250,10 @@ class Worker:
                    if self.stuck.get(key) and not self.stuck[key].get("asked")
                    and now - self.stuck[key]["since"] >= stall_wait(self.stuck[key])]
         # Point 1 & 8: lead's own questions skip lead at once (0 s); lead in a menu for another item fails over at 10 s
-        # and every eligible subscription adviser (including busy stand-ins) counts.
-        allow_busy_standin = lead_in_menu and (bool(own_of_lead) or bool(stalled)
-                                               or any(self.stuck.get(k, {}).get("asked") for k in pending))
+        # and every eligible subscription adviser (including busy stand-ins) counts. The coordinator's own request goes
+        # to the stand-in at once also while it works in its turn, not only while it sits in its own menu.
+        allow_busy_standin = bool(own_of_lead) or (lead_in_menu and (bool(stalled)
+                                               or any(self.stuck.get(k, {}).get("asked") for k in pending)))
         choices = list(advisors(panes, doc, holds, mode, allow_busy_standin=allow_busy_standin))
         if lead_in_menu:
             # The coordinator's own open question: a stand-in takes it, otherwise the card says why nothing will come.

@@ -3,6 +3,8 @@ package com.billmongan.herdrdroid.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -224,7 +226,7 @@ internal fun AdviceNote(note: @Composable () -> String?, tag: String, again: (()
 
 /** After the controls, so a late reply does not push them down. */
 @Composable
-internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>, agentPick: String? = null, note: (@Composable () -> String?)? = null, onSend: (() -> Unit)? = null, sending: Boolean = false, card: Any? = null) {
+internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>, agentPick: String? = null, note: (@Composable () -> String?)? = null, onSend: (() -> Unit)? = null, sending: Boolean = false, card: Any? = null, agentReason: String? = null) {
     if (advice == null) {
         val source = LocalQuestionAdvice.current
         val showNote: @Composable () -> Unit = {
@@ -245,6 +247,7 @@ internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>,
                 Text("Agent recommends: ${inertLine(display)}", color = Palette.Green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 SendRecommended(display, !sending, card to other, onSend)
             }
+            if (!agentReason.isNullOrBlank()) ScrollableReason(agentReason, "question-agent-reason")
         }
         return
     }
@@ -259,6 +262,15 @@ internal fun QuestionAdviceLines(advice: QuestionAdvice?, choices: List<String>,
             Text("Agent recommends: $option", color = Palette.Muted, fontSize = 13.sp)
         }
         if (onSend != null) SendRecommended(display, !sending, advice, onSend)
+    }
+}
+
+/** The asking agent's reason for its own recommendation, whole and scrollable, so a long one never grows the card without end. */
+@Composable
+internal fun ScrollableReason(text: String, tag: String, most: Int = 6) {
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxWidth().heightIn(max = with(LocalDensity.current) { (18 * most).sp.toDp() }).scrollMark(scroll).verticalScroll(scroll)) {
+        Text(inertLine(text), color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().polite().testTag(tag))
     }
 }
 

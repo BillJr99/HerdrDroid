@@ -45,6 +45,9 @@ internal data class QuestionPrompt(
     val multi: Boolean,
     val freeText: Boolean,
     val default: String?,
+    /** The asking agent's own advice: one label, or a list when [multi]. Advice only, never an answer. */
+    val recommended: List<String> = emptyList(),
+    val recommendedReason: String? = null,
 )
 
 /** One recorded answer: an option label, typed text, or an explicit skip. */
@@ -125,8 +128,15 @@ private fun prompt(o: JSONObject): QuestionPrompt? {
     val free = o.optBoolean("free_text", false)
     val default = o.text("default").takeIf { it.isNotEmpty() }
     if (default != null && labels.none { it.first == default }) return null
+    val recommended = when (val value = o.opt("recommended")) {
+        null, org.json.JSONObject.NULL -> emptyList<String>()
+        is String -> listOf(value)
+        is org.json.JSONArray -> List(value.length()) { value.opt(it) as? String ?: return null }
+        else -> return null
+    }.filter { label -> labels.any { it.first == label } }.distinct()
+    val reason = o.optString("recommended_reason").ifEmpty { null }
     return QuestionPrompt(o.text("header"), o.text("text"), labels.map { QuestionOption(it.first, it.second) },
-        multi, free, default)
+        multi, free, default, recommended, reason)
 }
 
 private fun answer(o: JSONObject): QuestionAnswer = QuestionAnswer(

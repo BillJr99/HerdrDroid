@@ -4,6 +4,7 @@ Install **Coordinator recommendations** on the server from the Plugins page. Her
 the worker when it loads the plugin. The coordinator can then suggest answers while your
 phone is off. By default you decide what to send.
 
+Update the plugin to 1.7.7 on the Plugins page so the coordinator's own approval request goes to the stand-in adviser at once, and a question that already carries the asker's own recommendation asks for no advice.
 Update the plugin to 1.7.6 on the Plugins page so the previous coordinator can advise on the coordinator's own question. A question quoted in a progress update no longer opens a card or requests advice. A closing question can still include a quotation.
 Update the plugin to 1.7.4 on the Plugins page so an ordinary word no longer hides a command and only a real secret value in a command is masked.
 Update the plugin to 1.7.3 on the Plugins page so a question mark inside a web address is not read as a question.

@@ -29,6 +29,18 @@ class QuestionQueueTest {
         assertEquals("qn|server|${q.id}|${q.digest}", questionIdentity("server", q))
     }
 
+    @Test fun theAgentsOwnRecommendationTravelsWithTheQuestion() {
+        val json = item().replace("\"default\":null",
+            "\"default\":null,\"recommended\":\"Yes\",\"recommended_reason\":\"It is the safe way.\"")
+        val q = parseQuestionList(json)!!.items.single().questions.single()
+        assertEquals(listOf("Yes"), q.recommended)
+        assertEquals("It is the safe way.", q.recommendedReason)
+        // A question without the fields stays valid and carries no recommendation.
+        val plain = parseQuestionList(item())!!.items.single().questions.single()
+        assertEquals(emptyList<String>(), plain.recommended)
+        assertNull(plain.recommendedReason)
+    }
+
     @Test fun aDefaultedItemKeepsItsChoicesOutOfTheAnswers() {
         val json = item(state = "defaulted").replace("\"answers\":[]",
             "\"answers\":[],\"default_choices\":[{\"question\":0,\"label\":\"No\"}],\"note\":\"No answer from the user.\",\"is_user_answer\":false")

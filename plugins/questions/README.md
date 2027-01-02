@@ -57,7 +57,9 @@ screen or without an SSH login.
       "options": [{"label": "A", "description": "The first way."}],
       "multi": false,
       "free_text": true,
-      "default": null
+      "default": null,
+      "recommended": "A",
+      "recommended_reason": "The first way is the one this card is about."
     }
   ]
 }
@@ -67,6 +69,16 @@ One to four questions. Each has a header, text, one to eight options with a labe
 number may be chosen, whether typed text is allowed, and a default option label or null. A label may not contain the words
 `Approve`, `Deny`, `Allow` or `Not now`: a question is not an approval. `holds_work` says the asking agent cannot go
 on until this is answered.
+
+`recommended` is the asking agent's own advice: one option label, or a list of labels when `multi` is true.
+`recommended_reason` is up to 400 characters. Both are optional, and a file without them stays valid. They are advice
+only: they are never an answer and never become a default on their own. The card shows them at once, and the user still
+chooses.
+
+An agent asks and goes on. It writes the question file, runs `user-question ask --file F`, and gets the id at once. It
+notes the id on the card it is working on, does other work, reads the answer with `user-question show ID`, and
+acknowledges that it arrived with `user-question ack ID`. `holds_work` is right only when the agent cannot take its next
+step until the user answers; with it false the agent keeps working and reads the answer when it comes.
 
 ## The stored question
 

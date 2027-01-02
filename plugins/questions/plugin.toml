@@ -1,6 +1,6 @@
 id = "herdrdroid.questions"
 name = "Questions"
-version = "1.0.1"
+version = "1.0.2"
 runs = "herdr"
 description = "Files a question in a queue the app shows, and takes the user's answer back."
 min_herdr_version = "0.9.5"
@@ -17,15 +17,15 @@ check = "info"
 
 [[files]]
 path = "user-question"
-sha256 = "5ce57a8733adbd502c2fe42943a6b5c0b76f6bd6114d722fcbd522e555f9e0b3"
+sha256 = "20c6ec3eb7699013846d71c14cf8843ff73f8e82d50a80c8801e60e427912b39"
 
 [[files]]
 path = "herdr-plugin.toml"
-sha256 = "115b732259c8aeaaf143143eafc68e7529ae21de4e74f26e83ed02d4aa24cdf5"
+sha256 = "028687d984ba566e41226e8609b37faddbf7a7bf66b53ae44e37a1c2a13b85b2"
 
 [[files]]
 path = "README.md"
-sha256 = "9f99f0e59fdc3d78a69b56fc9ce4575e5837ae47460130a27ef2751abc679779"
+sha256 = "32db6b66f3f709c021231ed0d5b18bf3cdbeaae32c0f50276704ceb00d9f8534"
 
 [[files]]
 path = "delivery.py"

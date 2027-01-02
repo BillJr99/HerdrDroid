@@ -1,6 +1,7 @@
 package com.billmongan.herdrdroid.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,10 +16,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,9 +104,11 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
     val draft = queue.drafts[row.identity] ?: QuestionDraft()
     var note by remember(row.identity) { mutableStateOf("") }
     val busy = queue.busy(row)
+    val scroll = rememberScrollState()
+    val fieldY = remember { mutableStateMapOf<Int, Float>() }
     Surface(color = Palette.Card, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().testTag("question-card-${item.id}")) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.verticalScroll(scroll).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Question from ${item.agent.ifBlank { "an agent" }} on ${row.serverLabel}", color = Palette.Ink, fontSize = 15.sp)
             if (item.private) Text("(private)", color = Palette.Muted, fontSize = 12.sp)
             if (item.holdsWork && !item.defaulted) Text("This agent is waiting on this question.", color = Palette.OrangeInk, fontSize = 12.sp)
@@ -112,9 +118,29 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
                     Text(item.questions.first().text, color = Palette.Ink)
                     Text("Update the Questions plugin on this server to answer here.", color = Palette.OrangeInk)
                 }
-                else -> item.questions.forEachIndexed { i, q ->
-                    QuestionField(i, q, draft) { if (!busy) { queue.drafts[row.identity] = it; note = "" } }
-                }
+                else -> item.questions.forEachIndexed { i, q -> key(i) {
+                    Box(Modifier.onGloballyPositioned { fieldY[i] = it.positionInParent().y }) {
+                        QuestionField(i, q, draft,
+                            agentPick = q.recommended.joinToString(", ").ifEmpty { null }, agentReason = q.recommendedReason,
+                            onSendRecommended = if (q.recommended.isEmpty()) null else ({
+                                val filled = draft.withRecommendations(item, i)
+                                queue.drafts[row.identity] = filled
+                                val answers = filled.answers(item)
+                                if (answers == null) {
+                                    note = "Question ${i + 1} chosen. Answer the rest to send."
+                                    val next = item.questions.indices.firstOrNull { j -> j != i && filled.unanswered(item, j) } ?: -1
+                                    if (next >= 0) {
+                                        val y = fieldY[next]?.toInt() ?: 0
+                                        vm.viewModelScope.launch { scroll.animateScrollTo(y) }
+                                    }
+                                } else vm.viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                    vm.sendQuestionAnswer(row.serverId, item, answers)
+                                }
+                            }),
+                            sending = busy, card = row.identity,
+                            change = { if (!busy) { queue.drafts[row.identity] = it; note = "" } })
+                    }
+                } }
             }
             queue.warning(row.serverId)?.let { Text(it, color = Palette.OrangeInk, fontSize = 12.sp) }
             if (row.identity in queue.unconfirmed) Text("Answer unconfirmed. Check the question before trying again.",
@@ -150,8 +176,22 @@ internal fun QuestionDefaulted(item: QuestionItem) {
         color = Palette.Ink, fontSize = 13.sp, modifier = Modifier.testTag("question-defaulted-${item.id}"))
 }
 
+/** The draft with the recommended option(s) filled for [index] alone; the other questions are left as they are. */
+internal fun QuestionDraft.withRecommendations(item: QuestionItem, index: Int): QuestionDraft {
+    val q = item.questions[index]
+    if (q.recommended.isEmpty()) return this
+    return copy(picks = picks + (index to q.recommended.toSet()),
+        texts = if (!q.multi) texts - index else texts, skipped = skipped - index)
+}
+
+/** Whether question [index] still has no answer and no skip. */
+internal fun QuestionDraft.unanswered(item: QuestionItem, index: Int): Boolean =
+    picks[index].isNullOrEmpty() && texts[index].isNullOrBlank() && index !in skipped
+
 @Composable
-internal fun QuestionField(index: Int, q: QuestionPrompt, draft: QuestionDraft, change: (QuestionDraft) -> Unit) {
+internal fun QuestionField(index: Int, q: QuestionPrompt, draft: QuestionDraft,
+    agentPick: String? = null, agentReason: String? = null, onSendRecommended: (() -> Unit)? = null,
+    sending: Boolean = false, card: Any? = null, change: (QuestionDraft) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("question-field-$index")) {
         Text(q.header, color = Palette.Ink, fontSize = 14.sp)
         Text(q.text, color = Palette.Muted, fontSize = 13.sp)
@@ -167,7 +207,7 @@ internal fun QuestionField(index: Int, q: QuestionPrompt, draft: QuestionDraft, 
                     RadioButton(selected = option.label == draft.picks[index]?.singleOrNull(),
                         onClick = { change(draft.copy(picks = draft.picks + (index to setOf(option.label)), texts = draft.texts - index)) })
                 }
-                Text(option.label + if (option.label == q.default) " (recommended)" else "",
+                Text(option.label + if (option.label == q.default || option.label in q.recommended) " (recommended)" else "",
                     color = Palette.Ink, fontSize = 13.sp)
                 if (option.description.isNotBlank()) Text(" - " + option.description, color = Palette.Muted, fontSize = 12.sp)
             }
@@ -180,5 +220,7 @@ internal fun QuestionField(index: Int, q: QuestionPrompt, draft: QuestionDraft, 
             OutlinedButton(onClick = { change(draft.copy(skipped = if (index in draft.skipped) draft.skipped - index else draft.skipped + index)) },
                 modifier = Modifier.testTag("question-skip-$index")) { Text(if (index in draft.skipped) "Unskip" else "Skip") }
         }
+        if (agentPick != null) QuestionAdviceLines(advice = null, choices = q.options.map { it.label },
+            agentPick = agentPick, agentReason = agentReason, onSend = onSendRecommended, sending = sending, card = card)
     }
 }

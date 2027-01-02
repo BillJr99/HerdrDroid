@@ -375,8 +375,13 @@ def told(row, now):
         rows.append("     " + line(q["text"]))
         for o in q["options"]:
             rows.append("     - %s: %s" % (line(o["label"]), line(o["description"])))
-        if q["default"]:
+        if q.get("default"):
             rows.append("     default: %s" % line(q["default"]))
+        if q.get("recommended"):
+            want = q["recommended"] if isinstance(q["recommended"], list) else [q["recommended"]]
+            rows.append("     recommended: %s" % line(", ".join(want)))
+        if q.get("recommended_reason"):
+            rows.append("     recommendation: %s" % line(q["recommended_reason"]))
         if q["multi"]:
             rows.append("     choose any number")
         if q["free_text"]:
@@ -399,11 +404,16 @@ def text(value, what, limit=2000):
 
 
 def question(raw, where):
-    if not isinstance(raw, dict) or set(raw) - {"header", "text", "options", "multi", "free_text", "default"}:
+    if not isinstance(raw, dict) or set(raw) - {"header", "text", "options", "multi", "free_text", "default",
+                                               "recommended", "recommended_reason"}:
         raise Stop(USAGE, "%s is not a question" % where)
     options = raw.get("options")
     if not isinstance(options, list) or not 1 <= len(options) <= MAX_OPTIONS:
         raise Stop(USAGE, "%s needs 1 to %d options" % (where, MAX_OPTIONS))
+    for key in ("multi", "free_text"):
+        if not isinstance(raw.get(key, False), bool):
+            raise Stop(USAGE, "%s has a %s that is not true or false" % (where, key))
+    multi = raw.get("multi", False)
     seen, picked = set(), []
     for i, option in enumerate(options, 1):
         if not isinstance(option, dict) or set(option) - {"label", "description"}:
@@ -420,13 +430,28 @@ def question(raw, where):
     default = raw.get("default")
     if default is not None and (not isinstance(default, str) or default not in seen):
         raise Stop(USAGE, "%s names a default that is not one of its options" % where)
-    for key in ("multi", "free_text"):
-        if not isinstance(raw.get(key, False), bool):
-            raise Stop(USAGE, "%s has a %s that is not true or false" % (where, key))
+    recommended = raw.get("recommended")
+    if recommended is not None:
+        # One label as a string for any question, or a list of labels for a multi question.
+        if isinstance(recommended, str):
+            labels = [recommended]
+        elif isinstance(recommended, list) and multi:
+            labels = recommended
+        else:
+            raise Stop(USAGE, "%s has a recommended that is not one option label" % where)
+        if not labels or not all(isinstance(x, str) for x in labels):
+            raise Stop(USAGE, "%s has a recommended that is not an option label" % where)
+        if len(set(labels)) != len(labels) or any(x not in seen for x in labels):
+            raise Stop(USAGE, "%s names a recommended option that is not there" % where)
+        recommended = labels if multi else labels[0]
+    reason = raw.get("recommended_reason")
+    if reason is not None and (not isinstance(reason, str) or not reason.strip() or len(reason) > 400):
+        raise Stop(USAGE, "%s has a recommended_reason that is empty or too long" % where)
     return {"header": text(raw.get("header"), "%s header" % where),
             "text": text(raw.get("text"), "%s text" % where),
-            "options": picked, "multi": raw.get("multi", False),
-            "free_text": raw.get("free_text", False), "default": default}
+            "options": picked, "multi": multi,
+            "free_text": raw.get("free_text", False), "default": default,
+            "recommended": recommended, "recommended_reason": reason}
 
 
 def question_file(path):
@@ -550,7 +575,7 @@ def cards_ready(now):
 def hook_prompt(entry):
     if set(entry) - {"question", "header", "options", "multiSelect"}:
         raise ValueError("unsupported question")
-    options = []
+    options, recommended = [], []
     for option in entry["options"]:
         if set(option) - {"label", "description"}:
             raise ValueError("unsupported option")
@@ -558,10 +583,13 @@ def hook_prompt(entry):
         description = option.get("description", "")
         if label.endswith(" (Recommended)"):
             label = label.removesuffix(" (Recommended)")
-            description = ("Recommended. " + description).strip()
+            recommended.append(label)
         options.append(dict(label=label, description=description))
-    return question(dict(header=entry["header"], text=entry["question"], options=options,
-                         multi=entry.get("multiSelect", False), free_text=True), "question")
+    raw = dict(header=entry["header"], text=entry["question"], options=options,
+               multi=entry.get("multiSelect", False), free_text=True)
+    if recommended:
+        raw["recommended"] = recommended if entry.get("multiSelect") or len(recommended) > 1 else recommended[0]
+    return question(raw, "question")
 
 
 def question_hook(raw, now):
