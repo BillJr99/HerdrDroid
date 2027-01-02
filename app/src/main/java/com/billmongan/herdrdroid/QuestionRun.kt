@@ -103,7 +103,17 @@ internal class AnswerPlan(val ask: StructuredQuestion, val binding: List<Any?>, 
     }
 
     fun restore(index: Int): Boolean {
-        if (returned.isEmpty() || index !in ask.steps.indices) return false
+        if (returned.isEmpty()) return false
+        if (index == ask.steps.size && ask.steps.indices.all { !answers[it].isNullOrEmpty() }) {
+            // Recheck the review without pressing a key. Only submit() may enqueue Enter.
+            remote = index
+            drawn = index
+            returned = ""
+            confirmed = emptyMap()
+            queue = listOf(AnswerVisit(index, index))
+            return true
+        }
+        if (index !in ask.steps.indices) return false
         val answer = answers[index] ?: return false
         remote = index
         drawn = if (ask.steps[index].multi && index !in typed) index else index + 1

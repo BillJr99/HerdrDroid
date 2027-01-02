@@ -61,7 +61,7 @@ internal fun savedWords(saved: String): String = if (!saved.startsWith(PICKS)) s
     runCatching { JSONArray(saved.removePrefix(PICKS)).getString(1) }.getOrDefault("")
 
 internal fun returnedPicks(saved: String, ask: StructuredQuestion, binding: List<Any?>, at: Int): AnswerPlan? {
-    if (!saved.startsWith(PICKS) || at !in ask.steps.indices) return null
+    if (!saved.startsWith(PICKS) || at !in 0..ask.steps.size) return null
     return runCatching {
         val data = JSONArray(saved.removePrefix(PICKS))
         if (data.getString(0) != draftIdentity(ask, binding)) return null

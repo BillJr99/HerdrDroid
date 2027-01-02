@@ -103,6 +103,11 @@ private class QuestionDelivery(
         val start = SystemClock.elapsedRealtime()
         val screen = read(op.at) ?: return false
         val readMs = SystemClock.elapsedRealtime() - start
+        if (!op.submit && op.at == plan.ask.steps.size && op.to == op.at) {
+            if (!claudeReviewMatches(screen.p, plan.ask, plan.answers)) return false
+            plan.confirmed = plan.answers
+            return true
+        }
         if (op.submit) {
             if (plan.confirmed != plan.answers || !claudeReviewMatches(screen.p, plan.ask, plan.confirmed)) return false
         } else if (op.answer == null) return move(screen, op)
@@ -130,9 +135,11 @@ private class QuestionDelivery(
         }
         if (op.submit) return true
         if (!same() || !result.proof.containsAll(ticks.keys) || pick != null && pick !in result.proof) return false
-        val viewport = sanitizeStyledLivePaneText(result.viewport)
-        val after = ClaudeCompactAsk.card(viewport, logged) ?: detectPrompt(viewport, true, "claude") ?: return false
-        return matches(after, op.to)
+        val after = withContext(Dispatchers.Default) {
+            val viewport = sanitizeStyledLivePaneText(result.viewport)
+            ClaudeCompactAsk.card(viewport, logged) ?: detectPrompt(viewport, true, "claude")
+        } ?: return false
+        return same() && matches(after, op.to)
     }
 
     private suspend fun move(first: Screen, op: AnswerVisit): Boolean {

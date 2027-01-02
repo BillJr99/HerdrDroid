@@ -48,6 +48,8 @@ internal fun QuestionNavigation(
     val rows = stepLive?.liveChoices(live)
     val ready = log != null && index != null && rows != null && log.steps.map { it.header } ==
         tabs.filterNot { it.submit }.map { it.title } && tabs.lastOrNull()?.submit == true
+    val onReview = log != null && index == log.steps.size && tabs.lastOrNull()?.submit == true &&
+        tabs.dropLast(1).map { it.title } == log.steps.map { it.header }
     if (vm != null && target != null) {
         LaunchedEffect(lane, pane.namedSession) {
             KeyWorker.fetch({ vm.claudeDraftStore.get(lane.first, lane.second) }) { value ->
@@ -60,19 +62,21 @@ internal fun QuestionNavigation(
     }
     if (present == null && run.saved.isNotEmpty()) {
         val saved = run.saved
-        LaunchedEffect(saved, ready, log, identity, index) {
-            if (ready && log != null && index != null && run.plan == null && !run.driving) {
+        LaunchedEffect(saved, ready, onReview, log, identity, index) {
+            if ((ready || onReview) && log != null && index != null && run.plan == null && !run.driving) {
                 run.plan = returnedPicks(saved, log, identity, index)
             }
         }
         SelectionContainer { Text("Kept on this phone: " + savedWords(saved)) }
     }
     if (present != null && present.returned.isNotEmpty()) {
-        Text(present.returned)
+        val sameAsk = present.ask == log && present.binding.drop(1) == identity.drop(1)
+        Text(if (sameAsk) present.returned else "Earlier question: ${present.ask.question}")
         SelectionContainer { Text(present.words()) }
-        if (ready && vm != null && target != null && index != null &&
-            present.ask == log && present.binding.drop(1) == identity.drop(1) && index in present.answers) {
+        if (sameAsk && vm != null && target != null && index != null &&
+            (ready && index in present.answers || onReview && present.ask.steps.indices.all { !present.answers[it].isNullOrEmpty() })) {
             TextButton(onClick = {
+                if (run.plan !== present || run.driving || !confirmed()) return@TextButton
                 val restored = AnswerPlan(present.ask, identity, index)
                 restored.answers = present.answers
                 restored.confirmed = present.confirmed
@@ -83,6 +87,10 @@ internal fun QuestionNavigation(
                     vm.driveQuestions(run, target, live)
                 }
             }) { Text("Send again") }
+            if (onReview) {
+                QuestionBacktrackRow(live, busy, move, null)
+                return
+            }
         }
         content(move)
         return
