@@ -11,6 +11,25 @@ private val CLAUDE_STATUS_NOTICE = Regex(
         """\d+ MCP servers? failed · /mcp|◯ IDE connected(?: ⧉ In \S+)?)\s*$""",
 )
 
+// Optional session feedback can wrap between the title and the four shortcuts.
+private val SESSION_FEEDBACK = Regex(
+    """How is Claude doing this session\?(?:\s*\(optional\))?\s+""" +
+        """1[.:)]?\s+Bad[\s·│|]+2[.:)]?\s+Fine[\s·│|]+3[.:)]?\s+Good[\s·│|]+0[.:)]?\s+Dismiss"""
+)
+
+internal fun withoutClaudeSurvey(text: String): String {
+    if ("Dismiss" !in text) return text
+    val rows = text.split('\n')
+    val end = rows.indexOfLast { "Dismiss" in it && stripAnsi(it).trimEnd().endsWith("Dismiss") }
+    if (end < 0) return text
+    for (start in end downTo maxOf(0, end - 6)) {
+        if ("How" !in rows[start]) continue
+        val block = rows.subList(start, end + 1).joinToString(" ") { stripAnsi(it).trim() }
+        if (SESSION_FEEDBACK.matches(block)) return (rows.take(start) + rows.drop(end + 1)).joinToString("\n")
+    }
+    return text
+}
+
 /** [text] without Claude Code's status notices ([CLAUDE_STATUS_NOTICE]), matched without styling. */
 internal fun withoutClaudeStatusNotices(text: String): String {
     val rows = text.split("\n")

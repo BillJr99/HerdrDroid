@@ -212,7 +212,8 @@ class QuestionsFeed(
                     agg.update(sources())
                     agg.applyRead(s, r, token)
                     if (r != null) checking.remove(s.key)
-                    if (agg.entry(s.key)?.state == EntryState.ANSWERED) dropCached(s.key)
+                    val state = agg.entry(s.key)?.state
+                    if (state == EntryState.ANSWERED || state == EntryState.FEEDBACK) dropCached(s.key)
                     publish()
                 }
             }
