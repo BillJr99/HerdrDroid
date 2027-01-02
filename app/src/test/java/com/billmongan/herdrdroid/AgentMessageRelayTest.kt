@@ -660,6 +660,8 @@ class AgentMessageRelayTest {
         assertFalse(vm.approveCrossServer(approval))
         settle()
         assertEquals(listOf(prompt), destination.writes)
+        assertTrue(vm.crossServerCodes.waiting(done.id))
+        assertFalse(vm.notice.orEmpty().startsWith("Delivered to "))
         assertTrue("never herdr's own --force", destination.writes.none { "--force" in it })
         assertTrue(spent(busy))
         assertTrue(source.writes.isEmpty())

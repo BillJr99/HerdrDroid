@@ -716,7 +716,7 @@ private suspend fun AppViewModel.readOpenPane(paneId: String, forceLive: Boolean
                 StyledCardRead(cardOwner, text, com.billmongan.herdrdroid.herdr.sanitizeLivePaneText(liveViewport))
             else -> null
         }
-        recordPaneRead(text, paneId)
+        recordPaneRead(text, paneId, liveViewport ?: text)
         paneTextTarget = cardOwner?.takeIf { it.isCurrent(it.client) && (!requiresLive || useLive) && (!verifyPi || livePrompt != null) }
         codexSteeringTarget = paneTextTarget?.takeIf { codexSteeringProven }
         codexActivityTarget = paneTextTarget?.takeIf {

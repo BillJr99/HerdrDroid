@@ -234,7 +234,7 @@ internal fun claudeQueueRunning(screen: String) = claudeQueuedMessages(screen).i
  * 2.3.2: whether the queue on [screen] is Claude's own, right over its input box: only its spinner, with the tip or task
  * list under that, may stand between. A Queued row further up, or under a prompt that is not muted, is text in the chat.
  */
-private fun claudeQueueIsLive(screen: String): Boolean {
+internal fun claudeQueueIsLive(screen: String): Boolean {
     val raw = screen.replace("\r", "").split("\n")
     val rows = raw.map { stripAnsi(it).trimEnd() }
     val box = rows.indexOfLast { it.trimStart().startsWith("❯") }
@@ -418,3 +418,9 @@ internal fun claudeRemoveConfirmText(agentName: String) =
 internal fun removeQueuedInAgentOff(agent: String?, agentName: String): String? =
     if (agent.equals("claude", true)) null
     else "$agentName has no key the app has checked for taking one message out of its own queue. Use Terminal"
+
+/** A shortened row can be read in chat but cannot identify the input a key would affect. */
+internal fun claudeQueueComplete(rows: List<String>): Boolean = rows.isNotEmpty() && rows.none {
+    "(ctrl+o to expand)" in it || "[Pasted text" in it || it.trimEnd().endsWith("…") ||
+        Regex("""(?:…|\.\.\.)\s*\+?\d+ (?:more )?lines?""").containsMatchIn(it)
+}

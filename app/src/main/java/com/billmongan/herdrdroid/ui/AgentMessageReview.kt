@@ -33,13 +33,14 @@ import androidx.compose.ui.unit.sp
 import com.billmongan.herdrdroid.AppViewModel
 import com.billmongan.herdrdroid.AppViewModel.CrossServerState
 import com.billmongan.herdrdroid.Link
+import com.billmongan.herdrdroid.readRelayQueue
 import com.billmongan.herdrdroid.crossServerSourceCurrent
 
 /** A receipt only toggles the readable text. It never approves, retries or submits a message. */
 @Composable
-internal fun RelayReceipt(frame: CrossServerFrame, destination: String) {
+internal fun RelayReceipt(frame: CrossServerFrame, destination: String, queued: Boolean = false) {
     var expanded by remember(frame, destination) { mutableStateOf(false) }
-    Text("Message sent to $destination", color = Palette.Muted, fontSize = 13.sp,
+    Text(if (queued) "Queued for $destination, it is working" else "Message sent to $destination", color = Palette.Muted, fontSize = 13.sp,
         modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 6.dp))
     if (expanded) Text(RelaySecretScan.hidden(frame.text), color = Palette.Ink)
 }
@@ -51,7 +52,17 @@ internal fun RelayReceipts(vm: AppViewModel, paneId: String, text: String) {
     vm.crossServerCards // Recheck the saved receipt when a send finishes.
     for (frame in frames) {
         val id = "${vm.current?.id}|$paneId|${frame.code}"
-        vm.crossServerCodes.receipt(id, frame)?.let { RelayReceipt(frame, it) }
+        vm.crossServerCodes.receipt(id, frame)?.let { destination ->
+            var queued by remember(vm, id) { mutableStateOf(vm.crossServerCodes.waiting(id)) }
+            androidx.compose.runtime.LaunchedEffect(vm, id, destination) {
+                while (queued) {
+                    kotlinx.coroutines.delay(4_000L)
+                    vm.readRelayQueue(id)
+                    queued = vm.crossServerCodes.waiting(id)
+                }
+            }
+            RelayReceipt(frame, destination, queued)
+        }
     }
 }
 

@@ -1644,6 +1644,16 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
                         times = vm.screenTimesFor(paneId), onSeen = { if (terminalFrame != null) vm.noteScreenSeen(paneId, it) },
                         hostOffsetMs = vm.hostOffsetMs(), hostTz = vm.hostTzMinutes())
                 }
+                vm.pendingSendsShown(paneId).filter { it.observedIdentity != null }.forEach { row ->
+                    androidx.compose.runtime.key(row.id) {
+                        UserBubble(row.text, liveSize, sending = true, onQuote = quote,
+                            onSendNow = if (vm.sendImmediatelyHidden(paneId)) null else ({
+                                vm.sendPendingImmediately(row.text, row.at)
+                            }), sendNowOff = vm.sendImmediatelyBlock(paneId), questionOpen = questionOpen,
+                            onRemove = { vm.removePendingInAgent(row.text, row.at) },
+                            removeOff = vm.removePendingOff(paneId))
+                    }
+                }
                 chatQueue?.invoke()
                 }
                 CardAtEnd(cardPlace, 12.dp, promptCard)

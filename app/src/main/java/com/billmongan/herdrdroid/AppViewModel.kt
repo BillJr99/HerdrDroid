@@ -709,11 +709,19 @@ class AppViewModel internal constructor(
     /** The pane [paneText] was read from: a read still on its way when you switch agents is dropped. */
     var paneTextPane by mutableStateOf<String?>(null)
         private set
-    internal fun recordPaneRead(text: String, paneId: String) {
+    internal fun recordPaneRead(text: String, paneId: String, queueView: String = text) {
         paneText = text
         paneTextAt = System.currentTimeMillis()
         paneTextPane = paneId
+        val target = pane(paneId)
+        observedQueue = if (target?.agent.equals("claude", true) && target != null)
+            claudeScreenRows(target, queueView, observedQueue) else emptyList()
+        if (target != null && target.agent.equals("claude", true))
+            crossServerCodes.observe(current?.id.orEmpty(), target, queueView, crossServerClock())
     }
+
+    /** Rows read from Claude belong to its queue only. They must never enter a reconnect or resend path. */
+    private var observedQueue by mutableStateOf<List<PendingSend>>(emptyList())
 
     internal var paneTextTarget by mutableStateOf<CardTarget?>(null)
         internal set
@@ -4352,7 +4360,8 @@ class AppViewModel internal constructor(
                            internal val recipient: Pane? = null,
                            /** 2.3.2: where the agent's log stood when it went ([logAfter]): its session, and its last entry's key. */
                            internal val logSession: String = "", internal val logEnd: String? = null,
-                           internal val onDelivered: () -> Unit = {}, internal val wrote: java.util.concurrent.atomic.AtomicLong = java.util.concurrent.atomic.AtomicLong()) {
+                           internal val onDelivered: () -> Unit = {}, internal val wrote: java.util.concurrent.atomic.AtomicLong = java.util.concurrent.atomic.AtomicLong(),
+                           internal val observedIdentity: String? = null) {
         internal fun stashFailed(uncertain: Boolean) =
             copy(waiting = false, undelivered = true, held = if (uncertain) MAY_HAVE_SENT else "the send failed after saving the draft")
 
@@ -4684,12 +4693,8 @@ class AppViewModel internal constructor(
      * agent that is working takes them in turn, so they stay up to 15 minutes; the screen view
      * (agents without a log) shows only the last for 20 seconds.
      */
-    fun pendingFor(paneId: String): List<Pair<String, Long>> {
-        val now = System.currentTimeMillis()
-        val hasLog = transcriptPane == paneId && transcriptState == TranscriptMode.ON
-        return pendingSends.filter { it.isFor(current?.id, paneId) && !it.removable && now - it.at < (if (hasLog) 15 * 60_000L else 20_000L) }
-            .map { it.text to it.at }
-    }
+    fun pendingFor(paneId: String): List<Pair<String, Long>> =
+        pendingSendsShown(paneId).map { it.text to it.at }
 
     /** hd2217-chat-queued: why the oldest held (never typed) send is waiting, or null. */
     fun heldNoteFor(paneId: String): String? {
@@ -13372,8 +13377,18 @@ class AppViewModel internal constructor(
 
     /** The pending sends the chat shows greyed (in the agent's own queue), oldest first. */
     fun pendingSendsShown(paneId: String): List<PendingSend> {
-        val shown = pendingFor(paneId).toSet()
-        return pendingSends.filter { it.isFor(current?.id, paneId) && !it.removable && (it.text to it.at) in shown }
+        val now = System.currentTimeMillis()
+        val hasLog = transcriptPane == paneId && transcriptState == TranscriptMode.ON
+        val local = pendingSends.filter { it.isFor(current?.id, paneId) && !it.removable &&
+            now - it.at < (if (hasLog) 15 * 60_000L else 20_000L) }.toMutableList()
+        val target = pane(paneId) ?: return local
+        val live = observedQueue.filter { it.isFor(current?.id, paneId) && it.recipient?.let { who ->
+            com.billmongan.herdrdroid.herdr.sameOccupant(who, target) } == true }
+        if (live.isEmpty()) return local
+        return live.map { row ->
+            val match = local.indexOfFirst { com.billmongan.herdrdroid.herdr.claudeQueuedIs(row.text, it.text) }
+            if (match < 0) row else local.removeAt(match).copy(observedIdentity = row.observedIdentity, recipient = target)
+        } + local
     }
 
     internal val sendAllRuns = mutableStateMapOf<Pair<String, String>, SendAllProgress>()
@@ -13467,6 +13482,7 @@ class AppViewModel internal constructor(
             val s = quietly { h -> if (h === client) h.readStyledViewport(paneId, connection) else null }?.takeIf { it.isNotBlank() }
                 ?: return@launch flash("Not removed: ${p.agentName}'s screen couldn't be read.")
             if (current?.id != server || herdr !== client) return@launch
+            if (!ps.matchesObservedQueue(p, s)) return@launch flash("Not removed. Claude’s queue changed.")
             when (val o = claudeRemoveOfferOn(p, s, ps.text)) {
                 is com.billmongan.herdrdroid.herdr.ClaudeRemoveOffer.Refused -> flash("Not removed: ${o.why}.")
                 is com.billmongan.herdrdroid.herdr.ClaudeRemoveOffer.Ready ->
@@ -13943,6 +13959,9 @@ class AppViewModel internal constructor(
             if (locked) return@launch say(LOCKED_KEPT)
             val p = pane(paneId) ?: return@launch say(PANE_NOT_LISTED)
             s = settledClaudeBox(p, s) { readNow() }
+            val selected = batch?.row ?: greyed
+            if (selected != null && !selected.matchesObservedQueue(p, s))
+                return@launch say("Not sent. Claude’s queue changed or the message is folded.")
             if (batch != null) {
                 if (!batch.permitted()) return@launch
                 return@launch pressSendAllQueue(batch, p, s, connection)

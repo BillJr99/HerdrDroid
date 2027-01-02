@@ -1472,6 +1472,7 @@ Run `./gradlew testDebugUnitTest` from the repository root. The build also check
 
 ### 2.3.25
 
+- **Claude’s queue.** Open the destination chat to see queued messages from other agents and the terminal. Long-press a row for **Send immediately** or **Remove**. The app checks the session and the full queue again before acting.
 - **Cross-server messages.** Tap the delivery line to read the message. The delivery notice closes on its own. Questions and failed sends keep their cards.
 - **Chat questions.** Next and Skip appear only for two or more questions. When a question closes, your unsent answer goes into the empty message box. If you already have a draft, you can copy the answer above it.
 - **Approval queue updates.** You can update the app’s Approval queue plugin even when the old version omits the request folder from its status report. Pending requests and answers stay in place.

@@ -27,6 +27,10 @@ Tap **Yes, send**, **Approve** or **Deliver** once. The dialog and card close im
 
 If the phone cannot verify the source or identify the destination, the card explains why. Reconnect to the source or choose a destination when prompted. The button becomes available as soon as the checks pass.
 
+### Messages queued in Claude
+
+When Claude takes a message into its queue during a turn, the source chat says **Queued for**. The delivery line changes to **Message sent to** when the phone sees Claude take it. Open the destination chat to see the queue in order, including messages typed at the terminal. Long-press a row for **Send immediately** or **Remove**. Send immediately asks before sending the whole queue. If the queue changed or Claude folded the text, the phone refuses the key.
+
 ### Delivered without asking (2.2.19)
 
 By default (**Settings → Agent messaging → Ask before delivering agent messages** off; the setting covers every server), a card whose destination matches exactly one agent is sent at once, with no dialog, through the same checks as an approved send: the destination is one of the agents the app can reach, the message fits the size and character limits, the source pane is unchanged, and the destination is the same agent, connected and idle, with no question, draft or queued message. While the message travels, chat hides the encoded frame and shows no card. After delivery, tap **Message sent to** to read the message without sending it again. The delivery notice closes on its own. A failure or uncertain delivery keeps its card. Opening the chat again cannot send a spent proposal a second time. A card with no single destination waits for you to choose one and is then sent the same way.

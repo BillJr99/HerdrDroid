@@ -212,7 +212,8 @@ private fun decodeMessage(encoded: String): String? {
  */
 internal class CrossServerCodeLedger(private val load: () -> String, private val save: (String) -> Unit) {
     private data class Entry(val firstSeen: Long, val spent: Boolean, val fingerprint: String?,
-        val binding: String? = null, val until: Long = 0L, val expired: Boolean = false, val deliveredTo: String? = null)
+        val binding: String? = null, val until: Long = 0L, val expired: Boolean = false, val deliveredTo: String? = null,
+        val queueOwner: String? = null, val queueText: String? = null, val seenInQueue: Boolean = false)
 
     fun binding(key: String) = entries[key]?.binding
     fun expired(key: String) = entries[key]?.expired == true
@@ -237,7 +238,9 @@ internal class CrossServerCodeLedger(private val load: () -> String, private val
         o.keys().asSequence().associateWith { k ->
             o.getJSONObject(k).let { Entry(it.getLong("at"), it.getBoolean("spent"), it.optString("fingerprint").takeIf(String::isNotEmpty),
                 it.optString("binding").takeIf(String::isNotEmpty), it.optLong("until"), it.optBoolean("expired"),
-                it.optString("deliveredTo").takeIf(String::isNotBlank)) }
+                it.optString("deliveredTo").takeIf(String::isNotBlank),
+                it.optString("queueOwner").takeIf(String::isNotBlank), it.optString("queueText").takeIf(String::isNotBlank),
+                it.optBoolean("seenInQueue")) }
         }.toMutableMap()
     }.getOrDefault(mutableMapOf())
 
@@ -245,6 +248,49 @@ internal class CrossServerCodeLedger(private val load: () -> String, private val
         MessageDigest.getInstance("SHA-256")
             .digest((it.destination + "\u0000" + it.text).toByteArray(Charsets.UTF_8))
             .let { bytes -> Base64.getEncoder().encodeToString(bytes) }
+    }
+
+    private fun owner(server: String, pane: Pane) =
+        sha256Hex("$server|${Occupant.of(pane)}".toByteArray())
+
+    private fun words(text: String) = sha256Hex(text.removePrefix("❯ ").trim().replace(Regex("""\s+"""), " ").toByteArray())
+
+    /** Keep only a session binding and a digest of the actual framed write, never another sendable copy. */
+    fun queued(key: String, server: String, pane: Pane, text: String, now: Long) {
+        val entry = entries[key]?.takeIf { it.spent } ?: return
+        entries[key] = entry.copy(queueOwner = owner(server, pane), queueText = words(text))
+        persist(now)
+    }
+
+    fun waiting(key: String) = entries[key]?.queueOwner != null
+
+    fun tracks(key: String, server: String, pane: Pane) =
+        pane.agent.equals("claude", true) && entries[key]?.queueOwner == owner(server, pane)
+
+    /** Never infer acceptance from a disconnected, clipped or ambiguous queue. */
+    fun observe(server: String, pane: Pane, screen: String, now: Long) {
+        if (entries.values.none { it.queueOwner != null } || pane.scrollOffset != 0) return
+        val who = owner(server, pane)
+        val watching = entries.filterValues { it.queueOwner == who }
+        if (watching.isEmpty()) return
+        val rows = claudeQueuedMessages(screen)
+        val held = claudeQueueHeld(screen) ?: return
+        if (held < 0 || held > 0 && (!claudeQueueIsLive(screen) || !claudeQueueComplete(rows))) return
+        val visible = rows.map(::words)
+        var changed = false
+        for ((key, entry) in watching) {
+            val next = when {
+                entry.queueText in visible -> entry.copy(seenInQueue = true)
+                entry.seenInQueue || held == 0 && idleForInput(pane) && !claudeTurnRunning(screen) ->
+                    entry.copy(queueOwner = null, queueText = null)
+                else -> continue
+            }
+            if (next != entry) {
+                entries[key] = next
+                changed = true
+            }
+        }
+        if (changed) persist(now)
     }
 
     /** A spent code alone could also mean cancelled or uncertain. Record only confirmed delivery. */
@@ -291,7 +337,8 @@ internal class CrossServerCodeLedger(private val load: () -> String, private val
         entries.entries.removeAll { now - it.value.firstSeen > 30L * 24 * 3_600_000 }
         save(JSONObject().apply {
             entries.forEach { (k, e) -> put(k, JSONObject().put("at", e.firstSeen).put("spent", e.spent).put("fingerprint", e.fingerprint)
-                .put("binding", e.binding).put("until", e.until).put("expired", e.expired).put("deliveredTo", e.deliveredTo)) }
+                .put("binding", e.binding).put("until", e.until).put("expired", e.expired).put("deliveredTo", e.deliveredTo)
+                .put("queueOwner", e.queueOwner).put("queueText", e.queueText).put("seenInQueue", e.seenInQueue)) }
         }.toString())
     }
 }
