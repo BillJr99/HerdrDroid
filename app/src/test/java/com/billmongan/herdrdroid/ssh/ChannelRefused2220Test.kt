@@ -389,6 +389,22 @@ class ChannelRefused2220Test {
         assertSame(identity, ssh.socketIdentity)
     }
 
+    @Test fun cancellingAnAnswerReleasesItsPlaceForAPoll() = with(limit = 1) { computer, ssh, identity ->
+        val reading = async { ssh.execInputNow("read", ByteArray(0), 30, identity) }
+        computer.waitFor { computer.runningCount("read") == 1 }
+        val permit = WritePermit()
+        val answer = async { ssh.execNow("answer", 30, identity, permit) }
+        computer.waitFor { computer.refused.get() > 0 && ssh.mostChannels == 1 }
+        answer.cancel()
+        answer.join()
+        computer.end("read")
+        assertEquals(0, reading.await().exit)
+        val poll = withTimeout(5_000) { ssh.execInputNow("quick", null, 5, identity, optional = true) }
+        assertEquals(0, poll.exit)
+        assertFalse(permit.submitted)
+        assertFalse("answer" in computer.started)
+    }
+
     @Test fun aComputerThatTakesOneAtATimeStillGetsEachAnswerOnce() = with(limit = 1) { computer, ssh, identity ->
         val read = async { ssh.execInputNow("read", ByteArray(0), 60, identity) }
         computer.waitFor { computer.runningCount("read") == 1 }
