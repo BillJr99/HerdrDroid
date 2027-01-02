@@ -124,4 +124,14 @@ class QuestionRunTest {
         assertEquals(listOf("Second"), p.start()?.answer)
         assertFalse(p.submitting)
     }
+
+    @Test fun compactRowsOnlyChangeWhenExplicitlyPicked() {
+        val step = steps[1]
+        val rows = Prompt("Choose Color", listOf(Choice("[ ] First", "1", false), Choice("Second", "2", false)),
+            multi = true, claudeAsk = true)
+        assertEquals(mapOf(1 to false), step.visibleTicks(rows))
+        assertEquals(mapOf(2 to true), step.changes(emptyList(), listOf("Second")))
+        assertEquals(mapOf(1 to false), step.changes(listOf("First"), emptyList()))
+        assertTrue(step.changes(listOf("First"), listOf("First")).isEmpty())
+    }
 }
