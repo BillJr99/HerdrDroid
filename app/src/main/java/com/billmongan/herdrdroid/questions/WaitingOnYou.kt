@@ -28,6 +28,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import com.billmongan.herdrdroid.QueuedPrompt
 
 /** A request in one server's queue. [skew]: how far that server's clock is ahead of the phone's (milliseconds). */
 internal data class AskRow(val serverId: String, val serverLabel: String, val item: AskItem, val skew: Long, val batchCode: Boolean = false) {
@@ -46,7 +47,7 @@ internal data class StuckMessage(
     val key: String, val serverId: String, val serverLabel: String, val paneId: String, val agentName: String,
     val text: String, val since: Long, val note: String?,
     /** Its queue row, when it can be sent from the list as from its chat. */
-    val queued: AppViewModel.QueuedPrompt? = null,
+    val queued: QueuedPrompt? = null,
 )
 
 /** One row of the "Waiting on you" list. */
@@ -788,7 +789,7 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
 
     private fun decided(serverId: String) { decisions[serverId] = (decisions[serverId] ?: 0) + 1 }
 
-    /** The clock that counts sleep, as [AppViewModel.QueuedPrompt.askedAt]. */
+    /** The clock that counts sleep, as [QueuedPrompt.askedAt]. */
     private fun clock(): Long = android.os.SystemClock.elapsedRealtime()
 
     fun note(row: AskRow, text: String) { notes[row.noteKey] = text }

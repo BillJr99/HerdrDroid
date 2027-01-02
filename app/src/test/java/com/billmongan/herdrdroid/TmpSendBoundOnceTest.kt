@@ -32,7 +32,7 @@ class TmpSendBoundOnceTest {
         val clearedPending = mutableListOf<Long>()
         var childFinished = false
 
-        val bound = AppViewModel.BoundSend(
+        val bound = BoundSend(
             occupant = target,
             text = "hello",
             restoreDraft = true, // adapter must force restoreDraft = false
@@ -88,7 +88,7 @@ class TmpSendBoundOnceTest {
             var launched = 0
             val dropped = mutableListOf<String?>()
             var delivered = 0
-            val bound = AppViewModel.BoundSend(
+            val bound = BoundSend(
                 occupant = target,
                 text = "hello",
                 restoreDraft = false,
@@ -120,7 +120,7 @@ class TmpSendBoundOnceTest {
             var uncertain = 0
             var delivered = 0
             val cleared = mutableListOf<Long>()
-            val bound = AppViewModel.BoundSend(
+            val bound = BoundSend(
                 occupant = target,
                 text = "hello",
                 restoreDraft = false,
@@ -159,7 +159,7 @@ class TmpSendBoundOnceTest {
         val dropped = mutableListOf<String?>()
         var delivered = 0
         val cleared = mutableListOf<Long>()
-        val bound = AppViewModel.BoundSend(
+        val bound = BoundSend(
             occupant = target,
             text = "hello",
             restoreDraft = false,
@@ -199,7 +199,7 @@ class TmpSendBoundOnceTest {
         var childJob: Job? = null
         var caughtCancel = false
         var callbacks = 0
-        val bound = AppViewModel.BoundSend(
+        val bound = BoundSend(
             occupant = target,
             text = "hello",
             restoreDraft = false,
@@ -251,7 +251,7 @@ class TmpSendBoundOnceTest {
         var deliveredCount = 0
         val dropped = mutableListOf<String?>()
         var uncertainCount = 0
-        val bound = AppViewModel.BoundSend(
+        val bound = BoundSend(
             occupant = target,
             text = "hello",
             restoreDraft = false,
@@ -309,7 +309,7 @@ class TmpSendBoundOnceTest {
         val innerGate = CompletableDeferred<Unit>()
         var delivered = 0
         var innerCompleted = false
-        val bound = AppViewModel.BoundSend(
+        val bound = BoundSend(
             occupant = target,
             text = longText,
             restoreDraft = false,

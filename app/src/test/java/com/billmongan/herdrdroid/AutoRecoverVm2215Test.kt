@@ -148,9 +148,9 @@ class AutoRecoverVm2215Test {
         assertTrue(vm.stashAllowed(row, "fixture", frame))
         assertFalse(vm.stashAllowed(row, "other", frame))
         assertFalse(vm.stashAllowed(row, "fixture", liveAsk))
-        val moved = AppViewModel.BoundSend(target.copy(terminalId = "other"), "message")
+        val moved = BoundSend(target.copy(terminalId = "other"), "message")
         assertFalse(vm.stashAllowed(row.copy(bound = moved), "fixture", frame))
-        val stale = AppViewModel.BoundSend(target, "message", connection = Any())
+        val stale = BoundSend(target, "message", connection = Any())
         assertFalse(vm.stashAllowed(row.copy(bound = stale), "fixture", frame))
         assertTrue(sent.isEmpty())
     }

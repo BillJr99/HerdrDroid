@@ -173,10 +173,10 @@ class LongTextSend227Test {
         assertTrue("the note says so", noted)
     }
 
-    /** 2.2.19: a long reply refused by its own check ([AppViewModel.BoundSend.admitted]) is back in the message box, whole. */
+    /** 2.2.19: a long reply refused by its own check ([BoundSend.admitted]) is back in the message box, whole. */
     private fun Fixture.refusedLong(admitted: () -> Boolean) {
         val text = paste(55_710)
-        vm.sendMessage(pane(), text, bound = AppViewModel.BoundSend(pane(), text, admitted = admitted, refusedNote = "locked"))
+        vm.sendMessage(pane(), text, bound = BoundSend(pane(), text, admitted = admitted, refusedNote = "locked"))
         drainUntil { prompts.isNotEmpty() || vm.queued.isNotEmpty() || vm.composerDraft("p1").isNotEmpty() }
         assertTrue(prompts.isEmpty())
         assertTrue(vm.queued.isEmpty())

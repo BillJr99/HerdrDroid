@@ -2325,7 +2325,7 @@ class BackgroundVm228Test {
         status(Status.IDLE)
         val was = vm.panes.single().copy(terminalId = "earlier")
         vm.openPane("p2")
-        vm.refuseBound(AppViewModel.BoundSend(was, "for the earlier one"), "fixture")
+        vm.refuseBound(BoundSend(was, "for the earlier one"), "fixture")
         assertEquals(QUEUED_OCCUPANT_CHANGED, inPane())
         assertEquals("for the earlier one", vm.composerDraft("p1"))
         saysNothingElsewhere()

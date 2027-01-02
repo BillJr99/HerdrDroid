@@ -109,7 +109,7 @@ internal fun AppViewModel.refreshAgentVersionsIfNeeded(saved: Server, h: Herdr, 
  * when it still belongs to the known panes for that server.
  */
 internal fun AppViewModel.rememberedServerPane(serverId: String): String? {
-    val known = (serverPanes[serverId] ?: fleetStates[serverId]?.panes).orEmpty().filter { it.agent != null }
+    val known = listedPanes((serverPanes[serverId] ?: fleetStates[serverId]?.panes).orEmpty())
     val last = switchCache.lastPane[serverId]
         ?: prefs.lastAgent?.split("|", limit = 2)?.takeIf { it.getOrNull(0) == serverId }?.getOrNull(1)
     return last?.takeIf { known.isEmpty() || known.any { p -> p.id == it } }

@@ -20,13 +20,13 @@ import org.junit.Test
 
 /**
  * Focused typed-fake tests for [TmpSendFlow] using the real [com.billmongan.herdrdroid.herdr.tmpReadyTarget],
- * [AppViewModel.BoundSend], and [TmpOfferRegistry]. No Android/ViewModel/SSH I/O.
+ * [BoundSend], and [TmpOfferRegistry]. No Android/ViewModel/SSH I/O.
  */
 class TmpSendFlowTest {
     private data class RecordedSend(
         val target: Pane,
         val text: String,
-        val bound: AppViewModel.BoundSend,
+        val bound: BoundSend,
     )
 
     private class FakeDeps(
@@ -54,7 +54,7 @@ class TmpSendFlowTest {
                 fresh = true,
             )
         }
-        var onSend: suspend (Pane, String, AppViewModel.BoundSend, () -> Unit) -> Unit = { _, _, _, delivered ->
+        var onSend: suspend (Pane, String, BoundSend, () -> Unit) -> Unit = { _, _, _, delivered ->
             delivered()
         }
 
@@ -71,7 +71,7 @@ class TmpSendFlowTest {
         override suspend fun sendGuarded(
             target: Pane,
             text: String,
-            bound: AppViewModel.BoundSend,
+            bound: BoundSend,
             delivered: () -> Unit,
         ) {
             sendCalls += RecordedSend(target, text, bound)

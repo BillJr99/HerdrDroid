@@ -52,7 +52,7 @@ fun AppViewModel.deliveryHistoryShown(serverId: String?, paneId: String): List<D
 
 private const val HISTORY_KEPT = 20
 
-internal fun AppViewModel.markQueued(q: AppViewModel.QueuedPrompt) {
+internal fun AppViewModel.markQueued(q: QueuedPrompt) {
     if (deliveryReceipts.containsKey(q.id)) return
     val now = System.currentTimeMillis()
     deliveryReceipts[q.id] = DeliveryReceipt(q.id, q.serverId, q.paneId, q.text, DeliveryState.QUEUED, 0, now, now)

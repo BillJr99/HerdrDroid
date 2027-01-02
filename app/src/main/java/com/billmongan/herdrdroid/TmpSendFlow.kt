@@ -65,7 +65,7 @@ internal sealed interface TmpSendOutcome {
  * - Reads one fresh pinned pane snapshot and validates the exact target through [tmpReadyTarget]
  *   (same server, identical `===` connection, complete fresh snapshot, exact pane and tab IDs,
  *   non-blank agent).
- * - Dispatches at most one guarded send with [AppViewModel.BoundSend] (`restoreDraft = false`,
+ * - Dispatches at most one guarded send with [BoundSend] (`restoreDraft = false`,
  *   pinned `connection`).
  * - Only inside the idempotent `delivered` acknowledgement callback does it compare-clear the origin
  *   composer draft (only when the current server and live origin draft still match the snapshot) and
@@ -87,7 +87,7 @@ internal class TmpSendFlow(private val deps: Deps) {
          * Single guarded send bound to [bound] (`restoreDraft = false`, pinned `connection`).
          * Must invoke [delivered] only after the write is acknowledged by the remote host.
          */
-        suspend fun sendGuarded(target: Pane, text: String, bound: AppViewModel.BoundSend, delivered: () -> Unit)
+        suspend fun sendGuarded(target: Pane, text: String, bound: BoundSend, delivered: () -> Unit)
         /** Live composer draft text for [originPaneId] (used for compare-before-clear on acknowledgement). */
         fun readOriginDraft(originPaneId: String): String
         /** Clears the composer draft for [originPaneId] when the snapshot still matches. */
@@ -144,7 +144,7 @@ internal class TmpSendFlow(private val deps: Deps) {
             var originDraftCleared = false
             var registeredCard: TmpOfferCard? = null
 
-            val bound = AppViewModel.BoundSend(
+            val bound = BoundSend(
                 occupant = target,
                 text = req.text,
                 restoreDraft = false,

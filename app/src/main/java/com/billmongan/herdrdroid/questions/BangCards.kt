@@ -33,6 +33,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import com.billmongan.herdrdroid.QueuedPrompt
 
 /*
  * The cards for commands agents ask you to run (2.2.15; every clear request since 2.2.20), by server, pane and agent
@@ -306,7 +307,7 @@ private fun AppViewModel.takeUpRows(serverId: String, pane: Pane) {
 internal fun AppViewModel.settleTakenBangs(serverId: String, pane: Pane, items: List<Item>, times: Map<String, Long>, waiting: List<String>) {
     fun held(command: String?) = command != null && waiting.any { sameBang(it, command) }
     /** Where the log shows [row]'s command typed after it was sent: an older one that reads the same is not this one. */
-    fun typedAt(row: AppViewModel.QueuedPrompt) = if (row.sentAt <= 0) -1 else items.indexOfFirst {
+    fun typedAt(row: QueuedPrompt) = if (row.sentAt <= 0) -1 else items.indexOfFirst {
         it is UserItem && !it.sending && it.text.trim() == row.text && (times[it.key] ?: 0L) >= row.sentAt - CLOCK_SLACK_MS
     }
     /** The command ran: the first non-blank line it printed, when the log has it. */
@@ -530,7 +531,7 @@ internal const val CHAT_UNREADABLE = "The app couldn't read the chat to check wh
 
 /** Check again under the pane lock in case someone pasted the command while the row waited. */
 internal suspend fun AppViewModel.checkBangLog(
-    q: AppViewModel.QueuedPrompt, target: AppViewModel.CardTarget, allowed: () -> Boolean, allowUnreadable: Boolean,
+    q: QueuedPrompt, target: AppViewModel.CardTarget, allowed: () -> Boolean, allowUnreadable: Boolean,
 ): Boolean {
     val card = bangCards.ofRow(q.id) ?: return true
     if (card.several || card.request.item == null) return true
@@ -690,7 +691,7 @@ private const val TAB_RETRY_MS = 3_000L
 
 /** 2.2.33: opens the Command tab for [card] now, or keeps it waiting as [asked] while nothing can reach the pane. */
 private fun AppViewModel.openTab(card: BangCard, asked: BangRun) {
-    if (android.os.SystemClock.elapsedRealtime() - asked.askedAt > AppViewModel.QueuedPrompt.COMMAND_WAIT_MS)
+    if (android.os.SystemClock.elapsedRealtime() - asked.askedAt > QueuedPrompt.COMMAND_WAIT_MS)
         return bangCards.put(card, BangRun(BangState.FAILED, note = "Not run: it waited for over an hour. Tap Run to run it now."))
     if (!canOpenTabs() || current?.id != card.serverId || pane(card.paneId) == null) {
         bangCards.put(card, asked)

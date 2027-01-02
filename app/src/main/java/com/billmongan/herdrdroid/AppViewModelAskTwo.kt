@@ -368,7 +368,7 @@ private val ASK_TWO_MARKED = Regex("""ASK TWO (\S+)( COMPARE)?\s*$""")
  * The message queue let [row] go. When it was on its way it was delivered, and its line says so from here on: the page
  * looks only every few seconds and may be closed. One that may have gone stays uncertain. Any other was not sent.
  */
-internal fun AppViewModel.askTwoRowLeft(row: AppViewModel.QueuedPrompt) {
+internal fun AppViewModel.askTwoRowLeft(row: QueuedPrompt) {
     if (!row.leaving && !row.mayHaveSent) return
     val (id, compare) = ASK_TWO_MARKED.find(row.text)?.destructured ?: return
     val state = if (row.leaving) AskTwoSideState.SENT else AskTwoSideState.UNCERTAIN
