@@ -1046,8 +1046,8 @@ class ProseQuestions2233Test {
 
     /** A question that truly has no list stays its own card beside a reading that has one. */
     @Test fun aQuestionWithNoListStaysItsOwnCard() = away(listOf(pane())) { vm, _, _ ->
-        val listless = "Should I proceed?"
-        val listed = "Should I proceed?\n\n1. Yes\n2. No"
+        val listless = "Which one first?"
+        val listed = "Which one first?\n\n1. Review\n2. Publish"
         val part = checkNotNull(TextQuestion.onScreen(screen("claude", listless, 80), "claude"))
         assertTrue(part.choices.isEmpty())
         assertFalse("the whole message is on the screen", part.clipped)
