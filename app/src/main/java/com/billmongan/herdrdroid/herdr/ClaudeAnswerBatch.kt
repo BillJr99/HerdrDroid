@@ -1,5 +1,6 @@
 package com.billmongan.herdrdroid.herdr
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class ClaudeBatchResult(
@@ -16,6 +17,7 @@ internal suspend fun Herdr.claudeAnswerBatch(
     paneId: String, connection: Any, permit: WritePermit, guard: CardGuard, shown: Prompt,
     ticks: Map<Int, Boolean> = emptyMap(), pick: Int? = null, text: String? = null,
     next: Boolean = false, submit: Boolean = false, raw: String? = null,
+    ask: LoggedAsk? = null, before: Map<Int, Boolean>? = null,
 ): ClaudeBatchResult? {
     val tabs = shown.shownParts().tabs
     val at = tabs.withIndex().singleOrNull { it.value.current }?.index ?: return null
@@ -32,6 +34,21 @@ internal suspend fun Herdr.claudeAnswerBatch(
     ticks.forEach { (row, value) -> wanted.put(row.toString(), value) }
     val plan = JSONObject().put("ticks", wanted).put("pick", pick).put("text", text)
         .put("next", next).put("submit", submit).put("tab", at).put("count", tabs.size - 1)
+    val previous = JSONObject()
+    before?.forEach { (row, value) -> previous.put(row.toString(), value) }
+    plan.put("before", previous)
+    if (ask != null) {
+        if (ask.questions.size != tabs.size - 1) throw CardChanged()
+        val questions = JSONArray()
+        for (q in ask.questions) {
+            val choices = JSONArray()
+            q.labels.forEach { choices.put(JSONObject().put("label", it)) }
+            questions.put(JSONObject().put("header", q.header).put("question", q.question)
+                .put("multiSelect", q.multi).put("options", choices))
+        }
+        plan.put("ask", questions)
+        if (plan.toString().toByteArray().size > 48_000) return null
+    }
     val args = listOf(paneId, guard.occupant, digest, plan.toString()).joinToString(" ") { shq(it) }
     val result = runWriteResult("$PY -c ${shq(CLAUDE_ANSWER_BATCH)} $herdr $args", connection, permit)
     if (result.exit == 126 || result.exit == 127) return null
@@ -78,9 +95,89 @@ internal val CLAUDE_ANSWER_BATCH by lazy {
         style = re.compile(r'\x1b\[[0-9;]*m')
         active = re.compile(r'\x1b\[(?:[0-9;]*;)?48;(?:2;\d+;\d+;\d+|5;\d+)m')
         option = re.compile(r'([❯› ] )([1-9]\d?)\. (?:\[([ xX✓✔])\] )?(.+)')
+        # ClaudeCompactAsk.view: prove one logged question, an ordered subset of
+        # its numbered rows and one focused row. Hidden rows supply no checked state.
+        ask = plan.get('ask')
+        before = {int(i): value for i, value in plan.get('before', {}).items()}
+        more = re.compile(r'[↑↓] [1-9]\d* more')
+        indicator = re.compile(r'(?:[↑↓] [1-9]\d* more lines?\s*·\s*)?\+[1-9]\d* more options?(?:\s*·\s*Options? .+ selected)?')
+        part = re.compile(r'(?:  )?(?:([❯›↑↓]) |  )([1-9]\d?)\. (?:\[([ xX✓✔])\] ?)?(.*)')
+        def folded(value):
+            return ''.join(x for x in value if x.isalnum())
+        def header(raw):
+            mark, = re.finditer(r'\x1b\[(?:1;)?7m',raw)
+            selected = style.sub('', raw[mark.end():].split('\x1b[',1)[0]).strip()
+            fields = re.split(' {2,}',style.sub('',raw).strip())[1:]
+            at, = [i for i, field in enumerate(fields) if field == selected]
+            done = [field.endswith(' ✔') for field in fields[:-1]]
+            titles = [field[:-2] if field.endswith(' ✔') else field for field in fields]
+            require(len(titles) == plan['count']+1 and titles[-1]=='Submit')
+            return at, done, titles
+        def compact(raw, lines, edge):
+            require(ask and len(ask) == plan['count'])
+            rule = max((i for i in range(edge) if re.fullmatch('─{4,}', lines[i])), default=-1)
+            start = rule + 1
+            while start < edge and not lines[start]: start += 1
+            titles = [q.get('header') for q in ask] + ['Submit']
+            marked, done = None, None
+            if start < edge and lines[start].startswith('  Ask  '):
+                marked, done, shown = header(raw[start])
+                require(titles == shown)
+                start += 1
+            body = lines[start:edge]
+            while body and not body[-1]: body.pop()
+            action = re.fullmatch(r'\s*([❯›])?\s*(Next|Submit)', body[-1]) if body else None
+            if action: body.pop()
+            first = next(i for i,x in enumerate(body) if part.fullmatch(x) or more.fullmatch(x.strip()))
+            lead = folded(''.join(body[:first]))
+            rows = [part.fullmatch(x) for x in body[first:] if part.fullmatch(x)]
+            ids = [int(m[2]) for m in rows]
+            require(ids == sorted(set(ids)))
+            def fits(q):
+                words = folded(q['question'])
+                if not (words == lead if rule >= 0 or marked is not None else words.endswith(lead)): return False
+                typed = len(q['options']) + 1
+                if not lead and not any(n < typed for n in ids): return False
+                if q['multiSelect'] != bool(action): return False
+                for n, m in zip(ids, rows):
+                    if n > typed or bool(m[3]) != bool(action): return False
+                    if n < typed:
+                        label = folded(m[4])
+                        if not label or not folded(q['options'][n-1]['label']).startswith(label): return False
+                return True
+            at, = [i for i,q in enumerate(ask) if fits(q)]
+            require(marked is None or marked == at)
+            labels = [o['label'] for o in ask[at]['options']]
+            typed = len(labels)+1
+            labels.append('Type something else')
+            focus = [int(m[2]) for m in rows if m[1] in ('❯','›')]
+            if action and action[1]: focus.append(typed+1)
+            require(len(focus) == 1)
+            if typed in ids:
+                pos = next(i for i,x in enumerate(body) if part.fullmatch(x) and int(part.fullmatch(x)[2]) == typed)
+                value = ' '.join([rows[-1][4]] + [x.strip() for x in body[pos+1:] if x.strip() and not more.fullmatch(x.strip())])
+                if value not in ('Type something', 'Type something.', 'Type something else'):
+                    labels[-1] = value
+            return dict(at=at, titles=titles, labels=labels, done=done, focus=focus[0],
+                        checks={int(m[2]): m[3]!=' ' for m in rows if m[3]},
+                        action=action[2] if action else None, compact=True)
         def dialog(data):
             raw = data.decode().rstrip().splitlines()
             lines = [style.sub('', x).rstrip() for x in raw]
+            footer = re.compile('(?:↑/↓ to navigate · )?(?:←/→ to switch · )?'
+                '(?:enter to (?:select|submit|confirm)|space to toggle)'
+                '(?: · ctrl\\+g to edit in Vim)? · esc to cancel')
+            for edge in range(len(lines)-1, max(0,len(lines)-5),-1):
+                if not footer.fullmatch(' '.join(x.strip() for x in lines[edge:])): continue
+                bottom = max((i for i in range(edge) if lines[i].strip()), default=0)
+                if indicator.fullmatch(lines[bottom].strip()):
+                    return compact(raw, lines, bottom)
+                if any(more.fullmatch(x.strip()) for x in lines[:edge]):
+                    return compact(raw, lines, edge)
+                break
+            return whole(raw, lines)
+
+        def whole(raw, lines):
             top, = [i for i, x in enumerate(lines) if
                     (x.startswith('←') and x.endswith('→') and '✔ Submit' in x) or
                     (x.startswith('  Ask  ') and x.endswith(' Submit'))]
@@ -89,13 +186,7 @@ internal val CLAUDE_ANSWER_BATCH by lazy {
             modern = bar.startswith('  Ask  ')
             body = lines[top+1:]
             if modern:
-                mark, = re.finditer(r'\x1b\[(?:1;)?7m',raw[top])
-                selected = style.sub('', raw[top][mark.end():].split('\x1b[',1)[0]).strip()
-                fields = re.split(' {2,}',bar.strip())[1:]
-                at, = [i for i, field in enumerate(fields) if field == selected]
-                done = [field.endswith(' ✔') for field in fields[:-1]]
-                titles = [field[:-2] if field.endswith(' ✔') else field for field in fields]
-                require(len(titles) == plan['count']+1 and titles[-1]=='Submit')
+                at, done, titles = header(raw[top])
                 require(all(not x or x.startswith('  ') for x in body))
                 body = [x[2:] for x in body]
                 footer = body.pop()
@@ -145,6 +236,17 @@ internal val CLAUDE_ANSWER_BATCH by lazy {
             return dict(at=at, titles=titles, fixed=fixed, labels=labels, checks=checks,
                         done=done, focus=focus[0], action=action)
 
+        # A row first seen after a scroll must still have the value on the
+        # phone, if known. Previously confirmed rows may not change off-screen.
+        def check_values(state, edits):
+            for row, value in state['checks'].items():
+                expected = edits.get(row, before.get(row, value))
+                if value != expected:
+                    result['row'] = row
+                    raise ValueError()
+                before[row] = value
+            require(all(state['checks'].get(i) == b for i,b in edits.items()))
+
         def send(current, expected, key, literal=False):
             # The verified read that starts or finishes the previous step is also
             # the guard for this key. No network round trip between them.
@@ -166,7 +268,16 @@ internal val CLAUDE_ANSWER_BATCH by lazy {
                 if seen != current:
                     if expected is None:
                         require(seen['titles'] == current['titles'] and seen['at'] == current['at']+1)
-                        require('review' in seen or seen['done'][current['at']])
+                        require('review' in seen or seen['done'] and seen['done'][current['at']])
+                    elif current.get('compact') or seen.get('compact'):
+                        require(seen['at'] == current['at'] and seen['titles'] == current['titles'])
+                        require(seen['focus'] == expected['focus'] and seen['labels'] == expected['labels'])
+                        require(seen['action'] == expected['action'])
+                        edits = {i:b for i,b in expected['checks'].items() if current['checks'].get(i) != b}
+                        if current['done'] and seen['done']:
+                            for i, done in enumerate(current['done']):
+                                if i != current['at'] or not edits: require(seen['done'][i] == done)
+                        check_values(seen, edits)
                     else:
                         require(seen == expected)
                     return seen
@@ -184,7 +295,7 @@ internal val CLAUDE_ANSWER_BATCH by lazy {
             require(hashlib.sha256(data).hexdigest() == screen)
             try:
                 state = dialog(data)
-            except ValueError:
+            except (ValueError, StopIteration):
                 result['unsupported'] = True
                 return
             require(state['at'] == plan['tab'])
@@ -195,33 +306,37 @@ internal val CLAUDE_ANSWER_BATCH by lazy {
                 send(state, None, 'enter')
                 result['ok'] = True
                 return
+            check_values(state, {})
             labels = state['labels']
             typed = len(labels)
             if labels[-1] not in ('Type something.', 'Type something', 'Type something else'):
                 result['unsupported'] = True
                 return
-            require(not ticks or state['checks'] and all(0 < i < typed for i in ticks))
+            require(not ticks or state['action'] and all(0 < i < typed for i in ticks))
             require(not pick or (not state['checks'] and not text and 0 < pick < typed))
             require(not nxt or state['action'])
             require(ticks or pick or text or nxt)
             for row, wanted in sorted(ticks.items()):
                 result['row'] = row
-                if state['checks'][row] != wanted:
+                if state['checks'].get(row) != wanted:
                     state = move(state, row)
+                    require(row in state['checks'])
+                if state['checks'][row] != wanted:
                     checks = dict(state['checks'])
                     checks[row] = wanted
-                    done = list(state['done'])
+                    done = list(state['done'] or [False]*plan['count'])
                     done[state['at']] = any(checks.values())
                     state = send(state, dict(state, checks=checks, done=done), 'space')
                 result['proof'].append(row)
             if text:
                 result['row'] = typed
                 state = move(state, typed)
+                require(state['labels'][-1] in ('Type something.', 'Type something', 'Type something else'))
                 state = send(state, dict(state, labels=labels[:-1]+[text]), text, True)
                 if state['checks']:
                     checks = dict(state['checks'])
                     checks[typed] = True
-                    done = list(state['done'])
+                    done = list(state['done'] or [False]*plan['count'])
                     done[state['at']] = True
                     state = send(state, dict(state, checks=checks, done=done, focus=typed+1), 'enter')
                 else:
