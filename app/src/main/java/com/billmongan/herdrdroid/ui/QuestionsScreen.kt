@@ -882,7 +882,7 @@ internal fun ReplyDestination(tab: String, server: String, replying: Boolean = t
 }
 
 @Composable
-private fun QuestionEntryCard(
+internal fun QuestionEntryCard(
     e: QuestionEntry, now: Long, sending: Boolean,
     vm: AppViewModel? = null,
     carried: String?,

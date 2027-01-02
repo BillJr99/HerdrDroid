@@ -475,6 +475,33 @@ class SendAllVm235Test {
         assertTrue(vm.pendingFor("p1").isEmpty())
     }
 
+    private val runningQueue = "/screens/claude/captured-2.1.334-queued/queued-behind-foreground-task.ansi"
+
+    private fun Fixture.forceQueue() {
+        vm.recordPaneRead(frame, "p1")
+        vm.askClaudeSendNow("p1")
+        assertNotNull(vm.claudeSendNowAsk)
+        vm.confirmClaudeSendNow("p1")
+        drain(100, 80)
+    }
+
+    @Test fun moveTaskFirstThenUseTheNamedKeyEvenIfHintRemains() = fixture("claude", res(runningQueue)) {
+        forceQueue()
+        assertEquals(listOf("ctrl+b", "ctrl+enter"), keys)
+    }
+
+    @Test fun takenWhileMovingNeedsNoFurtherKey() = fixture("claude", res(runningQueue)) {
+        afterKey = { frame = res("/screens/claude/captured-2.1.334-queued/after-ctrl-enter.ansi") }
+        forceQueue()
+        assertEquals(listOf("ctrl+b"), keys)
+    }
+
+    @Test fun questionAfterBackgroundStopsSendNow() = fixture("claude", res(runningQueue)) {
+        afterKey = { status(Status.NEEDS_YOU) }
+        forceQueue()
+        assertEquals(listOf("ctrl+b"), keys)
+    }
+
     @Test fun claudeRefusalStopsImmediately() = fixture("claude", res("/screens/claude/captured-2.1.346-queued/one-queued.ansi")) {
         vm.recordPaneRead(frame, "p1")
         pending(1, "queued one: then summarize it in one line")

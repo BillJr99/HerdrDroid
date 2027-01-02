@@ -1,0 +1,77 @@
+package com.billmongan.herdrdroid.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.billmongan.herdrdroid.herdr.*
+import com.billmongan.herdrdroid.questions.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class QuestionLatencyTest {
+    @get:Rule val rule = createComposeRule()
+
+    @Test fun chatSingle() = measure(false, "single")
+    @Test fun chatCheckbox() = measure(false, "checkbox")
+    @Test fun chatTyped() = measure(false, "typed")
+    @Test fun waitingSingle() = measure(true, "single")
+    @Test fun waitingCheckbox() = measure(true, "checkbox")
+    @Test fun waitingTyped() = measure(true, "typed")
+
+    private fun measure(waiting: Boolean, kind: String) {
+        val pane = Pane("p", "t", "w", "claude", Status.NEEDS_YOU, "", "/")
+        val source = QuestionSource("s", "Fixture", true, pane)
+        fun card(at: Int): Prompt {
+            val tabs = listOf("Size", "Color", "Review").mapIndexed { i, title -> QTab(title, false, i == at, i == 2) }
+            val title = if (at == 0) "Choose a size" else "Choose a color"
+            val options = if (at == 1) listOf("Red", "Blue") else when (kind) {
+                "checkbox" -> listOf("[x] Small", "[ ] Large")
+                "typed" -> listOf("Small", "Large", "Type something.")
+                else -> listOf("Small", "Large")
+            }
+            return Prompt(title, options.mapIndexed { i, label -> Choice(label, (i+1).toString(), false) },
+                parts = QuestionParts(tabs, listOf(QBlock(QKind.HEADING, title))), multi = at == 0 && kind == "checkbox")
+        }
+        var tap = -1L
+        rule.setContent {
+            var remote by remember { mutableStateOf(card(0)) }
+            val scope = rememberCoroutineScope()
+            val step: (Int, QTab) -> Unit = { i, _ ->
+                tap = rule.mainClock.currentTime
+                scope.launch { delay(300); remote = card(i) }
+            }
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (waiting) QuestionEntryCard(QuestionEntry(source, EntryState.READY, 0, remote, Any()), 0, false,
+                    carried = null, onOpen = {}, onPress = {}, onChoice = { _, _ -> }, onKey = { _, _ -> },
+                    onType = { _, _ -> }, onStep = step)
+                else {
+                    PromptQuestion(remote, "Claude", onStep = step)
+                    PromptCard(remote, "Claude", onChoice = {}, onKey = {}, onTypeAnswer = {}, onStep = step)
+                }
+            }
+        }
+        rule.onNodeWithTag("card-step-next").performScrollTo()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("card-step-next").performClick()
+        check(tap >= 0)
+        repeat(50) {
+            rule.mainClock.advanceTimeByFrame()
+            if (rule.onAllNodesWithText("Choose a color", substring = true).fetchSemanticsNodes().isNotEmpty()) {
+                val elapsed = rule.mainClock.currentTime - tap
+                println("LATENCY waiting=$waiting kind=$kind ms=$elapsed")
+                check(elapsed <= 100) { "LATENCY waiting=$waiting kind=$kind ms=$elapsed" }
+                return
+            }
+        }
+        error("Second question missing")
+    }
+}
