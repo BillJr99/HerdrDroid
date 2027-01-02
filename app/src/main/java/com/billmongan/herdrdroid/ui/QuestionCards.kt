@@ -128,7 +128,7 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
                                 val answers = filled.answers(item)
                                 if (answers == null) {
                                     note = "Question ${i + 1} chosen. Answer the rest to send."
-                                    val next = item.questions.indexOfFirst { j -> j != i && filled.unanswered(item, j) }
+                                    val next = item.questions.indices.firstOrNull { j -> j != i && filled.unanswered(item, j) }
                                     if (next >= 0) {
                                         val y = fieldY[next]?.toInt() ?: 0
                                         vm.viewModelScope.launch { scroll.animateScrollTo(y) }
