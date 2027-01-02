@@ -74,7 +74,6 @@ ui/AgentScreen.kt: !backgroundDrawer && openingPreview == null && !waitingForHer
 ui/AgentScreen.kt: (terminalFrame?.unwrappedChatText.takeIf { terminalChat } ?: terminalFrame?.text ?: heldRows).orEmpty()
 ui/AgentScreen.kt: .takeIf { it != logical || visibleTail == text }
 ui/AgentScreen.kt: Button(onClick = { confirmCtrlC = false; if (heldRows != null) vm.sendKeyOnceLive(paneId, heldRows, "ctrl+c") else vm.sendTerminalKeys(paneId, terminalFrame, "ctrl+c"); if (fullTerminal) follow.reopen() }) { Text("Interrupt") }
-ui/AgentScreen.kt: ChatView(displayTail, pending, liveSize, vm.readingFont, pendingAt = vm.lastSentAt,
 ui/AgentScreen.kt: LaunchedEffect(screenText, vm.transcriptItems, structured) {
 ui/AgentScreen.kt: PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText, proseCards[cardShownIdentity]) { readScreen(paneId) }
 ui/AgentScreen.kt: TerminalFollowEffects(scroll, follow, scrollingScreenText, enabled = !structured, focusedLine = terminalFocusedLine, place = cardPlace,
@@ -157,3 +156,7 @@ WaitingPreview.kt: val prompt = screens[pane.id]?.savedQuestion(pane) ?: return@
 StreamWatchdogIntegration.kt: val r = paneReader
 StreamWatchdog.kt: val streamWatches = paneReader.streamWatches
 StreamWatchdog.kt: val lock = paneReader.streamLocks.getOrPut(key) { kotlinx.coroutines.sync.Mutex() }
+ui/AgentScreen.kt: !vm.locked && vm.inFront && shownTarget != null && openingPreview == null && pane != null && vm.link == Link.CONNECTED &&
+ui/AgentScreen.kt: val displayTail = terminalFrame?.unwrappedChatText?.let { logical ->
+ui/AgentScreen.kt: RelayReceipts(vm, paneId, displayTail)
+ui/AgentScreen.kt: ChatView(remember(displayTail) { com.billmongan.herdrdroid.herdr.relayDisplay(displayTail).text }, pending, liveSize, vm.readingFont, pendingAt = vm.lastSentAt,
