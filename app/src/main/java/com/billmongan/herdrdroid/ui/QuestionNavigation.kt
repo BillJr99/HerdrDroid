@@ -102,16 +102,16 @@ internal fun QuestionNavigation(
             }
         }
         if (sameAsk && ready && index != null && vm != null && target != null && !busy && !run.driving) {
-            val resume = remember(present, identity, index, live) {
+            val resume = remember(present, identity, index) {
                 AnswerPlan(present.ask, identity, index).also {
                     it.answers = present.answers
                     it.confirmed = present.confirmed
                     it.typed = present.typed
-                    it.syncChecks(live)
                 }
             }
             PlannedQuestion(resume, live) { edit ->
                 if (run.plan !== present || run.driving || !confirmed()) return@PlannedQuestion
+                resume.syncChecks(live)
                 run.plan = resume
                 edit()
                 vm.driveQuestions(run, target, live)
