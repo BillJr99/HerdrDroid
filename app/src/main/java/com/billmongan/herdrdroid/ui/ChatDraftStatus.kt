@@ -75,7 +75,7 @@ internal fun drawerServerStatusKind(
 internal fun AppViewModel.serverHasWorkingPane(serverId: String): Boolean {
     val known = if (serverId == current?.id) panes
         else fleetStates[serverId]?.panes ?: serverPanes[serverId].orEmpty()
-    return known.any { it.agent != null && it.status == Status.WORKING }
+    return known.any { it.agent != null && shownStatus(it, serverId) == Status.WORKING }
 }
 
 /** One ordering for pane badges, lists, and their summaries. */

@@ -128,16 +128,92 @@ class BatchCode224Test {
         assertTrue(tool.bytes!!.all { it == 0.toByte() })
     }
 
-    @Test fun digestChangeEvenForSameCommandRequiresAnotherLook() = rig {
+    @Test fun digestChangeNeverTransfersTheTap() = rig {
         a.ask("Q-1"); a.ask("Q-2"); read()
         send(row("Q-1") to true, row("Q-2") to true)
         a.items.getValue("Q-1").put("digest", "a".repeat(64))
         vm.waiting.batch.code("123456"); idle()
-        assertTrue(a.answers.isEmpty())
-        assertTrue(vm.waiting.batch.pending.isEmpty())
-        assertEquals(AskPick.YES, vm.waiting.batch.chosen(row("Q-2")))
+        assertEquals("open", a.items.getValue("Q-1").getString("status"))
+        assertEquals("approved", a.items.getValue("Q-2").getString("status"))
+        assertEquals(1, a.answers.size)
         assertNull(vm.waiting.batch.chosen(row("Q-1")))
-        assertEquals(0, vm.waiting.batch.results.count { it.done })
+    }
+
+    @Test fun expiredWhileTypingLeavesTwoAnswersAndTheDigits() = rig {
+        a.ask("Q-1"); a.ask("Q-2"); a.ask("Q-3"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true, row("Q-2") to true, row("Q-3") to false)
+        batch.type(a.server.id, "123")
+        a.items.getValue("Q-2").put("expires", System.currentTimeMillis() / 1000 - 1)
+        read()
+        assertEquals(listOf("Q-1", "Q-3"), batch.pending.map { it.row.item.id })
+        assertEquals("123", batch.digits(a.server.id))
+        assertTrue(batch.results.single().text.contains("expired"))
+        batch.type(a.server.id, "123456"); idle()
+        assertEquals("approved", a.items.getValue("Q-1").getString("status"))
+        assertEquals("denied", a.items.getValue("Q-3").getString("status"))
+        assertEquals(1, a.answers.size)
+    }
+
+    @Test fun replacementOfOnlyCommandRequiresANewTap() = rig {
+        a.ask("Q-1"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true)
+        a.ask("Q-1", command = "touch other.txt")
+        read()
+        assertTrue(batch.pending.isEmpty())
+        assertTrue(batch.results.single().text.contains("command changed"))
+        assertNull(batch.chosen(row("Q-1")))
+        assertTrue(a.answers.isEmpty())
+    }
+
+    @Test fun missingFromOneListGetsRecheckedBeforeWithdrawal() = rig { tool ->
+        a.ask("Q-1"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true)
+        batch.type(a.server.id, "123")
+        val original = a.items.remove("Q-1")!!
+        tool.onList = {
+            tool.onList = {}
+            a.items["Q-1"] = original
+        }
+        read()
+        assertEquals("123", batch.digits(a.server.id))
+        assertEquals("Q-1", batch.pending.single().row.item.id)
+        assertTrue(batch.results.isEmpty())
+    }
+
+    @Test fun explicitExpiryDoesNotDependOnThePhoneClock() = rig {
+        a.ask("Q-1"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true)
+        a.end("Q-1", "expired", "")
+        read()
+        assertTrue(batch.pending.isEmpty())
+        assertTrue(batch.results.single().text.contains("expired"))
+    }
+
+    @Test fun missedListReadDoesNotWithdrawTheRequest() = rig {
+        a.ask("Q-1"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true)
+        batch.type(a.server.id, "123")
+        a.listFailsFor = 1
+        read()
+        assertEquals("123", batch.digits(a.server.id))
+        assertEquals(1, batch.pending.size)
+        assertTrue(batch.results.isEmpty())
+    }
+
+    @Test fun answeredElsewhereExplainsWhyTheLastRequestClosed() = rig {
+        a.ask("Q-1"); read()
+        val batch = vm.waiting.batch
+        send(row("Q-1") to true)
+        a.end("Q-1", "approved", "terminal")
+        read()
+        assertTrue(batch.pending.isEmpty())
+        assertTrue(batch.results.single().text.contains("already", ignoreCase = true))
+        assertTrue(a.answers.isEmpty())
     }
 
     @Test fun partialResultsAndBrokenConnectionsNeverSendAgain() = rig { tool ->
@@ -285,14 +361,13 @@ class BatchCode224Test {
         assertTrue(batch.digits(a.server.id).isEmpty())
     }
 
-    @Test fun refreshCancelsTheWholeConfirmationAndKeepsUnchangedSelections() = rig {
+    @Test fun refreshKeepsOnlyUnchangedSelectionsOnTheCodePage() = rig {
         a.ask("Q-1"); a.ask("Q-2"); read()
         val batch = vm.waiting.batch
         send(row("Q-1") to true, row("Q-2") to true)
         a.items.getValue("Q-1").put("digest", "a".repeat(64))
         read()
-        assertTrue(batch.pending.isEmpty())
-        assertEquals(listOf(row("Q-2")), batch.markedIn(vm.waiting.open()))
+        assertEquals(row("Q-2").key, batch.pending.single().row.key)
         assertTrue(batch.results.single().text.contains("Q-1"))
         assertEquals("Q-1", batch.results.single().row.item.id)
         assertNull(batch.chosen(row("Q-1")))
@@ -368,18 +443,18 @@ class BatchCode224Test {
         assertTrue(batch.results.single().done)
     }
 
-    @Test fun oneDisappearanceClearsTheCodeAndRestoresOnlySurvivors() = rig {
+    @Test fun withdrawalKeepsTheRemainingDenialOnTheCodePage() = rig {
         a.ask("Q-1"); a.ask("Q-2"); read()
         val batch = vm.waiting.batch
         send(row("Q-1") to true, row("Q-2") to false)
         batch.type(a.server.id, "123")
         a.items.remove("Q-1"); read()
-        assertTrue(batch.pending.isEmpty())
-        assertEquals("", batch.digits(a.server.id))
-        assertEquals(AskPick.NO, batch.chosen(row("Q-2")))
-        assertTrue(batch.results.single().text.contains("Q-1"))
+        assertEquals("Q-2", batch.pending.single().row.item.id)
+        assertEquals("123", batch.digits(a.server.id))
+        assertTrue(batch.results.single().text.contains("withdrawn"))
         batch.code("123456"); idle()
-        assertTrue(a.answers.isEmpty() && a.decided.isEmpty())
+        assertEquals("denied", a.items.getValue("Q-2").getString("status"))
+        assertEquals(1, a.answers.size)
     }
 
     @Test fun lockDuringAlreadyDecidedLookupCannotDonateSuccessToAnotherDigest() = rig { tool ->
@@ -421,11 +496,11 @@ class BatchCode224Test {
         tap(); idle()
         assertEquals(2, batch.pending.size)
         a.items.remove("Q-1"); read()
-        assertTrue(batch.pending.isEmpty())
+        assertEquals(1, batch.pending.size)
         tap(); idle()
         assertTrue(a.decided.isEmpty())
         assertEquals(AskPick.NO, batch.chosen(row("Q-2")))
-        batch.sendMarked("list", vm.waiting.open(), batch.selection(vm.waiting.open())); idle()
+        batch.code("123456"); idle()
         assertEquals("denied", a.items.getValue("Q-2").getString("status"))
     }
 

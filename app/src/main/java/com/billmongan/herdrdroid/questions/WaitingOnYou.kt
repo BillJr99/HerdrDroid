@@ -372,6 +372,13 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
             delay(REREAD_MS)
             r = ask()
         }
+        // A successful but incomplete list can also miss a row during a refresh.
+        val first = r.list()
+        if (first != null && batch.frozen && batch.pending.any { a ->
+                val id = a.row.item.id
+                a.row.serverId == serverId && id !in first.decided && id !in first.expired &&
+                    first.items.none { it.id == id }
+            } && vm.serverLive(serverId) && client.connectionIdentity === connection) r = ask()
         val list = r.list()
         if (vm.pluginChecks.off(serverId, AppPlugin.APPROVAL_QUEUE)) return
         // A decision went out meanwhile: this list may still have its row.
@@ -392,13 +399,13 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
         for (old in before) {
             val now = fresh?.firstOrNull { it.item.id == old.item.id }
             if (now != null && now.key != old.key) { if (!old.batchCode && !now.batchCode && sameRequest(old.item, now.item)) batch.moved(old, now) else note(now, changed(old)) }
-            else if (now == null) list?.decided?.get(old.item.id)?.let { d ->
-                elsewhereDecided[old.serverId to old.item.id] = d
-                chat.endedElsewhere(old, d)
-                dropPaneCardFor(old, fresh, d)
-            } else if (now == null && old.expired(System.currentTimeMillis())) {
-                // hd238-waiting-has-queue: an unanswered request that ran out of time gets one quiet line.
-                sayRanOut(old)
+            else if (now == null) {
+                val decided = list?.decided?.get(old.item.id)
+                if (decided != null) {
+                    elsewhereDecided[old.serverId to old.item.id] = decided
+                    chat.endedElsewhere(old, decided)
+                    dropPaneCardFor(old, fresh, decided)
+                } else if (old.expired(nowMs) || old.item.id in list?.expired.orEmpty()) sayRanOut(old)
             }
         }
         if (fresh != null) for (row in fresh) if (!row.expired(System.currentTimeMillis())) ranOut.remove(row.noteKey)
@@ -671,6 +678,24 @@ internal class WaitingOnYou(private val vm: AppViewModel) {
 
     /** The queue tool of [serverId] may have come or gone: it is asked anew. */
     fun forget(serverId: String) { questionRows.clear(vm, serverId); reads.remove(serverId); rows = rows - serverId; wantsCode.remove(serverId); elsewhereDecided.keys.removeAll { it.first == serverId }; poke() }
+
+    /** A missing connection says nothing about a request. Never carry a batch choice to a new digest. */
+    internal fun batchChange(row: AskRow, approve: Boolean): String? {
+        if (!fresh(row.serverId)) return null
+        val now = current(row)
+        val decided = elsewhereDecided[row.serverId to row.item.id]
+        return when {
+            now == null && decided?.status in setOf("approved", "denied") -> "was already ${decided?.status}."
+            now == null && decided != null -> "was withdrawn."
+            (now ?: row).expired(System.currentTimeMillis()) || row.noteKey in ranOut -> "expired."
+            now == null -> "was withdrawn."
+            now.batchCode != row.batchCode -> "requires a different confirmation method. Review your choices and tap Send again."
+            now.item.command != row.item.command -> "command changed. Review the new request."
+            now.key != row.key -> "changed. Review the new request."
+            approve && (hidden(row) || now.item.masked) -> ASK_MASKED
+            else -> null
+        }
+    }
 
     /** Why [row] can't be approved now, or null. [row] is what was on screen at the tap. */
     fun refusal(row: AskRow, approve: Boolean): String? {

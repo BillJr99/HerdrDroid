@@ -10,6 +10,7 @@ import kotlinx.coroutines.*
 internal fun AppViewModel.driveQuestions(run: QuestionRun, target: AppViewModel.CardTarget, original: Prompt) {
     val plan = run.plan ?: return
     val lane = target.server to target.pane.id
+    if (plan.submitting) answerStatusChanged(target.server, target.pane)
     val words = if (plan.answers.isEmpty()) "" else plan.savedPicks()
     if (words.isNotEmpty()) KeyWorker.save { claudeDraftStore.put(lane.first, lane.second, words) }
     if (run.driving || plan.queue.isEmpty() || plan.returned.isNotEmpty()) return
@@ -31,6 +32,7 @@ internal fun AppViewModel.driveQuestions(run: QuestionRun, target: AppViewModel.
                 }
                 plan.confirm(op)
                 if (op.submit) {
+                    submittedQuestions[lane] = AppViewModel.SubmittedQuestion(target.pane, sender.review ?: original)
                     run.saved = ""
                     KeyWorker.save { claudeDraftStore.clear(lane.first, lane.second) }
                 }
@@ -42,6 +44,7 @@ internal fun AppViewModel.driveQuestions(run: QuestionRun, target: AppViewModel.
             plan.fail("Could not confirm the answer. Check Claude before trying again.")
         } finally {
             run.driving = false
+            if (plan.finished || plan.returned.isNotEmpty()) answerStatusChanged(target.server, target.pane)
             if (serverLive(target.server)) readAfter(target.server, target.pane.id)
         }
     }
@@ -56,6 +59,8 @@ private class QuestionDelivery(
     val lane = target.server to id
     private var laneMs = 0L
     var reason = "The question changed. Your answers are still on this phone."
+    var review: Prompt? = null
+        private set
     private val logged = LoggedAsk(plan.ask.steps.map { step ->
         LoggedQuestion(step.header, step.question, step.multi, step.options.map { it.label }, step.options.map { it.note.orEmpty() })
     })
@@ -76,7 +81,7 @@ private class QuestionDelivery(
     private suspend fun read(index: Int): Screen? {
         if (!same()) return null
         var raw = ""
-        val pair = vm.run { target.freshAnswerGuarded(h, original, onViewport = { raw = it },
+        val pair = vm.run { target.freshAnswerGuarded(h, original, plannedAsk = logged, onViewport = { raw = it },
             fits = { _, p -> matches(p, index) }) } ?: return null
         return Screen(pair.first, pair.second ?: return null, raw).takeIf { same() }
     }
@@ -110,6 +115,7 @@ private class QuestionDelivery(
         }
         if (op.submit) {
             if (plan.confirmed != plan.answers || !claudeReviewMatches(screen.p, plan.ask, plan.confirmed)) return false
+            review = screen.p
         } else if (op.answer == null) return move(screen, op)
         val step = plan.ask.steps.getOrNull(op.at)
         val labels = step?.options.orEmpty().map { it.label }
@@ -143,6 +149,7 @@ private class QuestionDelivery(
     }
 
     private suspend fun move(first: Screen, op: AnswerVisit): Boolean {
+        if (op.to < op.at) reason = "Could not verify the earlier question. Check the pane. Your answers are still on this phone."
         var screen = first
         var at = op.at
         for (key in QuestionPills.claudeKeys(op.at, op.to)) {
@@ -159,6 +166,7 @@ private class QuestionDelivery(
             delay(100)
             screen = read(at) ?: return false
         }
+        reason = "The question changed. Your answers are still on this phone."
         return at == op.to
     }
 

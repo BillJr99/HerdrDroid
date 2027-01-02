@@ -30,16 +30,15 @@ class ServerAdvice235Test {
             com.billmongan.herdrdroid.plugins.adviceReasonLine("file rejected (wrong option)"))
     }
 
-    /** hd-advice-coverage-1231: reasons of 201 to 400 chars are accepted and trimmed for display; over 400 rejected. */
-    @Test fun longReasonUpTo400AcceptedAndTrimmed() {
-        val longReason = "A".repeat(250)
+    /** hd-advice-coverage-1231: reasons of 201 to 400 chars are accepted and displayed in full; over 400 rejected. */
+    @Test fun longReasonUpTo400DisplayedInFull() {
+        val longReason = "A".repeat(400)
         val ok = readQuestionHints(
             "coordinator/$id " + JSONObject().put("v", 2).put("id", id).put("digest", digest).put("pane", "p")
                 .put("question", "Which color?").put("answer", "Red").put("reason", longReason).put("by", "lead"),
             listOf(q), "lead")[q]
         assertEquals("Red", ok?.answer)
-        assertTrue((ok?.reason?.length ?: 999) <= 200)
-        assertTrue(ok?.reason?.endsWith("...") == true)
+        assertEquals(longReason, ok?.reason)
 
         val tooLong = readQuestionHints(
             "coordinator/$id " + JSONObject().put("v", 2).put("id", id).put("digest", digest).put("pane", "p")

@@ -62,6 +62,7 @@ import com.billmongan.herdrdroid.herdr.sanitizeLivePaneText
 import com.billmongan.herdrdroid.herdr.isOpenCode
 import com.billmongan.herdrdroid.herdr.stripAnsi
 import com.billmongan.herdrdroid.herdr.withoutClaudeStatusNotices
+import com.billmongan.herdrdroid.herdr.withoutClaudeSurvey
 import com.billmongan.herdrdroid.herdr.withoutInputBox
 import com.billmongan.herdrdroid.questions.QuestionAdvice
 import com.billmongan.herdrdroid.questions.recommendedOf
@@ -116,7 +117,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
     companion object {
         private val NUMBERED = Regex("""^\s{0,3}(?:[-*•]\s+)?\*{0,2}(\d{1,2}|[A-Ha-h])[.)]\*{0,2}\s+(\S.*)$""")
         private val BULLET = Regex("""^\s{0,3}[-*•]\s+(\S.*)$""")
-        private val QUOTED = Regex(""""[^"]*"|“[^”]*”|`[^`]*`""")
+        private val QUOTED = Regex(""""[^"]*"|“[^”]*”|(?<!\w)'[^']*'(?!\w)|‘[^’]*’|`[^`]*`""")
         /** Not before a small letter ("e.g. the roses") or a bracket ("(yes/no)"). */
         private val SENTENCE_END = Regex("""(?<=[.!?])\s+(?![\p{Ll}(])""")
         private val ASIDE = Regex("""(?<=\?)\s*\([^()]*\)$""")
@@ -165,7 +166,10 @@ internal data class TextQuestion(val message: String, val question: String, val 
         }
 
         /** The question [message] ends with, or null: one in a quote or code, or one that more text answers, is not one. */
-        fun of(message: String, agent: String? = null): TextQuestion? {
+        fun of(message: String, agent: String? = null): TextQuestion? =
+            parseMessage(if (agent == "claude") withoutClaudeSurvey(message) else message, agent)
+
+        private fun parseMessage(message: String, agent: String?): TextQuestion? {
             if (neverQuestion(message)) return null
             val blocks = blocksOf(message).toMutableList()
             // 2.2.33: a short closing line may follow, in the question's own paragraph or under it.
@@ -647,7 +651,7 @@ internal data class TextQuestion(val message: String, val question: String, val 
         private fun endedMessage(screen: String, agent: String?): String {
             if (agent != "claude") return withoutInputBox(screen, agent)
             // 2.2.33: the end of a background command is a notice, not the agent's newest words.
-            val text = withoutClaudeStatusNotices(screen).lines().filterNot { BACKGROUND_END.containsMatchIn(stripAnsi(it)) }.joinToString("\n")
+            val text = withoutClaudeStatusNotices(withoutClaudeSurvey(screen)).lines().filterNot { BACKGROUND_END.containsMatchIn(stripAnsi(it)) }.joinToString("\n")
             val box = composerBoxStart(text, agent) ?: return text
             val rows = text.lines()
             val plain = rows.map { stripAnsi(it).trimEnd() }

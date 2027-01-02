@@ -225,9 +225,8 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         picks.keys.filter { it !in keys }.forEach(picks::remove)
         folded.keys.filter { it !in keys }.forEach(folded::remove)
         if (!busy) {
-            val lost = pending.filter { it.row.key !in keys }
-            if (frozen && lost.isNotEmpty()) invalidate(pending, lost)
-            else takeBack(lost.map { it.row })
+            if (frozen) retainAvailable(pending)
+            else takeBack(pending.filter { it.row.key !in keys }.map { it.row })
         }
         if (clearJob?.isActive != true) scheduleClear()
     }
@@ -299,8 +298,7 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
             val checked: String
             try {
                 go = if (frozen) {
-                    if (fit(pending).isEmpty()) return@sendCode
-                    some
+                    fit(pending).filter { it.row.serverId == server }
                 } else fit(some)
                 checked = checkingCode ?: kotlin.run {
                     if (pending.isNotEmpty()) codeNote = CODE_NOT_SENT
@@ -341,16 +339,35 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
         answers.forEach { picks[it.row.key] = if (it.approve) AskPick.YES else AskPick.NO }
     }
 
-    /** One changed member ends the whole confirmation. Never apply the code to a smaller set. */
-    private fun invalidate(snapshot: List<AskAnswer>, changed: List<AskAnswer>) {
-        forgetDigits()
-        restore(snapshot - changed.toSet())
-        keep(changed.map {
-            val why = "${it.row.item.id} changed or is no longer available. Review your choices and tap Send again."
-            waiting.note(it.row, why)
-            AskResult(it.row, it.approve, why)
-        })
-        takeBack(snapshot.map { it.row })
+    /** Only a fresh list can remove a choice. A code never follows the list to a different server. */
+    private fun retainAvailable(snapshot: List<AskAnswer>): List<AskAnswer> {
+        val removed = snapshot.mapNotNull { a ->
+            waiting.batchChange(a.row, a.approve)?.let { reason ->
+                val why = "${a.row.item.id} $reason"
+                waiting.note(a.row, why)
+                AskResult(a.row, a.approve, why)
+            }
+        }
+        if (removed.isEmpty()) return snapshot
+        generation++
+        keep(removed)
+        val stay = snapshot.filter { a -> removed.none { it.row.key == a.row.key } }
+        // A change to the confirmation protocol itself requires a new Send.
+        val protocolChanged = removed.any { r ->
+            waiting.current(r.row)?.let { it.batchCode != r.row.batchCode } == true
+        }
+        if (protocolChanged) {
+            forgetDigits()
+            restore(stay)
+            takeBack(pending.map { it.row })
+            return emptyList()
+        }
+        if (pending.isNotEmpty()) {
+            if (pending.first().row.serverId != stay.firstOrNull()?.row?.serverId) forgetDigits()
+            transition(stay)
+            codeNote = removed.joinToString("\n") { it.text }.takeIf { stay.isNotEmpty() }
+        }
+        return stay
     }
 
     /** [send], and then what was tapped meanwhile. */
@@ -372,24 +389,13 @@ internal class ApprovalBatch(private val vm: AppViewModel, private val waiting: 
     /** Recheck every server in the snapshot before sending any code. */
     private suspend fun fit(answers: List<AskAnswer>): List<AskAnswer> {
         val problems = waiting.recheck(answers.map { it.row to it.approve })
-        if (frozen) {
-            val changed = answers.filter {
-                val problem = problems[it.row.key]
-                waiting.current(it.row)?.key != it.row.key ||
-                    problem != null && problem != ASK_STALE && problem != ASK_OFFLINE
-            }
-            if (changed.isNotEmpty()) {
-                invalidate(answers, changed)
-                return emptyList()
-            }
-            if (pending.isNotEmpty() && problems.isNotEmpty()) {
-                codeNote = CODE_NOT_SENT
-                return emptyList()
-            }
-            if (problems.isEmpty()) return answers
+        val available = if (frozen) retainAvailable(answers) else answers
+        if (frozen && pending.isNotEmpty() && available.any { it.row.key in problems }) {
+            codeNote = CODE_NOT_SENT
+            return emptyList()
         }
         val stale = problems.filterValues { frozen || it !in CAN_WAIT }
-        val (held, go) = answers.partition { it.row.key in stale }
+        val (held, go) = available.partition { it.row.key in stale }
         keep(held.map { a -> val why = stale.getValue(a.row.key); waiting.note(a.row, why); AskResult(a.row, a.approve, waiting.chat.endOf(a.row)?.let { "$it Nothing was sent." } ?: why) })
         if (frozen) return go
         return go.map { it.copy(row = waiting.follow(it.row) ?: it.row) }

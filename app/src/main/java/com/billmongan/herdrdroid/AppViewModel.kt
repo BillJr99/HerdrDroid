@@ -31,6 +31,7 @@ import com.billmongan.herdrdroid.notify.alertOptionsSig
 import com.billmongan.herdrdroid.questions.confirmFromLog
 import com.billmongan.herdrdroid.questions.checkBangLog
 import com.billmongan.herdrdroid.questions.bangWaitNote
+import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.QuestionRead
 import com.billmongan.herdrdroid.ssh.SendTrace
 import com.billmongan.herdrdroid.store.Vaults
@@ -558,13 +559,13 @@ class AppViewModel internal constructor(
                 if (link == Link.RECONNECTING) Health.CHECKING else Health.DOWN,
                 if (link == Link.RECONNECTING) linkProblem.orEmpty() else "Can't reach it", at,
             )
-            val list = panes
-            val need = list.count { it.status == Status.NEEDS_YOU && it.id !in paneDrafts }
-            val w = list.count { it.status == Status.WORKING }
-            return if (need > 0) ServerHealth(Health.NEEDS_YOU, "${needText(need)} · $w working", at)
-            else ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", at)
+            return paneHealth(serverId, panes, paneDrafts, at)
         }
-        return serverHealth[serverId]
+        val saved = serverHealth[serverId] ?: return null
+        val known = fleetStates[serverId]?.panes ?: serverPanes[serverId].orEmpty()
+        if (saved.health in setOf(Health.UP, Health.NEEDS_YOU) && known.any { submissionStatus(serverId, it) != null })
+            return paneHealth(serverId, known, serverPaneDrafts[serverId].orEmpty(), saved.at)
+        return saved
     }
 
     // ---- 2.2.6 link diagnostics ----------------------------------------------------------------
@@ -1460,16 +1461,8 @@ class AppViewModel internal constructor(
             watched != null -> freshPeerDrafts.orEmpty()
             else -> emptySet()
         }
-        val effectiveNeedsYou = panes?.filter { it.status == Status.NEEDS_YOU && it.id !in confirmedDrafts }.orEmpty()
-        val h = when {
-            panes == null -> ServerHealth(Health.DOWN, "Can't reach it", now)
-            effectiveNeedsYou.isNotEmpty() ->
-                ServerHealth(Health.NEEDS_YOU, "${needText(effectiveNeedsYou.size)} · ${panes.count { it.status == Status.WORKING }} working", now)
-            else -> {
-                val w = panes.count { it.status == Status.WORKING }
-                ServerHealth(Health.UP, if (w > 0) "Up · $w working" else "Up · agents idle", now)
-            }
-        }
+        val h = if (panes == null) ServerHealth(Health.DOWN, "Can't reach it", now)
+            else paneHealth(s.id, panes, confirmedDrafts, now)
         serverHealth = serverHealth + (s.id to h)
     }
 
@@ -7030,6 +7023,7 @@ class AppViewModel internal constructor(
     }
 
     private fun terminalAnswerStatus(pane: Pane, server: String?): Status? {
+        submissionStatus(server, pane)?.let { return it }
         if (server != current?.id || server == null) return null
         if (foreground) {
             terminalAnswerWatch(pane.id)?.takeIf { it.frame.source.pane.sameCardOccupant(pane) }?.status?.let { return it }
@@ -7817,21 +7811,6 @@ class AppViewModel internal constructor(
     internal fun questionTargetFor(src: com.billmongan.herdrdroid.questions.QuestionSource): CardTarget? =
         questionsCardTarget(src.pane.id, src.serverId)?.takeIf { it.pane.sameCardOccupant(src.pane) }
 
-    /** Include agents that can ask while still working. Only confirmed questions appear. */
-    internal fun questionSources(): List<com.billmongan.herdrdroid.questions.QuestionSource> =
-        sessions().filterNot { it.pane.isProbe }.mapNotNull {
-            val waiting = it.waitsOnTerminal()
-            // An asynchronous question can still be queued after Codex finishes the turn.
-            val queuedCodex = it.pane.agent.equals("codex", true) && it.status != Status.WORKING
-            val checkingMuse = it.pane.agent.equals("muse", true) && it.pane.status == Status.NEEDS_YOU &&
-                it.pane.goneOn == null && it.status == Status.WORKING
-            val candidate = !waiting && (queuedCodex || checkingMuse ||
-                it.status == Status.WORKING && it.pane.agent?.lowercase() in QUESTION_CANDIDATE_AGENTS)
-            if (!waiting && !candidate) null
-            else com.billmongan.herdrdroid.questions.QuestionSource(it.server.id, it.server.label, it.current, it.pane, candidate = candidate,
-                connection = if (serverLive(it.server.id)) clientFor(it.server.id)?.connectionIdentity else null)
-        }
-
     /**
      * One pane read for the Questions view, over the server's shared connection: the target bound
      * first (open server only), then the pane's own record and its live viewport, read until the same
@@ -7901,7 +7880,7 @@ class AppViewModel internal constructor(
                 if (src.candidate && agent == "codex" && fresh.status in setOf(Status.DONE, Status.IDLE, Status.UNKNOWN) &&
                     parsed?.codexQuestion != true) return QuestionRead(null, null)
                 val longAsk = claude && com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.needsLog(plain)
-                if (claude) trackClaudeAsk(src.serverId, pane.id, longAsk, parsed)
+                if (claude) trackClaudeAsk(src.serverId, pane.id, longAsk, parsed, plain)
                 val history = longAsk && com.billmongan.herdrdroid.herdr.claudeAskRevealKey(plain) == null &&
                     pendingClaudeAsk(src.serverId, pane.id) == null
                 val cachedTall = if (longAsk && !history || parsed?.claudeExitControl == true) null else cachedTallClaudeAsk(src.serverId, fresh, raw)
@@ -7969,7 +7948,8 @@ class AppViewModel internal constructor(
                 if (parsed == null) {
                     reviewPreview?.let { return QuestionRead(it, null) }
                     // The first read shows no dialog: confirmed none. Later, a dialog that came and went keeps being read.
-                    if (n == 0) return QuestionRead(null, null)
+                    if (n == 0) return QuestionRead(null, null, feedbackOnly = claude &&
+                        withoutClaudeSurvey(plain) != plain)
                     gate.decide("questions", null)
                     continue
                 }
@@ -8023,8 +8003,14 @@ class AppViewModel internal constructor(
 
     internal val questionsFeed by lazy { com.billmongan.herdrdroid.questions.QuestionsFeed(
         viewModelScope,
-        sources = ::questionSources,
-        read = { src -> forWaiting(src, readQuestionSource(src)).also { if (it != null) waiting.preview.checked(src.key) } },
+        sources = { questionSources() },
+        read = { src ->
+            val atStart = submittedQuestions[src.serverId to src.pane.id]
+            forWaiting(src, readQuestionSource(src)).also { read ->
+                if (read != null) waiting.preview.checked(src.key)
+                read?.prompt?.let { checkSubmitted(src.serverId, src.pane, it, atStart) }
+            }
+        },
         cached = { src -> forWaiting(src, cachedQuestionRead(src)) },
         dropCached = { key -> cardCache.dropKey(key) },
         targetFor = { src -> questionTargetFor(src) },
@@ -8056,7 +8042,13 @@ class AppViewModel internal constructor(
     /** [openQuestionCount] without what [own]'s chat shows itself. */
     internal fun waitingCount(own: com.billmongan.herdrdroid.ui.ChatOwn?) = countWaiting(own)
 
-    internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
+    internal fun visibleQuestions() = questionsFeed.entries.filterNot {
+        it.state == EntryState.FEEDBACK || probePane(it.source.serverId, it.source.pane.id)
+    }
+
+    internal fun feedbackOnly(serverId: String, pane: Pane) = pane.agent.equals("claude", true) && questionsFeed.entries.any {
+        it.state == EntryState.FEEDBACK && it.source.serverId == serverId && it.source.pane.sameCardOccupant(pane)
+    }
 
     /** 2.2.17: visible inbox rows ordered oldest-waiting first across all servers, keeping status rows. */
     internal fun visibleInboxQuestions() = waiting.preview.entries()
@@ -8231,6 +8223,7 @@ class AppViewModel internal constructor(
      * The guard is null on herdr-core, which has no such reads.
      */
     internal suspend fun CardTarget.freshAnswerGuarded(h: Herdr, shown: Prompt,
+        plannedAsk: com.billmongan.herdrdroid.herdr.LoggedAsk? = null,
         /** 2.2.13: told when the fresh read shows no dialog at all (answered elsewhere). */
         onGone: () -> Unit = {},
         onViewport: (String) -> Unit = {},
@@ -8313,7 +8306,8 @@ class AppViewModel internal constructor(
         } else {
             val detected = detectPrompt(text, currentPane.status == Status.NEEDS_YOU, currentPane.agent, versionFor(server, pane.agent))
             val evaluated = if (currentPane.agent.equals("claude", true)) {
-                com.billmongan.herdrdroid.herdr.withLoggedAskReview(detected, text, pendingClaudeAsk(server, pane.id)) ?: detected
+                plannedAsk?.let { com.billmongan.herdrdroid.herdr.ClaudeCompactAsk.card(text, it) }
+                    ?: com.billmongan.herdrdroid.herdr.withLoggedAskReview(detected, text, pendingClaudeAsk(server, pane.id)) ?: detected
             } else if (com.billmongan.herdrdroid.herdr.isOmpCut(detected)) {
                 // 2.3.1: a card that shows only the part in the box is answered for that box, whatever the log says by now.
                 if (!shown.ompFromLog) com.billmongan.herdrdroid.herdr.withOmpLog(detected, emptyList())
@@ -8790,7 +8784,25 @@ class AppViewModel internal constructor(
 
     /** 2.3.10: a choice drafted for a later step of one structured call, keyed by its verified identity. */
     internal val claudeDraftStore by lazy { ClaudeDraftStore(getApplication()) }
-    internal val questionRuns = mutableMapOf<Pair<String, String>, QuestionRun>()
+    internal val questionRuns = androidx.compose.runtime.mutableStateMapOf<Pair<String, String>, QuestionRun>()
+    // Each submission has its own identity, even when the same answer is sent again.
+    internal class SubmittedQuestion(val pane: Pane, val prompt: Prompt)
+    internal val submittedQuestions = androidx.compose.runtime.mutableStateMapOf<Pair<String, String>, SubmittedQuestion>()
+
+    internal fun answerStatusChanged(server: String, pane: Pane) {
+        val key = server to pane.id
+        if (submissionStatus(server, pane) == Status.WORKING) {
+            lastStatus[key] = Status.WORKING
+            alertJobs.remove(key)?.cancel()
+            alertOrigins.remove(key)
+            summaryOrigins.remove(key)
+            Notify.clear(getApplication<Application>(), server, pane.id)
+        }
+        val list = if (server == current?.id) panes else fleetStates[server]?.panes ?: serverPanes[server].orEmpty()
+        widgetSeen(server, list, complete = false)
+        refreshWaitingSummaryAndTile()
+    }
+
     internal val structuredStepDrafts = androidx.compose.runtime.mutableStateMapOf<com.billmongan.herdrdroid.herdr.StructuredStepIdentity, StructuredStepDraft>()
 
     /** 2.3.8: a note typed for one option of one question, keyed by server|pane|question|option. */
@@ -11438,7 +11450,10 @@ class AppViewModel internal constructor(
                 Notify.clear(app, serverId, key.second)
             }
         }
-        seen.forEach { reconcileTerminalDismissal(serverId, serverLabel, it, client) }
+        seen.forEach {
+            if (it.status != Status.NEEDS_YOU) submittedQuestions.remove(serverId to it.id)
+            reconcileTerminalDismissal(serverId, serverLabel, it, client)
+        }
         // A live Muse screen can already show work while the server still reports blocked.
         // Track that transition too, so the next dialog can alert even without a new server status.
         fun alertStatus(p: Pane) = terminalAnswerStatus(p, serverId)

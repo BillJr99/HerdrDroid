@@ -6048,16 +6048,20 @@ fun detectPrompt(text: String, blocked: Boolean, agent: String? = null, version:
         detectPromptNow(emptyBlankRows(text, agent), blocked, agent, version)
     }
 
-private fun detectPromptNow(text: String, blocked: Boolean, agent: String?, version: String?): Prompt? =
+private fun detectPromptNow(text: String, blocked: Boolean, agent: String?, version: String?): Prompt? {
     // 2.2.19: a Claude Ask bar wrapped over two rows reads as one ([unwrapClaudeAskBar]).
     // 2.2.19 (the user: "These questions did not render"): the background-agent list Claude Code keeps under a dialog
     // while subagents run is not part of the dialog; with it the Ask parsers missed the footer.
-    (if (agent.equals("claude", true)) claudeDialogText(text) else text).let { screen ->
-        // 2.2.33: whatever parser read it, an option shows whole and a dialog only part drawn is no card ([wholeOptions]).
-        val p = suppressPromptForStuckDraft(screen, agent, detectPromptCore(screen, blocked, agent, version)) ?: return@let null
-        val plain = stripAnsi(screen)
-        if (partDrawn(plain, p, agent)) null else wholeOptions(plain, p, agent)
-    }
+    val screen = if (agent.equals("claude", true)) {
+        val body = withoutClaudeSurvey(text)
+        if (body != text && body.isBlank()) return null
+        claudeDialogText(body)
+    } else text
+    // An option must be shown whole. A dialog only partly drawn has no card.
+    val p = suppressPromptForStuckDraft(screen, agent, detectPromptCore(screen, blocked, agent, version)) ?: return null
+    val plain = stripAnsi(screen)
+    return if (partDrawn(plain, p, agent)) null else wholeOptions(plain, p, agent)
+}
 
 private fun detectPromptCore(text: String, blocked: Boolean, agent: String? = null, version: String? = null): Prompt? {
     // 2.2.15: the herdr "Hermes Telegram" pane has no agent herdr knows; its own prompt blocks are its cards.

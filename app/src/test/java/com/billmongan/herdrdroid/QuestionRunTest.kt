@@ -24,6 +24,16 @@ class QuestionRunTest {
         assertEquals(2, p.drawn)
     }
 
+    @Test fun choosingTheSameAnswerAfterBackOnlyMovesForward() {
+        val p = plan()
+        p.choose(0, 1, 100)
+        p.go(0, 110)
+        p.choose(0, 1, 120)
+        assertEquals(1, p.drawn)
+        assertEquals(listOf(1, 0, 1), p.queue.map { it.to })
+        assertEquals(1, p.queue.count { it.answer != null })
+    }
+
     @Test fun fastNextNextPreservesOrder() {
         val p = plan()
         p.go(1, 10)
@@ -150,5 +160,18 @@ class QuestionRunTest {
         val next = live("f2-0")
         assertNull(step.liveChoices(next))
         assertNotNull(ask.steps[1].liveChoices(next))
+    }
+
+    @Test fun onlyOneExtraSelectionMarkIsAllowedOnSingleChoices() {
+        val options = listOf(StructuredOption("First ✔"), StructuredOption("Second"))
+        val step = steps.first().copy(options = options)
+        fun read(a: String, b: String) = step.liveChoices(Prompt(step.question,
+            listOf(Choice(a, "1", false), Choice(b, "2", false))))
+        assertNotNull(read("First ✔", "Second"))
+        assertNotNull(read("First ✔ ✔", "Second"))
+        assertNotNull(read("First ✔", "Second ✔"))
+        assertNull(read("First", "Second"))
+        assertNull(read("First ✔ ✔", "Second ✔"))
+        assertNull(read("First ✔", "Changed ✔"))
     }
 }
