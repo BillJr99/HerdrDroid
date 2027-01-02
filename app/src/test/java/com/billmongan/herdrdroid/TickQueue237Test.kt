@@ -37,21 +37,47 @@ class TickQueue237Test {
         assertEquals(queue.wanted, queue.read)
     }
 
-    @Test fun cancelledTickAndWithdrawnSubmitSendNothingEvenDuringRead() = runBlocking {
+    @Test fun aTappedCheckboxTwiceBeforeSendingCancelsItsToggle() = runBlocking {
         val writes = mutableListOf<String>()
-        lateinit var queue: TickQueue<String>
-        queue = TickQueue(empty, { 0L }) { edit, _, write ->
-            queue.add(edit)
+        val queue = TickQueue<String>(empty, { 0L }) { edit, expected, write ->
             if (write()) writes += edit.key
-            null
+            expected
         }
         queue.add(tap("1")); queue.add(tap("1"))
         assertTrue(queue.pending.isEmpty())
         queue.add(tap("2")); queue.drain()
-        queue.add(submit); queue.drain()
-        assertTrue(writes.isEmpty())
-        assertTrue(queue.pending.isEmpty())
+        assertEquals(listOf("2"), writes)
         assertNull(queue.failure)
+    }
+
+    /** 2.3.24: a second tap on the pending Next or Submit does nothing. It neither cancels nor queues twice. */
+    @Test fun aSecondTapOnAQueuedSubmitDoesNothingAndSendsItOnce() = runBlocking {
+        var now = 0L
+        val gate = CompletableDeferred<Unit>()
+        val writes = mutableListOf<String>()
+        val queue = TickQueue<String>(empty, { now }) { edit, _, write ->
+            gate.await()
+            if (write()) writes += edit.key
+            empty
+        }
+        queue.add(submit)
+        val job = launch { queue.drain() }
+        yield()
+        assertTrue(queue.pending.any { it.submit })
+        queue.add(submit) // the second tap while the first waits for its read
+        assertEquals(1, queue.pending.count { it.submit })
+        gate.complete(Unit)
+        job.join()
+        assertEquals(listOf("submit"), writes)
+        assertNull(queue.failure)
+    }
+
+    /** 2.3.24: a checkbox tapped while Next waits still goes before it. */
+    @Test fun aCheckboxAddedWhileTheSubmitWaitsGoesBeforeIt() {
+        val queue = TickQueue<String>(empty, { 0L }) { _, expected, _ -> expected }
+        queue.add(submit)
+        queue.add(tap("2"))
+        assertEquals(listOf("2", "submit"), queue.pending.map { it.key })
     }
 
     @Test fun lostKeyStopsBeforeSubmitAndRestoresReadState() = runBlocking {
