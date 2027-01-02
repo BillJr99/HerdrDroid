@@ -54,9 +54,15 @@ _SSHPASS_P = re.compile(r"""(?i:\bsshpass)((?:\s+-[a-oq-zA-Z]\S*(?:\s+[^\s-]\S*)
 #: A one-time code after a word that names it (otp, totp, code, pin, passcode, 2fa, check, verify).
 _CODE = re.compile(r"(?i)\b(?:otp|totp|passcode|2fa|code|pin|check|verify)\b[\s:=]{0,4}(?:(?:--?)[\w.-]+[\s:=]{0,4})?(\d{6,8}|\d{3}[ -]\d{3})\b")
 #: A secret piped in: echo/printf into --password-stdin, sudo -S or --with-token.
-_PIPE_VALUE = re.compile(r"""(?i)\b(echo|printf)\s+[^\n|]*(?=\s*\|[^\n|]*(?:--password-stdin|sudo\s+-S|--with-token))""")
-#: curl -u name:VALUE and --user name:VALUE.
-_USERPASS = re.compile(r"""(?i)((?:-u|--user)[= ])([^\s:]*[A-Za-z][^\s:]*):([^\s@]+)""")
+_PIPE_VALUE = re.compile(r"""(?i)\b(echo|printf)\s+([^\n|]*?)(?=\s*\|[^\n|]*(?:--password-stdin|sudo\s+-S|--with-token))""")
+#: curl/wget/http(s) -u name:VALUE and --user name:VALUE, in the same pipeline part.
+_USERPASS = re.compile(r"""(?i)\b(?:curl|wget|https?)\b[^\n|;]*?\s(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user[\s=]+)["']?[^\s"':]+:(?!\$)([^\s"']+)""")
+#: A value that is only a shell variable is a name, not a secret.
+_SHELL_NAME = re.compile(r"""^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$""")
+
+
+def _name_only(value):
+    return bool(_SHELL_NAME.match(value.strip("\"'")))
 #: -storepass/-keypass VALUE.
 _STOREPASS = re.compile(r"""(?i)(-[a-z]*storepass|-[a-z]*keypass)([= ])([^\s]+)""")
 #: -passin/-passout pass:VALUE.
@@ -71,6 +77,8 @@ _ZIP_P = re.compile(r"""(?i)(\bzip\b[^\n]*?-P)([= ])([^\s]+)""")
 
 def _key_value(m):
     key, sep, value = m.group(1), m.group(2), m.group(3)
+    if _name_only(value):
+        return m.group(0)
     # PWD=/srv/app and OLDPWD=/tmp are the working folder, not a password.
     if re.sub(r"[^a-z]", "", key.lower()) in ("pwd", "oldpwd") and value.strip("\"'")[:1] in ("/", "~"):
         return m.group(0)
@@ -119,13 +127,13 @@ def mask_command(text):
     out = _MYSQL_P.sub(lambda m: m.group(0)[:-len(m.group(1))] + MASK, out)
     out = _CODE.sub(lambda m: m.group(0)[:m.start(1) - m.start()] + MASK, out)
     out = _KEY_VALUE.sub(_key_value, out)
-    out = _PIPE_VALUE.sub(lambda m: m.group(1) + " " + MASK, out)
-    out = _USERPASS.sub(lambda m: m.group(1) + m.group(2) + ":" + MASK, out)
-    out = _STOREPASS.sub(lambda m: m.group(1) + m.group(2) + MASK, out)
-    out = _PASSINOUT.sub(lambda m: m.group(1) + m.group(2) + (m.group(3) or "") + MASK, out)
-    out = _AWS_KEY.sub(lambda m: m.group(1) + m.group(2) + MASK, out)
-    out = _REDIS_A.sub(lambda m: m.group(1) + m.group(2) + MASK, out)
-    out = _ZIP_P.sub(lambda m: m.group(1) + m.group(2) + MASK, out)
+    out = _PIPE_VALUE.sub(lambda m: m.group(0) if _name_only(m.group(2)) else m.group(1) + " " + MASK, out)
+    out = _USERPASS.sub(lambda m: m.group(0)[:m.start(1) - m.start()] + MASK, out)
+    out = _STOREPASS.sub(lambda m: m.group(0) if _name_only(m.group(3)) else m.group(1) + m.group(2) + MASK, out)
+    out = _PASSINOUT.sub(lambda m: m.group(0) if _name_only(m.group(4)) else m.group(1) + m.group(2) + (m.group(3) or "") + MASK, out)
+    out = _AWS_KEY.sub(lambda m: m.group(0) if _name_only(m.group(3)) else m.group(1) + m.group(2) + MASK, out)
+    out = _REDIS_A.sub(lambda m: m.group(0) if _name_only(m.group(3)) else m.group(1) + m.group(2) + MASK, out)
+    out = _ZIP_P.sub(lambda m: m.group(0) if _name_only(m.group(3)) else m.group(1) + m.group(2) + MASK, out)
     out = re.sub(r"(?<=://)[^/\s:@]+:[^/\s@]+@", MASK + "@", out)
     return out
 

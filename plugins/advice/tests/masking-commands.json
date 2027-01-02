@@ -12,7 +12,14 @@
     "exit code 1",
     "pin the ical job",
     "PWD=/some/path",
-    "OLDPWD=/tmp"
+    "OLDPWD=/tmp",
+    "docker run -u 1000:1000 registry.example.com/team/app:1.2 date",
+    "docker run --user $(id -u):$(id -g)",
+    "rsync -u host:/a /b",
+    "git log -u HEAD:src/a.c",
+    "sort -u a:b",
+    "curl -u \"$USER:$PASS\"",
+    "curl -u \"$USER:${PASS}\""
   ],
   "hide": [
     {"command": "curl --token fake-token-123 https://example.com", "value": "fake-token-123", "keep": "--token"},
