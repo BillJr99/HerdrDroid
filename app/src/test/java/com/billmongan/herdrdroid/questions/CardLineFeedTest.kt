@@ -156,7 +156,7 @@ class CardLineFeedTest {
         val item = feed.line(key).open()!!
         assertTrue(feed.answer(key, item.identity, item.generation, pick = "yes"))
         repeat(2) {
-            assertFalse(feed.fileChat(key, pane, null, since = 3 + it))
+            assertFalse(feed.fileChat(key, pane, null, since = 3L + it))
             assertFalse(feed.fileQueue(key, listOf(row)))
         }
         assertEquals(listOf(row.identity), identities(feed, key))
@@ -175,7 +175,7 @@ class CardLineFeedTest {
         val item = feed.line(key).open()!!
         assertTrue(feed.answer(key, item.identity, item.generation, pick = "yes"))
         repeat(2) {
-            assertFalse(feed.fileChat(key, pane, "Go now?", since = 3 + it))
+            assertFalse(feed.fileChat(key, pane, "Go now?", since = 3L + it))
             assertFalse(feed.fileQueue(key, listOf(row)))
         }
         assertEquals(listOf(row.identity), identities(feed, key))
@@ -197,7 +197,7 @@ class CardLineFeedTest {
         feed.fileDialog(key, pane, null, since = 3)
         assertTrue(feed.fileQueue(key, listOf(row)))
         repeat(2) {
-            feed.fileDialog(key, pane, null, since = 4 + it)
+            feed.fileDialog(key, pane, null, since = 4L + it)
             assertFalse(feed.fileQueue(key, listOf(row)))
         }
         assertEquals(setOf("$pane|Shipit", row.identity), identities(feed, key).toSet())
