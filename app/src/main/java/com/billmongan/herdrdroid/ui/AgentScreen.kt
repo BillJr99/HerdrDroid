@@ -599,25 +599,18 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
     // The card the line shows: its open one, or the next waiting one once that card is gone. A question
     // behind a live open card waits; a question whose predecessor left the screen takes the display.
     val cardShownIdentity = remember(cardLineTick) { vm.waiting.cardLine.line(cardKey).shown()?.identity }
-    val proseWait = pane?.let { vm.prose.of(vm.current?.id.orEmpty(), it) }
-    // The chat question's own card identity, from the same words the feed files.
-    val chatIdentity = proseWait?.question?.words?.let { cardIdentity(paneId, it) }
-    // 2.3.24: every card this pane waits with files into its line; a different question adds one behind the open card.
-    val proseWaits = pane?.let { p -> vm.prose.open().filter { it.serverId == vm.current?.id && it.pane.id == p.id } }
+    // 2.3.24: every question this pane waits with is a card in its line; a newer one waits behind the open card.
+    val proseCards = pane?.let { com.billmongan.herdrdroid.proseCards(paneId, vm.prose.cardsOf(vm.current?.id.orEmpty(), it)) }.orEmpty()
     val cardTapConfirmed = {
         drawnIdentity != null && vm.confirmCardTap(vm.current?.id, paneId, drawnIdentity, drawnGeneration)
     }
     LaunchedEffect(paneId, vm.current?.id, questionCard?.question) {
         vm.fileCardDialog(paneId, questionCard?.question, System.currentTimeMillis())
     }
-    LaunchedEffect(paneId, vm.current?.id, proseWaits?.map { Triple(it.question.words, it.draft, it.pick?.send) }) {
-        val cards = proseWaits.orEmpty().map { w ->
-            val list = w.question.choices.joinToString(";") { it.send + "=" + it.full }
-            com.billmongan.herdrdroid.questions.CardLineFeed.CardChat(
-                paneId, w.question.words, w.since, w.draft, w.pick?.send, identity = w.question.words + "|" + list)
-        }
-        if (cards.isEmpty()) vm.fileCardChat(paneId, null, System.currentTimeMillis())
-        else vm.fileCardChats(paneId, cards)
+    LaunchedEffect(paneId, vm.current?.id, proseCards.map { (id, w) -> Triple(id, w.draft, w.pick?.send) }) {
+        if (proseCards.isEmpty()) vm.fileCardChat(paneId, null, System.currentTimeMillis())
+        else vm.fileCardChats(paneId, proseCards.map { (id, w) ->
+            com.billmongan.herdrdroid.questions.CardLineFeed.CardChat(id, w.question.words, w.since, w.draft, w.pick?.send) })
     }
     androidx.compose.runtime.SideEffect {
         rawAnswerOn = rawAnswerWanted
@@ -875,10 +868,10 @@ internal fun AgentScreen(vm: AppViewModel, paneId: String, readScreen: suspend (
             !backgroundDrawer && openingPreview == null && !waitingForHermes &&
             // hd-async-questions-1231 part 7: the chat question's card shows only while it is the line's shown
             // card; behind a dialog it waits in Waiting for you.
-            (cardShownIdentity == null || cardShownIdentity == chatIdentity) &&
+            (cardShownIdentity == null || cardShownIdentity in proseCards) &&
             // 2.2.33: a done pane has no dialog, so one failed screen read says nothing against a question in its log.
             (vm.paneReadProblem == null || structured && (status == Status.DONE || status == Status.IDLE)))
-            PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText) { readScreen(paneId) }
+            PaneTextQuestion(vm, paneId, status, if (structured) logItems else null, screenText, proseCards[cardShownIdentity]) { readScreen(paneId) }
         if (rawAnswerWanted)
             ChatRawAnswer(vm, paneId, prompt, fallbackInUse) { hermesLive = false; fullTerminal = true; termFollow = true }
         // 2.2.20: below the card and the keys, so nothing to tap moves when it comes.

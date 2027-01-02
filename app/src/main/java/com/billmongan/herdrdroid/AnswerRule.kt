@@ -31,9 +31,8 @@ import com.billmongan.herdrdroid.ui.TextQuestion
  * was read last. A question that is on the screen is open, whatever a log read before it says. Another question in a log read
  * after it came later, so nothing goes.
  */
-/** The same words over another list of choices, or two names that read the same. */
-private fun clashes(a: TextQuestion, b: TextQuestion) =
-    TextQuestion.named(a, "") == TextQuestion.named(b, "") && !a.sameAsk(b)
+/** An answer to [a] that names it would read as one to [b] as well: the same words, over another list or about something else. */
+private fun clashes(a: TextQuestion, b: TextQuestion) = TextQuestion.named(a, "") == TextQuestion.named(b, "")
 
 internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String, all: Boolean, pane: Pane, screen: String, items: List<Item>?,
     after: Boolean = false): Pair<String?, String> {
@@ -142,7 +141,7 @@ internal class TypedProseCheck(private val w: ProseWait, private val text: Strin
                 TextQuestion.openInLog(items, pane.atPrompt, agent)?.takeIf { it.waits && !w.question.sameAsk(it) }?.let(::add)
                 TextQuestion.inLog(items, agent)?.takeIf { it.waits && !w.question.sameAsk(it) }?.let(::add)
             }
-            if (waiting.any { clashes(w.question, it) }) return null to ProseQuestions.CHANGED
+            if (waiting.any { !w.question.sameAsk(it) && clashes(w.question, it) }) return null to ProseQuestions.CHANGED
             others = waiting.isNotEmpty()
             if (!present()) return null to ProseQuestions.CHANGED
         }

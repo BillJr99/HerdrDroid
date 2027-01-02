@@ -300,7 +300,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     }
 
     /** The cards [p] waits with, oldest first. */
-    private fun cardsOf(serverId: String, p: Pane): List<ProseWait> =
+    fun cardsOf(serverId: String, p: Pane): List<ProseWait> =
         held.values.filter { it.serverId == serverId && it.pane.id == p.id }.sortedBy { it.since }.mapNotNull { visible(serverId, p, it) }
 
     /** Every card held for that pane, shown or not: what the log and the screen read each one against. */
@@ -354,7 +354,10 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     fun dismiss(w: ProseWait) = dismiss(w.key, w.mark)
 
     private fun dismiss(key: String, mark: String) {
-        val next = prefs.dismissedQuestions.filterNot { it.startsWith("$key|") }.toSet() + "$key|$mark"
+        // 2.3.24: one mark a question, so the marks of a pane are kept to a number, those of its held cards first.
+        val paneKey = key.removePrefix("sent|").substringBeforeLast('|').substringBeforeLast('|') + "|"
+        val (mine, rest) = prefs.dismissedQuestions.filterNot { it.startsWith("$key|") }.partition { it.removePrefix("sent|").startsWith(paneKey) }
+        val next = rest.toSet() + mine.sortedByDescending { m -> held.keys.any { m.removePrefix("sent|").startsWith("$it|") } }.take(MARKS_KEPT - 1) + "$key|$mark"
         prefs.dismissedQuestions = next
         dismissedMarks = next
         vm.refreshWaitingSummaryAndTile()
@@ -592,6 +595,7 @@ internal class ProseQuestions(private val vm: AppViewModel) {
     companion object {
         const val DIALOG = "a question or dialog is open in it"
         private const val LOG_KEEP = 600
+        private const val MARKS_KEPT = 50
         /** The answer's write may have reached the computer. */
         const val UNSURE = "unsure"
         const val HIDDEN = "its screen does not show the question now, so answer it here or in its chat"
