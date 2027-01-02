@@ -2,7 +2,7 @@ package com.billmongan.herdrdroid
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.billmongan.herdrdroid.herdr.detectPrompt
-import com.billmongan.herdrdroid.herdr.withoutClaudeStatusNotices
+import com.billmongan.herdrdroid.herdr.withoutClaudeSurvey
 import com.billmongan.herdrdroid.ui.TextQuestion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -40,7 +40,7 @@ class SessionSurveyTest {
     }
 
     @Test fun surveyIsNeitherADialogNorAProseQuestion() {
-        for (screen in listOf(survey, rows, "  $title   1: Bad  2: Fine  3: Good  0: Dismiss",
+        for (screen in listOf(survey, rows, survey.replace(title, "$title (optional)"), "  $title   1: Bad  2: Fine  3: Good  0: Dismiss",
             survey.replace("1 Bad", "\u001b[1m1 Bad\u001b[0m"))) {
             assertNull(screen, detectPrompt(screen, true, "claude"))
             assertNull(screen, TextQuestion.onScreen(screen, "claude"))
@@ -52,7 +52,7 @@ class SessionSurveyTest {
         val ask = "Should I water the garden?"
         assertEquals(ask, TextQuestion.onScreen("● $ask\n\n$survey", "claude")?.question)
         for (ordinary in listOf(title, rows.replace("Claude", "the garden"), rows.replace("Dismiss", "Discuss"))) {
-            assertEquals(ordinary, withoutClaudeStatusNotices(ordinary))
+            assertEquals(ordinary, withoutClaudeSurvey(ordinary))
         }
         assertNotNull(detectPrompt(survey, true, "other"))
         assertNotNull(detectPrompt("$survey\n\n$cleanupMenu", true, "claude")?.choices?.firstOrNull())

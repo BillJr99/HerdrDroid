@@ -58,7 +58,7 @@ internal fun AppViewModel.Session.waitsOnTerminal() = status == Status.NEEDS_YOU
 // While the feed is reading Muse, its entries decide when the wait counts. With the
 // feed closed there is no reader, so keep the server badge for an unattended pane.
 private fun AppViewModel.countsTerminalWait(session: AppViewModel.Session) =
-    session.waitsOnTerminal() && (!questionsFeed.visible || !session.pane.agent.equals("muse", true) ||
+    session.waitsOnTerminal() && !feedbackOnly(session.server.id, session.pane) && (!questionsFeed.visible || !session.pane.agent.equals("muse", true) ||
         questionsFeed.entries.any { it.source.serverId == session.server.id && it.source.pane.id == session.pane.id &&
             it.state != EntryState.ANSWERED })
 

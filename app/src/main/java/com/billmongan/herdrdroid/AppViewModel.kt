@@ -31,6 +31,7 @@ import com.billmongan.herdrdroid.notify.alertOptionsSig
 import com.billmongan.herdrdroid.questions.confirmFromLog
 import com.billmongan.herdrdroid.questions.checkBangLog
 import com.billmongan.herdrdroid.questions.bangWaitNote
+import com.billmongan.herdrdroid.questions.EntryState
 import com.billmongan.herdrdroid.questions.QuestionRead
 import com.billmongan.herdrdroid.ssh.SendTrace
 import com.billmongan.herdrdroid.store.Vaults
@@ -7969,7 +7970,8 @@ class AppViewModel internal constructor(
                 if (parsed == null) {
                     reviewPreview?.let { return QuestionRead(it, null) }
                     // The first read shows no dialog: confirmed none. Later, a dialog that came and went keeps being read.
-                    if (n == 0) return QuestionRead(null, null)
+                    if (n == 0) return QuestionRead(null, null, feedbackOnly = claude &&
+                        withoutClaudeSurvey(plain) != plain)
                     gate.decide("questions", null)
                     continue
                 }
@@ -8056,7 +8058,13 @@ class AppViewModel internal constructor(
     /** [openQuestionCount] without what [own]'s chat shows itself. */
     internal fun waitingCount(own: com.billmongan.herdrdroid.ui.ChatOwn?) = countWaiting(own)
 
-    internal fun visibleQuestions() = questionsFeed.entries.filterNot { probePane(it.source.serverId, it.source.pane.id) }
+    internal fun visibleQuestions() = questionsFeed.entries.filterNot {
+        it.state == EntryState.FEEDBACK || probePane(it.source.serverId, it.source.pane.id)
+    }
+
+    internal fun feedbackOnly(serverId: String, pane: Pane) = pane.agent.equals("claude", true) && questionsFeed.entries.any {
+        it.state == EntryState.FEEDBACK && it.source.serverId == serverId && it.source.pane.sameCardOccupant(pane)
+    }
 
     /** 2.2.17: visible inbox rows ordered oldest-waiting first across all servers, keeping status rows. */
     internal fun visibleInboxQuestions() = waiting.preview.entries()

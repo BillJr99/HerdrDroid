@@ -43,6 +43,8 @@ data class QuestionSource(
 enum class EntryState {
     /** Not read yet, or being read: the question shows once two reads agree. */
     READING,
+    /** Optional feedback. Keep polling so the next question can replace it. */
+    FEEDBACK,
     /** A confirmed question with its answers. */
     READY,
     /** The pane needs you, but its screen showed no question the app could read. */
@@ -75,7 +77,7 @@ data class QuestionEntry(
  * a pane scrolled back, no agent identity); [timedOut]: the dialog kept changing and never read the
  * same twice. Neither of those says the question is gone.
  */
-data class QuestionRead(val prompt: Prompt?, val target: Any?, val unreadable: String? = null, val timedOut: Boolean = false)
+data class QuestionRead(val prompt: Prompt?, val target: Any?, val unreadable: String? = null, val timedOut: Boolean = false, val feedbackOnly: Boolean = false)
 
 /** hd-waiting-speed-1231: how long one question took to become readable, kept for Diagnostics (never its words). */
 data class QuestionStage(val paneId: String, val readyMs: Long, val viaStream: Boolean)
@@ -135,7 +137,7 @@ class QuestionsAggregator internal constructor(
     )
 
     /** How many questions are still open (an entry showing "Answered" doesn't count). */
-    fun openCount(): Int = byKey.values.count { shown(it) && it.state != EntryState.ANSWERED }
+    fun openCount(): Int = byKey.values.count { shown(it) && it.state != EntryState.ANSWERED && it.state != EntryState.FEEDBACK }
 
     /**
      * The approvals inbox: every READY question on every server, oldest waiting first. The Questions
@@ -333,7 +335,10 @@ class QuestionsAggregator internal constructor(
                 val hadRestored = restored.remove(key) != null
                 val hadLast = lastPrompt.remove(key) != null
                 val hadConfirmed = hadRestored || hadLast
-                if (old.state == EntryState.READY) {
+                if (read.feedbackOnly) {
+                    if (hadConfirmed) retiredAfterEmpty += key
+                    old.copy(state = EntryState.FEEDBACK, prompt = null, target = null, note = null, readAt = now)
+                } else if (old.state == EntryState.READY) {
                     retiredAfterEmpty.remove(key)
                     old.copy(state = EntryState.ANSWERED, answeredAt = now, target = null, readAt = now)
                 } else if (old.state == EntryState.READING && !old.source.candidate && !hadConfirmed && now - old.since < SETTLE_MS) {
@@ -360,7 +365,7 @@ class QuestionsAggregator internal constructor(
                     )
                 } else {
                     lastPrompt[key] = prompt
-                    if (wasRetired || (previous != null && !sameQuestion(previous, prompt))) {
+                    if (old.state == EntryState.FEEDBACK || wasRetired || (previous != null && !sameQuestion(previous, prompt))) {
                         val redraw = !wasRetired && previous != null && samePermission(previous, prompt)
                         QuestionEntry(old.source, EntryState.READY, since = if (redraw) old.since else now,
                             prompt = prompt, target = read.target, readAt = now, generation = nextGen())
