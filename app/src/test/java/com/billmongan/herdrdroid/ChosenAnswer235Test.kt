@@ -359,6 +359,9 @@ class ChosenAnswer235Test {
         val w = waits(a, ask)
         assertEquals("Yes" to "", out(w, "Yes", screen("One question is still open. $ask")))
         assertEquals(null to ProseQuestions.CHANGED, out(w, "Yes", screen("I would delete the backups too. $ask")))
+        val part = w.copy(question = w.question.copy(clipped = true))
+        assertEquals("a card cut by the screen", "Yes" to "", out(part, "Yes", screen("One question is still open. $ask")))
+        assertEquals(null to ProseQuestions.CHANGED, out(part, "Yes", screen("I would delete the backups too. $ask")))
         val short = waits(b, "Should I proceed?")
         assertEquals(null to ProseQuestions.CHANGED, out(short, "Yes", screen("Next is the garden shed. Should I proceed?")))
     }

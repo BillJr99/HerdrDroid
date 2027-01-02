@@ -107,7 +107,8 @@ internal class ProseQuestions(private val vm: AppViewModel) {
 
     /** 2.3.24: the chat answered the question [q] asked on that pane, with [text]. */
     fun answered(serverId: String, paneId: String, q: TextQuestion, item: String?, text: String) {
-        (held[cardKey(serverId, paneId, markOf(q, item))] ?: otherReading(serverId, paneId, q, item))?.let { answered(it, text) }
+        (held[cardKey(serverId, paneId, markOf(q, item))] ?: otherReading(serverId, paneId, q, item))
+            ?.takeIf { w -> vm.paneOn(serverId, paneId)?.let { same(serverId, w.pane, it) } != false }?.let { answered(it, text) }
     }
 
     /** 2.3.24: the chat's own view of [repliedTo]. */

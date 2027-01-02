@@ -34,7 +34,8 @@ import com.billmongan.herdrdroid.ui.TextQuestion
 /** An answer to [a] that names it would read as one to [b] as well: the same words, over another list, about something else or with more in front. */
 private fun clashes(a: TextQuestion, b: TextQuestion): Boolean {
     val x = TextQuestion.key(a.question); val y = TextQuestion.key(b.question)
-    return TextQuestion.named(a, "") == TextQuestion.named(b, "") || x.endsWith(y) || y.endsWith(x)
+    return TextQuestion.named(a, "") == TextQuestion.named(b, "") ||
+        x.isNotEmpty() && y.isNotEmpty() && (x.endsWith(y) || y.endsWith(x))
 }
 
 internal fun answerNow(q: TextQuestion, pick: TextQuestion.Choice?, text: String, all: Boolean, pane: Pane, screen: String, items: List<Item>?,
