@@ -38,6 +38,29 @@ class BatchCode224UiTest {
         } finally { rig.close() }
     }
 
+    @Test fun codePageUpdatesTheListAndKeepsMaskedDigits() {
+        val rig = AskRig(BatchCode224Test.Tool())
+        try {
+            rig.a.ask("Q-1")
+            rig.a.ask("Q-2")
+            rig.read()
+            rig.send(rig.row("Q-1") to true, rig.row("Q-2") to true)
+            rule.setContent { ApprovalForm(rig.vm, "list", rig.vm.waiting.open(), 900.dp) }
+            rule.onNodeWithText("Approve 2, deny 0").assertExists()
+            rule.onNodeWithTag("code-field").performTextInput("123")
+            rule.runOnIdle {
+                rig.a.items.remove("Q-1")
+                rig.read()
+            }
+            rule.onNodeWithText("Approve 1, deny 0").assertExists()
+            rule.onNodeWithText("Approve: Makes Q-1.").assertDoesNotExist()
+            rule.onNodeWithText("Approve: Makes Q-2.").assertExists()
+            rule.onAllNodesWithText("withdrawn", substring = true).onFirst().assertExists()
+            val field = rule.onNodeWithTag("code-field").fetchSemanticsNode()
+            assertEquals("•••", field.config[SemanticsProperties.EditableText].text)
+        } finally { rig.close() }
+    }
+
     @Test fun confirmationNamesTheChoiceAndMasksInput() {
         val rig = AskRig(BatchCode224Test.Tool())
         try {
