@@ -183,23 +183,34 @@ class AnsweredRetire240Test {
     @Test fun slowPaneReadCannotReopenASubmission() = readAcrossSubmit(feed = false)
 
     private fun readAcrossSubmit(feed: Boolean) {
-        val f = SuccessiveCardAnswerTest.Fixture("agy", edit)
+        val dialog = ClaudeAskSim(listOf("Size", "Shape").map {
+            SimQ(it, "Choose a $it", false, listOf("First" to "", "Second" to ""))
+        }, width = 100)
+        dialog.press("1")
+        dialog.press("2")
+        val review = dialog.screen()
+        val f = SuccessiveCardAnswerTest.Fixture("claude", review)
         val vm = f.vm
         try {
             f.foreground(true)
             f.reconnected()
+            vm.holdReconnectForTest()
             val pane = checkNotNull(vm.pane("p1"))
             val key = "fixture" to pane.id
-            val card = f.shown()
-            val plan = AnswerPlan(StructuredQuestion("call", card.question, emptyList(), false, true), emptyList(), 0)
-            vm.questionRuns[key] = QuestionRun().also { it.plan = plan }
+
             fun read() {
                 if (feed) {
                     vm.questionsFeed.reread("fixture|p1")
                     runBlocking { vm.questionsFeed.refreshNow() }
                 } else f.readSelectedPane()
             }
-            read()
+            fun live(): Prompt? = if (feed) vm.questionsFeed.entries.singleOrNull()?.prompt
+                else vm.cardDecisions["fixture|p1"]?.parsed
+            repeat(3) { read() }
+            val card = checkNotNull(live()) { "Missing review, feed=$feed, state=${vm.questionsFeed.entries.firstOrNull()?.state}" }
+            assertTrue("Review must match itself", sameAsk(card, card))
+            val plan = AnswerPlan(StructuredQuestion("call", card.question, emptyList(), false, true), emptyList(), 0)
+            vm.questionRuns[key] = QuestionRun().also { it.plan = plan }
             // Finish Submit after the transport has started, before it returns the old screen.
             var submitted = false
             fun submit() {
@@ -210,14 +221,16 @@ class AnsweredRetire240Test {
             }
             f.onPaneGet = ::submit
             f.afterGuardedVisibleRead = ::submit
-            f.recentCapture = { submit(); edit }
+            f.recentCapture = { submit(); review }
             read()
             assertTrue("The transport must have started", submitted)
             assertEquals("", plan.returned)
             assertTrue(plan.finished)
             assertEquals(Status.WORKING, vm.shownStatus(pane, key.first))
             read()
-            assertTrue(plan.returned.contains("still open"))
+            assertTrue("Fresh read must reopen the review, pending=${vm.submittedQuestions.containsKey(key)}, " +
+                "same=${live()?.let { sameAsk(card, it) }}, verdict=${vm.cardDecisions["fixture|p1"]?.verdict?.shows}",
+                plan.returned.contains("still open"))
             assertTrue(!plan.finished)
             assertEquals(Status.NEEDS_YOU, vm.shownStatus(pane, key.first))
         } finally {
