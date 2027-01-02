@@ -98,4 +98,30 @@ class QuestionRunTest {
         assertEquals(3, p.answers.size)
         assertNull(p.start())
     }
+
+    @Test fun capturedMultiSelectMapsOnlyTheFourLoggedOptions() {
+        val screen = checkNotNull(javaClass.getResource(
+            "/screens/claude/captured-2.1.332-ask2-multiselect/tab1-134.visible.txt")).readText()
+        val live = checkNotNull(detectPrompt(screen, true, "claude"))
+        val step = StructuredStep("Checks", "Which checks should run before code is merged into the main branch?",
+            listOf("Linting", "Unit tests", "Security scan", "Manual review only").map { StructuredOption(it) }, true)
+        assertEquals(live.question, 4, step.liveChoices(live)?.size)
+    }
+
+    @Test fun failurePreservesConfirmedAndUnsentAndRetryRequiresATap() {
+        val p = plan()
+        p.choose(0, 0, 1)
+        p.confirm(p.start()!!)
+        p.checks(1, listOf("Second"))
+        p.go(2, 100)
+        p.type(2, "my text")
+        p.submit()
+        p.fail("Disconnected")
+        assertEquals(listOf("First"), p.confirmed[0])
+        assertTrue(p.words().contains("my text"))
+        assertNull(p.start())
+        assertTrue(p.restore(1))
+        assertEquals(listOf("Second"), p.start()?.answer)
+        assertFalse(p.submitting)
+    }
 }
