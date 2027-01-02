@@ -134,7 +134,10 @@ class QuestionHookTest(unittest.TestCase):
         self.assertEqual([], row["answers"])
         self.assertEqual([True, False], [q["multi"] for q in row["questions"]])
         self.assertTrue(all(q["free_text"] and q["default"] is None for q in row["questions"]))
-        self.assertIn("Recommended", json.dumps(row["questions"]))
+        # The agent's own mark travels as the structured recommendation, never as an answer or a default.
+        self.assertEqual(["Green"], row["questions"][0]["recommended"])
+        self.assertEqual("Green", row["questions"][1]["recommended"])
+        self.assertTrue(all(q["recommended_reason"] is None for q in row["questions"]))
         decision = reply["hookSpecificOutput"]
         self.assertEqual("PreToolUse", decision["hookEventName"])
         self.assertEqual("deny", decision["permissionDecision"])

@@ -54,6 +54,31 @@ class QuestionCardsUiTest {
         assertEquals("ship it myself", draft.texts[0])
     }
 
+    @Test fun anAgentRecommendationShowsTheLabelTheReasonAndASendButton() {
+        var sent = false
+        var draft by mutableStateOf(QuestionDraft())
+        val p = prompt(default = null).copy(recommended = listOf("Yes"), recommendedReason = "It is the safe way.")
+        rule.setContent { QuestionField(0, p, draft, { draft = it }, agentPick = "Yes",
+            agentReason = p.recommendedReason, onSendRecommended = { sent = true }, card = "card") }
+        rule.onNodeWithText("Yes (recommended)").assertExists()
+        rule.onNodeWithText("Agent recommends: Yes").assertExists()
+        rule.onNodeWithText("It is the safe way.").assertExists()
+        rule.onNodeWithTag("send-recommended").performClick()
+        assertTrue(sent)
+    }
+
+    @Test fun sendingTheRecommendationFillsEveryQuestionThatHasNone() {
+        val item = QuestionItem("QN-0123abcd", "0".repeat(64), "w9:p1", "w9:t1", "helper", "", false,
+            1, 2, "open", listOf(
+                QuestionPrompt("One", "First?", listOf(QuestionOption("A", ""), QuestionOption("B", "")),
+                    multi = false, freeText = false, default = null, recommended = listOf("A"), recommendedReason = "first"),
+                QuestionPrompt("Two", "Second?", listOf(QuestionOption("C", ""), QuestionOption("D", "")),
+                    multi = false, freeText = false, default = null, recommended = listOf("C"), recommendedReason = "second")),
+            emptyList(), null, delivered = false, acked = false, private = false)
+        val filled = QuestionDraft().withRecommendations(item, 0)
+        assertEquals(listOf("A", "C"), filled.answers(item)?.map { it.label })
+    }
+
     @Test fun aDefaultedCardNeverLooksAnswered() {
         val item = QuestionItem("QN-0123abcd", "0".repeat(64), "w9:p1", "w9:t1", "helper", "", false,
             1, 2, "defaulted", listOf(prompt()), listOf(QuestionAnswer(0, "Later", null)), "default",

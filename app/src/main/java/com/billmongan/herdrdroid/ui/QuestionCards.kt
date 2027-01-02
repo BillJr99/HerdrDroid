@@ -112,9 +112,19 @@ private fun QuestionCard(vm: AppViewModel, row: QuestionRows.QuestionRow, more: 
                     Text(item.questions.first().text, color = Palette.Ink)
                     Text("Update the Questions plugin on this server to answer here.", color = Palette.OrangeInk)
                 }
-                else -> item.questions.forEachIndexed { i, q ->
-                    QuestionField(i, q, draft) { if (!busy) { queue.drafts[row.identity] = it; note = "" } }
-                }
+                else -> item.questions.forEachIndexed { i, q -> key(i) {
+                    QuestionField(i, q, draft, { if (!busy) { queue.drafts[row.identity] = it; note = "" } },
+                        agentPick = q.recommended.firstOrNull(), agentReason = q.recommendedReason,
+                        onSendRecommended = if (q.recommended.size == 1) ({
+                            val filled = draft.withRecommendations(item, i)
+                            val answers = filled.answers(item)
+                            if (answers == null) note = "Every question needs an answer or a skip."
+                            else vm.viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                vm.sendQuestionAnswer(row.serverId, item, answers)
+                            }
+                        }) else null,
+                        sending = busy, card = row.identity)
+                } }
             }
             queue.warning(row.serverId)?.let { Text(it, color = Palette.OrangeInk, fontSize = 12.sp) }
             if (row.identity in queue.unconfirmed) Text("Answer unconfirmed. Check the question before trying again.",
@@ -150,8 +160,23 @@ internal fun QuestionDefaulted(item: QuestionItem) {
         color = Palette.Ink, fontSize = 13.sp, modifier = Modifier.testTag("question-defaulted-${item.id}"))
 }
 
+/** The draft with the recommended option(s) filled for [index] and for every other question that has none yet. */
+internal fun QuestionDraft.withRecommendations(item: QuestionItem, index: Int): QuestionDraft {
+    var d = this
+    item.questions.forEachIndexed { i, q ->
+        if (q.recommended.isEmpty()) return@forEachIndexed
+        val empty = d.picks[i].isNullOrEmpty() && d.texts[i].isNullOrBlank() && i !in d.skipped
+        if (i == index || empty) {
+            d = d.copy(picks = d.picks + (i to q.recommended.toSet()), texts = if (!q.multi) d.texts - i else d.texts)
+        }
+    }
+    return d
+}
+
 @Composable
-internal fun QuestionField(index: Int, q: QuestionPrompt, draft: QuestionDraft, change: (QuestionDraft) -> Unit) {
+internal fun QuestionField(index: Int, q: QuestionPrompt, draft: QuestionDraft, change: (QuestionDraft) -> Unit,
+    agentPick: String? = null, agentReason: String? = null, onSendRecommended: (() -> Unit)? = null,
+    sending: Boolean = false, card: Any? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("question-field-$index")) {
         Text(q.header, color = Palette.Ink, fontSize = 14.sp)
         Text(q.text, color = Palette.Muted, fontSize = 13.sp)
@@ -167,7 +192,7 @@ internal fun QuestionField(index: Int, q: QuestionPrompt, draft: QuestionDraft, 
                     RadioButton(selected = option.label == draft.picks[index]?.singleOrNull(),
                         onClick = { change(draft.copy(picks = draft.picks + (index to setOf(option.label)), texts = draft.texts - index)) })
                 }
-                Text(option.label + if (option.label == q.default) " (recommended)" else "",
+                Text(option.label + if (option.label == q.default || option.label in q.recommended) " (recommended)" else "",
                     color = Palette.Ink, fontSize = 13.sp)
                 if (option.description.isNotBlank()) Text(" - " + option.description, color = Palette.Muted, fontSize = 12.sp)
             }
@@ -180,5 +205,7 @@ internal fun QuestionField(index: Int, q: QuestionPrompt, draft: QuestionDraft, 
             OutlinedButton(onClick = { change(draft.copy(skipped = if (index in draft.skipped) draft.skipped - index else draft.skipped + index)) },
                 modifier = Modifier.testTag("question-skip-$index")) { Text(if (index in draft.skipped) "Unskip" else "Skip") }
         }
+        if (agentPick != null) QuestionAdviceLines(advice = null, choices = q.options.map { it.label },
+            agentPick = agentPick, agentReason = agentReason, onSend = onSendRecommended, sending = sending, card = card)
     }
 }

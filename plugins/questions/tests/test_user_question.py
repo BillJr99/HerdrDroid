@@ -177,8 +177,31 @@ class Queue(unittest.TestCase):
             {"v": 1, "questions": [one(options=[{"label": "A", "description": "a"}, {"label": "A", "description": "b"}])]},
             {"v": 1, "questions": [one(multi="yes")]},
             {"v": 1, "questions": [{"header": "", "text": "x", "options": [{"label": "A", "description": "a"}]}]},
+            {"v": 1, "questions": [one(recommended="Missing")]},
+            {"v": 1, "questions": [one(recommended=["Yes"])]},
+            {"v": 1, "questions": [one(recommended="")]},
+            {"v": 1, "questions": [one(recommended_reason="")]},
+            {"v": 1, "questions": [one(recommended_reason="x" * 401)]},
+            {"v": 1, "questions": [one(recommended_reason=7)]},
         ):
             self.stopped(q.USAGE, "ask", "--file", self.write("bad.json", bad))
+
+    def testRecommendedIsAdviceAndTravelsInTheDigest(self):
+        plain = self.ask(one(label="Later"))
+        said = self.ask(one(label="Later", recommended="Later", recommended_reason="It is the safe way."))
+        self.assertNotEqual(plain["digest"], said["digest"])
+        row = self.pick(said["id"])
+        self.assertEqual("Later", row["questions"][0]["recommended"])
+        self.assertEqual("It is the safe way.", row["questions"][0]["recommended_reason"])
+        # Advice only: never an answer and never a default on its own.
+        self.assertIsNone(row["questions"][0]["default"])
+        self.assertEqual([], row["answers"])
+        self.assertEqual("open", row["status"])
+
+    def testMultiRecommendedIsAList(self):
+        said = self.ask(one(label="Later", multi=True, recommended=["Later"], recommended_reason="Both are fine."))
+        row = self.pick(said["id"])
+        self.assertEqual(["Later"], row["questions"][0]["recommended"])
 
     # ---- listing ----
 
@@ -195,6 +218,18 @@ class Queue(unittest.TestCase):
         row = self.pick(said["id"])
         self.assertEqual(said["digest"], row["digest"])
         self.assertEqual("open", row["status"])
+
+    def testAStoredQuestionWithoutRecommendationStillLists(self):
+        said = self.ask(one())
+        record = self.records()[said["id"]]
+        for question in record["questions"]:
+            question.pop("recommended", None)
+            question.pop("recommended_reason", None)
+        with open(os.path.join(q.folder(), said["id"] + ".json"), "w", encoding="utf-8") as f:
+            json.dump(record, f)
+        row = self.pick(said["id"])
+        self.assertIsNone(row["questions"][0].get("recommended"))
+        self.assertIsNone(row["questions"][0].get("recommended_reason"))
 
     # ---- withdrawing and acknowledging ----
 

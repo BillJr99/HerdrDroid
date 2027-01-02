@@ -11,7 +11,7 @@
       "delivered": false,
       "delivery": null,
       "delivery_note": null,
-      "digest": "d3f003bdedb894960dae1f6e220bcb8dc57dad4275d80c046120c37d8e7a968f",
+      "digest": "4fe41cc240ab953a01c04723866f7f7b2d3e734cdca6f438fbb3a697c251b767",
       "expires": 1700086400,
       "holds_work": false,
       "id": "QN-00000001",
@@ -31,6 +31,8 @@
               "label": "Later"
             }
           ],
+          "recommended": null,
+          "recommended_reason": null,
           "text": "Ship it?"
         }
       ],

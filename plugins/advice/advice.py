@@ -2234,9 +2234,10 @@ class Worker:
                    if self.stuck.get(key) and not self.stuck[key].get("asked")
                    and now - self.stuck[key]["since"] >= stall_wait(self.stuck[key])]
         # Point 1 & 8: lead's own questions skip lead at once (0 s); lead in a menu for another item fails over at 10 s
-        # and every eligible subscription adviser (including busy stand-ins) counts.
-        allow_busy_standin = lead_in_menu and (bool(own_of_lead) or bool(stalled)
-                                               or any(self.stuck.get(k, {}).get("asked") for k in pending))
+        # and every eligible subscription adviser (including busy stand-ins) counts. The coordinator's own request goes
+        # to the stand-in at once also while it works in its turn, not only while it sits in its own menu.
+        allow_busy_standin = bool(own_of_lead) or (lead_in_menu and (bool(stalled)
+                                               or any(self.stuck.get(k, {}).get("asked") for k in pending)))
         choices = list(advisors(panes, doc, holds, mode, allow_busy_standin=allow_busy_standin))
         if lead_in_menu:
             # The coordinator's own open question: a stand-in takes it, otherwise the card says why nothing will come.

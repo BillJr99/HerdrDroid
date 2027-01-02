@@ -899,6 +899,18 @@ class Advice(unittest.TestCase):
         self.assertFalse(self.log("targets"))
         self.assertIn(self.a.OWN_QUESTION, self.w.reasons.values())
 
+    def test_coordinators_own_request_stands_in_while_it_works(self):
+        # The coordinator is busy in its turn, not in its own menu: its own approval request still goes to the stand-in.
+        self.panes[0]["agent_status"] = "working"
+        self.queue(row(pane="lead"))
+        self.panes.append(self.pane("other"))
+        self.screen("other", "❯")
+        self.publish()
+        put(self.a.COORD, dict(self.a.read(self.a.COORD), previous="other"))
+        self.step(0, 3)
+        self.assertEqual("other\n", self.log("targets"))
+        self.assertIn("look", self.log())
+
     def test_hold_and_fallback(self):
         put(self.a.HOLDS, {"limit/lead": dict(sticky=True, until=None)})
         self.step(0, 3)
