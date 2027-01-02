@@ -19,6 +19,12 @@ internal fun lookBackoff(attempt: Int): Long = when (attempt) {
     else -> 300L
 }
 
+    /**
+     * 2.2.12 (card hd2212-omp-ask-fix): Cancel on Oh My Pi's Ask. Its first Esc may only hand the keys to the
+     * composer, so Esc goes, a fresh read follows, and the second Esc goes only when the same Ask is still
+     * drawn, the highlight was on it before and is gone now (the composer holds the keys), and the pane is not
+     * working (a second Esc there would interrupt the agent). Otherwise the card says to tap Cancel again.
+     */
 internal fun AppViewModel.cancelOmpAsk(target: AppViewModel.CardTarget?, prompt: Prompt, choice: Choice, feedback: ((String) -> Unit)?) {
         val asked = prompt.ompAsk ?: return
         fun same(a: Prompt, b: Prompt) = b.ompAsk?.questions == asked.questions && !b.terminalReview
@@ -75,6 +81,12 @@ internal fun AppViewModel.cancelOmpAsk(target: AppViewModel.CardTarget?, prompt:
     }
 
 
+    /**
+     * Types [text] as the answer to OpenCode's question [fresh] (2.1.2): its "Type your own answer"
+     * digit opens the answer row, a fresh read [reread] must show that row open for the same
+     * question, and only then the text goes in with Enter. False when nothing could be typed (the
+     * digit may then have opened the row; the text never goes anywhere else).
+     */
 internal suspend fun AppViewModel.typeOpenCodeCustom(h: Herdr, paneId: String, fresh: Prompt, text: String, connection: Any?,
         /** 2.2.7 (Grok's review): from a card, the digit and the text each go under the check of the read before them. */
         card: Pair<AppViewModel.CardTarget, CardGuard?>? = null,
