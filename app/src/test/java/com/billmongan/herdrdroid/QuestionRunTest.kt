@@ -134,4 +134,21 @@ class QuestionRunTest {
         assertEquals(mapOf(1 to false), step.changes(listOf("First"), emptyList()))
         assertTrue(step.changes(listOf("First"), listOf("First")).isEmpty())
     }
+
+    @Test fun recordedCompactAskPreservesHiddenValuesAndProvesTheNextTab() {
+        fun capture(file: String) = checkNotNull(javaClass.getResource("/captures/hd2219/compact-answer/$file")).readText()
+        val logged = checkNotNull(LoggedAsk.parse(capture("c3.json")))
+        val ask = StructuredQuestions.fromClaudeAsk("call", logged, open = true)
+        fun live(part: String) = checkNotNull(ClaudeCompactAsk.card(capture("$part.visible.ansi"), logged))
+        val first = live("f1-0")
+        val step = ask.steps.first()
+        assertEquals(ask.steps.map { it.header }, first.shownParts().tabs.dropLast(1).map { it.title })
+        assertEquals(mapOf(1 to false), step.visibleTicks(first))
+        val wanted = step.options.take(3).map { it.label }
+        assertEquals(mapOf(1 to true, 2 to true, 3 to true), step.changes(emptyList(), wanted))
+        assertEquals(true, step.visibleTicks(live("f1-at2-toggled"))?.get(2))
+        val next = live("f2-0")
+        assertNull(step.liveChoices(next))
+        assertNotNull(ask.steps[1].liveChoices(next))
+    }
 }
